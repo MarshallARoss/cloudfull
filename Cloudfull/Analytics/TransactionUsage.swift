@@ -22,8 +22,11 @@ import StoreKit
 ///   is the buyer ending the sharing, not a refund.
 /// - A transaction whose `appAccountToken` is another install's token (the same buyer on another
 ///   device) counts in a companion key, `renewalOtherInstall.monthly` or
-///   `refundOtherInstall.<product>`, so one renewal is not counted once for each device. A
-///   transaction with no token (bought before the token existed) counts as this install's.
+///   `refundOtherInstall.<product>`, so one renewal is not counted once for each device. After a
+///   reinstall the buyer's own renewals land here too (the new install makes a new token).
+/// - A transaction with no token (bought before the token existed, or an offer-code redemption)
+///   counts in `renewalNoToken.monthly` or `refundNoToken.<product>`: it cannot be tied to one
+///   install. A report adds the three keys for a total.
 ///
 /// Analytics only: the call has no `await`, changes nothing the purchase path reads, and runs
 /// before `transaction.finish()` without delaying it.
@@ -33,6 +36,8 @@ struct TransactionUsage {
         case refund(product: Usage.PurchaseProduct, tier: String?)
         case renewalOtherInstall
         case refundOtherInstall(product: Usage.PurchaseProduct)
+        case renewalNoToken
+        case refundNoToken(product: Usage.PurchaseProduct)
     }
 
     static let renewalIDsKey = "usage.countedRenewalIDs"
@@ -56,6 +61,8 @@ struct TransactionUsage {
                 case .refund(let product, let tier): Usage.shared.refund(product, tier: tier)
                 case .renewalOtherInstall: Usage.shared.renewalOtherInstall()
                 case .refundOtherInstall(let product): Usage.shared.refundOtherInstall(product)
+                case .renewalNoToken: Usage.shared.renewalNoToken()
+                case .refundNoToken(let product): Usage.shared.refundNoToken(product)
                 }
             },
             installToken: { AdEvents.installAccountToken(defaults: defaults) }
@@ -68,7 +75,7 @@ struct TransactionUsage {
     /// transaction is a refund, whatever its reason. A monthly unlock transaction with the reason
     /// `.renewal` that is not revoked is a renewal. A purchase, a restore (StoreKit hands back the
     /// original purchase) and a tip are neither. A token that is not this install's moves the count
-    /// to the companion key.
+    /// to the other-install key, and no token to the no-token key.
     @MainActor
     static func kind(productID: String, reason: Transaction.Reason, isRevoked: Bool,
                      ownership: Transaction.OwnershipType = .purchased,
@@ -77,12 +84,21 @@ struct TransactionUsage {
               StoreProducts.unlockIDs.contains(productID),
               let product = Usage.purchaseProduct(for: productID) else { return nil }
         let tier = StoreProducts.tier(of: productID)
-        let isOtherInstall = accountToken != nil && accountToken != installToken
+        enum Owner { case thisInstall, otherInstall, noToken }
+        let owner: Owner = accountToken == nil ? .noToken : (accountToken == installToken ? .thisInstall : .otherInstall)
         if isRevoked {
-            return isOtherInstall ? .refundOtherInstall(product: product) : .refund(product: product, tier: tier)
+            switch owner {
+            case .thisInstall: return .refund(product: product, tier: tier)
+            case .otherInstall: return .refundOtherInstall(product: product)
+            case .noToken: return .refundNoToken(product: product)
+            }
         }
         if product == .monthly, reason == .renewal {
-            return isOtherInstall ? .renewalOtherInstall : .renewal(tier: tier)
+            switch owner {
+            case .thisInstall: return .renewal(tier: tier)
+            case .otherInstall: return .renewalOtherInstall
+            case .noToken: return .renewalNoToken
+            }
         }
         return nil
     }
@@ -98,8 +114,8 @@ struct TransactionUsage {
                                    installToken: installToken()) else { return }
         let key: String
         switch kind {
-        case .renewal, .renewalOtherInstall: key = Self.renewalIDsKey
-        case .refund, .refundOtherInstall: key = Self.refundIDsKey
+        case .renewal, .renewalOtherInstall, .renewalNoToken: key = Self.renewalIDsKey
+        case .refund, .refundOtherInstall, .refundNoToken: key = Self.refundIDsKey
         }
         var counted = defaults.stringArray(forKey: key) ?? []
         guard !counted.contains(String(id)) else { return }

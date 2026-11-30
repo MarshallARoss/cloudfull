@@ -504,6 +504,8 @@ final class Usage {
     }
     /// The same renewal seen on a install that did not make the purchase (the buyer's other device).
     func renewalOtherInstall() { countKept("renewalOtherInstall.monthly") }
+    /// The same renewal when the transaction has no `appAccountToken`.
+    func renewalNoToken() { countKept("renewalNoToken.monthly") }
     /// A verified unlock transaction that has a revocation date. `TransactionUsage` calls it once per
     /// transaction id.
     func refund(_ product: PurchaseProduct, tier: String?) {
@@ -512,6 +514,8 @@ final class Usage {
     }
     /// The same refund seen on an install that did not make the purchase.
     func refundOtherInstall(_ product: PurchaseProduct) { countKept("refundOtherInstall.\(product.rawValue)") }
+    /// The same refund when the transaction has no `appAccountToken`.
+    func refundNoToken(_ product: PurchaseProduct) { countKept("refundNoToken.\(product.rawValue)") }
     /// One count of the ad measurement code (`ads.sent.*`, `ads.purchase.*`). The key is built by
     /// `AdUsage.sent` and `AdUsage.purchase` from fixed sets.
     func adsCount(_ key: String) { countKept(key) }
@@ -533,6 +537,9 @@ final class Usage {
         guard !pendingCounts.isEmpty, current.endedAt == nil else { return }
         for (key, n) in pendingCounts { current.counts[key, default: 0] += n }
         pendingCounts = [:]
+        // The session is written before the kept counts are forgotten, so a kill in the first
+        // seconds (before the 2 s save loop) cannot lose them.
+        saveNow()
         defaults.removeObject(forKey: Self.pendingCountsKey)
         markDirty()
     }

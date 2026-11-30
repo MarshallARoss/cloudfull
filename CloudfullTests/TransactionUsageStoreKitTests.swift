@@ -21,10 +21,14 @@ extension EntitlementsStoreKitTests {
         var kinds: [TransactionUsage.Kind] = []
     }
 
+    private static let token = UUID()
+
     private func makeCounter(_ kinds: UsageKinds) -> TransactionUsage {
         let defaults = UserDefaults(suiteName: "TransactionUsageStoreKitTests.\(UUID().uuidString)")!
-        return TransactionUsage(defaults: defaults, record: { kinds.kinds.append($0) }, installToken: { nil })
+        return TransactionUsage(defaults: defaults, record: { kinds.kinds.append($0) }, installToken: { Self.token })
     }
+
+    private var ownToken: Set<Product.PurchaseOption> { [.appAccountToken(Self.token)] }
 
     /// Calls `refresh()` until `condition` is true or 10 s pass (StoreKit Test updates a subscription's
     /// status asynchronously).
@@ -54,7 +58,7 @@ extension EntitlementsStoreKitTests {
         let entitlements = Entitlements(source: FakeStoreFactsSource(), transactionUsage: makeCounter(kinds))
         await entitlements.refresh()
 
-        _ = try await session.buyProduct(identifier: StoreProducts.monthly)
+        _ = try await session.buyProduct(identifier: StoreProducts.monthly, options: ownToken)
         let first = try await latest(StoreProducts.monthly)
         await entitlements.handle(first)
         #expect(kinds.kinds.isEmpty)   // control: the purchase itself is not a renewal
@@ -73,7 +77,7 @@ extension EntitlementsStoreKitTests {
         let entitlements = Entitlements(source: FakeStoreFactsSource(), transactionUsage: makeCounter(kinds))
         await entitlements.refresh()
 
-        _ = try await session.buyProduct(identifier: StoreProducts.lifetime)
+        _ = try await session.buyProduct(identifier: StoreProducts.lifetime, options: ownToken)
         let bought = try await latest(StoreProducts.lifetime)
         await entitlements.handle(bought)
         #expect(kinds.kinds.isEmpty)
@@ -108,10 +112,24 @@ extension EntitlementsStoreKitTests {
         #expect(kinds.kinds.isEmpty)
     }
 
+    @Test("A renewal of a purchase made with no token counts only in renewalNoToken, never in renewal.monthly")
+    func noTokenRenewalCountsApart() async throws {
+        defer { tearDown() }
+        let kinds = UsageKinds()
+        let entitlements = Entitlements(source: FakeStoreFactsSource(), transactionUsage: makeCounter(kinds))
+        await entitlements.refresh()
+        _ = try await session.buyProduct(identifier: StoreProducts.monthly)   // no appAccountToken
+        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
+        let renewal = try await latest(StoreProducts.monthly) { $0.reason == .renewal }
+        await entitlements.handle(renewal)
+        await entitlements.handle(renewal)
+        #expect(kinds.kinds == [.renewalNoToken])
+    }
+
     @Test("A renewal handed to finishUnfinished is counted, once, also when handle sees it too")
     func unfinishedRenewalCounted() async throws {
         defer { tearDown() }
-        _ = try await session.buyProduct(identifier: StoreProducts.monthly)
+        _ = try await session.buyProduct(identifier: StoreProducts.monthly, options: ownToken)
         try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
         let renewal = try await latest(StoreProducts.monthly) { $0.reason == .renewal }
         // The instance is made after the renewal, and the call below runs before its listener can

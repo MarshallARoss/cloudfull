@@ -482,6 +482,9 @@ final class AdEvents {
         input.hasAnyKeys = keys.hasAny
         guard AdGate.passesStaticChecks(input) else {
             gateClosedAtLaunch = true
+            // Count only: purchases held before this point get their final outcome. What the
+            // facade does with them is unchanged.
+            for _ in pendingFacts { usage.purchase(.off) }
             usage.fact("ads.state", AdState.offGate.rawValue)
             usage.fact("ads.sinks", "none")
             return

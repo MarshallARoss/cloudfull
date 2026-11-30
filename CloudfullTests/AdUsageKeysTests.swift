@@ -420,6 +420,19 @@ struct AdUsageKeysTests {
         #expect(log.facts["storefront"] == "CAN")
     }
 
+    @Test("A purchase held before the static gate failed gets the off outcome too, and stays held")
+    func heldBeforeStaticGateFailureCountsOff() async {
+        let log = AdUsageLog()
+        let events = makeEvents(log)
+        events.purchased(fact(id: 1))
+        events.purchased(fact(id: 2))
+        #expect(log.counts == ["ads.purchase.heldEarly", "ads.purchase.heldEarly"])
+        await events.launch(input: input(simulator: true), keys: allKeys, appTransaction: { nil },
+                            region: { .allowed }, regionChanges: { AsyncStream { $0.finish() } },
+                            startAppleAds: {})
+        #expect(log.counts == ["ads.purchase.heldEarly", "ads.purchase.heldEarly", "ads.purchase.off", "ads.purchase.off"])
+    }
+
     @Test("With the static gate failed, a purchase counts off, not heldEarly or droppedFull")
     func staticGateFailureCountsOff() async {
         let log = AdUsageLog()
@@ -557,7 +570,7 @@ struct AdUsageKeysTests {
 
     @Test("A monthly renewal that is not revoked is a renewal with its tier")
     func kindRenewal() {
-        #expect(TransactionUsage.kind(productID: monthly, reason: .renewal, isRevoked: false) == .renewal(tier: "299"))
+        #expect(TransactionUsage.kind(productID: monthly, reason: .renewal, isRevoked: false, accountToken: installToken, installToken: installToken) == .renewal(tier: "299"))
     }
 
     @Test("A purchase, a lifetime unlock and a tip are not renewals or refunds")
@@ -573,9 +586,12 @@ struct AdUsageKeysTests {
 
     @Test("A revoked unlock transaction is a refund of its product and tier, whatever its reason")
     func kindRefund() {
-        #expect(TransactionUsage.kind(productID: monthly, reason: .purchase, isRevoked: true) == .refund(product: .monthly, tier: "299"))
-        #expect(TransactionUsage.kind(productID: monthly, reason: .renewal, isRevoked: true) == .refund(product: .monthly, tier: "299"))
-        #expect(TransactionUsage.kind(productID: lifetime, reason: .purchase, isRevoked: true) == .refund(product: .lifetime, tier: "999"))
+        func kind(_ product: String, _ reason: Transaction.Reason) -> TransactionUsage.Kind? {
+            TransactionUsage.kind(productID: product, reason: reason, isRevoked: true, accountToken: installToken, installToken: installToken)
+        }
+        #expect(kind(monthly, .purchase) == .refund(product: .monthly, tier: "299"))
+        #expect(kind(monthly, .renewal) == .refund(product: .monthly, tier: "299"))
+        #expect(kind(lifetime, .purchase) == .refund(product: .lifetime, tier: "999"))
     }
 
     private final class KindLog {
@@ -592,9 +608,9 @@ struct AdUsageKeysTests {
     func renewalOnce() {
         let defaults = makeSuite()
         let log = KindLog()
-        counter(defaults, log).note(productID: monthly, id: 100, reason: .renewal, isRevoked: false)
-        counter(defaults, log).note(productID: monthly, id: 100, reason: .renewal, isRevoked: false)
-        counter(defaults, log).note(productID: monthly, id: 101, reason: .renewal, isRevoked: false)
+        counter(defaults, log).note(productID: monthly, id: 100, reason: .renewal, isRevoked: false, accountToken: installToken)
+        counter(defaults, log).note(productID: monthly, id: 100, reason: .renewal, isRevoked: false, accountToken: installToken)
+        counter(defaults, log).note(productID: monthly, id: 101, reason: .renewal, isRevoked: false, accountToken: installToken)
         #expect(log.kinds == [.renewal(tier: "299"), .renewal(tier: "299")])
     }
 
@@ -602,13 +618,13 @@ struct AdUsageKeysTests {
     func refundOnce() {
         let defaults = makeSuite()
         let log = KindLog()
-        counter(defaults, log).note(productID: lifetime, id: 200, reason: .purchase, isRevoked: true)
-        counter(defaults, log).note(productID: lifetime, id: 200, reason: .purchase, isRevoked: true)
+        counter(defaults, log).note(productID: lifetime, id: 200, reason: .purchase, isRevoked: true, accountToken: installToken)
+        counter(defaults, log).note(productID: lifetime, id: 200, reason: .purchase, isRevoked: true, accountToken: installToken)
         #expect(log.kinds == [.refund(product: .lifetime, tier: "999")])
         // The renewal and the refund of the same transaction are two facts, each counted once.
-        counter(defaults, log).note(productID: monthly, id: 300, reason: .renewal, isRevoked: false)
-        counter(defaults, log).note(productID: monthly, id: 300, reason: .renewal, isRevoked: true)
-        counter(defaults, log).note(productID: monthly, id: 300, reason: .renewal, isRevoked: true)
+        counter(defaults, log).note(productID: monthly, id: 300, reason: .renewal, isRevoked: false, accountToken: installToken)
+        counter(defaults, log).note(productID: monthly, id: 300, reason: .renewal, isRevoked: true, accountToken: installToken)
+        counter(defaults, log).note(productID: monthly, id: 300, reason: .renewal, isRevoked: true, accountToken: installToken)
         #expect(log.kinds == [.refund(product: .lifetime, tier: "999"), .renewal(tier: "299"),
                               .refund(product: .monthly, tier: "299")])
     }
@@ -633,7 +649,7 @@ struct AdUsageKeysTests {
         let log = KindLog()
         let usage = counter(defaults, log)
         for id in 1...UInt64(TransactionUsage.cap + 10) {
-            usage.note(productID: monthly, id: id, reason: .renewal, isRevoked: false)
+            usage.note(productID: monthly, id: id, reason: .renewal, isRevoked: false, accountToken: installToken)
         }
         let stored = defaults.stringArray(forKey: TransactionUsage.renewalIDsKey) ?? []
         #expect(stored.count == TransactionUsage.cap)
@@ -656,17 +672,19 @@ struct AdUsageKeysTests {
         #expect(defaults.stringArray(forKey: TransactionUsage.refundIDsKey) == nil)
     }
 
-    @Test("A transaction with this install's token or with no token counts as this install's; another token counts in the companion key")
+    @Test("Own token counts as this install's, another token in the other-install key, no token in the no-token key")
     func tokenMatrix() {
         let other = UUID()
         func kind(_ reason: Transaction.Reason, revoked: Bool, product: String, token: UUID?) -> TransactionUsage.Kind? {
             TransactionUsage.kind(productID: product, reason: reason, isRevoked: revoked, accountToken: token, installToken: installToken)
         }
         #expect(kind(.renewal, revoked: false, product: monthly, token: installToken) == .renewal(tier: "299"))
-        #expect(kind(.renewal, revoked: false, product: monthly, token: nil) == .renewal(tier: "299"))
+        #expect(kind(.renewal, revoked: false, product: monthly, token: nil) == .renewalNoToken)
         #expect(kind(.renewal, revoked: false, product: monthly, token: other) == .renewalOtherInstall)
         #expect(kind(.purchase, revoked: true, product: lifetime, token: installToken) == .refund(product: .lifetime, tier: "999"))
-        #expect(kind(.purchase, revoked: true, product: lifetime, token: nil) == .refund(product: .lifetime, tier: "999"))
+        #expect(kind(.purchase, revoked: true, product: lifetime, token: nil) == .refundNoToken(product: .lifetime))
+        // A nil token never counts as this install's, whatever the install token is.
+        #expect(TransactionUsage.kind(productID: monthly, reason: .renewal, isRevoked: false, accountToken: nil, installToken: nil) == .renewalNoToken)
         #expect(kind(.purchase, revoked: true, product: lifetime, token: other) == .refundOtherInstall(product: .lifetime))
         #expect(kind(.renewal, revoked: true, product: monthly, token: other) == .refundOtherInstall(product: .monthly))
     }
@@ -692,7 +710,7 @@ struct AdUsageKeysTests {
         let before = Usage.shared.current.counts
         func delta(_ key: String) -> Int { (Usage.shared.current.counts[key] ?? 0) - (before[key] ?? 0) }
         live.note(productID: monthly, id: 1, reason: .renewal, isRevoked: false, accountToken: token)
-        live.note(productID: lifetime, id: 2, reason: .purchase, isRevoked: true, accountToken: nil)
+        live.note(productID: lifetime, id: 2, reason: .purchase, isRevoked: true, accountToken: token)
         live.note(productID: monthly, id: 3, reason: .renewal, isRevoked: false, accountToken: UUID())
         live.note(productID: lifetime, id: 4, reason: .purchase, isRevoked: true, accountToken: UUID())
         #expect(delta("renewal.monthly") == 1)
@@ -701,7 +719,12 @@ struct AdUsageKeysTests {
         #expect(delta("refund.lifetime.999") == 1)
         #expect(delta("renewalOtherInstall.monthly") == 1)
         #expect(delta("refundOtherInstall.lifetime") == 1)
-        #expect(delta("renewal.monthly.299") == 1 && delta("refund.monthly") == 0)
+        live.note(productID: monthly, id: 5, reason: .renewal, isRevoked: false, accountToken: nil)
+        live.note(productID: lifetime, id: 6, reason: .purchase, isRevoked: true, accountToken: nil)
+        #expect(delta("renewalNoToken.monthly") == 1)
+        #expect(delta("refundNoToken.lifetime") == 1)
+        #expect(delta("renewal.monthly") == 1)   // a nil token did not add to the own-install key
+        #expect(delta("refund.lifetime") == 1)
     }
 
     // MARK: - Counts that arrive while no session is open
@@ -744,6 +767,12 @@ struct AdUsageKeysTests {
         #expect(second.current.counts["renewal.monthly"] == 1)
         #expect(second.current.counts["renewal.monthly.299"] == 1)
         #expect(second.current.counts["refund.monthly"] == 1)
+        // The kept counts are forgotten only after the session holding them is saved: a kill before
+        // the 2 s save loop still has them (in `usage.session.current`).
+        #expect(defaults.dictionary(forKey: "usage.pendingCounts") == nil)
+        let saved = defaults.data(forKey: "usage.session.current").flatMap { try? JSONDecoder().decode(Usage.Session.self, from: $0) }
+        #expect(saved?.counts["renewal.monthly"] == 1)
+        #expect(saved?.counts["refund.monthly"] == 1)
         let third = Usage(defaults: defaults)
         #expect(third.current.counts["renewal.monthly"] == nil)
     }
