@@ -396,6 +396,9 @@ final class AdEvents {
     /// Paywall shown and purchase started while the storefront is unknown. Sent after a late start.
     private var pendingEvents: [AdEvent] = []
     private var launchDecided = false
+    /// True when the static gate checks failed at launch (Debug, the simulator, a fork, a test
+    /// host): `apply` never runs, so `purchased` counts `off` for the purchases held in memory.
+    private var gateClosedAtLaunch = false
     /// True from the launch decision until the storefront is known. Purchases are held meanwhile.
     private(set) var waitingForRegion = false
     private let makeSinks: @MainActor (AdKeys) -> [any AdSink]
@@ -472,12 +475,13 @@ final class AdEvents {
                 appTransaction: () async -> AppTransactionFacts?,
                 region: () async -> AdRegion.Decision,
                 regionChanges: () -> AsyncStream<Void>,
-                storefront: () async -> String? = { nil },
+                storefront: @escaping () async -> String? = { nil },
                 startAppleAds: () -> Void) async {
         // 2. Static checks. The test host, the simulator, forks and plain Debug stop here.
         var input = staticInput
         input.hasAnyKeys = keys.hasAny
         guard AdGate.passesStaticChecks(input) else {
+            gateClosedAtLaunch = true
             usage.fact("ads.state", AdState.offGate.rawValue)
             usage.fact("ads.sinks", "none")
             return
@@ -492,7 +496,6 @@ final class AdEvents {
         // 5. Region. The three ad SDKs stay off in Europe, the UK and Switzerland.
         let decision = await region()
         input.regionAllowsSDKs = decision == .allowed
-        if let code = await storefront() { usage.fact("storefront", code) }
 
         // 6. SDK start. A storefront that is not known yet is not a "no": the SDKs would start
         // if it were known and allowed, so they wait for it (step 7) and purchases are held.
@@ -500,6 +503,9 @@ final class AdEvents {
         ifAllowed.regionAllowsSDKs = true
         let waits = decision == .unknown && AdGate.evaluate(ifAllowed).sdksMayStart
         apply(AdGate.evaluate(input), keys: keys, waitingForRegion: waits)
+        // After the decision, and not awaited here: the storefront read never delays the gate, the
+        // SDK start or the wait for the storefront stream.
+        noteStorefront(storefront)
         guard waits else { return }
 
         // 7. Wait for the storefront. Each tick reads the region again. It ends after the first
@@ -508,9 +514,17 @@ final class AdEvents {
             let later = await region()
             if later == .unknown { continue }
             input.regionAllowsSDKs = later == .allowed
-            if let code = await storefront() { usage.fact("storefront", code) }
             startAfterRegionKnown(AdGate.evaluate(input), keys: keys)
+            noteStorefront(storefront)
             return
+        }
+    }
+
+    /// Writes the `storefront` fact from a detached task: analytics only, no wait in the launch.
+    private func noteStorefront(_ read: @escaping () async -> String?) {
+        let usage = usage
+        Task { @MainActor in
+            if let code = await read() { usage.fact("storefront", code) }
         }
     }
 
@@ -676,12 +690,9 @@ final class AdEvents {
         guard isActive else {
             // Before the launch decision: keep the fact in memory only. After it: drop it.
             if !launchDecided {
-                if pendingFacts.count < Self.pendingCap {
-                    pendingFacts.append(fact)
-                    usage.purchase(.heldEarly)
-                } else {
-                    usage.purchase(.droppedFull)
-                }
+                let held = pendingFacts.count < Self.pendingCap
+                if held { pendingFacts.append(fact) }
+                usage.purchase(gateClosedAtLaunch ? .off : (held ? .heldEarly : .droppedFull))
             } else {
                 usage.purchase(.off)
             }

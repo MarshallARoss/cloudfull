@@ -360,6 +360,78 @@ struct AdUsageKeysTests {
 
     @MainActor final class CodeBox { var code: String? }
 
+    /// The storefront fact is written from a detached task after the launch decision.
+    private func waitForFact(_ key: String, in log: AdUsageLog) async {
+        for _ in 0..<2000 where log.facts[key] == nil { await Task.yield() }
+    }
+
+    /// A storefront read that stays suspended until the test releases it.
+    @MainActor final class HeldRead {
+        var continuation: CheckedContinuation<Void, Never>?
+        func read(_ code: String) async -> String? {
+            await withCheckedContinuation { continuation = $0 }
+            return code
+        }
+        func release() { continuation?.resume(); continuation = nil }
+    }
+
+    @Test("A storefront read that never answers does not delay the launch decision: a paywall event right after it is sent")
+    func storefrontReadDoesNotDelayGate() async {
+        let production = production
+        let log = AdUsageLog()
+        let sink = FakeAdSink()
+        let events = makeEvents(log, sinks: [sink])
+        let held = HeldRead()
+        await events.launch(input: input(), keys: allKeys, appTransaction: { production },
+                            region: { .allowed }, regionChanges: { AsyncStream { $0.finish() } },
+                            storefront: { await held.read("USA") }, startAppleAds: {})
+        #expect(log.facts["ads.state"] == "on")
+        events.paywallShown()
+        #expect(sink.events == [.paywallShown])
+        #expect(log.facts["storefront"] == nil)
+        for _ in 0..<2000 where held.continuation == nil { await Task.yield() }
+        held.release()
+        await waitForFact("storefront", in: log)
+        #expect(log.facts["storefront"] == "USA")
+    }
+
+    @Test("In a late start the storefront read does not delay the start either, and a held event is sent")
+    func storefrontReadDoesNotDelayLateStart() async {
+        let production = production
+        let log = AdUsageLog()
+        let sink = FakeAdSink()
+        let events = makeEvents(log, sinks: [sink])
+        let probe = RegionProbe()
+        let held = HeldRead()
+        let task = Task { @MainActor in
+            await events.launch(input: input(), keys: allKeys, appTransaction: { production },
+                                region: { probe.decision }, regionChanges: { probe.changes() },
+                                storefront: { await held.read("CAN") }, startAppleAds: {})
+        }
+        for _ in 0..<2000 where !events.waitingForRegion { await Task.yield() }
+        events.paywallShown()               // held while the storefront is unknown
+        probe.tick(.allowed)
+        await task.value                    // returns although the storefront read is still suspended
+        #expect(log.facts["ads.state"] == "on")
+        #expect(sink.events == [.paywallShown])
+        for _ in 0..<2000 where held.continuation == nil { await Task.yield() }
+        held.release()
+        await waitForFact("storefront", in: log)
+        #expect(log.facts["storefront"] == "CAN")
+    }
+
+    @Test("With the static gate failed, a purchase counts off, not heldEarly or droppedFull")
+    func staticGateFailureCountsOff() async {
+        let log = AdUsageLog()
+        let events = makeEvents(log)
+        await events.launch(input: input(simulator: true), keys: allKeys, appTransaction: { nil },
+                            region: { .allowed }, regionChanges: { AsyncStream { $0.finish() } },
+                            startAppleAds: {})
+        for id in 1...UInt64(AdEvents.pendingCap + 2) { events.purchased(fact(id: id)) }
+        #expect(log.counts.count == AdEvents.pendingCap + 2)
+        #expect(Set(log.counts) == ["ads.purchase.off"])
+    }
+
     @Test("A failed production condition at launch writes ads.state offGate and ads.sinks none, and reads no storefront")
     func launchOffGate() async {
         let log = AdUsageLog()
@@ -383,6 +455,7 @@ struct AdUsageKeysTests {
             await events.launch(input: input(), keys: allKeys, appTransaction: { production },
                                 region: { decision }, regionChanges: { AsyncStream { $0.finish() } },
                                 storefront: { code }, startAppleAds: {})
+            await waitForFact("storefront", in: log)
             #expect(log.facts["storefront"] == code)
             #expect(log.facts["ads.state"] == state)
         }
@@ -406,6 +479,7 @@ struct AdUsageKeysTests {
         box.code = "CAN"
         probe.tick(.allowed)
         await task.value
+        await waitForFact("storefront", in: log)
         #expect(log.facts["storefront"] == "CAN")
         #expect(log.facts["ads.state"] == "on")
     }
@@ -508,8 +582,10 @@ struct AdUsageKeysTests {
         var kinds: [TransactionUsage.Kind] = []
     }
 
+    private let installToken = UUID()
+
     private func counter(_ defaults: UserDefaults, _ log: KindLog) -> TransactionUsage {
-        TransactionUsage(defaults: defaults, record: { log.kinds.append($0) })
+        TransactionUsage(defaults: defaults, record: { log.kinds.append($0) }, installToken: { [installToken] in installToken })
     }
 
     @Test("The same renewal id twice counts one renewal, also in a new instance on the same defaults")
@@ -564,5 +640,120 @@ struct AdUsageKeysTests {
         #expect(stored.last == String(TransactionUsage.cap + 10))
         #expect(!stored.contains("1"))
         #expect(log.kinds.count == TransactionUsage.cap + 10)
+    }
+
+    // MARK: - Family Sharing and other installs
+
+    @Test("A Family Sharing transaction is neither a renewal nor a refund, also when it is revoked")
+    func familySharedCountsNothing() {
+        #expect(TransactionUsage.kind(productID: monthly, reason: .renewal, isRevoked: false, ownership: .familyShared) == nil)
+        #expect(TransactionUsage.kind(productID: monthly, reason: .renewal, isRevoked: true, ownership: .familyShared) == nil)
+        #expect(TransactionUsage.kind(productID: lifetime, reason: .purchase, isRevoked: true, ownership: .familyShared) == nil)
+        let defaults = makeSuite()
+        let log = KindLog()
+        counter(defaults, log).note(productID: monthly, id: 1, reason: .renewal, isRevoked: true, ownership: .familyShared)
+        #expect(log.kinds.isEmpty)
+        #expect(defaults.stringArray(forKey: TransactionUsage.refundIDsKey) == nil)
+    }
+
+    @Test("A transaction with this install's token or with no token counts as this install's; another token counts in the companion key")
+    func tokenMatrix() {
+        let other = UUID()
+        func kind(_ reason: Transaction.Reason, revoked: Bool, product: String, token: UUID?) -> TransactionUsage.Kind? {
+            TransactionUsage.kind(productID: product, reason: reason, isRevoked: revoked, accountToken: token, installToken: installToken)
+        }
+        #expect(kind(.renewal, revoked: false, product: monthly, token: installToken) == .renewal(tier: "299"))
+        #expect(kind(.renewal, revoked: false, product: monthly, token: nil) == .renewal(tier: "299"))
+        #expect(kind(.renewal, revoked: false, product: monthly, token: other) == .renewalOtherInstall)
+        #expect(kind(.purchase, revoked: true, product: lifetime, token: installToken) == .refund(product: .lifetime, tier: "999"))
+        #expect(kind(.purchase, revoked: true, product: lifetime, token: nil) == .refund(product: .lifetime, tier: "999"))
+        #expect(kind(.purchase, revoked: true, product: lifetime, token: other) == .refundOtherInstall(product: .lifetime))
+        #expect(kind(.renewal, revoked: true, product: monthly, token: other) == .refundOtherInstall(product: .monthly))
+    }
+
+    @Test("The same id counts once whether it was seen with this install's token or another's")
+    func otherInstallOncePerID() {
+        let defaults = makeSuite()
+        let log = KindLog()
+        let usage = counter(defaults, log)
+        usage.note(productID: monthly, id: 7, reason: .renewal, isRevoked: false, accountToken: UUID())
+        usage.note(productID: monthly, id: 7, reason: .renewal, isRevoked: false, accountToken: installToken)
+        #expect(log.kinds == [.renewalOtherInstall])
+        usage.note(productID: lifetime, id: 8, reason: .purchase, isRevoked: true, accountToken: UUID())
+        usage.note(productID: lifetime, id: 8, reason: .purchase, isRevoked: true, accountToken: nil)
+        #expect(log.kinds == [.renewalOtherInstall, .refundOtherInstall(product: .lifetime)])
+    }
+
+    @Test("The live wiring writes each kind to its own usage key (throwaway defaults)")
+    func liveWiring() {
+        let defaults = makeSuite()
+        let token = AdEvents.installAccountToken(defaults: defaults)
+        let live = TransactionUsage.live(defaults: defaults)
+        let before = Usage.shared.current.counts
+        func delta(_ key: String) -> Int { (Usage.shared.current.counts[key] ?? 0) - (before[key] ?? 0) }
+        live.note(productID: monthly, id: 1, reason: .renewal, isRevoked: false, accountToken: token)
+        live.note(productID: lifetime, id: 2, reason: .purchase, isRevoked: true, accountToken: nil)
+        live.note(productID: monthly, id: 3, reason: .renewal, isRevoked: false, accountToken: UUID())
+        live.note(productID: lifetime, id: 4, reason: .purchase, isRevoked: true, accountToken: UUID())
+        #expect(delta("renewal.monthly") == 1)
+        #expect(delta("renewal.monthly.299") == 1)
+        #expect(delta("refund.lifetime") == 1)
+        #expect(delta("refund.lifetime.999") == 1)
+        #expect(delta("renewalOtherInstall.monthly") == 1)
+        #expect(delta("refundOtherInstall.lifetime") == 1)
+        #expect(delta("renewal.monthly.299") == 1 && delta("refund.monthly") == 0)
+    }
+
+    // MARK: - Counts that arrive while no session is open
+
+    @Test("A renewal, refund and ad count that arrive while the session is sealed land in the next session; an existing key still drops")
+    func countsWhileSealed() {
+        let defaults = makeSuite()
+        let usage = Usage(defaults: defaults)
+        usage.endSession(by: "test")
+        usage.renewal(tier: "299")
+        usage.refund(.lifetime, tier: "999")
+        usage.renewalOtherInstall()
+        usage.refundOtherInstall(.monthly)
+        usage.adsCount("ads.purchase.sent")
+        usage.pinch()                                   // an existing key: dropped while sealed, as before
+        #expect(usage.current.counts["renewal.monthly"] == nil)
+        usage.beginSession(cold: false)
+        #expect(usage.current.counts["renewal.monthly"] == 1)
+        #expect(usage.current.counts["renewal.monthly.299"] == 1)
+        #expect(usage.current.counts["refund.lifetime"] == 1)
+        #expect(usage.current.counts["refund.lifetime.999"] == 1)
+        #expect(usage.current.counts["renewalOtherInstall.monthly"] == 1)
+        #expect(usage.current.counts["refundOtherInstall.monthly"] == 1)
+        #expect(usage.current.counts["ads.purchase.sent"] == 1)
+        #expect(usage.current.counts["photoPinchZoom"] == nil)
+        // Counted once: a second session does not get them again.
+        usage.endSession(by: "test")
+        usage.beginSession(cold: false)
+        #expect(usage.current.counts["renewal.monthly"] == nil)
+    }
+
+    @Test("A count kept while sealed survives the process: a new Usage on the same defaults starts with it, once")
+    func keptCountsSurviveNewInstance() {
+        let defaults = makeSuite()
+        let first = Usage(defaults: defaults)
+        first.endSession(by: "test")
+        first.renewal(tier: "299")
+        first.refund(.monthly, tier: nil)
+        let second = Usage(defaults: defaults)
+        #expect(second.current.counts["renewal.monthly"] == 1)
+        #expect(second.current.counts["renewal.monthly.299"] == 1)
+        #expect(second.current.counts["refund.monthly"] == 1)
+        let third = Usage(defaults: defaults)
+        #expect(third.current.counts["renewal.monthly"] == nil)
+    }
+
+    @Test("With a session open, the new counts land at once")
+    func countsWhileOpen() {
+        let usage = Usage(defaults: makeSuite())
+        usage.renewal(tier: "299")
+        usage.adsCount("ads.sent.tiktok.paywallShown")
+        #expect(usage.current.counts["renewal.monthly"] == 1)
+        #expect(usage.current.counts["ads.sent.tiktok.paywallShown"] == 1)
     }
 }

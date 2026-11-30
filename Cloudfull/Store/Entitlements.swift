@@ -488,8 +488,7 @@ final class Entitlements: ObservableObject {
             }
             // The usage record counts a renewal and a refund here, each transaction id once. No
             // `await`: this never delays `finish()`.
-            transactionUsage.note(productID: transaction.productID, id: transaction.id,
-                                  reason: transaction.reason, isRevoked: transaction.revocationDate != nil)
+            transactionUsage.note(transaction)
             // A purchase that never went through `handlePurchase` in this
             // process: an Ask to Buy approval, a purchase on another
             // device, an offer code, or one a force-quit cut short. A
@@ -520,10 +519,18 @@ final class Entitlements: ObservableObject {
     /// back on every launch until it is finished.
     private func finishUnfinished() async {
         for await result in Transaction.unfinished {
-            guard case .verified(let transaction) = result else { continue }
-            guard StoreProducts.unlockIDs.contains(transaction.productID) || TipJar.productIDs.contains(transaction.productID) else { continue }
-            await transaction.finish()
+            await finishUnfinishedTransaction(result)
         }
+    }
+
+    /// One transaction of `finishUnfinished`. Internal so a test can hand it one.
+    func finishUnfinishedTransaction(_ result: VerificationResult<Transaction>) async {
+        guard case .verified(let transaction) = result else { return }
+        guard StoreProducts.unlockIDs.contains(transaction.productID) || TipJar.productIDs.contains(transaction.productID) else { return }
+        // The updates listener may never see this transaction, so a renewal or a refund that
+        // waited for this launch is counted here too. Each id counts once.
+        transactionUsage.note(transaction)
+        await transaction.finish()
     }
 
     // MARK: - Purchase

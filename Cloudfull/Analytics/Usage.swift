@@ -499,18 +499,43 @@ final class Usage {
     /// A verified monthly unlock transaction with the reason `.renewal` that was not revoked.
     /// `TransactionUsage` calls it once per transaction id.
     func renewal(tier: String?) {
-        bump("renewal.monthly", userEvent: false, poseTwin: false)
-        if let tier { bump("renewal.monthly.\(tier)", userEvent: false, poseTwin: false) }
+        countKept("renewal.monthly")
+        if let tier { countKept("renewal.monthly.\(tier)") }
     }
+    /// The same renewal seen on a install that did not make the purchase (the buyer's other device).
+    func renewalOtherInstall() { countKept("renewalOtherInstall.monthly") }
     /// A verified unlock transaction that has a revocation date. `TransactionUsage` calls it once per
     /// transaction id.
     func refund(_ product: PurchaseProduct, tier: String?) {
-        bump("refund.\(product.rawValue)", userEvent: false, poseTwin: false)
-        if let tier { bump("refund.\(product.rawValue).\(tier)", userEvent: false, poseTwin: false) }
+        countKept("refund.\(product.rawValue)")
+        if let tier { countKept("refund.\(product.rawValue).\(tier)") }
     }
-    /// One count of the ad measurement code (`ads.sent.*`, `ads.purchase.*`). The key comes from a
-    /// fixed set in `AdUsageKey`.
-    func adsCount(_ key: String) { bump(key, userEvent: false, poseTwin: false) }
+    /// The same refund seen on an install that did not make the purchase.
+    func refundOtherInstall(_ product: PurchaseProduct) { countKept("refundOtherInstall.\(product.rawValue)") }
+    /// One count of the ad measurement code (`ads.sent.*`, `ads.purchase.*`). The key is built by
+    /// `AdUsage.sent` and `AdUsage.purchase` from fixed sets.
+    func adsCount(_ key: String) { countKept(key) }
+
+    /// Counts for the keys of renewals, refunds and the ad code only. A count that arrives while no
+    /// session is open (the last one ended in the background, the next one has not begun) is kept
+    /// and added to the next session, in memory and in `UserDefaults`, so it is not lost with the
+    /// process. Every other key keeps using `bump`, which drops such a count.
+    private func countKept(_ key: String) {
+        if current.endedAt == nil {
+            bump(key, userEvent: false, poseTwin: false)
+        } else {
+            pendingCounts[key, default: 0] += 1
+            defaults.set(pendingCounts, forKey: Self.pendingCountsKey)
+        }
+    }
+    /// Adds the kept counts to the open session and forgets them.
+    private func mergePendingCounts() {
+        guard !pendingCounts.isEmpty, current.endedAt == nil else { return }
+        for (key, n) in pendingCounts { current.counts[key, default: 0] += n }
+        pendingCounts = [:]
+        defaults.removeObject(forKey: Self.pendingCountsKey)
+        markDirty()
+    }
     /// One fact of the ad measurement code (`ads.state`, `ads.sinks`, `ads.conversionWriter`,
     /// `ads.conversionValue`, `storefront`). Kept in memory and written again into each new session,
     /// because the ad launch runs once per process and a session can end and begin again.
@@ -875,7 +900,10 @@ final class Usage {
     private var paywallShownThisSession = 0
     /// True from the first `paywall.dismissed` of this session onward.
     private var paywallDismissedThisSession = false
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+    /// Counts kept while no session was open (`countKept`). Also stored under `pendingCountsKey`.
+    private var pendingCounts: [String: Int] = [:]
+    private static let pendingCountsKey = "usage.pendingCounts"
     private static let currentKey = "usage.session.current"
     private static let installKey = "usage.install"
     private static let installedAtKey = "usage.installedAt"
@@ -883,11 +911,13 @@ final class Usage {
     private static let pendingKey = "usage.session.pending"   // finished, not yet uploaded
     private static let firstsKey = "usage.firsts"             // e.g. "delete" maps to the day index of its first occurrence
 
-    private init() {
+    /// `defaults` is only for tests; the app uses `Usage.shared`.
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         let install = defaults.string(forKey: Self.installKey) ?? {
             let id = UUID().uuidString
-            UserDefaults.standard.set(id, forKey: Self.installKey)
-            UserDefaults.standard.set(Date(), forKey: Self.installedAtKey)
+            defaults.set(id, forKey: Self.installKey)
+            defaults.set(Date(), forKey: Self.installedAtKey)
             return id
         }()
         // Close a session that a crash or a kill left open. Its end time
@@ -905,6 +935,12 @@ final class Usage {
         // `beginSession` replaces this session on the first `.active`. It
         // holds any event that occurs before then, such as a quick-action
         // launch.
+        // Counts kept by an earlier process (renewals, refunds) join this session, which a cold
+        // `beginSession` carries on.
+        if let kept = defaults.dictionary(forKey: Self.pendingCountsKey) as? [String: Int] {
+            pendingCounts = kept
+            mergePendingCounts()
+        }
     }
 
     private static func freshSession(install: String, cold: Bool) -> Session {
@@ -919,7 +955,7 @@ final class Usage {
                        app: app, ios: UIDevice.current.systemVersion, device: machine)
     }
 
-    private func beginSession(cold: Bool) {
+    func beginSession(cold: Bool) {
         // A cold launch may already have counts from before the first
         // `.active`, such as a quick action or a notification tap. Those
         // counts belong to this session, so the code carries them forward
@@ -932,6 +968,7 @@ final class Usage {
         }
         current = Self.freshSession(install: current.install, cold: cold)
         if let carried { current.counts = carried.counts; current.facts = carried.facts }
+        mergePendingCounts()
         sessionHasBegun = true
         firstActionAt = nil
         lastEventAt = nil
@@ -1031,7 +1068,7 @@ final class Usage {
         markDirty()
     }
 
-    private func endSession(by: String) {
+    func endSession(by: String) {
         guard current.endedAt == nil else { return }
         creditModeSeconds()
         // If a pose is pending, commit it at its own start time first —

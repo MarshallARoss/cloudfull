@@ -23,7 +23,7 @@ extension EntitlementsStoreKitTests {
 
     private func makeCounter(_ kinds: UsageKinds) -> TransactionUsage {
         let defaults = UserDefaults(suiteName: "TransactionUsageStoreKitTests.\(UUID().uuidString)")!
-        return TransactionUsage(defaults: defaults, record: { kinds.kinds.append($0) })
+        return TransactionUsage(defaults: defaults, record: { kinds.kinds.append($0) }, installToken: { nil })
     }
 
     /// Calls `refresh()` until `condition` is true or 10 s pass (StoreKit Test updates a subscription's
@@ -108,21 +108,20 @@ extension EntitlementsStoreKitTests {
         #expect(kinds.kinds.isEmpty)
     }
 
-    @Test("The live counter writes renewal.monthly and its tier twin into the usage record")
-    func liveCounterWritesUsage() async throws {
-        let defaults = UserDefaults(suiteName: "TransactionUsageStoreKitTests.\(UUID().uuidString)")!
-        let counts = Usage.shared.current.counts
-        TransactionUsage(defaults: defaults, record: { kind in
-            switch kind {
-            case .renewal(let tier): Usage.shared.renewal(tier: tier)
-            case .refund(let product, let tier): Usage.shared.refund(product, tier: tier)
-            }
-        }).note(productID: StoreProducts.monthly, id: 1, reason: .renewal, isRevoked: false)
-        #expect(Usage.shared.current.counts["renewal.monthly"] == (counts["renewal.monthly"] ?? 0) + 1)
-        #expect(Usage.shared.current.counts["renewal.monthly.299"] == (counts["renewal.monthly.299"] ?? 0) + 1)
-        Usage.shared.refund(.lifetime, tier: "999")
-        #expect(Usage.shared.current.counts["refund.lifetime"] == (counts["refund.lifetime"] ?? 0) + 1)
-        #expect(Usage.shared.current.counts["refund.lifetime.999"] == (counts["refund.lifetime.999"] ?? 0) + 1)
+    @Test("A renewal handed to finishUnfinished is counted, once, also when handle sees it too")
+    func unfinishedRenewalCounted() async throws {
+        defer { tearDown() }
+        _ = try await session.buyProduct(identifier: StoreProducts.monthly)
+        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
+        let renewal = try await latest(StoreProducts.monthly) { $0.reason == .renewal }
+        // The instance is made after the renewal, and the call below runs before its listener can
+        // start (no suspension in between), so only this path can count it.
+        let kinds = UsageKinds()
+        let entitlements = Entitlements(source: FakeStoreFactsSource(), transactionUsage: makeCounter(kinds))
+        await entitlements.finishUnfinishedTransaction(renewal)
+        #expect(kinds.kinds == [.renewal(tier: "299")])
+        await entitlements.handle(renewal)
+        #expect(kinds.kinds == [.renewal(tier: "299")])   // and still once when the listener has it too
     }
 
     @Test("The grace-period fact is true while the plan is in Apple's grace period and false for a normal monthly plan")
@@ -133,12 +132,17 @@ extension EntitlementsStoreKitTests {
         _ = try await session.buyProduct(identifier: StoreProducts.monthly)
         await pollRefresh(entitlements) { entitlements.access.isUnlocked && entitlements.inGracePeriod == false }
         #expect(entitlements.inGracePeriod == false)
+        // The fact is read right after this instance's own refresh, with no suspension between, so
+        // the host app's own listener cannot write over it.
+        await entitlements.refresh()
         #expect(Usage.shared.current.facts["subscription.inGracePeriod"] == "false")
 
         session.billingGracePeriodIsEnabled = true
         session.shouldEnterBillingRetryOnRenewal = true
         try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
         await pollRefresh(entitlements) { entitlements.inGracePeriod == true }
+        #expect(entitlements.inGracePeriod == true)
+        await entitlements.refresh()
         #expect(entitlements.inGracePeriod == true)
         #expect(Usage.shared.current.facts["subscription.inGracePeriod"] == "true")
     }
