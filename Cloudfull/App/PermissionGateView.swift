@@ -107,7 +107,8 @@ struct PermissionGateView: View {
                     trialDaysLeft: Entitlements.shared.trialDaysLeft,
                     subscriptionAgeDays: Entitlements.shared.subscriptionAgeDays,
                     autoRenew: Entitlements.shared.autoRenew,
-                    tier: Entitlements.shared.entitlementTier
+                    tier: Entitlements.shared.entitlementTier,
+                    inGracePeriod: Entitlements.shared.inGracePeriod
                 )
                 Self.hasOpenedThisProcess = true
                 Usage.shared.uploadPending()   // retries an upload that the last background period stopped

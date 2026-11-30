@@ -798,7 +798,7 @@ struct EntitlementsStoreKitTests {
 /// — see `EntitlementsStoreKitTests.setUp()`, which forces that for every
 /// test in this suite, so `appTransactionFacts` here is free to read
 /// `.sandbox` and still exercise the real `AccessResolver` path.
-private final class FakeStoreFactsSource: StoreFactsSource {
+final class FakeStoreFactsSource: StoreFactsSource {
     private let live = LiveStoreFactsSource()
 
     var appTransactionFacts: AppTransactionFacts? = AppTransactionFacts(

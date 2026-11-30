@@ -142,6 +142,104 @@ protocol AdSink: AnyObject {
     /// Called once per launch, and only when the gate allows it.
     func start(keys: AdKeys)
     func send(_ event: AdEvent)
+    /// Which network this sink is, for the usage record (`ads.sinks`). nil for a stand-in.
+    var network: AdNetwork? { get }
+    /// True when `start` really started the SDK (a missing key or a failed set-up leaves it false).
+    var hasStarted: Bool { get }
+}
+
+extension AdSink {
+    var network: AdNetwork? { nil }
+    var hasStarted: Bool { true }
+}
+
+// MARK: - Usage record
+
+/// The three ad networks, in the fixed order `ads.sinks` lists them. The raw value is the name in
+/// the usage keys.
+enum AdNetwork: String, CaseIterable, Sendable {
+    case meta, google, tiktok
+}
+
+/// The value of the `ads.state` fact: what the gate did in this session.
+enum AdState: String, CaseIterable, Sendable {
+    /// The SDKs started (each still needs its own keys).
+    case on
+    /// The storefront is not known yet. The SDKs start late if it turns out to be outside the off-list.
+    case waiting
+    /// A production condition failed: not a Release build, a fork, the simulator, a test host, or the
+    /// App Store receipt is not a verified production one (TestFlight, Xcode).
+    case offGate
+    /// Production conditions hold but the build has no ad key.
+    case offKeys
+    /// The storefront or the device region is on the off-list (Europe, the UK, Switzerland).
+    case offRegion
+}
+
+/// What the facade did with one verified purchase fact: the `<outcome>` of `ads.purchase.<outcome>`.
+/// A purchase held while the storefront is unknown counts `held` now and its final outcome later.
+enum AdPurchaseOutcome: String, CaseIterable, Sendable {
+    /// Passed `AdEvents.shouldSend` and went to the sinks.
+    case sent
+    /// Held in memory because the storefront is not known yet.
+    case held
+    /// Held in memory because the launch decision is not made yet.
+    case heldEarly
+    /// Could not be held: the memory list is full (`AdEvents.pendingCap`).
+    case droppedFull
+    /// Held, and the storefront turned out to be off-list or the gate stayed closed: forgotten.
+    case droppedAfterWait
+    /// The SDKs are off in this launch (the gate is closed): nothing left the device.
+    case off
+    // One outcome for each reason `shouldSend` says no (first failing rule, in this order):
+    /// The transaction reason is not `.purchase` (a renewal or a restore).
+    case notPurchase
+    /// The transaction is revoked (a refund).
+    case revoked
+    /// Family Sharing: the buyer is another person.
+    case familyShared
+    /// An upgrade replaced it.
+    case upgraded
+    /// The purchase was made on another device or install of the same buyer.
+    case otherInstall
+    /// Older than `AdEvents.freshness`: a restore or a replay, not a sale.
+    case stale
+    /// The transaction id was already sent.
+    case duplicate
+}
+
+/// Where the ad code writes its own usage keys. Tests pass a recorder (like `AppleAdsAttribution`'s
+/// `record`); the app uses `Usage`. Pure side effect: nothing here changes what any sink sends.
+struct AdUsage {
+    var count: @MainActor (String) -> Void
+    var fact: @MainActor (String, String) -> Void
+
+    @MainActor static let live = AdUsage(
+        count: { Usage.shared.adsCount($0) },
+        fact: { Usage.shared.adsFact($0, $1) }
+    )
+
+    /// `ads.sent.<network>.<event>`: a sink handed one event to its SDK.
+    @MainActor func sent(_ network: AdNetwork, _ event: AdEvent) {
+        count("ads.sent.\(network.rawValue).\(event.usageName)")
+    }
+
+    /// `ads.purchase.<outcome>`.
+    @MainActor func purchase(_ outcome: AdPurchaseOutcome) {
+        count("ads.purchase.\(outcome.rawValue)")
+    }
+}
+
+extension AdEvent {
+    /// The `<event>` of `ads.sent.<network>.<event>`: one fixed name for each facade case.
+    var usageName: String {
+        switch self {
+        case .paywallShown: return "paywallShown"
+        case .checkoutStarted: return "checkoutStarted"
+        case .subscribed: return "subscribed"
+        case .lifetimePurchased: return "lifetimePurchased"
+        }
+    }
 }
 
 /// What a sink receives. Never a transaction id, except inside the StoreKit
@@ -304,11 +402,13 @@ final class AdEvents {
     private var sinks: [any AdSink] = []
     private var launchTask: Task<Void, Never>?
     private let conversion: AdConversionWriter?
+    private let usage: AdUsage
 
     /// `conversionUpdater` nil means the app never writes Apple's conversion value (tests that do
     /// not cover it, so the test host never reaches StoreKit).
     init(defaults: UserDefaults, now: @escaping () -> Date, makeSinks: @escaping @MainActor (AdKeys) -> [any AdSink],
-         conversionUpdater: (any AdConversionUpdating)? = nil) {
+         conversionUpdater: (any AdConversionUpdating)? = nil, usage: AdUsage? = nil) {
+        self.usage = usage ?? .live
         self.defaults = defaults
         self.now = now
         self.makeSinks = makeSinks
@@ -360,6 +460,7 @@ final class AdEvents {
             appTransaction: { await LiveStoreFactsSource().appTransaction() },
             region: { await AdRegion.decideNow() },
             regionChanges: { AdRegion.changes() },
+            storefront: { await Storefront.current?.countryCode },
             startAppleAds: { Task { await AppleAdsAttribution.shared.runIfNeeded() } }
         )
     }
@@ -371,11 +472,16 @@ final class AdEvents {
                 appTransaction: () async -> AppTransactionFacts?,
                 region: () async -> AdRegion.Decision,
                 regionChanges: () -> AsyncStream<Void>,
+                storefront: () async -> String? = { nil },
                 startAppleAds: () -> Void) async {
         // 2. Static checks. The test host, the simulator, forks and plain Debug stop here.
         var input = staticInput
         input.hasAnyKeys = keys.hasAny
-        guard AdGate.passesStaticChecks(input) else { return }
+        guard AdGate.passesStaticChecks(input) else {
+            usage.fact("ads.state", AdState.offGate.rawValue)
+            usage.fact("ads.sinks", "none")
+            return
+        }
 
         // 3. AppTransaction. Async. It never shows a sign-in sheet.
         input.appTransaction = await appTransaction()
@@ -386,6 +492,7 @@ final class AdEvents {
         // 5. Region. The three ad SDKs stay off in Europe, the UK and Switzerland.
         let decision = await region()
         input.regionAllowsSDKs = decision == .allowed
+        if let code = await storefront() { usage.fact("storefront", code) }
 
         // 6. SDK start. A storefront that is not known yet is not a "no": the SDKs would start
         // if it were known and allowed, so they wait for it (step 7) and purchases are held.
@@ -401,6 +508,7 @@ final class AdEvents {
             let later = await region()
             if later == .unknown { continue }
             input.regionAllowsSDKs = later == .allowed
+            if let code = await storefront() { usage.fact("storefront", code) }
             startAfterRegionKnown(AdGate.evaluate(input), keys: keys)
             return
         }
@@ -440,6 +548,7 @@ final class AdEvents {
         if appIsWriter { conversion?.register() }
         launchDecided = true
         self.waitingForRegion = waitingForRegion
+        recordGateUsage(result, keys: keys, waiting: waitingForRegion)
         let held = pendingFacts
         if waitingForRegion {
             // The app's own conversion value needs no region: it counts these now. The sinks get
@@ -451,7 +560,11 @@ final class AdEvents {
         // closed, a purchase a kill cut short) goes through the normal rule now. The 24 hour
         // rule and once-per-id still apply. A closed gate forgets it; nothing left the device.
         pendingFacts = []
-        if isActive { for fact in held { purchased(fact) } }
+        if isActive {
+            for fact in held { purchased(fact) }
+        } else {
+            for _ in held { usage.purchase(.off) }
+        }
     }
 
     /// The storefront became known after the launch decision. Starts the sinks now if the region
@@ -471,6 +584,7 @@ final class AdEvents {
         let wasWriter = appIsWriter
         appIsWriter = conversion != nil && AdConversionWriter.appIsWriter(result, keys: keys)
         if appIsWriter && !wasWriter { conversion?.register() }
+        recordGateUsage(result, keys: keys, waiting: false)
         let held = pendingFacts
         pendingFacts = []
         let heldEvents = pendingEvents
@@ -478,7 +592,40 @@ final class AdEvents {
         if isActive {
             for event in heldEvents { send(event) }
             for fact in held { purchased(fact) }
+        } else {
+            for _ in held { usage.purchase(.droppedAfterWait) }
         }
+    }
+
+    // MARK: Usage record
+
+    /// What the gate did, for `ads.state`. Pure.
+    static func state(_ result: AdGateResult, keys: AdKeys, waiting: Bool) -> AdState {
+        if result.sdksMayStart { return .on }
+        if waiting { return .waiting }
+        if !result.appleAdsMayRun { return .offGate }
+        if !keys.hasAny { return .offKeys }
+        return .offRegion
+    }
+
+    /// Writes `ads.state`, `ads.sinks`, `ads.conversionWriter` and `ads.conversionValue`. Pure side
+    /// effect: it reads state and changes nothing the gate or a sink uses.
+    private func recordGateUsage(_ result: AdGateResult, keys: AdKeys, waiting: Bool) {
+        usage.fact("ads.state", Self.state(result, keys: keys, waiting: waiting).rawValue)
+        let started = AdNetwork.allCases.filter { network in
+            sinks.contains { $0.network == network && $0.hasStarted }
+        }
+        usage.fact("ads.sinks", started.isEmpty ? "none" : started.map(\.rawValue).joined(separator: "+"))
+        recordConversionUsage(metaStarted: started.contains(.meta))
+    }
+
+    /// `ads.conversionWriter` (`meta`, `app`, `none`) and `ads.conversionValue` (the fine value the
+    /// app's stored purchase facts give: 0, 1 or 2; written once the app or Meta is sending).
+    private func recordConversionUsage(metaStarted: Bool? = nil) {
+        guard let conversion else { return }
+        let meta = metaStarted ?? sinks.contains { $0.network == .meta && $0.hasStarted }
+        usage.fact("ads.conversionWriter", appIsWriter ? "app" : (meta ? "meta" : "none"))
+        if isActive { usage.fact("ads.conversionValue", String(AdConversionSchema.value(for: conversion.stored).fine)) }
     }
 
     private func startSinks(_ keys: AdKeys) {
@@ -517,18 +664,35 @@ final class AdEvents {
 
     func purchased(_ fact: AdPurchaseFact) {
         if waitingForRegion {
-            if pendingFacts.count < Self.pendingCap { pendingFacts.append(fact) }
+            if pendingFacts.count < Self.pendingCap {
+                pendingFacts.append(fact)
+                usage.purchase(.held)
+            } else {
+                usage.purchase(.droppedFull)
+            }
             recordConversionFact(fact)
             return
         }
         guard isActive else {
             // Before the launch decision: keep the fact in memory only. After it: drop it.
-            if !launchDecided, pendingFacts.count < Self.pendingCap { pendingFacts.append(fact) }
+            if !launchDecided {
+                if pendingFacts.count < Self.pendingCap {
+                    pendingFacts.append(fact)
+                    usage.purchase(.heldEarly)
+                } else {
+                    usage.purchase(.droppedFull)
+                }
+            } else {
+                usage.purchase(.off)
+            }
             return
         }
         var sent = defaults.stringArray(forKey: Self.sentTransactionIDsKey) ?? []
         let sentIDs = sent.compactMap { UInt64($0) }
-        guard Self.shouldSend(fact, now: now(), alreadySent: sentIDs) else { return }
+        if let skipped = Self.skipOutcome(fact, now: now(), alreadySent: sentIDs) {
+            usage.purchase(skipped)
+            return
+        }
         // Written before the send: a second call for the same id (a replay) must find it.
         sent.append(String(fact.transactionID))
         if sent.count > Self.sentTransactionIDsCap {
@@ -536,6 +700,7 @@ final class AdEvents {
         }
         defaults.set(sent, forKey: Self.sentTransactionIDsKey)
         send(Self.event(for: fact))
+        usage.purchase(.sent)
     }
 
     private static func event(for fact: AdPurchaseFact) -> AdEvent {
@@ -554,23 +719,33 @@ final class AdEvents {
         let sentIDs = (defaults.stringArray(forKey: Self.sentTransactionIDsKey) ?? []).compactMap { UInt64($0) }
         guard Self.shouldSend(fact, now: now(), alreadySent: sentIDs) else { return }
         conversion?.record(Self.event(for: fact))
+        recordConversionUsage()
     }
 
     /// Pure send rule for `purchased`.
     static func shouldSend(_ fact: AdPurchaseFact, now: Date, alreadySent: [UInt64]) -> Bool {
-        fact.isPurchaseReason
-            && !fact.isRevoked
-            && !fact.isFamilyShared
-            && !fact.isUpgraded
-            && fact.isFromThisInstall
-            && fact.purchaseDate >= now.addingTimeInterval(-freshness)
-            && !alreadySent.contains(fact.transactionID)
+        skipOutcome(fact, now: now, alreadySent: alreadySent) == nil
+    }
+
+    /// Pure. Why `shouldSend` says no: the first failing rule, or nil when the purchase passes.
+    static func skipOutcome(_ fact: AdPurchaseFact, now: Date, alreadySent: [UInt64]) -> AdPurchaseOutcome? {
+        if !fact.isPurchaseReason { return .notPurchase }
+        if fact.isRevoked { return .revoked }
+        if fact.isFamilyShared { return .familyShared }
+        if fact.isUpgraded { return .upgraded }
+        if !fact.isFromThisInstall { return .otherInstall }
+        if fact.purchaseDate < now.addingTimeInterval(-freshness) { return .stale }
+        if alreadySent.contains(fact.transactionID) { return .duplicate }
+        return nil
     }
 
     private func send(_ event: AdEvent) {
         for sink in sinks { sink.send(event) }
         // The app writes Apple's value, or (Meta writes) only stores the fact. Never lowers a value.
-        if isActive { conversion?.record(event, writeToApple: appIsWriter) }
+        if isActive {
+            conversion?.record(event, writeToApple: appIsWriter)
+            recordConversionUsage()
+        }
     }
 
     // MARK: Live sinks
@@ -630,6 +805,9 @@ enum AdEventMap {
 @MainActor
 private final class MetaAdSink: AdSink {
     private var isActive = false
+    private let usage: AdUsage = .live
+    var network: AdNetwork? { .meta }
+    var hasStarted: Bool { isActive }
 
     func start(keys: AdKeys) {
         guard keys.hasMeta else { return }
@@ -650,14 +828,15 @@ private final class MetaAdSink: AdSink {
 
     func send(_ event: AdEvent) {
         guard isActive else { return }
-        send(sdkEvent: event)
+        if send(sdkEvent: event) { usage.sent(.meta, event) }
         #if DEBUG
         // Meta batches events; the debug test wants each one at once.
         if AdEvents.debugOverrideRequested { AppEvents.shared.flush() }
         #endif
     }
 
-    private func send(sdkEvent event: AdEvent) {
+    /// True when a call went to Meta's SDK.
+    private func send(sdkEvent event: AdEvent) -> Bool {
         switch (AdEventMap.meta(event), event) {
         case (.viewedContent, _):
             AppEvents.shared.logEvent(.viewedContent)
@@ -676,8 +855,9 @@ private final class MetaAdSink: AdSink {
                 AppEvents.shared.logEvent(.purchased)
             }
         default:
-            break
+            return false
         }
+        return true
     }
 
     private func log(_ name: AppEvents.Name, _ p: AdPurchase) {
@@ -715,10 +895,14 @@ struct FirebaseHooks {
 @MainActor
 final class FirebaseAdSink: AdSink {
     private let hooks: FirebaseHooks
+    private let usage: AdUsage
     private var isActive = false
+    var network: AdNetwork? { .google }
+    var hasStarted: Bool { isActive }
 
-    init(hooks: FirebaseHooks = .live) {
+    init(hooks: FirebaseHooks = .live, usage: AdUsage? = nil) {
         self.hooks = hooks
+        self.usage = usage ?? .live
     }
 
     func start(keys: AdKeys) {
@@ -732,11 +916,16 @@ final class FirebaseAdSink: AdSink {
         switch (AdEventMap.firebase(event), event) {
         case (.viewItem, _):
             Analytics.logEvent(AnalyticsEventViewItem, parameters: nil)
+            usage.sent(.google, event)
         case (.beginCheckout, .checkoutStarted(let p)):
             Analytics.logEvent(AnalyticsEventBeginCheckout, parameters: Self.valueParameters(p))
+            usage.sent(.google, event)
         case (.transaction, .subscribed(let p)), (.transaction, .lifetimePurchased(let p)):
             // Google reads price and currency from the verified transaction.
-            if let transaction = p.storeKitTransaction { Analytics.logTransaction(transaction) }
+            if let transaction = p.storeKitTransaction {
+                Analytics.logTransaction(transaction)
+                usage.sent(.google, event)
+            }
         default:
             break
         }
@@ -910,10 +1099,14 @@ enum TikTokAutomaticEvents {
 @MainActor
 final class TikTokAdSink: AdSink {
     private let hooks: TikTokHooks
+    private let usage: AdUsage
     private var isActive = false
+    var network: AdNetwork? { .tiktok }
+    var hasStarted: Bool { isActive }
 
-    init(hooks: TikTokHooks = .live) {
+    init(hooks: TikTokHooks = .live, usage: AdUsage? = nil) {
         self.hooks = hooks
+        self.usage = usage ?? .live
     }
 
     func start(keys: AdKeys) {
@@ -932,6 +1125,7 @@ final class TikTokAdSink: AdSink {
         case .checkoutStarted(let p), .subscribed(let p), .lifetimePurchased(let p): purchase = p
         }
         hooks.track(AdEventMap.tiktok(event), Self.properties(purchase))
+        usage.sent(.tiktok, event)
     }
 
     /// TikTok takes the value as a string. The event id the hook adds is random, never a transaction id.

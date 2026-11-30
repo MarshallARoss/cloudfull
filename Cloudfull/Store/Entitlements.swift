@@ -147,11 +147,15 @@ final class Entitlements: ObservableObject {
     /// Also erased by `-cloudfull-reset-deck-state` (`CloudfullApp.init`).
     static let cacheKey = "store.access.v1"
 
+    /// Counts the renewals and refunds `handle(_:)` sees, once for each transaction id.
+    private let transactionUsage: TransactionUsage
+
     /// Designated initializer, for tests to inject a fake `source`. Use
     /// `Entitlements.shared` everywhere else.
-    init(source: StoreFactsSource, now: @escaping () -> Date = Date.init) {
+    init(source: StoreFactsSource, now: @escaping () -> Date = Date.init, transactionUsage: TransactionUsage? = nil) {
         self.source = source
         self.now = now
+        self.transactionUsage = transactionUsage ?? .live
         canMakePayments = source.canMakePayments
         if let cached = Self.loadCache() {
             access = cached.access
@@ -321,7 +325,7 @@ final class Entitlements: ObservableObject {
         // (a cancel in iOS Settings, a day passing), and a cold launch
         // records the session before this first refresh is done. So they
         // are re-recorded after every refresh; `set` is idempotent.
-        Usage.shared.accessState(access.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier)
+        Usage.shared.accessState(access.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier, inGracePeriod: inGracePeriod)
     }
 
     /// `cache: false` for a DEBUG override or `.debugUnlocked`: a fixed
@@ -342,7 +346,7 @@ final class Entitlements: ObservableObject {
         // `clearPaywall()` ends it.
         if newAccess.isUnlocked, newAccess != .unknown, !wasSettledUnlock, !holdsPaywallForPrompt { paywallRequest = nil }
         if changedKind {
-            Usage.shared.accessState(newAccess.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier)
+            Usage.shared.accessState(newAccess.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier, inGracePeriod: inGracePeriod)
         }
         if cache { saveCache() }
     }
@@ -482,6 +486,10 @@ final class Entitlements: ObservableObject {
             if transaction.offer?.type == .code {
                 Usage.shared.purchaseViaOfferCode()
             }
+            // The usage record counts a renewal and a refund here, each transaction id once. No
+            // `await`: this never delays `finish()`.
+            transactionUsage.note(productID: transaction.productID, id: transaction.id,
+                                  reason: transaction.reason, isRevoked: transaction.revocationDate != nil)
             // A purchase that never went through `handlePurchase` in this
             // process: an Ask to Buy approval, a purchase on another
             // device, an offer code, or one a force-quit cut short. A
@@ -707,6 +715,13 @@ final class Entitlements: ObservableObject {
     var autoRenew: Bool? {
         guard case .monthly = access else { return nil }
         return monthlyWillAutoRenew
+    }
+
+    /// Whether the monthly plan is in Apple's grace period (a failed payment while the plan still
+    /// works), or `nil` without one.
+    var inGracePeriod: Bool? {
+        guard case .monthly(_, _, _, let inGrace) = access else { return nil }
+        return inGrace
     }
 
     /// The price tier of the product that gives access now (`299`), or

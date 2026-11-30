@@ -492,9 +492,35 @@ final class Usage {
     func purchaseViaOfferCode() { bump("purchase.viaOfferCode") }
     func restore(_ outcome: RestoreOutcome) { bump("restore.\(outcome.rawValue)") }
     func manageSubscriptionOpened() { bump("manageSubscriptionOpened") }
+
+    // Renewals, refunds and the app's own ad measurement. Counts and fixed-set facts only: never a
+    // transaction id, an amount, a currency or free text. None of these is a user action, so none
+    // moves the idle clock or gets a pose twin.
+    /// A verified monthly unlock transaction with the reason `.renewal` that was not revoked.
+    /// `TransactionUsage` calls it once per transaction id.
+    func renewal(tier: String?) {
+        bump("renewal.monthly", userEvent: false, poseTwin: false)
+        if let tier { bump("renewal.monthly.\(tier)", userEvent: false, poseTwin: false) }
+    }
+    /// A verified unlock transaction that has a revocation date. `TransactionUsage` calls it once per
+    /// transaction id.
+    func refund(_ product: PurchaseProduct, tier: String?) {
+        bump("refund.\(product.rawValue)", userEvent: false, poseTwin: false)
+        if let tier { bump("refund.\(product.rawValue).\(tier)", userEvent: false, poseTwin: false) }
+    }
+    /// One count of the ad measurement code (`ads.sent.*`, `ads.purchase.*`). The key comes from a
+    /// fixed set in `AdUsageKey`.
+    func adsCount(_ key: String) { bump(key, userEvent: false, poseTwin: false) }
+    /// One fact of the ad measurement code (`ads.state`, `ads.sinks`, `ads.conversionWriter`,
+    /// `ads.conversionValue`, `storefront`). Kept in memory and written again into each new session,
+    /// because the ad launch runs once per process and a session can end and begin again.
+    func adsFact(_ key: String, _ value: String) {
+        adFacts[key] = value
+        set(key, value)
+    }
     /// `Entitlements.access`'s bucket, recorded whenever it changes, plus
     /// at every session's own `appOpened`.
-    func accessState(_ kind: AccessKind, trialDaysLeft: Int?, subscriptionAgeDays: Int? = nil, autoRenew: Bool? = nil, tier: String? = nil) {
+    func accessState(_ kind: AccessKind, trialDaysLeft: Int?, subscriptionAgeDays: Int? = nil, autoRenew: Bool? = nil, tier: String? = nil, inGracePeriod: Bool? = nil) {
         // `entitlement` is the latest value; `entitlementAtOpen` is the
         // first one this session, so a session that starts locked and
         // buys still counts as a locked session in the funnel.
@@ -514,6 +540,9 @@ final class Usage {
         // lifetime, or lost the plan, does not keep stale subscription facts.
         if let subscriptionAgeDays { set("subscription.ageDays", String(subscriptionAgeDays)) } else { unset("subscription.ageDays") }
         if let autoRenew { set("subscription.autoRenew", autoRenew ? "true" : "false") } else { unset("subscription.autoRenew") }
+        // Apple's grace period: the payment failed and the plan still works. `nil` clears it, like the
+        // two facts above.
+        if let inGracePeriod { set("subscription.inGracePeriod", inGracePeriod ? "true" : "false") } else { unset("subscription.inGracePeriod") }
         if trialDaysLeft == nil { unset("trial.daysLeft") }
         // The price tier of the product that gives access now (`299`).
         // `nil` clears it, so a lapse, or a move to lifetime, never keeps a
@@ -758,6 +787,7 @@ final class Usage {
         beginSession(cold: cold)
         noteInstallChannel()
         if let stored = AppleAdsFacts.stored(in: defaults) { appleAdsFacts(stored) }
+        for (key, value) in adFacts { set(key, value) }
         set("defaultTabSetting", defaultTab)
         set("openMutedSetting", openMuted ? "1" : "0")
         set("liveDefaultSetting", liveDefaultOn ? "1" : "0")
@@ -800,6 +830,8 @@ final class Usage {
     }
 
     fileprivate(set) var current: Session
+    /// The ad measurement facts of this process (`adsFact`), written into every new session.
+    private var adFacts: [String: String] = [:]
     private var saveTask: Task<Void, Never>?
     private var firstActionAt: Date?
     /// The 5-second after-delete window: when it started, and in which
