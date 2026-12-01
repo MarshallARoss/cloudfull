@@ -17,6 +17,12 @@ import os
 // The app stores every fact, also when Meta writes, so a launch where the app writes never
 // writes a lower value than the stored set. Known limit: Meta's SDK writes fine 0 one time on its
 // first run (FBSDKAppEvents.m:1104-1111); that write cannot be undone from here.
+// A second limit: when a later launch has Meta's SDK as the writer (for example an off-region launch,
+// where the app wrote, followed by an allowed-region launch), Meta writes from its own event history
+// and can write a lower value than the app wrote. The app cannot prevent that.
+// Apple's page for `updatePostbackConversionValue` says that for SKAdNetwork 4 and later any valid value may
+// be written each time, and that the value does not need to rise with each call. So a lower value is
+// accepted; this limit is real. Apple's AdAttributionKit pages do not state the rule.
 
 /// Apple's three coarse values.
 enum AdCoarseValue: Int, Sendable {

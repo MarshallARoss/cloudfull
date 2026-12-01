@@ -567,12 +567,18 @@ final class AdEvents {
         self.waitingForRegion = waitingForRegion
         recordGateUsage(result, keys: keys, waiting: waitingForRegion)
         let held = pendingFacts
+        let heldEvents = pendingEvents
         if waitingForRegion {
             // The app's own conversion value needs no region: it counts these now. The sinks get
-            // them when the storefront is known.
+            // them when the storefront is known (the events stay in `pendingEvents`).
+            for event in heldEvents { recordConversionEvent(event) }
             for fact in held { recordConversionFact(fact) }
             return
         }
+        // Paywall and checkout events held before the decision follow the held purchases: sent when
+        // a sink or the app is active, forgotten when the gate is closed.
+        pendingEvents = []
+        if isActive { for event in heldEvents { send(event) } }
         // A purchase that arrived before this decision (Ask to Buy approved while the app was
         // closed, a purchase a kill cut short) goes through the normal rule now. The 24 hour
         // rule and once-per-id still apply. A closed gate forgets it; nothing left the device.
@@ -676,7 +682,12 @@ final class AdEvents {
             recordConversionEvent(event)
             return
         }
-        guard isActive else { return }
+        guard isActive else {
+            // Before the launch decision: keep the event in memory only, like an early purchase
+            // (`purchased`). After it, with the gate closed: drop it.
+            if !launchDecided, pendingEvents.count < Self.pendingCap { pendingEvents.append(event) }
+            return
+        }
         send(event)
     }
 
@@ -730,19 +741,21 @@ final class AdEvents {
     /// A held paywall or checkout event counts for the app's own conversion value at once, like a held
     /// purchase (`recordConversionFact`): the app's value needs no region. The sinks get the event
     /// later; a second record of the same fact makes no Apple call.
+    /// When the app is not the writer (a Meta key exists, so Meta may start late), the fact is stored
+    /// and no call reaches Apple: there is still one writer. If the region then turns out to be off,
+    /// `startAfterRegionKnown` registers the stored set one time.
     private func recordConversionEvent(_ event: AdEvent) {
-        guard appIsWriter else { return }
-        conversion?.record(event)
+        conversion?.record(event, writeToApple: appIsWriter)
         recordConversionUsage()
     }
 
     /// A held purchase that passes the send rules counts for the app's own conversion value at
     /// once. Nothing is marked as sent: the sinks still get it later.
+    /// Same rule as `recordConversionEvent` when the app is not the writer: store, no Apple call.
     private func recordConversionFact(_ fact: AdPurchaseFact) {
-        guard appIsWriter else { return }
         let sentIDs = (defaults.stringArray(forKey: Self.sentTransactionIDsKey) ?? []).compactMap { UInt64($0) }
         guard Self.shouldSend(fact, now: now(), alreadySent: sentIDs) else { return }
-        conversion?.record(Self.event(for: fact))
+        conversion?.record(Self.event(for: fact), writeToApple: appIsWriter)
         recordConversionUsage()
     }
 

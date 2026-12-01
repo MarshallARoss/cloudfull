@@ -332,7 +332,7 @@ struct AdConversionValueTests {
         #expect(updater.calls.isEmpty)
     }
 
-    @Test("Monthly bought: fine 4, coarse medium, window open. Lifetime bought: fine 5, coarse high, window open")
+    @Test("Monthly bought: fine 40, coarse medium, window open. Lifetime bought: fine 50, coarse high, window open")
     func singleFacts() async {
         let cases: [(String, Usage.PurchaseProduct, AdConversionValue)] = [
             ("monthly", .monthly, v(40, .medium)),
@@ -349,7 +349,7 @@ struct AdConversionValueTests {
         }
     }
 
-    @Test("The whole ladder in order: 1, 3, 4, 5 (the highest step wins), no call locks")
+    @Test("The whole ladder in order: 10, 30, 40, 50 (the highest step wins), no call locks")
     func monthlyThenLifetime() async {
         let (defaults, _) = makeSuite()
         let updater = FakeConversionUpdater()
@@ -376,7 +376,7 @@ struct AdConversionValueTests {
         #expect(updater.locks == [false, false, false])
     }
 
-    @Test("Both plans, in either order, end at fine 5 / coarse high, and the app never writes a number off the ladder")
+    @Test("Both plans, in either order, end at fine 50 / coarse high, and the app never writes a number off the ladder")
     func bothNeverWritesThree() async {
         for order in [[Usage.PurchaseProduct.monthly, .lifetime], [.lifetime, .monthly]] {
             let (defaults, _) = makeSuite()
@@ -474,5 +474,141 @@ struct AdConversionValueTests {
         await launch(events, keys: noMetaKeys, region: true)
         events.purchased(fact(.monthly, id: 1))
         #expect(updater.calls == [registered, v(40, .medium)])
+    }
+
+    // MARK: - Values the first build stored
+
+    @Test("A stored 1, 2 or 3 (what the first build wrote) reads as 40 medium, 50 high, 50 high, and register writes that")
+    func firstBuildValuesRead() {
+        for (raw, expected) in [(1, v(40, .medium)), (2, v(50, .high)), (3, v(50, .high))] {
+            let (defaults, _) = makeSuite()
+            defaults.set(raw, forKey: AdConversionWriter.factsKey)
+            let updater = FakeConversionUpdater()
+            let writer = AdConversionWriter(defaults: defaults, updater: updater)
+            #expect(AdConversionSchema.value(for: writer.stored) == expected, Comment(rawValue: "raw \(raw)"))
+            writer.register()
+            #expect(updater.calls == [expected], Comment(rawValue: "raw \(raw)"))
+            #expect(updater.locks == [false])
+        }
+    }
+
+    // MARK: - During the wait, with a Meta key
+
+    private let regionOff = AdGateResult(sdksMayStart: false, appleAdsMayRun: true)
+    private let regionOn = AdGateResult(sdksMayStart: true, appleAdsMayRun: true)
+
+    @Test("A Meta key and a storefront that never becomes known: held funnel events and purchases are stored, and no call reaches Apple")
+    func waitStoresWithoutCall() {
+        let (defaults, _) = makeSuite()
+        let updater = FakeConversionUpdater()
+        let events = makeEvents(defaults, updater: updater)
+        events.apply(regionOff, keys: allKeys, waitingForRegion: true)
+        events.paywallShown()
+        events.checkoutStarted(.monthly, price: 3, currencyCode: "USD")
+        events.purchased(fact(.monthly, id: 1))
+        #expect(updater.calls.isEmpty)
+        #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 4 | 8 | 1)
+    }
+
+    @Test("Then the region turns out to be off: one Apple call with the stored value, and the replay makes none")
+    func waitThenOffWritesOnce() {
+        let (defaults, _) = makeSuite()
+        let updater = FakeConversionUpdater()
+        let events = makeEvents(defaults, updater: updater)
+        events.apply(regionOff, keys: allKeys, waitingForRegion: true)
+        events.paywallShown()
+        events.purchased(fact(.monthly, id: 1))
+        events.startAfterRegionKnown(regionOff, keys: allKeys)
+        #expect(events.appIsWriter)
+        #expect(updater.calls == [v(40, .medium)])
+        #expect(updater.locks == [false])
+    }
+
+    @Test("Or the region turns out to be allowed: Meta writes, the app makes no call, the facts stay stored")
+    func waitThenAllowedMakesNoCall() {
+        let (defaults, _) = makeSuite()
+        let updater = FakeConversionUpdater()
+        let events = makeEvents(defaults, updater: updater)
+        events.apply(regionOff, keys: allKeys, waitingForRegion: true)
+        events.checkoutStarted(.lifetime, price: 9, currencyCode: "USD")
+        events.startAfterRegionKnown(regionOn, keys: allKeys)
+        #expect(!events.appIsWriter)
+        #expect(updater.calls.isEmpty)
+        #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 16)
+    }
+
+    // MARK: - A funnel event before the launch decision
+
+    private func earlyEvent(keys: AdKeys, decide: (AdEvents, AdKeys) -> Void) -> (FakeAdSink, FakeConversionUpdater, UserDefaults, AdEvents) {
+        let (defaults, _) = makeSuite()
+        let sink = FakeAdSink()
+        let updater = FakeConversionUpdater()
+        let events = AdEvents(defaults: defaults, now: { fixedNow }, makeSinks: { _ in [sink] }, conversionUpdater: updater)
+        events.paywallShown()                                   // before the launch decision
+        #expect(sink.events.isEmpty)
+        decide(events, keys)
+        return (sink, updater, defaults, events)
+    }
+
+    @Test("A paywall event before the launch decision is sent when the gate opens, and counts for the app's value")
+    func earlyEventActive() {
+        let (sink, updater, defaults, _) = earlyEvent(keys: noMetaKeys) { $0.apply(self.regionOn, keys: $1) }
+        #expect(sink.events == [.paywallShown])
+        #expect(updater.calls == [registered, v(10, .low)])
+        #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 4)
+    }
+
+    @Test("A paywall event before the launch decision is held on while the storefront is unknown, and sent at the late start")
+    func earlyEventWaiting() {
+        let (sink, updater, _, events) = earlyEvent(keys: noMetaKeys) { $0.apply(self.regionOff, keys: $1, waitingForRegion: true) }
+        #expect(sink.events.isEmpty)
+        #expect(updater.calls == [registered, v(10, .low)])     // the app's value needs no region
+        events.startAfterRegionKnown(regionOn, keys: noMetaKeys)
+        #expect(sink.events == [.paywallShown])
+        #expect(updater.calls.count == 2)                       // the replay adds no second call
+    }
+
+    @Test("A paywall event before the launch decision is dropped when the gate is closed: nothing sent, nothing stored")
+    func earlyEventGateClosed() {
+        let (sink, updater, defaults, events) = earlyEvent(keys: allKeys) { $0.apply(AdGateResult(sdksMayStart: false, appleAdsMayRun: false), keys: $1) }
+        #expect(sink.events.isEmpty)
+        #expect(updater.calls.isEmpty)
+        #expect(defaults.object(forKey: AdConversionWriter.factsKey) == nil)
+        events.paywallShown()                                   // after the decision: dropped as well
+        #expect(sink.events.isEmpty)
+    }
+
+    @Test("A launch whose static gate is closed stores nothing and sends nothing for an early paywall event")
+    func earlyEventStaticGateClosed() async {
+        let (defaults, _) = makeSuite()
+        let sink = FakeAdSink()
+        let updater = FakeConversionUpdater()
+        let events = AdEvents(defaults: defaults, now: { fixedNow }, makeSinks: { _ in [sink] }, conversionUpdater: updater)
+        events.paywallShown()
+        var simulator = goodInput()
+        simulator.isSimulator = true
+        await launch(events, keys: allKeys, region: true, input: simulator)
+        events.paywallShown()
+        #expect(sink.events.isEmpty)
+        #expect(updater.calls.isEmpty)
+        #expect(defaults.object(forKey: AdConversionWriter.factsKey) == nil)
+    }
+
+    @Test("A paywall event before the launch decision, region already off, with a Meta key: no sink gets it, the app writes once")
+    func earlyEventRegionOffWithMetaKey() {
+        let (sink, updater, defaults, _) = earlyEvent(keys: allKeys) { $0.apply(self.regionOff, keys: $1) }
+        #expect(sink.events.isEmpty)                            // no SDK starts in an off region
+        #expect(updater.calls == [registered, v(10, .low)])     // the app is the writer
+        #expect(updater.locks == [false, false])
+        #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 4)
+    }
+
+    @Test("A paywall event before the launch decision, region allowed, with a Meta key: the sink gets it, the fact is stored, the app makes no call")
+    func earlyEventAllowedWithMetaKey() {
+        let (sink, updater, defaults, events) = earlyEvent(keys: allKeys) { $0.apply(self.regionOn, keys: $1) }
+        #expect(sink.events == [.paywallShown])
+        #expect(!events.appIsWriter)                            // Meta writes
+        #expect(updater.calls.isEmpty)
+        #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 4)
     }
 }
