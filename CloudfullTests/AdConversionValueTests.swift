@@ -184,23 +184,61 @@ struct AdConversionValueTests {
         AdConversionValue(fine: fine, coarse: coarse)
     }
 
-    @Test("Two bits: monthly is 1, lifetime is 2; paywall and checkout set nothing")
+    @Test("Five bits: monthly bought 1, lifetime bought 2, then the three funnel bits; every event kind has a fact")
     func bits() {
         #expect(AdFacts.subscribed.rawValue == 1)
         #expect(AdFacts.lifetimePurchased.rawValue == 2)
-        let purchase = AdPurchase(kind: .monthly, price: nil, currencyCode: nil, storeKitTransaction: nil)
-        #expect(AdConversionSchema.fact(for: .paywallShown) == nil)
-        #expect(AdConversionSchema.fact(for: .checkoutStarted(purchase)) == nil)
-        #expect(AdConversionSchema.fact(for: .subscribed(purchase)) == .subscribed)
-        #expect(AdConversionSchema.fact(for: .lifetimePurchased(purchase)) == .lifetimePurchased)
+        #expect(AdFacts.paywallShown.rawValue == 4)
+        #expect(AdFacts.monthlyCheckoutStarted.rawValue == 8)
+        #expect(AdFacts.lifetimeCheckoutStarted.rawValue == 16)
+        #expect(AdFacts.knownMask == 31)
+        let monthly = AdPurchase(kind: .monthly, price: nil, currencyCode: nil, storeKitTransaction: nil)
+        let lifetime = AdPurchase(kind: .lifetime, price: nil, currencyCode: nil, storeKitTransaction: nil)
+        #expect(AdConversionSchema.fact(for: .paywallShown) == .paywallShown)
+        #expect(AdConversionSchema.fact(for: .checkoutStarted(monthly)) == .monthlyCheckoutStarted)
+        #expect(AdConversionSchema.fact(for: .checkoutStarted(lifetime)) == .lifetimeCheckoutStarted)
+        #expect(AdConversionSchema.fact(for: .subscribed(monthly)) == .subscribed)
+        #expect(AdConversionSchema.fact(for: .lifetimePurchased(lifetime)) == .lifetimePurchased)
     }
 
-    @Test("The final table: fine 0, 1, 2 with coarse low, medium, high; both gives 2")
-    func finalTable() {
+    @Test("No fact set, also with unknown stored bits, gives a fine value off the ladder 0, 10, 20, 30, 40, 50")
+    func fineValueStaysOnTheLadder() {
+        let ladder: Set<Int> = [0, 10, 20, 30, 40, 50]
+        var seen = Set<Int>()
+        for raw in 0..<256 {                       // the stored number is read through the known mask
+            let facts = AdFacts(rawValue: raw & AdFacts.knownMask)
+            let fine = AdConversionSchema.value(for: facts).fine
+            #expect(ladder.contains(fine), Comment(rawValue: "set \(raw)"))
+            seen.insert(fine)
+        }
+        for raw in 0..<32 { seen.insert(AdConversionSchema.value(for: AdFacts(rawValue: raw)).fine) }
+        #expect(seen == ladder)                    // and every rung is reachable
+    }
+
+    @Test("The ladder: each single step gives its number, and the coarse value stays low until a plan is bought")
+    func ladderSingleSteps() {
         #expect(AdConversionSchema.value(for: []) == v(0, .low))
-        #expect(AdConversionSchema.value(for: [.subscribed]) == v(1, .medium))
-        #expect(AdConversionSchema.value(for: [.lifetimePurchased]) == v(2, .high))
-        #expect(AdConversionSchema.value(for: [.subscribed, .lifetimePurchased]) == v(2, .high))
+        #expect(AdConversionSchema.value(for: [.paywallShown]) == v(10, .low))
+        #expect(AdConversionSchema.value(for: [.monthlyCheckoutStarted]) == v(20, .low))
+        #expect(AdConversionSchema.value(for: [.lifetimeCheckoutStarted]) == v(30, .low))
+        #expect(AdConversionSchema.value(for: [.subscribed]) == v(40, .medium))
+        #expect(AdConversionSchema.value(for: [.lifetimePurchased]) == v(50, .high))
+        #expect(AdConversionSchema.value(for: [.subscribed, .lifetimePurchased]) == v(50, .high))
+    }
+
+    @Test("All 32 fact sets: the fine value is the highest single step, the coarse value is the old rule")
+    func allThirtyTwoSets() {
+        for raw in 0..<32 {
+            let facts = AdFacts(rawValue: raw)
+            var steps: [Int] = [0]
+            if facts.contains(.paywallShown) { steps.append(10) }
+            if facts.contains(.monthlyCheckoutStarted) { steps.append(20) }
+            if facts.contains(.lifetimeCheckoutStarted) { steps.append(30) }
+            if facts.contains(.subscribed) { steps.append(40) }
+            if facts.contains(.lifetimePurchased) { steps.append(50) }
+            let coarse: AdCoarseValue = facts.contains(.lifetimePurchased) ? .high : (facts.contains(.subscribed) ? .medium : .low)
+            #expect(AdConversionSchema.value(for: facts) == v(steps.max()!, coarse), Comment(rawValue: "set \(raw)"))
+        }
     }
 
     @Test("No call locks the window: not registration, not monthly, not lifetime")
@@ -227,39 +265,78 @@ struct AdConversionValueTests {
         defaults.set(3, forKey: AdConversionWriter.factsKey)
         let second = FakeConversionUpdater()
         await launch(makeEvents(defaults, updater: second), keys: allKeys, region: false)
-        #expect(second.calls == [v(2, .high)])
+        #expect(second.calls == [v(50, .high)])
         #expect(second.locks == [false])
+
+        // A funnel-only set: a later launch writes its own value, never a lower one.
+        defaults.set(0b11100, forKey: AdConversionWriter.factsKey)
+        let third = FakeConversionUpdater()
+        await launch(makeEvents(defaults, updater: third), keys: allKeys, region: false)
+        #expect(third.calls == [v(30, .low)])
     }
 
-    @Test("A stored value with unknown high bits reads only the two known bits")
+    @Test("A stored value with unknown high bits reads only the five known bits")
     func unknownBitsIgnored() async {
         let (defaults, _) = makeSuite()
-        defaults.set(0b110000 | 1, forKey: AdConversionWriter.factsKey)
+        defaults.set(0b1100000 | 1, forKey: AdConversionWriter.factsKey)
         let updater = FakeConversionUpdater()
         await launch(makeEvents(defaults, updater: updater), keys: allKeys, region: false)
-        #expect(updater.calls == [v(1, .medium)])
+        #expect(updater.calls == [v(40, .medium)])
     }
 
     // MARK: - Facts
 
-    @Test("Paywall shown and purchase started feed nothing: no call, no stored bit")
-    func paywallAndCheckoutFeedNothing() async {
+    @Test("Paywall shown and purchase started are facts: each makes one call the first time and none after")
+    func funnelStepsRecordOnce() async {
         let (defaults, _) = makeSuite()
         let updater = FakeConversionUpdater()
         let events = makeEvents(defaults, updater: updater)
         await launch(events, keys: allKeys, region: false)
         events.paywallShown()
+        #expect(updater.calls == [registered, v(10, .low)])
+        events.paywallShown()
+        events.paywallShown()
+        #expect(updater.calls.count == 2)                       // the screen shows many times: one call
+        events.checkoutStarted(.monthly, price: 3, currencyCode: "USD")
+        #expect(updater.calls.last == v(20, .low))
         events.checkoutStarted(.monthly, price: 3, currencyCode: "USD")
         events.checkoutStarted(.lifetime, price: 9, currencyCode: "USD")
-        #expect(updater.calls == [registered])
-        #expect(defaults.object(forKey: AdConversionWriter.factsKey) == nil)
+        #expect(updater.calls == [registered, v(10, .low), v(20, .low), v(30, .low)])
+        #expect(updater.locks == [false, false, false, false])
+        #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 4 | 8 | 16)
     }
 
-    @Test("Monthly bought: fine 1, coarse medium, window open. Lifetime bought: fine 2, coarse high, window open")
+    @Test("A funnel step recorded after a bigger step makes a call with the same value, never a lower one")
+    func funnelAfterPurchaseNeverLowers() async {
+        let (defaults, _) = makeSuite()
+        let updater = FakeConversionUpdater()
+        let events = makeEvents(defaults, updater: updater)
+        await launch(events, keys: allKeys, region: false)
+        events.purchased(fact(.lifetime, id: 1))
+        events.paywallShown()
+        #expect(updater.calls == [registered, v(50, .high), v(50, .high)])
+    }
+
+    @Test("A funnel fact recorded with writeToApple false is stored and makes no call")
+    func writeToAppleFalseStoresOnly() {
+        let (defaults, _) = makeSuite()
+        let updater = FakeConversionUpdater()
+        let writer = AdConversionWriter(defaults: defaults, updater: updater)
+        let purchase = AdPurchase(kind: .monthly, price: nil, currencyCode: nil, storeKitTransaction: nil)
+        writer.record(.paywallShown, writeToApple: false)
+        writer.record(.checkoutStarted(purchase), writeToApple: false)
+        #expect(updater.calls.isEmpty)
+        #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 4 | 8)
+        #expect(writer.stored == [.paywallShown, .monthlyCheckoutStarted])
+        writer.record(.paywallShown, writeToApple: true)         // already stored: no call
+        #expect(updater.calls.isEmpty)
+    }
+
+    @Test("Monthly bought: fine 4, coarse medium, window open. Lifetime bought: fine 5, coarse high, window open")
     func singleFacts() async {
         let cases: [(String, Usage.PurchaseProduct, AdConversionValue)] = [
-            ("monthly", .monthly, v(1, .medium)),
-            ("lifetime", .lifetime, v(2, .high)),
+            ("monthly", .monthly, v(40, .medium)),
+            ("lifetime", .lifetime, v(50, .high)),
         ]
         for (name, kind, expected) in cases {
             let (defaults, _) = makeSuite()
@@ -272,7 +349,7 @@ struct AdConversionValueTests {
         }
     }
 
-    @Test("Both plans: monthly then lifetime gives 1 then 2, no call locks")
+    @Test("The whole ladder in order: 1, 3, 4, 5 (the highest step wins), no call locks")
     func monthlyThenLifetime() async {
         let (defaults, _) = makeSuite()
         let updater = FakeConversionUpdater()
@@ -282,12 +359,12 @@ struct AdConversionValueTests {
         events.checkoutStarted(.lifetime, price: 9, currencyCode: "USD")
         events.purchased(fact(.monthly, id: 1))
         events.purchased(fact(.lifetime, id: 2))
-        #expect(updater.calls == [registered, v(1, .medium), v(2, .high)])
-        #expect(updater.locks == [false, false, false])
-        #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 3)
+        #expect(updater.calls == [registered, v(10, .low), v(30, .low), v(40, .medium), v(50, .high)])
+        #expect(updater.locks == [false, false, false, false, false])
+        #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 4 | 16 | 1 | 2)
     }
 
-    @Test("Order does not matter: lifetime then monthly gives 2 then 2, and no call locks")
+    @Test("Order does not matter: lifetime then monthly gives 5 then 5, and no call locks")
     func lifetimeThenMonthly() async {
         let (defaults, _) = makeSuite()
         let updater = FakeConversionUpdater()
@@ -295,11 +372,11 @@ struct AdConversionValueTests {
         await launch(events, keys: allKeys, region: false)
         events.purchased(fact(.lifetime, id: 1))
         events.purchased(fact(.monthly, id: 2))
-        #expect(updater.calls == [registered, v(2, .high), v(2, .high)])
+        #expect(updater.calls == [registered, v(50, .high), v(50, .high)])
         #expect(updater.locks == [false, false, false])
     }
 
-    @Test("Both plans, in either order, end at fine 2 / coarse high, and the app never writes 3")
+    @Test("Both plans, in either order, end at fine 5 / coarse high, and the app never writes a number off the ladder")
     func bothNeverWritesThree() async {
         for order in [[Usage.PurchaseProduct.monthly, .lifetime], [.lifetime, .monthly]] {
             let (defaults, _) = makeSuite()
@@ -307,9 +384,9 @@ struct AdConversionValueTests {
             let events = makeEvents(defaults, updater: updater)
             await launch(events, keys: allKeys, region: false)
             for (index, kind) in order.enumerated() { events.purchased(fact(kind, id: UInt64(index + 1))) }
-            #expect(updater.calls.last == v(2, .high))
-            #expect(updater.calls.allSatisfy { $0.fine != 3 })
-            #expect(AdConversionSchema.value(for: [.subscribed, .lifetimePurchased]).fine == 2)
+            #expect(updater.calls.last == v(50, .high))
+            #expect(updater.calls.allSatisfy { [0, 10, 20, 30, 40, 50].contains($0.fine) })
+            #expect(AdConversionSchema.value(for: [.subscribed, .lifetimePurchased]).fine == 50)
         }
     }
 
@@ -320,11 +397,12 @@ struct AdConversionValueTests {
         let events = makeEvents(defaults, updater: updater)
         await launch(events, keys: allKeys, region: false)
         events.purchased(fact(.monthly, id: 1))
+        events.paywallShown()                       // a new fact: one call, the same value
         let count = updater.calls.count
         events.paywallShown()
         events.purchased(fact(.monthly, id: 2))     // a second monthly sale: same bit
         #expect(updater.calls.count == count)
-        #expect(updater.calls.last == v(1, .medium))
+        #expect(updater.calls.last == v(40, .medium))
     }
 
     @Test("A restore, renewal, refund, family share, other-device and repeated transaction set no bit")
@@ -343,7 +421,7 @@ struct AdConversionValueTests {
         #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 0)
 
         events.purchased(fact(.lifetime, id: 8))
-        #expect(updater.calls == [registered, v(2, .high)])
+        #expect(updater.calls == [registered, v(50, .high)])
         events.purchased(fact(.lifetime, id: 8))                       // the same transaction again
         #expect(updater.calls.count == 2)
     }
@@ -356,7 +434,7 @@ struct AdConversionValueTests {
         events.purchased(fact(.monthly, id: 1))
         #expect(updater.calls.isEmpty)
         await launch(events, keys: allKeys, region: false)
-        #expect(updater.calls == [registered, v(1, .medium)])
+        #expect(updater.calls == [registered, v(40, .medium)])
     }
 
     @Test("With Meta as writer no call reaches Apple, but the purchase is stored")
@@ -367,10 +445,11 @@ struct AdConversionValueTests {
         await launch(events, keys: allKeys, region: true)
         events.paywallShown()
         events.checkoutStarted(.lifetime, price: 9, currencyCode: "USD")
-        #expect(defaults.object(forKey: AdConversionWriter.factsKey) == nil)   // paywall and checkout set nothing
+        #expect(updater.calls.isEmpty)
+        #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 4 | 16)   // the funnel is stored too, no call
         events.purchased(fact(.lifetime, id: 1))
         #expect(updater.calls.isEmpty)
-        #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 2)
+        #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 4 | 16 | 2)
     }
 
     @Test("A value Meta wrote is not lowered when the app becomes the writer in a later launch")
@@ -384,7 +463,7 @@ struct AdConversionValueTests {
         let appUpdater = FakeConversionUpdater()
         let later = makeEvents(defaults, updater: appUpdater)
         await launch(later, keys: allKeys, region: false)     // day 1: the device region is now off
-        #expect(appUpdater.calls == [v(2, .high)])            // not 0 / low
+        #expect(appUpdater.calls == [v(50, .high)])            // not 0 / low
     }
 
     @Test("A build with no Meta key writes facts too")
@@ -394,6 +473,6 @@ struct AdConversionValueTests {
         let events = makeEvents(defaults, updater: updater)
         await launch(events, keys: noMetaKeys, region: true)
         events.purchased(fact(.monthly, id: 1))
-        #expect(updater.calls == [registered, v(1, .medium)])
+        #expect(updater.calls == [registered, v(40, .medium)])
     }
 }

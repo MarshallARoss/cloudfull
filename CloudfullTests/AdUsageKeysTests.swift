@@ -508,9 +508,11 @@ struct AdUsageKeysTests {
         #expect(log.facts["ads.conversionWriter"] == "app")
         #expect(log.facts["ads.conversionValue"] == "0")
         events.purchased(fact(id: 1, kind: .monthly))
-        #expect(log.facts["ads.conversionValue"] == "1")
+        #expect(log.facts["ads.conversionValue"] == "40")
         events.purchased(fact(id: 2, kind: .lifetime))
-        #expect(log.facts["ads.conversionValue"] == "2")
+        #expect(log.facts["ads.conversionValue"] == "50")
+        events.paywallShown()
+        #expect(log.facts["ads.conversionValue"] == "50")   // a funnel step never lowers it
         #expect(!updater.calls.isEmpty)
     }
 
@@ -522,7 +524,7 @@ struct AdUsageKeysTests {
         #expect(meta.facts["ads.conversionWriter"] == "meta")
         #expect(meta.facts["ads.conversionValue"] == "0")
         events.purchased(fact(id: 1, kind: .lifetime))
-        #expect(meta.facts["ads.conversionValue"] == "2")
+        #expect(meta.facts["ads.conversionValue"] == "50")
 
         let none = AdUsageLog()
         makeEvents(none, conversion: FakeConversionUpdater()).apply(closedByGate, keys: allKeys)

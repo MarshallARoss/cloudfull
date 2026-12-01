@@ -673,6 +673,7 @@ final class AdEvents {
     private func sendOrHold(_ event: AdEvent) {
         if waitingForRegion {
             if pendingEvents.count < Self.pendingCap { pendingEvents.append(event) }
+            recordConversionEvent(event)
             return
         }
         guard isActive else { return }
@@ -724,6 +725,15 @@ final class AdEvents {
         case .monthly: return .subscribed(purchase)
         case .lifetime: return .lifetimePurchased(purchase)
         }
+    }
+
+    /// A held paywall or checkout event counts for the app's own conversion value at once, like a held
+    /// purchase (`recordConversionFact`): the app's value needs no region. The sinks get the event
+    /// later; a second record of the same fact makes no Apple call.
+    private func recordConversionEvent(_ event: AdEvent) {
+        guard appIsWriter else { return }
+        conversion?.record(event)
+        recordConversionUsage()
     }
 
     /// A held purchase that passes the send rules counts for the app's own conversion value at

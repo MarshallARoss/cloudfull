@@ -225,7 +225,7 @@ struct AdLateStartTests {
         probe.tick(.off)
         await task.value
         #expect(events.appIsWriter)
-        #expect(updater.calls == [AdConversionValue(fine: 0, coarse: .low), AdConversionValue(fine: 2, coarse: .high)])
+        #expect(updater.calls == [AdConversionValue(fine: 0, coarse: .low), AdConversionValue(fine: 50, coarse: .high)])
         #expect(updater.locks == [false, false])
     }
 
@@ -238,10 +238,45 @@ struct AdLateStartTests {
         let task = await startWaiting(events, probe: probe, keys: noMetaKeys)
         #expect(updater.calls == [AdConversionValue(fine: 0, coarse: .low)])
         events.purchased(fact(.monthly, id: 1))
-        #expect(updater.calls.last == AdConversionValue(fine: 1, coarse: .medium))    // before the region is known
+        #expect(updater.calls.last == AdConversionValue(fine: 40, coarse: .medium))    // before the region is known
         probe.tick(.allowed)
         await task.value
         #expect(updater.calls.count == 2)                                             // the replay adds no second call
+    }
+
+    @Test("Without a Meta key a funnel event during the wait counts for the app's own value at once, once, like a held purchase")
+    func funnelCountsAtOnceDuringWait() async {
+        let updater = FakeConversionUpdater()
+        let events = AdEvents(defaults: makeSuite(), now: { fixedNow }, makeSinks: { _ in [FakeAdSink()] },
+                              conversionUpdater: updater)
+        let probe = RegionProbe()
+        let task = await startWaiting(events, probe: probe, keys: noMetaKeys)
+        #expect(updater.calls == [AdConversionValue(fine: 0, coarse: .low)])
+        events.paywallShown()
+        events.paywallShown()
+        events.checkoutStarted(.monthly, price: 2.99, currencyCode: "USD")
+        #expect(updater.calls.map(\.fine) == [0, 10, 20])
+        probe.tick(.allowed)
+        await task.value
+        #expect(updater.calls.map(\.fine) == [0, 10, 20])             // the replay adds no second call
+    }
+
+    @Test("With a Meta key a funnel event during the wait reaches Apple only after the region is known: the app writes in an off region, Meta writes otherwise")
+    func funnelWithMetaKeyAfterRegionKnown() async {
+        for (decision, expectedFines) in [(AdRegion.Decision.off, [0, 10]), (.allowed, [])] {
+            let updater = FakeConversionUpdater()
+            let defaults = makeSuite()
+            let events = AdEvents(defaults: defaults, now: { fixedNow }, makeSinks: { _ in [FakeAdSink()] },
+                                  conversionUpdater: updater)
+            let probe = RegionProbe()
+            let task = await startWaiting(events, probe: probe, keys: allKeys)
+            events.paywallShown()
+            #expect(updater.calls.isEmpty)
+            probe.tick(decision)
+            await task.value
+            #expect(updater.calls.map(\.fine) == expectedFines)
+            #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 4)   // stored either way
+        }
     }
 
     @Test("Paywall shown and purchase started during the wait reach the sinks after a late start, and are dropped in an off region")
@@ -275,7 +310,7 @@ struct AdLateStartTests {
             await task.value
             #expect(events.appIsWriter)
             events.purchased(fact(.lifetime, id: 5))
-            #expect(updater.calls == [AdConversionValue(fine: 0, coarse: .low), AdConversionValue(fine: 2, coarse: .high)])
+            #expect(updater.calls == [AdConversionValue(fine: 0, coarse: .low), AdConversionValue(fine: 50, coarse: .high)])
             #expect(updater.locks == [false, false])
         }
     }

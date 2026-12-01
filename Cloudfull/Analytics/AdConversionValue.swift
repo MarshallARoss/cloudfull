@@ -14,7 +14,7 @@ import os
 // starts. Where no Meta SDK runs (the off regions, an unknown storefront, a build with no Meta
 // key), the app writes it. This file holds that writer. It makes no network request: iOS sends
 // the grouped report to the ad network later.
-// The app stores every purchase fact, also when Meta writes, so a launch where the app writes never
+// The app stores every fact, also when Meta writes, so a launch where the app writes never
 // writes a lower value than the stored set. Known limit: Meta's SDK writes fine 0 one time on its
 // first run (FBSDKAppEvents.m:1104-1111); that write cannot be undone from here.
 
@@ -30,26 +30,47 @@ struct AdConversionValue: Equatable, Sendable {
 }
 
 /// The facts the app records, one bit each. The stored set is the OR of the recorded bits; the fine
-/// value is NOT the sum (see `AdConversionSchema`). Paywall and checkout events set nothing.
+/// value is NOT the sum (see `AdConversionSchema`). `subscribed` = 1 and `lifetimePurchased` = 2 are
+/// the bits the first build stored in `ads.conversionFacts`; the funnel bits are new.
 struct AdFacts: OptionSet, Sendable {
     let rawValue: Int
-    static let subscribed = AdFacts(rawValue: 1)           // bit 0: a monthly plan was bought (verified)
-    static let lifetimePurchased = AdFacts(rawValue: 2)    // bit 1: the lifetime unlock was bought (verified)
+    static let subscribed = AdFacts(rawValue: 1)               // bit 0: a monthly plan was bought (verified)
+    static let lifetimePurchased = AdFacts(rawValue: 2)        // bit 1: the lifetime unlock was bought (verified)
+    static let paywallShown = AdFacts(rawValue: 4)             // bit 2: the purchase screen was shown
+    static let monthlyCheckoutStarted = AdFacts(rawValue: 8)   // bit 3: a monthly purchase was started
+    static let lifetimeCheckoutStarted = AdFacts(rawValue: 16) // bit 4: a lifetime purchase was started
+    /// The five known bits. A higher bit in the stored number is ignored.
+    static let knownMask = 31
 }
 
-/// The ONE table. The fine value is the HIGHEST single event that happened, never a sum: Meta
-/// reports only the highest-priority event in a conversion window, so one fine value stands for
-/// one event. 0 = installed, nothing bought; 1 = monthly bought (and no lifetime); 2 = lifetime
-/// bought, with or without a monthly. The value 3 is never written. The numbers are the priority
-/// numbers to enter in Meta Events Manager (1 lowest, 63 highest): Subscribe = 1, Purchase = 2,
-/// and the same table in TikTok Events Manager and Google Ads, with the product's price as the
-/// money value of each row. Coarse value (it carries the plan in the later windows): low = nothing
-/// bought; medium = monthly bought and no lifetime; high = lifetime bought.
+/// The ONE table, and the one description of it. The fine value is the HIGHEST single step that
+/// happened, never a sum: Meta reports only the highest-priority event in a conversion window, so one
+/// fine value stands for one event. The numbers are the priority numbers to enter in Meta Events
+/// Manager (1 lowest, 63 highest; the field accepts any number, with gaps), and the same table goes
+/// into TikTok Events Manager and Google Ads, with the product's price as the money value of the two
+/// purchase rows:
+///
+///    0 = installed, nothing more
+///   10 = the purchase screen was shown          (Meta View content)
+///   20 = a monthly purchase was started         (Meta SubscriptionInitiatedCheckout, custom)
+///   30 = a lifetime purchase was started        (Meta Initiate checkout)
+///   40 = the monthly plan was bought            (Meta Subscribe)
+///   50 = the lifetime unlock was bought         (Meta Purchase)
+///
+/// The numbers have gaps on purpose: changing a fine value later pauses the running Meta and TikTok
+/// app ads for 72 hours, so a new step (a free trial, a new product) must fit into a free number
+/// without moving an old one. A started monthly and a started lifetime purchase have two numbers
+/// because Meta gets two event names for them (`AdEventMap.meta`), and Meta's table maps one number to
+/// one event. Bought beats started, and lifetime beats monthly. No other number is ever written.
+/// Coarse value (it carries the plan in the later windows): high = the lifetime unlock was bought;
+/// medium = the monthly plan was bought and no lifetime; low = everything else, also every funnel step.
 enum AdConversionSchema {
-    /// nil for the paywall and the checkout: they set nothing.
-    static func fact(for event: AdEvent) -> AdFacts? {
+    /// The fact an event records. Every event kind records one.
+    static func fact(for event: AdEvent) -> AdFacts {
         switch event {
-        case .paywallShown, .checkoutStarted: return nil
+        case .paywallShown: return .paywallShown
+        case .checkoutStarted(let purchase):
+            return purchase.kind == .monthly ? .monthlyCheckoutStarted : .lifetimeCheckoutStarted
         case .subscribed: return .subscribed
         case .lifetimePurchased: return .lifetimePurchased
         }
@@ -65,10 +86,18 @@ enum AdConversionSchema {
             coarse = .low
         }
         let fine: Int
-        switch coarse {
-        case .high: fine = 2
-        case .medium: fine = 1
-        case .low: fine = 0
+        if facts.contains(.lifetimePurchased) {
+            fine = 50
+        } else if facts.contains(.subscribed) {
+            fine = 40
+        } else if facts.contains(.lifetimeCheckoutStarted) {
+            fine = 30
+        } else if facts.contains(.monthlyCheckoutStarted) {
+            fine = 20
+        } else if facts.contains(.paywallShown) {
+            fine = 10
+        } else {
+            fine = 0
         }
         return AdConversionValue(fine: fine, coarse: coarse)
     }
@@ -126,9 +155,9 @@ struct AdConversionWriter {
         result.appleAdsMayRun && !(result.sdksMayStart && keys.hasMeta)
     }
 
-    /// The facts recorded so far. Only the two known bits are read.
+    /// The facts recorded so far. Only the five known bits are read.
     var stored: AdFacts {
-        AdFacts(rawValue: defaults.integer(forKey: Self.factsKey) & 3)
+        AdFacts(rawValue: defaults.integer(forKey: Self.factsKey) & AdFacts.knownMask)
     }
 
     /// At the launch decision. Registers the install (0, low on the first launch) and carries
@@ -141,7 +170,7 @@ struct AdConversionWriter {
     /// already recorded makes no call. `writeToApple` false (Meta's SDK is the writer in this
     /// launch) only stores the fact, so a later launch where the app writes never lowers the value.
     func record(_ event: AdEvent, writeToApple: Bool = true) {
-        guard let fact = AdConversionSchema.fact(for: event) else { return }
+        let fact = AdConversionSchema.fact(for: event)
         let facts = stored
         guard !facts.contains(fact) else { return }
         let all = facts.union(fact)
