@@ -147,11 +147,15 @@ final class Entitlements: ObservableObject {
     /// Also erased by `-cloudfull-reset-deck-state` (`CloudfullApp.init`).
     static let cacheKey = "store.access.v1"
 
+    /// Counts the renewals and refunds `handle(_:)` sees, once for each transaction id.
+    private let transactionUsage: TransactionUsage
+
     /// Designated initializer, for tests to inject a fake `source`. Use
     /// `Entitlements.shared` everywhere else.
-    init(source: StoreFactsSource, now: @escaping () -> Date = Date.init) {
+    init(source: StoreFactsSource, now: @escaping () -> Date = Date.init, transactionUsage: TransactionUsage? = nil) {
         self.source = source
         self.now = now
+        self.transactionUsage = transactionUsage ?? .live
         canMakePayments = source.canMakePayments
         if let cached = Self.loadCache() {
             access = cached.access
@@ -321,7 +325,7 @@ final class Entitlements: ObservableObject {
         // (a cancel in iOS Settings, a day passing), and a cold launch
         // records the session before this first refresh is done. So they
         // are re-recorded after every refresh; `set` is idempotent.
-        Usage.shared.accessState(access.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier)
+        Usage.shared.accessState(access.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier, inGracePeriod: inGracePeriod)
     }
 
     /// `cache: false` for a DEBUG override or `.debugUnlocked`: a fixed
@@ -342,7 +346,7 @@ final class Entitlements: ObservableObject {
         // `clearPaywall()` ends it.
         if newAccess.isUnlocked, newAccess != .unknown, !wasSettledUnlock, !holdsPaywallForPrompt { paywallRequest = nil }
         if changedKind {
-            Usage.shared.accessState(newAccess.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier)
+            Usage.shared.accessState(newAccess.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier, inGracePeriod: inGracePeriod)
         }
         if cache { saveCache() }
     }
@@ -440,6 +444,7 @@ final class Entitlements: ObservableObject {
             return
         }
         Usage.shared.paywallShown(source)
+        AdEvents.shared.paywallShown()
         paywallRequest = source
     }
 
@@ -462,6 +467,7 @@ final class Entitlements: ObservableObject {
     /// unlocked user (to manage or upgrade).
     func presentPaywall(from source: PaywallSource) {
         Usage.shared.paywallShown(source)
+        AdEvents.shared.paywallShown()
         paywallRequest = source
     }
 
@@ -480,6 +486,9 @@ final class Entitlements: ObservableObject {
             if transaction.offer?.type == .code {
                 Usage.shared.purchaseViaOfferCode()
             }
+            // The usage record counts a renewal and a refund here, each transaction id once. No
+            // `await`: this never delays `finish()`.
+            transactionUsage.note(transaction)
             // A purchase that never went through `handlePurchase` in this
             // process: an Ask to Buy approval, a purchase on another
             // device, an offer code, or one a force-quit cut short. A
@@ -488,6 +497,18 @@ final class Entitlements: ObservableObject {
             // not delivered here, so this never double counts.)
             if transaction.reason == .purchase, transaction.revocationDate == nil, let kind = Usage.purchaseProduct(for: transaction.productID) {
                 Usage.shared.purchase(kind, .success, tier: StoreProducts.tier(of: transaction.productID))
+                // Another device of the same buyer gets this transaction too; only the install
+                // whose token is on it counts the sale, so one sale is not counted twice.
+                AdEvents.shared.purchased(AdPurchaseFact(transaction, kind: kind, installToken: AdEvents.installAccountToken()))
+            } else if transaction.reason == .renewal, transaction.revocationDate == nil,
+                      transaction.offer?.paymentMode != .freeTrial,
+                      Usage.purchaseProduct(for: transaction.productID) == .monthly {
+                // A monthly renewal. The ad facade checks first, with no wait, whether it can be the first
+                // payment after a free trial this install started. Only then does it take the normal
+                // purchase path; every other renewal touches no pending list. Synchronous, before `finish()`.
+                AdEvents.shared.considerFirstPaid(
+                    AdPurchaseFact(transaction, kind: .monthly, installToken: AdEvents.installAccountToken()),
+                    countOthers: true)
             }
             // A refund of the purchase this process proved ends the floor,
             // so the next refresh can lock again.
@@ -507,10 +528,18 @@ final class Entitlements: ObservableObject {
     /// back on every launch until it is finished.
     private func finishUnfinished() async {
         for await result in Transaction.unfinished {
-            guard case .verified(let transaction) = result else { continue }
-            guard StoreProducts.unlockIDs.contains(transaction.productID) || TipJar.productIDs.contains(transaction.productID) else { continue }
-            await transaction.finish()
+            await finishUnfinishedTransaction(result)
         }
+    }
+
+    /// One transaction of `finishUnfinished`. Internal so a test can hand it one.
+    func finishUnfinishedTransaction(_ result: VerificationResult<Transaction>) async {
+        guard case .verified(let transaction) = result else { return }
+        guard StoreProducts.unlockIDs.contains(transaction.productID) || TipJar.productIDs.contains(transaction.productID) else { return }
+        // The updates listener may never see this transaction, so a renewal or a refund that
+        // waited for this launch is counted here too. Each id counts once.
+        transactionUsage.note(transaction)
+        await transaction.finish()
     }
 
     // MARK: - Purchase
@@ -524,6 +553,7 @@ final class Entitlements: ObservableObject {
         guard let kind = Usage.purchaseProduct(for: product.id) else { return }
         purchaseSource = paywallRequest
         Usage.shared.purchase(kind, .started, tier: StoreProducts.tier(of: product.id))
+        AdEvents.shared.checkoutStarted(kind, price: product.price, currencyCode: product.priceFormatStyle.currencyCode)
         holdsPaywallForPrompt = kind == .lifetime && hasLiveSubscription
     }
 
@@ -553,6 +583,8 @@ final class Entitlements: ObservableObject {
                     holdsPaywallForPrompt = false
                     return .unverified
                 }
+                // Before `finish()` and the awaits below: a kill after them would lose the sale.
+                AdEvents.shared.purchased(AdPurchaseFact(transaction, kind: kind, localPurchase: true))
                 await transaction.finish()
                 #if DEBUG
                 // A fixed override (None, Trial, …) would hide the real
@@ -701,6 +733,13 @@ final class Entitlements: ObservableObject {
         return monthlyWillAutoRenew
     }
 
+    /// Whether the monthly plan is in Apple's grace period (a failed payment while the plan still
+    /// works), or `nil` without one.
+    var inGracePeriod: Bool? {
+        guard case .monthly(_, _, _, let inGrace) = access else { return nil }
+        return inGrace
+    }
+
     /// The price tier of the product that gives access now (`299`), or
     /// `nil` for no plan, legacy, unknown, fork, debug, or an unknown tier.
     var entitlementTier: String? {
@@ -798,6 +837,17 @@ struct LiveStoreFactsSource: StoreFactsSource {
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result else { continue }
             guard StoreProducts.unlockIDs.contains(transaction.productID) else { continue }
+            // The first payment after a free trial can be missed by the updates listener (the app was
+            // closed). The facade checks it against its own trial list and ignores every other
+            // transaction without a count.
+            if transaction.reason == .renewal, transaction.revocationDate == nil,
+               transaction.offer?.paymentMode != .freeTrial,
+               transaction.productID.hasPrefix(StoreProducts.monthlyPrefix) {
+                await MainActor.run {
+                    AdEvents.shared.considerFirstPaid(
+                        AdPurchaseFact(transaction, kind: .monthly, installToken: AdEvents.installAccountToken()))
+                }
+            }
             facts.append(EntitlementFact(
                 productID: transaction.productID,
                 expirationDate: transaction.expirationDate,

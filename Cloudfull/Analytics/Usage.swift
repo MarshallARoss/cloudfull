@@ -27,9 +27,12 @@ import UIKit
 ///
 /// A record never holds an asset id, a file name, a photo's date, a place,
 /// an album name, or anything typed by the user. It holds only counts,
-/// exact numbers, and choices, with no bucketing. The app calls no
-/// tracking API (App Store guideline 5.1.2). Every value is first-party
-/// data, joined with nothing outside the app.
+/// exact numbers, and choices, with no bucketing. `Usage` itself calls no
+/// tracking API (App Store guideline 5.1.2). The ad networks' SDKs live
+/// only in `AdEvents.swift`, and nothing in this file hands them a value.
+/// Every value here is first-party data, joined with nothing outside the
+/// app. The one answer from outside is Apple Ads' own attribution record
+/// (`AppleAdsAttribution`), which holds no user or device identifier.
 ///
 /// Upload goes to the container named by `containerID`, which matches
 /// `Cloudfull.entitlements`. The simulator and XCTest-hosted test runs
@@ -375,6 +378,16 @@ final class Usage {
     func onThisDateEndReached(mode: Mode) { bump("onThisDateEndPage.\(mode.rawValue).reached") }
     func onThisDateEnd(mode: Mode, tap: EndPageTap) { bump("onThisDateEndPage.\(mode.rawValue).\(tap.rawValue)") }
     func reminderAsk(answer: ReminderAnswer, at: ReminderAskAt) { bump("dailyReminderAsk.\(at.rawValue).\(answer.rawValue)") }
+
+    /// Apple Ads attribution, written beside `installChannel`: sets every key in
+    /// `facts.usageFacts` and removes the `appleAds.*` keys it lacks.
+    func appleAdsFacts(_ facts: AppleAdsFacts) {
+        let values = facts.usageFacts
+        for key in ["appleAds.attribution", "appleAds.campaignId", "appleAds.adGroupId", "appleAds.keywordId",
+                    "appleAds.claimType", "appleAds.conversionType", "appleAds.supplyPlacement"] {
+            if let value = values[key] { set(key, value) } else { unset(key) }
+        }
+    }
     func notificationPermissionAnswered(granted: Bool) { bump(granted ? "notificationPermission.allowed" : "notificationPermission.denied") }
     enum NotificationKind: String { case daily }
     /// One flag plus a kind, so a future notification type becomes a new
@@ -479,9 +492,67 @@ final class Usage {
     func purchaseViaOfferCode() { bump("purchase.viaOfferCode") }
     func restore(_ outcome: RestoreOutcome) { bump("restore.\(outcome.rawValue)") }
     func manageSubscriptionOpened() { bump("manageSubscriptionOpened") }
+
+    // Renewals, refunds and the app's own ad measurement. Counts and fixed-set facts only: never a
+    // transaction id, an amount, a currency or free text. None of these is a user action, so none
+    // moves the idle clock or gets a pose twin.
+    /// A verified monthly unlock transaction with the reason `.renewal` that was not revoked.
+    /// `TransactionUsage` calls it once per transaction id.
+    func renewal(tier: String?) {
+        countKept("renewal.monthly")
+        if let tier { countKept("renewal.monthly.\(tier)") }
+    }
+    /// The same renewal seen on a install that did not make the purchase (the buyer's other device).
+    func renewalOtherInstall() { countKept("renewalOtherInstall.monthly") }
+    /// The same renewal when the transaction has no `appAccountToken`.
+    func renewalNoToken() { countKept("renewalNoToken.monthly") }
+    /// A verified unlock transaction that has a revocation date. `TransactionUsage` calls it once per
+    /// transaction id.
+    func refund(_ product: PurchaseProduct, tier: String?) {
+        countKept("refund.\(product.rawValue)")
+        if let tier { countKept("refund.\(product.rawValue).\(tier)") }
+    }
+    /// The same refund seen on an install that did not make the purchase.
+    func refundOtherInstall(_ product: PurchaseProduct) { countKept("refundOtherInstall.\(product.rawValue)") }
+    /// The same refund when the transaction has no `appAccountToken`.
+    func refundNoToken(_ product: PurchaseProduct) { countKept("refundNoToken.\(product.rawValue)") }
+    /// One count of the ad measurement code (`ads.sent.*`, `ads.purchase.*`). The key is built by
+    /// `AdUsage.sent` and `AdUsage.purchase` from fixed sets.
+    func adsCount(_ key: String) { countKept(key) }
+
+    /// Counts for the keys of renewals, refunds and the ad code only. A count that arrives while no
+    /// session is open (the last one ended in the background, the next one has not begun) is kept
+    /// and added to the next session, in memory and in `UserDefaults`, so it is not lost with the
+    /// process. Every other key keeps using `bump`, which drops such a count.
+    private func countKept(_ key: String) {
+        if current.endedAt == nil {
+            bump(key, userEvent: false, poseTwin: false)
+        } else {
+            pendingCounts[key, default: 0] += 1
+            defaults.set(pendingCounts, forKey: Self.pendingCountsKey)
+        }
+    }
+    /// Adds the kept counts to the open session and forgets them.
+    private func mergePendingCounts() {
+        guard !pendingCounts.isEmpty, current.endedAt == nil else { return }
+        for (key, n) in pendingCounts { current.counts[key, default: 0] += n }
+        pendingCounts = [:]
+        // The session is written before the kept counts are forgotten, so a kill in the first
+        // seconds (before the 2 s save loop) cannot lose them.
+        saveNow()
+        defaults.removeObject(forKey: Self.pendingCountsKey)
+        markDirty()
+    }
+    /// One fact of the ad measurement code (`ads.state`, `ads.sinks`, `ads.conversionWriter`,
+    /// `ads.conversionValue`, `storefront`). Kept in memory and written again into each new session,
+    /// because the ad launch runs once per process and a session can end and begin again.
+    func adsFact(_ key: String, _ value: String) {
+        adFacts[key] = value
+        set(key, value)
+    }
     /// `Entitlements.access`'s bucket, recorded whenever it changes, plus
     /// at every session's own `appOpened`.
-    func accessState(_ kind: AccessKind, trialDaysLeft: Int?, subscriptionAgeDays: Int? = nil, autoRenew: Bool? = nil, tier: String? = nil) {
+    func accessState(_ kind: AccessKind, trialDaysLeft: Int?, subscriptionAgeDays: Int? = nil, autoRenew: Bool? = nil, tier: String? = nil, inGracePeriod: Bool? = nil) {
         // `entitlement` is the latest value; `entitlementAtOpen` is the
         // first one this session, so a session that starts locked and
         // buys still counts as a locked session in the funnel.
@@ -501,6 +572,9 @@ final class Usage {
         // lifetime, or lost the plan, does not keep stale subscription facts.
         if let subscriptionAgeDays { set("subscription.ageDays", String(subscriptionAgeDays)) } else { unset("subscription.ageDays") }
         if let autoRenew { set("subscription.autoRenew", autoRenew ? "true" : "false") } else { unset("subscription.autoRenew") }
+        // Apple's grace period: the payment failed and the plan still works. `nil` clears it, like the
+        // two facts above.
+        if let inGracePeriod { set("subscription.inGracePeriod", inGracePeriod ? "true" : "false") } else { unset("subscription.inGracePeriod") }
         if trialDaysLeft == nil { unset("trial.daysLeft") }
         // The price tier of the product that gives access now (`299`).
         // `nil` clears it, so a lapse, or a move to lifetime, never keeps a
@@ -744,6 +818,8 @@ final class Usage {
     func appOpened(cold: Bool, defaultTab: String, openMuted: Bool, liveDefaultOn: Bool, reminderOn: Bool, reminderHour: Int?) {
         beginSession(cold: cold)
         noteInstallChannel()
+        if let stored = AppleAdsFacts.stored(in: defaults) { appleAdsFacts(stored) }
+        for (key, value) in adFacts { set(key, value) }
         set("defaultTabSetting", defaultTab)
         set("openMutedSetting", openMuted ? "1" : "0")
         set("liveDefaultSetting", liveDefaultOn ? "1" : "0")
@@ -786,6 +862,8 @@ final class Usage {
     }
 
     fileprivate(set) var current: Session
+    /// The ad measurement facts of this process (`adsFact`), written into every new session.
+    private var adFacts: [String: String] = [:]
     private var saveTask: Task<Void, Never>?
     private var firstActionAt: Date?
     /// The 5-second after-delete window: when it started, and in which
@@ -829,7 +907,10 @@ final class Usage {
     private var paywallShownThisSession = 0
     /// True from the first `paywall.dismissed` of this session onward.
     private var paywallDismissedThisSession = false
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+    /// Counts kept while no session was open (`countKept`). Also stored under `pendingCountsKey`.
+    private var pendingCounts: [String: Int] = [:]
+    private static let pendingCountsKey = "usage.pendingCounts"
     private static let currentKey = "usage.session.current"
     private static let installKey = "usage.install"
     private static let installedAtKey = "usage.installedAt"
@@ -837,11 +918,13 @@ final class Usage {
     private static let pendingKey = "usage.session.pending"   // finished, not yet uploaded
     private static let firstsKey = "usage.firsts"             // e.g. "delete" maps to the day index of its first occurrence
 
-    private init() {
+    /// `defaults` is only for tests; the app uses `Usage.shared`.
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         let install = defaults.string(forKey: Self.installKey) ?? {
             let id = UUID().uuidString
-            UserDefaults.standard.set(id, forKey: Self.installKey)
-            UserDefaults.standard.set(Date(), forKey: Self.installedAtKey)
+            defaults.set(id, forKey: Self.installKey)
+            defaults.set(Date(), forKey: Self.installedAtKey)
             return id
         }()
         // Close a session that a crash or a kill left open. Its end time
@@ -859,6 +942,12 @@ final class Usage {
         // `beginSession` replaces this session on the first `.active`. It
         // holds any event that occurs before then, such as a quick-action
         // launch.
+        // Counts kept by an earlier process (renewals, refunds) join this session, which a cold
+        // `beginSession` carries on.
+        if let kept = defaults.dictionary(forKey: Self.pendingCountsKey) as? [String: Int] {
+            pendingCounts = kept
+            mergePendingCounts()
+        }
     }
 
     private static func freshSession(install: String, cold: Bool) -> Session {
@@ -873,7 +962,7 @@ final class Usage {
                        app: app, ios: UIDevice.current.systemVersion, device: machine)
     }
 
-    private func beginSession(cold: Bool) {
+    func beginSession(cold: Bool) {
         // A cold launch may already have counts from before the first
         // `.active`, such as a quick action or a notification tap. Those
         // counts belong to this session, so the code carries them forward
@@ -886,6 +975,7 @@ final class Usage {
         }
         current = Self.freshSession(install: current.install, cold: cold)
         if let carried { current.counts = carried.counts; current.facts = carried.facts }
+        mergePendingCounts()
         sessionHasBegun = true
         firstActionAt = nil
         lastEventAt = nil
@@ -985,7 +1075,7 @@ final class Usage {
         markDirty()
     }
 
-    private func endSession(by: String) {
+    func endSession(by: String) {
         guard current.endedAt == nil else { return }
         creditModeSeconds()
         // If a pose is pending, commit it at its own start time first —
