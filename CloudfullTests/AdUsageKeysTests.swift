@@ -81,12 +81,12 @@ struct AdUsageKeysTests {
 
     @Test("Each facade event has one fixed name, and the key is ads.sent.<network>.<event>")
     func sentKeyShape() {
-        let events: [AdEvent] = [.paywallShown, .checkoutStarted(purchase), .subscribed(purchase), .lifetimePurchased(purchase)]
-        #expect(events.map(\.usageName) == ["paywallShown", "checkoutStarted", "subscribed", "lifetimePurchased"])
+        let events: [AdEvent] = [.paywallShown, .checkoutStarted(purchase), .trialStarted(purchase), .subscribed(purchase), .lifetimePurchased(purchase)]
+        #expect(events.map(\.usageName) == ["paywallShown", "checkoutStarted", "trialStarted", "subscribed", "lifetimePurchased"])
         #expect(AdNetwork.allCases.map(\.rawValue) == ["meta", "google", "tiktok"])
         let log = AdUsageLog()
         for network in AdNetwork.allCases { for event in events { log.usage.sent(network, event) } }
-        #expect(log.counts.count == 12)
+        #expect(log.counts.count == 15)
         #expect(log.counts.first == "ads.sent.meta.paywallShown")
         #expect(log.counts.last == "ads.sent.tiktok.lifetimePurchased")
         #expect(log.counts.contains("ads.sent.google.subscribed"))
@@ -171,6 +171,7 @@ struct AdUsageKeysTests {
     func outcomeSkips() {
         let cases: [(AdPurchaseFact, String)] = [
             (fact(purchase: false), "notPurchase"),
+            (fact(kind: .monthly, purchase: false), "notFirstPaid"),
             (fact(revoked: true), "revoked"),
             (fact(family: true), "familyShared"),
             (fact(upgraded: true), "upgraded"),
@@ -267,7 +268,7 @@ struct AdUsageKeysTests {
         seen.formUnion(scenarioHeldThenSent())
         seen.formUnion(scenarioHeldThenDropped())
         seen.formUnion(scenarioHeldEarlyThenOff())
-        for (skipped, _) in [(fact(purchase: false), 0), (fact(revoked: true), 0), (fact(family: true), 0),
+        for (skipped, _) in [(fact(purchase: false), 0), (fact(kind: .monthly, purchase: false), 0), (fact(revoked: true), 0), (fact(family: true), 0),
                              (fact(upgraded: true), 0), (fact(thisInstall: false), 0),
                              (fact(age: AdEvents.freshness + 1), 0)] {
             seen.formUnion(scenarioSkip({ _ in }, fact: skipped))

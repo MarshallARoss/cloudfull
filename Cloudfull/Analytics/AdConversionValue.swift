@@ -35,9 +35,10 @@ struct AdConversionValue: Equatable, Sendable {
     var coarse: AdCoarseValue
 }
 
-/// The facts the app records, one bit each. The stored set is the OR of the recorded bits; the fine
+/// The facts the app records, one bit each. `subscribed` also records the first payment after a free
+/// trial. The stored set is the OR of the recorded bits; the fine
 /// value is NOT the sum (see `AdConversionSchema`). `subscribed` = 1 and `lifetimePurchased` = 2 are
-/// the bits the first build stored in `ads.conversionFacts`; the funnel bits are new.
+/// the bits the first build stored in `ads.conversionFacts`; the funnel bits and `trialStarted` are new.
 struct AdFacts: OptionSet, Sendable {
     let rawValue: Int
     static let subscribed = AdFacts(rawValue: 1)               // bit 0: a monthly plan was bought (verified)
@@ -45,8 +46,9 @@ struct AdFacts: OptionSet, Sendable {
     static let paywallShown = AdFacts(rawValue: 4)             // bit 2: the purchase screen was shown
     static let monthlyCheckoutStarted = AdFacts(rawValue: 8)   // bit 3: a monthly purchase was started
     static let lifetimeCheckoutStarted = AdFacts(rawValue: 16) // bit 4: a lifetime purchase was started
-    /// The five known bits. A higher bit in the stored number is ignored.
-    static let knownMask = 31
+    static let trialStarted = AdFacts(rawValue: 32)            // bit 5: a free trial was started
+    /// The six known bits. A higher bit in the stored number is ignored.
+    static let knownMask = 63
 }
 
 /// The ONE table, and the one description of it. The fine value is the HIGHEST single step that
@@ -60,7 +62,8 @@ struct AdFacts: OptionSet, Sendable {
 ///   10 = the purchase screen was shown          (Meta View content)
 ///   20 = a monthly purchase was started         (Meta SubscriptionInitiatedCheckout, custom)
 ///   30 = a lifetime purchase was started        (Meta Initiate checkout)
-///   40 = the monthly plan was bought            (Meta Subscribe)
+///   35 = a free trial was started               (Meta Start trial)
+///   40 = the monthly plan was bought, or the first payment after a free trial was made (Meta Subscribe)
 ///   50 = the lifetime unlock was bought         (Meta Purchase)
 ///
 /// The numbers have gaps on purpose: changing a fine value later pauses the running Meta and TikTok
@@ -69,7 +72,8 @@ struct AdFacts: OptionSet, Sendable {
 /// because Meta gets two event names for them (`AdEventMap.meta`), and Meta's table maps one number to
 /// one event. Bought beats started, and lifetime beats monthly. No other number is ever written.
 /// Coarse value (it carries the plan in the later windows): high = the lifetime unlock was bought;
-/// medium = the monthly plan was bought and no lifetime; low = everything else, also every funnel step.
+/// medium = the monthly plan was bought (a real payment) and no lifetime; low = everything else, also
+/// every funnel step and a trial start.
 enum AdConversionSchema {
     /// The fact an event records. Every event kind records one.
     static func fact(for event: AdEvent) -> AdFacts {
@@ -77,6 +81,7 @@ enum AdConversionSchema {
         case .paywallShown: return .paywallShown
         case .checkoutStarted(let purchase):
             return purchase.kind == .monthly ? .monthlyCheckoutStarted : .lifetimeCheckoutStarted
+        case .trialStarted: return .trialStarted
         case .subscribed: return .subscribed
         case .lifetimePurchased: return .lifetimePurchased
         }
@@ -96,6 +101,8 @@ enum AdConversionSchema {
             fine = 50
         } else if facts.contains(.subscribed) {
             fine = 40
+        } else if facts.contains(.trialStarted) {
+            fine = 35
         } else if facts.contains(.lifetimeCheckoutStarted) {
             fine = 30
         } else if facts.contains(.monthlyCheckoutStarted) {
@@ -161,7 +168,7 @@ struct AdConversionWriter {
         result.appleAdsMayRun && !(result.sdksMayStart && keys.hasMeta)
     }
 
-    /// The facts recorded so far. Only the five known bits are read.
+    /// The facts recorded so far. Only the six known bits are read.
     var stored: AdFacts {
         AdFacts(rawValue: defaults.integer(forKey: Self.factsKey) & AdFacts.knownMask)
     }

@@ -191,19 +191,21 @@ struct AdConversionValueTests {
         #expect(AdFacts.paywallShown.rawValue == 4)
         #expect(AdFacts.monthlyCheckoutStarted.rawValue == 8)
         #expect(AdFacts.lifetimeCheckoutStarted.rawValue == 16)
-        #expect(AdFacts.knownMask == 31)
+        #expect(AdFacts.trialStarted.rawValue == 32)
+        #expect(AdFacts.knownMask == 63)
         let monthly = AdPurchase(kind: .monthly, price: nil, currencyCode: nil, storeKitTransaction: nil)
         let lifetime = AdPurchase(kind: .lifetime, price: nil, currencyCode: nil, storeKitTransaction: nil)
         #expect(AdConversionSchema.fact(for: .paywallShown) == .paywallShown)
         #expect(AdConversionSchema.fact(for: .checkoutStarted(monthly)) == .monthlyCheckoutStarted)
         #expect(AdConversionSchema.fact(for: .checkoutStarted(lifetime)) == .lifetimeCheckoutStarted)
+        #expect(AdConversionSchema.fact(for: .trialStarted(monthly)) == .trialStarted)
         #expect(AdConversionSchema.fact(for: .subscribed(monthly)) == .subscribed)
         #expect(AdConversionSchema.fact(for: .lifetimePurchased(lifetime)) == .lifetimePurchased)
     }
 
-    @Test("No fact set, also with unknown stored bits, gives a fine value off the ladder 0, 10, 20, 30, 40, 50")
+    @Test("No fact set, also with unknown stored bits, gives a fine value off the ladder 0, 10, 20, 30, 35, 40, 50")
     func fineValueStaysOnTheLadder() {
-        let ladder: Set<Int> = [0, 10, 20, 30, 40, 50]
+        let ladder: Set<Int> = [0, 10, 20, 30, 35, 40, 50]
         var seen = Set<Int>()
         for raw in 0..<256 {                       // the stored number is read through the known mask
             let facts = AdFacts(rawValue: raw & AdFacts.knownMask)
@@ -211,7 +213,7 @@ struct AdConversionValueTests {
             #expect(ladder.contains(fine), Comment(rawValue: "set \(raw)"))
             seen.insert(fine)
         }
-        for raw in 0..<32 { seen.insert(AdConversionSchema.value(for: AdFacts(rawValue: raw)).fine) }
+        for raw in 0..<64 { seen.insert(AdConversionSchema.value(for: AdFacts(rawValue: raw)).fine) }
         #expect(seen == ladder)                    // and every rung is reachable
     }
 
@@ -221,19 +223,21 @@ struct AdConversionValueTests {
         #expect(AdConversionSchema.value(for: [.paywallShown]) == v(10, .low))
         #expect(AdConversionSchema.value(for: [.monthlyCheckoutStarted]) == v(20, .low))
         #expect(AdConversionSchema.value(for: [.lifetimeCheckoutStarted]) == v(30, .low))
+        #expect(AdConversionSchema.value(for: [.trialStarted]) == v(35, .low))                 // a trial start is low
         #expect(AdConversionSchema.value(for: [.subscribed]) == v(40, .medium))
         #expect(AdConversionSchema.value(for: [.lifetimePurchased]) == v(50, .high))
         #expect(AdConversionSchema.value(for: [.subscribed, .lifetimePurchased]) == v(50, .high))
     }
 
-    @Test("All 32 fact sets: the fine value is the highest single step, the coarse value is the old rule")
-    func allThirtyTwoSets() {
-        for raw in 0..<32 {
+    @Test("All 64 fact sets: the fine value is the highest single step, the coarse value is the old rule")
+    func allSixtyFourSets() {
+        for raw in 0..<64 {
             let facts = AdFacts(rawValue: raw)
             var steps: [Int] = [0]
             if facts.contains(.paywallShown) { steps.append(10) }
             if facts.contains(.monthlyCheckoutStarted) { steps.append(20) }
             if facts.contains(.lifetimeCheckoutStarted) { steps.append(30) }
+            if facts.contains(.trialStarted) { steps.append(35) }
             if facts.contains(.subscribed) { steps.append(40) }
             if facts.contains(.lifetimePurchased) { steps.append(50) }
             let coarse: AdCoarseValue = facts.contains(.lifetimePurchased) ? .high : (facts.contains(.subscribed) ? .medium : .low)
@@ -278,7 +282,7 @@ struct AdConversionValueTests {
     @Test("A stored value with unknown high bits reads only the five known bits")
     func unknownBitsIgnored() async {
         let (defaults, _) = makeSuite()
-        defaults.set(0b1100000 | 1, forKey: AdConversionWriter.factsKey)
+        defaults.set(0b11000000 | 1, forKey: AdConversionWriter.factsKey)
         let updater = FakeConversionUpdater()
         await launch(makeEvents(defaults, updater: updater), keys: allKeys, region: false)
         #expect(updater.calls == [v(40, .medium)])
@@ -304,6 +308,20 @@ struct AdConversionValueTests {
         #expect(updater.calls == [registered, v(10, .low), v(20, .low), v(30, .low)])
         #expect(updater.locks == [false, false, false, false])
         #expect(defaults.integer(forKey: AdConversionWriter.factsKey) == 4 | 8 | 16)
+    }
+
+    @Test("A trial start stores fine 35 / low and never the monthly bit; the first payment then raises it to 40 / medium")
+    func trialThenPayment() async {
+        let (defaults, _) = makeSuite()
+        let updater = FakeConversionUpdater()
+        let writer = AdConversionWriter(defaults: defaults, updater: updater)
+        let purchase = AdPurchase(kind: .monthly, price: 0, currencyCode: "USD", storeKitTransaction: nil)
+        writer.record(.trialStarted(purchase))
+        #expect(updater.calls == [v(35, .low)])
+        #expect(writer.stored == [.trialStarted] && !writer.stored.contains(.subscribed))
+        writer.record(.trialStarted(purchase))                      // a second record: no call
+        writer.record(.subscribed(purchase))
+        #expect(updater.calls == [v(35, .low), v(40, .medium)])
     }
 
     @Test("A funnel step recorded after a bigger step makes a call with the same value, never a lower one")
@@ -385,7 +403,7 @@ struct AdConversionValueTests {
             await launch(events, keys: allKeys, region: false)
             for (index, kind) in order.enumerated() { events.purchased(fact(kind, id: UInt64(index + 1))) }
             #expect(updater.calls.last == v(50, .high))
-            #expect(updater.calls.allSatisfy { [0, 10, 20, 30, 40, 50].contains($0.fine) })
+            #expect(updater.calls.allSatisfy { [0, 10, 20, 30, 35, 40, 50].contains($0.fine) })
             #expect(AdConversionSchema.value(for: [.subscribed, .lifetimePurchased]).fine == 50)
         }
     }

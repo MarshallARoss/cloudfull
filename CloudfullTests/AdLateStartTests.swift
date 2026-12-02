@@ -225,8 +225,10 @@ struct AdLateStartTests {
         probe.tick(.off)
         await task.value
         #expect(events.appIsWriter)
-        #expect(updater.calls == [AdConversionValue(fine: 0, coarse: .low), AdConversionValue(fine: 50, coarse: .high)])
-        #expect(updater.locks == [false, false])
+        // The held purchase was stored during the wait (no call: Meta might have written), so the late
+        // registration writes the stored set one time, and the replay adds no second call.
+        #expect(updater.calls == [AdConversionValue(fine: 50, coarse: .high)])
+        #expect(updater.locks == [false])
     }
 
     @Test("Without a Meta key the app is the writer in the wait and counts a held purchase at once")
@@ -263,7 +265,7 @@ struct AdLateStartTests {
 
     @Test("With a Meta key a funnel event during the wait reaches Apple only after the region is known: the app writes in an off region, Meta writes otherwise")
     func funnelWithMetaKeyAfterRegionKnown() async {
-        for (decision, expectedFines) in [(AdRegion.Decision.off, [0, 10]), (.allowed, [])] {
+        for (decision, expectedFines) in [(AdRegion.Decision.off, [10]), (.allowed, [])] {
             let updater = FakeConversionUpdater()
             let defaults = makeSuite()
             let events = AdEvents(defaults: defaults, now: { fixedNow }, makeSinks: { _ in [FakeAdSink()] },

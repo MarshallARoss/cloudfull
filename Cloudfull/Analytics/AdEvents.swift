@@ -192,8 +192,10 @@ enum AdPurchaseOutcome: String, CaseIterable, Sendable {
     /// The SDKs are off in this launch (the gate is closed): nothing left the device.
     case off
     // One outcome for each reason `shouldSend` says no (first failing rule, in this order):
-    /// The transaction reason is not `.purchase` (a renewal or a restore).
+    /// The transaction reason is not `.purchase` (a lifetime renewal or a restore).
     case notPurchase
+    /// A monthly renewal that is not the first payment after a free trial this install started.
+    case notFirstPaid
     /// The transaction is revoked (a refund).
     case revoked
     /// Family Sharing: the buyer is another person.
@@ -236,6 +238,7 @@ extension AdEvent {
         switch self {
         case .paywallShown: return "paywallShown"
         case .checkoutStarted: return "checkoutStarted"
+        case .trialStarted: return "trialStarted"
         case .subscribed: return "subscribed"
         case .lifetimePurchased: return "lifetimePurchased"
         }
@@ -247,6 +250,10 @@ extension AdEvent {
 enum AdEvent: Equatable, Sendable {
     case paywallShown
     case checkoutStarted(AdPurchase)
+    /// A free trial of the monthly plan started. Never a sale: no `subscribed` fact.
+    case trialStarted(AdPurchase)
+    /// A monthly plan was paid for: a first purchase with no free trial, or the first payment after a
+    /// free trial this install started.
     case subscribed(AdPurchase)          // monthly
     case lifetimePurchased(AdPurchase)   // lifetime
 }
@@ -271,6 +278,10 @@ struct AdPurchaseFact: Equatable, Sendable {
     var price: Decimal?
     var currencyCode: String?
     var isPurchaseReason: Bool           // transaction.reason == .purchase
+    var isRenewalReason: Bool = false    // transaction.reason == .renewal
+    var isFreeTrial: Bool = false        // transaction.offer?.paymentMode == .freeTrial
+    var originalID: UInt64 = 0           // transaction.originalID: the same for a trial and its payments
+    var expirationDate: Date? = nil      // transaction.expirationDate: for a trial, when it ends
     var isRevoked: Bool                  // transaction.revocationDate != nil
     var isFamilyShared: Bool             // transaction.ownershipType == .familyShared
     var isUpgraded: Bool                 // transaction.isUpgraded
@@ -289,6 +300,10 @@ struct AdPurchaseFact: Equatable, Sendable {
         self.price = transaction.price
         self.currencyCode = transaction.currencyIdentifier
         self.isPurchaseReason = transaction.reason == .purchase
+        self.isRenewalReason = transaction.reason == .renewal
+        self.isFreeTrial = transaction.offerIsFreeTrial
+        self.originalID = transaction.originalID
+        self.expirationDate = transaction.expirationDate
         self.isRevoked = transaction.revocationDate != nil
         self.isFamilyShared = transaction.ownershipType == .familyShared
         self.isUpgraded = transaction.isUpgraded
@@ -300,7 +315,8 @@ struct AdPurchaseFact: Equatable, Sendable {
     static func == (a: AdPurchaseFact, b: AdPurchaseFact) -> Bool {
         a.kind == b.kind && a.transactionID == b.transactionID && a.purchaseDate == b.purchaseDate
             && a.price == b.price && a.currencyCode == b.currencyCode
-            && a.isPurchaseReason == b.isPurchaseReason && a.isRevoked == b.isRevoked
+            && a.isPurchaseReason == b.isPurchaseReason && a.isRenewalReason == b.isRenewalReason
+            && a.isFreeTrial == b.isFreeTrial && a.originalID == b.originalID && a.expirationDate == b.expirationDate && a.isRevoked == b.isRevoked
             && a.isFamilyShared == b.isFamilyShared && a.isUpgraded == b.isUpgraded
             && a.isFromThisInstall == b.isFromThisInstall
     }
@@ -310,6 +326,10 @@ struct AdPurchaseFact: Equatable, Sendable {
 /// because a `Transaction` cannot be built outside StoreKit.
 protocol AdTransactionFacts {
     var id: UInt64 { get }
+    var originalID: UInt64 { get }
+    var offerIsFreeTrial: Bool { get }
+    /// The end of the period this transaction covers (for a free trial: the end of the trial).
+    var expirationDate: Date? { get }
     var purchaseDate: Date { get }
     var price: Decimal? { get }
     var currencyIdentifier: String? { get }
@@ -324,6 +344,9 @@ protocol AdTransactionFacts {
 extension Transaction: AdTransactionFacts {
     var currencyIdentifier: String? { currency?.identifier }
     var storeKitTransaction: Transaction? { self }
+    /// True for any free trial, whatever the offer type (an introductory offer or an offer code).
+    /// A paid introductory offer is not one.
+    var offerIsFreeTrial: Bool { offer?.paymentMode == .freeTrial }
 }
 
 // MARK: - Facade
@@ -338,6 +361,19 @@ final class AdEvents {
     static let sentTransactionIDsCap = 64
     /// A purchase older than this is a restore or a replay, not a sale.
     static let freshness: TimeInterval = 24 * 60 * 60
+    /// The first payment after a free trial may be this old (the end of the third SKAdNetwork window).
+    static let firstPaidFreshness: TimeInterval = 35 * 24 * 60 * 60
+    /// UserDefaults [String] of `originalID`s of free trials this install started and reported. Newest last.
+    static let trialOriginalIDsKey = "ads.trialOriginalIDs"
+    /// UserDefaults [String] of `originalID`s whose first payment was already reported. Newest last.
+    static let trialConvertedIDsKey = "ads.trialConvertedIDs"
+    static let trialIDsCap = 16
+    /// UserDefaults [originalID: seconds since 1970]: when each remembered trial ends. A first payment
+    /// counts only until 35 days after that. Pruned together with the id list.
+    static let trialEndDatesKey = "ads.trialEndDates"
+    /// A trial transaction that carries no expiration date is taken to end this long after its
+    /// purchase date (an upper bound for the longest trial offered).
+    static let trialLengthFallback: TimeInterval = 31 * 24 * 60 * 60
     #if DEBUG
     /// Debug builds only. Waives "Release" and the AppTransaction check so a phone build can be
     /// tested with real keys. It never waives the official bundle id, the simulator, XCTest,
@@ -693,6 +729,11 @@ final class AdEvents {
 
     func purchased(_ fact: AdPurchaseFact) {
         if waitingForRegion {
+            // The refresh check can offer the same transaction on every foreground: hold it once.
+            if pendingFacts.contains(where: { $0.transactionID == fact.transactionID }) {
+                recordConversionFact(fact)
+                return
+            }
             if pendingFacts.count < Self.pendingCap {
                 pendingFacts.append(fact)
                 usage.purchase(.held)
@@ -705,6 +746,7 @@ final class AdEvents {
         guard isActive else {
             // Before the launch decision: keep the fact in memory only. After it: drop it.
             if !launchDecided {
+                if pendingFacts.contains(where: { $0.transactionID == fact.transactionID }) { return }
                 let held = pendingFacts.count < Self.pendingCap
                 if held { pendingFacts.append(fact) }
                 usage.purchase(gateClosedAtLaunch ? .off : (held ? .heldEarly : .droppedFull))
@@ -715,9 +757,22 @@ final class AdEvents {
         }
         var sent = defaults.stringArray(forKey: Self.sentTransactionIDsKey) ?? []
         let sentIDs = sent.compactMap { UInt64($0) }
-        if let skipped = Self.skipOutcome(fact, now: now(), alreadySent: sentIDs) {
+        let firstPaid = isFirstPaidAfterTrial(fact)
+        if let skipped = Self.skipOutcome(fact, now: now(), alreadySent: sentIDs, isFirstPaid: firstPaid) {
             usage.purchase(skipped)
             return
+        }
+        // A free trial start is remembered by its `originalID`, and its first payment is marked as
+        // reported (before the send, so a replay finds it).
+        if fact.isFreeTrial { noteTrialStart(fact) }
+        if firstPaid { noteTrialConverted(fact) }
+        // A monthly purchase (not a renewal) of a plan whose trial this install started, after the trial
+        // was cancelled: it is the sale itself, so the trial can never convert again. Only a sent
+        // purchase marks it: in an off region nothing is sent, and a later renewal is then the first send.
+        else if fact.kind == .monthly, !fact.isFreeTrial, fact.isPurchaseReason,
+                trialIDs(Self.trialOriginalIDsKey).contains(String(fact.originalID)),
+                !trialIDs(Self.trialConvertedIDsKey).contains(String(fact.originalID)) {
+            noteTrialConverted(fact)
         }
         // Written before the send: a second call for the same id (a replay) must find it.
         sent.append(String(fact.transactionID))
@@ -729,7 +784,13 @@ final class AdEvents {
         usage.purchase(.sent)
     }
 
+    /// The first payment after a free trial reaches the sinks as `subscribed` with that transaction's
+    /// price. A trial start is `trialStarted` with value 0 (never a price, never `subscribed`).
     private static func event(for fact: AdPurchaseFact) -> AdEvent {
+        if fact.isFreeTrial, fact.kind == .monthly {
+            return .trialStarted(AdPurchase(kind: .monthly, price: 0, currencyCode: fact.currencyCode,
+                                            storeKitTransaction: fact.storeKitTransaction))
+        }
         let purchase = AdPurchase(kind: fact.kind, price: fact.price, currencyCode: fact.currencyCode,
                                   storeKitTransaction: fact.storeKitTransaction)
         switch fact.kind {
@@ -754,9 +815,75 @@ final class AdEvents {
     /// Same rule as `recordConversionEvent` when the app is not the writer: store, no Apple call.
     private func recordConversionFact(_ fact: AdPurchaseFact) {
         let sentIDs = (defaults.stringArray(forKey: Self.sentTransactionIDsKey) ?? []).compactMap { UInt64($0) }
-        guard Self.shouldSend(fact, now: now(), alreadySent: sentIDs) else { return }
+        guard Self.skipOutcome(fact, now: now(), alreadySent: sentIDs, isFirstPaid: isFirstPaidAfterTrial(fact)) == nil else { return }
+        // The trial start is remembered also while the storefront is unknown or the region is off:
+        // the app's own value needs the later first payment in every region.
+        if fact.isFreeTrial { noteTrialStart(fact) }
         conversion?.record(Self.event(for: fact), writeToApple: appIsWriter)
         recordConversionUsage()
+    }
+
+    // MARK: Free trial
+
+    private func trialIDs(_ key: String) -> [String] { defaults.stringArray(forKey: key) ?? [] }
+
+    private func appendTrialID(_ id: UInt64, key: String) {
+        var ids = trialIDs(key)
+        ids.append(String(id))
+        if ids.count > Self.trialIDsCap { ids.removeFirst(ids.count - Self.trialIDsCap) }
+        defaults.set(ids, forKey: key)
+        if key == Self.trialOriginalIDsKey, var ends = defaults.dictionary(forKey: Self.trialEndDatesKey) as? [String: Double] {
+            ends = ends.filter { ids.contains($0.key) }
+            defaults.set(ends, forKey: Self.trialEndDatesKey)
+        }
+    }
+
+    /// When the remembered trial ends, or nil when this install does not know the trial.
+    private func trialEnd(of originalID: UInt64) -> Date? {
+        let ends = defaults.dictionary(forKey: Self.trialEndDatesKey) as? [String: Double]
+        return ends?[String(originalID)].map { Date(timeIntervalSince1970: $0) }
+    }
+
+    /// True for a monthly renewal (not a free trial itself) whose `originalID` is a trial this install
+    /// started and whose first payment was not reported yet. Reads two bounded `UserDefaults` lists.
+    func isFirstPaidAfterTrial(_ fact: AdPurchaseFact) -> Bool {
+        guard fact.isRenewalReason, !fact.isFreeTrial, fact.kind == .monthly else { return false }
+        let id = String(fact.originalID)
+        guard trialIDs(Self.trialOriginalIDsKey).contains(id), !trialIDs(Self.trialConvertedIDsKey).contains(id),
+              let end = trialEnd(of: fact.originalID) else { return false }
+        // The first payment follows the end of the trial. Later than 35 days after it, this renewal is
+        // some later payment, so the trial can never convert.
+        return now() <= end.addingTimeInterval(Self.firstPaidFreshness)
+    }
+
+    /// Remembers the trial once (and counts `trial.started` once) for each `originalID`.
+    private func noteTrialStart(_ fact: AdPurchaseFact) {
+        guard !trialIDs(Self.trialOriginalIDsKey).contains(String(fact.originalID)) else { return }
+        let end = fact.expirationDate ?? fact.purchaseDate.addingTimeInterval(Self.trialLengthFallback)
+        var ends = (defaults.dictionary(forKey: Self.trialEndDatesKey) as? [String: Double]) ?? [:]
+        ends[String(fact.originalID)] = end.timeIntervalSince1970
+        defaults.set(ends, forKey: Self.trialEndDatesKey)
+        appendTrialID(fact.originalID, key: Self.trialOriginalIDsKey)
+        usage.count("trial.started")
+    }
+
+    private func noteTrialConverted(_ fact: AdPurchaseFact) {
+        appendTrialID(fact.originalID, key: Self.trialConvertedIDsKey)
+        usage.count("trial.converted")
+    }
+
+    /// A monthly entitlement read at a refresh (`currentEntitlements`): when it is the first payment
+    /// after a trial this install started, it goes the normal way; anything else is ignored without a
+    /// count. A buyer who opens the app after the payment arrived is still counted once, within the
+    /// 35 days.
+    /// Not a candidate: no pending list and none of the purchase outcomes are touched. `countOthers`
+    /// (the renewal listener) counts `ads.purchase.notFirstPaid`, and only where the ad path is active.
+    func considerFirstPaid(_ fact: AdPurchaseFact, countOthers: Bool = false) {
+        guard isFirstPaidAfterTrial(fact) else {
+            if countOthers, isActive, !waitingForRegion { usage.purchase(.notFirstPaid) }
+            return
+        }
+        purchased(fact)
     }
 
     /// Pure send rule for `purchased`.
@@ -765,13 +892,18 @@ final class AdEvents {
     }
 
     /// Pure. Why `shouldSend` says no: the first failing rule, or nil when the purchase passes.
-    static func skipOutcome(_ fact: AdPurchaseFact, now: Date, alreadySent: [UInt64]) -> AdPurchaseOutcome? {
-        if !fact.isPurchaseReason { return .notPurchase }
+    /// `isFirstPaid`: the fact is the first payment after a free trial this install started. It passes
+    /// the "is a purchase" rule and may be 35 days old instead of 24 hours.
+    static func skipOutcome(_ fact: AdPurchaseFact, now: Date, alreadySent: [UInt64],
+                            isFirstPaid: Bool = false) -> AdPurchaseOutcome? {
+        if !fact.isPurchaseReason && !isFirstPaid {
+            return fact.isRenewalReason && fact.kind == .monthly ? .notFirstPaid : .notPurchase
+        }
         if fact.isRevoked { return .revoked }
         if fact.isFamilyShared { return .familyShared }
         if fact.isUpgraded { return .upgraded }
         if !fact.isFromThisInstall { return .otherInstall }
-        if fact.purchaseDate < now.addingTimeInterval(-freshness) { return .stale }
+        if fact.purchaseDate < now.addingTimeInterval(-(isFirstPaid ? firstPaidFreshness : freshness)) { return .stale }
         if alreadySent.contains(fact.transactionID) { return .duplicate }
         return nil
     }
@@ -802,13 +934,14 @@ final class AdEvents {
 /// Which event each network receives for each app event. Pure, so a test pins it. The sinks only
 /// translate these cases to the vendor's own constants.
 enum AdEventMap {
-    enum Meta: Equatable { case viewedContent, initiatedCheckout, subscribeInitiatedCheckout, subscribe, purchase }
-    enum Firebase: Equatable { case viewItem, beginCheckout, transaction }
+    enum Meta: Equatable { case viewedContent, initiatedCheckout, subscribeInitiatedCheckout, startTrial, subscribe, purchase }
+    enum Firebase: Equatable { case viewItem, beginCheckout, trialStarted, transaction }
 
     static func meta(_ event: AdEvent) -> Meta {
         switch event {
         case .paywallShown: return .viewedContent
         case .checkoutStarted(let p): return p.kind == .monthly ? .subscribeInitiatedCheckout : .initiatedCheckout
+        case .trialStarted: return .startTrial
         case .subscribed: return .subscribe
         case .lifetimePurchased: return .purchase
         }
@@ -820,6 +953,7 @@ enum AdEventMap {
         switch event {
         case .paywallShown: return .viewItem
         case .checkoutStarted: return .beginCheckout
+        case .trialStarted: return .trialStarted
         case .subscribed, .lifetimePurchased: return .transaction
         }
     }
@@ -828,6 +962,7 @@ enum AdEventMap {
         switch event {
         case .paywallShown: return "ViewContent"
         case .checkoutStarted: return "Checkout"
+        case .trialStarted: return TTEventName.startTrial.rawValue
         case .subscribed: return TTEventName.subscribe.rawValue
         case .lifetimePurchased: return "Purchase"
         }
@@ -883,6 +1018,9 @@ private final class MetaAdSink: AdSink {
             log(.subscribeInitiatedCheckout, p)
         case (.initiatedCheckout, .checkoutStarted(let p)):
             log(.initiatedCheckout, p)
+        case (.startTrial, .trialStarted(let p)):
+            // Value 0 with the currency; never Meta's order id parameter (that would be a transaction id).
+            log(.startTrial, p)
         case (.subscribe, .subscribed(let p)):
             log(.subscribe, p)
         case (.purchase, .lifetimePurchased(let p)):
@@ -956,6 +1094,11 @@ final class FirebaseAdSink: AdSink {
             usage.sent(.google, event)
         case (.beginCheckout, .checkoutStarted(let p)):
             Analytics.logEvent(AnalyticsEventBeginCheckout, parameters: Self.valueParameters(p))
+            usage.sent(.google, event)
+        case (.trialStarted, _):
+            // A custom event with no value, and no transaction call: Google could count a value-0
+            // transaction as a purchase. The first payment sends its transaction in the case below.
+            Analytics.logEvent("trial_started", parameters: nil)
             usage.sent(.google, event)
         case (.transaction, .subscribed(let p)), (.transaction, .lifetimePurchased(let p)):
             // Google reads price and currency from the verified transaction.
@@ -1159,7 +1302,7 @@ final class TikTokAdSink: AdSink {
         let purchase: AdPurchase?
         switch event {
         case .paywallShown: purchase = nil
-        case .checkoutStarted(let p), .subscribed(let p), .lifetimePurchased(let p): purchase = p
+        case .checkoutStarted(let p), .trialStarted(let p), .subscribed(let p), .lifetimePurchased(let p): purchase = p
         }
         hooks.track(AdEventMap.tiktok(event), Self.properties(purchase))
         usage.sent(.tiktok, event)

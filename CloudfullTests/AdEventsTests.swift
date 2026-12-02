@@ -319,7 +319,7 @@ struct AdEventsTests {
     }
 
     /// The tip and restore paths live in code the unit target cannot drive (the gate is closed in
-    /// the test host), so this reads the sources: ad calls sit only at the five planned places.
+    /// the test host), so this reads the sources: ad calls sit only at the seven planned places (the second monthly-renewal call and the refresh check were added for the free trial).
     @Test("Source check: no ad call in the tip jar, in restore, or anywhere outside the planned call sites")
     func adCallsOnlyAtPlannedSites() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -327,7 +327,7 @@ struct AdEventsTests {
         let entitlements = try String(contentsOf: app.appendingPathComponent("Store/Entitlements.swift"), encoding: .utf8)
         let tips = try String(contentsOf: app.appendingPathComponent("Settings/TipJar.swift"), encoding: .utf8)
         #expect(!tips.contains("AdEvents"))
-        #expect(entitlements.components(separatedBy: "AdEvents.shared.").count - 1 == 5)
+        #expect(entitlements.components(separatedBy: "AdEvents.shared.").count - 1 == 7)
         let start = try #require(entitlements.range(of: "func restore() async -> RestoreOutcome"))
         let tail = entitlements[start.upperBound...]
         let end = tail.range(of: "\n    }\n")?.upperBound ?? tail.endIndex
@@ -338,6 +338,9 @@ struct AdEventsTests {
 
     private struct FakeTransaction: AdTransactionFacts {
         var id: UInt64 = 7
+        var originalID: UInt64 = 7
+        var offerIsFreeTrial = false
+        var expirationDate: Date? = nil
         var purchaseDate = Date(timeIntervalSince1970: 1_800_000_000)
         var price: Decimal? = Decimal(string: "9.99")
         var currencyIdentifier: String? = "USD"
@@ -665,6 +668,9 @@ private final class FakeAdSinkAnchor {}
 /// with a real one). Goes through that same generic init, with a plain stand-in transaction.
 private struct StandInTransaction: AdTransactionFacts {
     var id: UInt64
+    var originalID: UInt64
+    var offerIsFreeTrial: Bool
+    var expirationDate: Date?
     var purchaseDate: Date
     var price: Decimal?
     var currencyIdentifier: String?
@@ -679,9 +685,9 @@ private struct StandInTransaction: AdTransactionFacts {
 extension AdPurchaseFact {
     init(kind: Usage.PurchaseProduct, transactionID: UInt64, purchaseDate: Date, price: Decimal?, currencyCode: String?,
          isPurchaseReason: Bool = true, isRevoked: Bool = false, isFamilyShared: Bool = false, isUpgraded: Bool = false,
-         isFromThisInstall: Bool = true) {
+         isFromThisInstall: Bool = true, isFreeTrial: Bool = false, originalID: UInt64? = nil, expirationDate: Date? = nil) {
         let stand = StandInTransaction(
-            id: transactionID, purchaseDate: purchaseDate, price: price, currencyIdentifier: currencyCode,
+            id: transactionID, originalID: originalID ?? transactionID, offerIsFreeTrial: isFreeTrial, expirationDate: expirationDate, purchaseDate: purchaseDate, price: price, currencyIdentifier: currencyCode,
             reason: isPurchaseReason ? .purchase : .renewal,
             revocationDate: isRevoked ? purchaseDate : nil,
             ownershipType: isFamilyShared ? .familyShared : .purchased,

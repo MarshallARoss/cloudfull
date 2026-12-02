@@ -500,6 +500,15 @@ final class Entitlements: ObservableObject {
                 // Another device of the same buyer gets this transaction too; only the install
                 // whose token is on it counts the sale, so one sale is not counted twice.
                 AdEvents.shared.purchased(AdPurchaseFact(transaction, kind: kind, installToken: AdEvents.installAccountToken()))
+            } else if transaction.reason == .renewal, transaction.revocationDate == nil,
+                      transaction.offer?.paymentMode != .freeTrial,
+                      Usage.purchaseProduct(for: transaction.productID) == .monthly {
+                // A monthly renewal. The ad facade checks first, with no wait, whether it can be the first
+                // payment after a free trial this install started. Only then does it take the normal
+                // purchase path; every other renewal touches no pending list. Synchronous, before `finish()`.
+                AdEvents.shared.considerFirstPaid(
+                    AdPurchaseFact(transaction, kind: .monthly, installToken: AdEvents.installAccountToken()),
+                    countOthers: true)
             }
             // A refund of the purchase this process proved ends the floor,
             // so the next refresh can lock again.
@@ -828,6 +837,17 @@ struct LiveStoreFactsSource: StoreFactsSource {
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result else { continue }
             guard StoreProducts.unlockIDs.contains(transaction.productID) else { continue }
+            // The first payment after a free trial can be missed by the updates listener (the app was
+            // closed). The facade checks it against its own trial list and ignores every other
+            // transaction without a count.
+            if transaction.reason == .renewal, transaction.revocationDate == nil,
+               transaction.offer?.paymentMode != .freeTrial,
+               transaction.productID.hasPrefix(StoreProducts.monthlyPrefix) {
+                await MainActor.run {
+                    AdEvents.shared.considerFirstPaid(
+                        AdPurchaseFact(transaction, kind: .monthly, installToken: AdEvents.installAccountToken()))
+                }
+            }
             facts.append(EntitlementFact(
                 productID: transaction.productID,
                 expirationDate: transaction.expirationDate,
