@@ -767,8 +767,9 @@ final class AdEvents {
         if fact.isFreeTrial { noteTrialStart(fact) }
         if firstPaid { noteTrialConverted(fact) }
         // A monthly purchase (not a renewal) of a plan whose trial this install started, after the trial
-        // was cancelled: it is the sale itself, so the trial can never convert again. Only a sent
-        // purchase marks it: in an off region nothing is sent, and a later renewal is then the first send.
+        // was cancelled: it is the sale itself, so the trial can never convert again. Only an accepted
+        // purchase marks it, so it is marked whenever the ad path is active, also in an off region (no sink
+        // exists there, so nothing reaches a network). A closed gate marks nothing.
         else if fact.kind == .monthly, !fact.isFreeTrial, fact.isPurchaseReason,
                 trialIDs(Self.trialOriginalIDsKey).contains(String(fact.originalID)),
                 !trialIDs(Self.trialConvertedIDsKey).contains(String(fact.originalID)) {

@@ -413,6 +413,20 @@ struct AdTrialTests {
         #expect(rig.sink.events.count == 2)                            // the first payment and the lifetime purchase
     }
 
+    @Test("Before the launch decision the refresh check offers one first payment ten times: one held copy, no lost purchase, both sent after the decision")
+    func refreshBeforeDecisionHoldsOnce() {
+        let stored = makeRig()
+        started(stored)
+        let rig = makeRig(defaults: stored.defaults)            // no apply yet: the launch is not decided
+        for _ in 0..<10 { rig.events.considerFirstPaid(renewal(id: 2)) }
+        rig.events.purchased(AdPurchaseFact(kind: .lifetime, transactionID: 77, purchaseDate: fixedNow.addingTimeInterval(-60),
+                                            price: 9, currencyCode: "USD"))
+        #expect(rig.log.counts.filter { $0 == "ads.purchase.heldEarly" }.count == 2)   // one each
+        #expect(!rig.log.counts.contains("ads.purchase.droppedFull"))
+        rig.events.apply(on, keys: noMetaKeys)
+        #expect(rig.sink.events.count == 2)
+    }
+
     // MARK: - The 35 days run from the end of the trial (T2)
 
     @Test("A first payment 30 days after the trial end is sent, also after billing recovery; 36 days after is not")
