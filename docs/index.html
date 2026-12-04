@@ -4,18 +4,6 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cloudfull</title>
-<script>
-  // iPhone visitors who land here directly (not from another cloudfull.app page) go
-  // straight to the App Store. Add ?web to the URL to see the site on an iPhone.
-  (function () {
-    var isIPhone = /iPhone|iPod/.test(navigator.userAgent);
-    var fromOwnSite = document.referrer.indexOf(location.origin) === 0;
-    var wantsWeb = /[?&]web\b/.test(location.search);
-    if (isIPhone && !fromOwnSite && !wantsWeb) {
-      location.replace("https://apps.apple.com/app/apple-store/id6816547769?pt=120504839&ct=cfwas-redirect&mt=8");
-    }
-  })();
-</script>
 <meta name="description" content="Cloudfull is an iPhone app that helps you rediscover old photos and videos and free up storage.">
 <style>
   :root {
@@ -165,5 +153,23 @@
     &copy; 2026 Marshall Ross
   </footer>
 </main>
+<script>
+  // iPhone visitors who land here directly (not from another cloudfull.app page) see the
+  // page, then the App Store opens. Add ?web to the URL to skip the App Store.
+  (function () {
+    var isIPhone = /iPhone|iPod/.test(navigator.userAgent);
+    var fromOwnSite = document.referrer.indexOf(location.origin) === 0;
+    var wantsWeb = /[?&]web\b/.test(location.search);
+    // Only once per Safari tab, so going Back to this page does not open the App Store again.
+    var alreadySent = false;
+    try { alreadySent = sessionStorage.getItem("cfSentToStore") === "1"; } catch (e) {}
+    if (isIPhone && !fromOwnSite && !wantsWeb && !alreadySent) {
+      try { sessionStorage.setItem("cfSentToStore", "1"); } catch (e) {}
+      window.addEventListener("load", function () {
+        setTimeout(function () { location.href = "https://apps.apple.com/app/apple-store/id6816547769?pt=120504839&ct=cfwas-redirect&mt=8"; }, 0);
+      });
+    }
+  })();
+</script>
 </body>
 </html>
