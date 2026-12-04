@@ -4,6 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cloudfull</title>
+<script>
+  // iPhone visitors who land here directly (not from another cloudfull.app page) go
+  // straight to the App Store. Add ?web to the URL to see the site on an iPhone.
+  (function () {
+    var isIPhone = /iPhone|iPod/.test(navigator.userAgent);
+    var fromOwnSite = document.referrer.indexOf(location.origin) === 0;
+    var wantsWeb = /[?&]web\b/.test(location.search);
+    if (isIPhone && !fromOwnSite && !wantsWeb) {
+      location.replace("https://apps.apple.com/app/apple-store/id6816547769?pt=120504839&ct=cfwas-redirect&mt=8");
+    }
+  })();
+</script>
 <meta name="description" content="Cloudfull is an iPhone app that helps you rediscover old photos and videos and free up storage.">
 <style>
   :root {
@@ -126,7 +138,7 @@
   <img class="icon" src="icon.png" alt="Cloudfull app icon">
   <h1>Cloudfull</h1>
   <p class="pitch">Rediscover your photos and videos, and free up space, one item at a time.</p>
-  <a class="appstore" href="https://apps.apple.com/app/id6816547769">
+  <a class="appstore" href="https://apps.apple.com/app/apple-store/id6816547769?pt=120504839&ct=cfwas-homebutton&mt=8">
     <img src="app-store-badge.svg" alt="Download on the App Store">
   </a>
 
