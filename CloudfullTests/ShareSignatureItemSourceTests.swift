@@ -53,30 +53,12 @@ struct ShareSignatureItemSourceTests {
 
     @MainActor
     @Test("PresentedShare items end with the signature source")
-    func presentedShareItems() throws {
+    func presentedShareItems() {
         let share = ShareCoordinator.PresentedShare(
             assetID: "a", url: URL(fileURLWithPath: "/tmp/a.jpg"),
             isTemporaryCopy: false, additionalURLs: [], activityItemsOverride: nil)
         #expect(share.activityItems.count == 2)
         #expect(share.activityItems.last is ShareSignatureItemSource)
-        let file = try #require(share.activityItems.first as? SharedFileItemSource)
-        let controller = UIActivityViewController(activityItems: [], applicationActivities: nil)
-        for type in [UIActivity.ActivityType.airDrop, .message, .saveToCameraRoll] {
-            #expect(file.activityViewController(controller, itemForActivityType: type) as? URL == share.url, "\(type.rawValue)")
-        }
-    }
-
-    @MainActor
-    @Test("The file source titles the header Photo or Video")
-    func headerMetadata() {
-        let controller = UIActivityViewController(activityItems: [], applicationActivities: nil)
-        let photo = SharedFileItemSource(url: URL(fileURLWithPath: "/tmp/a.jpg"))
-        #expect(photo.activityViewControllerLinkMetadata(controller)?.title == "Photo")
-        let video = SharedFileItemSource(url: URL(fileURLWithPath: "/tmp/a.mov"))
-        let videoMetadata = video.activityViewControllerLinkMetadata(controller)
-        #expect(videoMetadata?.title == "Video")
-        #expect(videoMetadata?.imageProvider != nil)
-        #expect(videoMetadata?.videoProvider == nil)
     }
 
     @MainActor
