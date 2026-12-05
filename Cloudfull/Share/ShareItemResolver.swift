@@ -51,7 +51,8 @@ enum ShareItemResolver {
         /// Non-nil only for `ShareKind.live`. Hand `UIActivityViewController`
         /// the `LivePhotoBundleItemSource` instead of a bare `url`.
         /// `nil` everywhere else, in which case
-        /// `PresentedShare.activityItems` falls back to `[url]`.
+        /// `PresentedShare.activityItems` uses `url` plus the share
+        /// signature (`ShareSignatureItemSource`).
         let activityItemsOverride: [Any]?
 
         /// Everything this resolution wrote into the share temp directory.
