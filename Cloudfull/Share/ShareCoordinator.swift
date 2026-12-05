@@ -39,7 +39,8 @@ final class ShareCoordinator: ObservableObject {
         /// gets no signature for any app. A Live Photo that arrives live
         /// matters more than the line, and the extra text item broke Live
         /// Photo sends on a real phone. For all other shares, including
-        /// the Still and Video picks, it is `url` followed by a
+        /// the Still and Video picks, it is a `SharedFileItemSource` (the
+        /// file, with its own header metadata) followed by a
         /// `ShareSignatureItemSource`. That source adds the
         /// "sent from cloudfull.app" line for Messages, Mail, and WhatsApp
         /// only. Its placeholder mirrors the file, so share extensions that
@@ -47,7 +48,7 @@ final class ShareCoordinator: ObservableObject {
         /// experiment.
         var activityItems: [Any] {
             if let activityItemsOverride { return activityItemsOverride }
-            return [url, ShareSignatureItemSource(placeholder: url)]
+            return [SharedFileItemSource(url: url), ShareSignatureItemSource(placeholder: url)]
         }
     }
 
