@@ -35,10 +35,19 @@ final class ShareCoordinator: ObservableObject {
         let activityItemsOverride: [Any]?
 
         /// The items for `UIActivityViewController`. For the Live pick,
-        /// this is the `LivePhotoBundleItemSource`. For all other shares,
-        /// including the Still and Video picks, it is `url` alone.
+        /// this is the `LivePhotoBundleItemSource` alone. The Live pick
+        /// gets no signature for any app. A Live Photo that arrives live
+        /// matters more than the line, and the extra text item broke Live
+        /// Photo sends on a real phone. For all other shares, including
+        /// the Still and Video picks, it is `url` followed by a
+        /// `ShareSignatureItemSource`. That source adds the
+        /// "sent from cloudfull.app" line for Messages, Mail, and WhatsApp
+        /// only. Its placeholder mirrors the file, so share extensions that
+        /// take no text (TikTok) still appear. This is a device-tested
+        /// experiment.
         var activityItems: [Any] {
-            activityItemsOverride ?? [url]
+            if let activityItemsOverride { return activityItemsOverride }
+            return [url, ShareSignatureItemSource(placeholder: url)]
         }
     }
 
