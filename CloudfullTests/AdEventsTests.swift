@@ -319,7 +319,8 @@ struct AdEventsTests {
     }
 
     /// The tip and restore paths live in code the unit target cannot drive (the gate is closed in
-    /// the test host), so this reads the sources: ad calls sit only at the seven planned places (the second monthly-renewal call and the refresh check were added for the free trial).
+    /// the test host), so this reads the sources: ad calls sit only at the eight planned places (the second monthly-renewal call and the refresh check were added for the free trial; the eighth is the paywall
+    /// from screen 6 of the first-run onboarding, `presentOnboardingPaywall()`).
     @Test("Source check: no ad call in the tip jar, in restore, or anywhere outside the planned call sites")
     func adCallsOnlyAtPlannedSites() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -327,7 +328,7 @@ struct AdEventsTests {
         let entitlements = try String(contentsOf: app.appendingPathComponent("Store/Entitlements.swift"), encoding: .utf8)
         let tips = try String(contentsOf: app.appendingPathComponent("Settings/TipJar.swift"), encoding: .utf8)
         #expect(!tips.contains("AdEvents"))
-        #expect(entitlements.components(separatedBy: "AdEvents.shared.").count - 1 == 7)
+        #expect(entitlements.components(separatedBy: "AdEvents.shared.").count - 1 == 8)
         let start = try #require(entitlements.range(of: "func restore() async -> RestoreOutcome"))
         let tail = entitlements[start.upperBound...]
         let end = tail.range(of: "\n    }\n")?.upperBound ?? tail.endIndex

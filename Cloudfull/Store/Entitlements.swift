@@ -534,7 +534,7 @@ final class Entitlements: ObservableObject {
     }
 
     /// Screen 6 of the first-run onboarding. The same as `presentPaywall(from:)`
-    /// (it sends `AdEvents.shared.paywallShown()` too); the only difference is
+    /// (it sends the ad `paywallShown` event too); the only difference is
     /// the `alreadyUnlocked` value, which comes from `isUnlockedForOnboarding`.
     func presentOnboardingPaywall() {
         purchasedThisVisit = false
