@@ -223,7 +223,12 @@ struct PermissionGateView: View {
         // The paywall cover cleared (bought, or closed with its button).
         // The flow ignores this unless it waits for the paywall.
         .onChange(of: entitlements.paywallRequest) { old, new in
-            if old != nil, new == nil { onboarding.send(.paywallClosed) }
+            if old != nil, new == nil {
+                // Send the live Photos answer first, so the order of the two
+                // onChange handlers cannot decide whether the flow finishes.
+                onboarding.send(.photosChanged(PhotosAccess(library.authStatus)))
+                onboarding.send(.paywallClosed)
+            }
         }
         // This modifier sits here, deliberately outside `authorizedView`.
         // That computed property re-evaluates on every body pass, for
@@ -312,21 +317,21 @@ struct PermissionGateView: View {
 
     private var limitedView: some View {
         gate(
-            title: "Cloudfull Needs Your Whole Library",
-            message: "You picked a few photos to share. Cloudfull shuffles everything you have, so it needs full access to find your videos.",
+            title: GateCopy.limitedTitle,
+            message: GateCopy.limitedMessage,
             buttonIdentifier: "permission_limited_settings",
-            footnote: "In Settings, choose Photos → All Photos."
+            footnote: GateCopy.limitedFootnote
         ) {
-            limitedSteps
+            LimitedGateSteps()
         }
     }
 
     private var deniedView: some View {
         gate(
-            title: "Photo Access Is Off",
-            message: "Cloudfull only reads the videos already on your phone. Without access there is nothing to show.",
+            title: GateCopy.deniedTitle,
+            message: GateCopy.deniedMessage,
             buttonIdentifier: "permission_denied_settings",
-            footnote: "In Settings, turn on Photos → All Photos."
+            footnote: GateCopy.deniedFootnote
         ) {
             EmptyView()
         }
@@ -345,22 +350,6 @@ struct PermissionGateView: View {
                           buttonIdentifier: buttonIdentifier, footnote: footnote,
                           action: openSettings, extra: extra)
         }
-    }
-
-    /// The numbered step list shown only in the `.limited` state. Without
-    /// it, "Open Settings" alone leaves the user in Settings with no
-    /// indication which toggle to change.
-    private var limitedSteps: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("1.  Tap Open Settings")
-            Text("2.  Choose Photos")
-            Text("3.  Choose All Photos")
-        }
-        .font(.subheadline)
-        .foregroundStyle(OnboardingStyle.navy)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("permission_limited_steps")     // do not change this identifier; tests depend on it
-        .accessibilityLabel("Step 1, tap Open Settings. Step 2, choose Photos. Step 3, choose All Photos.")
     }
 
     private func openSettings() {

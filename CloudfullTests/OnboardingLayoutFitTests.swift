@@ -135,27 +135,21 @@ struct OnboardingLayoutFitTests {
             render(screenView(screen), phone: compactPhone,
                    to: dir.appendingPathComponent("\(screen.order + 1)-\(screen.rawValue)-375x667.png"))
         }
-        // The two photo gates in the sky look, with the words and the steps of
-        // `PermissionGateView` (copied here: the views there are private).
+        // The two photo gates in the sky look, built from the same words
+        // (`GateCopy`) and steps (`LimitedGateSteps`) as `PermissionGateView`.
+        // These are unit-test renders, not screenshots of the running app:
+        // no status bar, no app window.
         let phone = Self.phones[0]
-        render(SkyGateScreen(title: "Cloudfull Needs Your Whole Library",
-                             message: "You picked a few photos to share. Cloudfull shuffles everything you have, so it needs full access to find your videos.",
+        render(SkyGateScreen(title: GateCopy.limitedTitle, message: GateCopy.limitedMessage,
                              buttonTitle: "Open Settings", buttonIdentifier: "permission_limited_settings",
-                             footnote: "In Settings, choose Photos \u{2192} All Photos.", action: {}) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("1.  Tap Open Settings")
-                Text("2.  Choose Photos")
-                Text("3.  Choose All Photos")
-            }
-            .font(.subheadline)
-            .foregroundStyle(OnboardingStyle.navy)
-        }, phone: phone, to: base.appendingPathComponent("9-limited-gate.png"))
-        render(SkyGateScreen(title: "Photo Access Is Off",
-                             message: "Cloudfull only reads the videos already on your phone. Without access there is nothing to show.",
+                             footnote: GateCopy.limitedFootnote, action: {}) {
+            LimitedGateSteps()
+        }, phone: phone, to: base.appendingPathComponent("9-limited-gate-render.png"))
+        render(SkyGateScreen(title: GateCopy.deniedTitle, message: GateCopy.deniedMessage,
                              buttonTitle: "Open Settings", buttonIdentifier: "permission_denied_settings",
-                             footnote: "In Settings, turn on Photos \u{2192} All Photos.", action: {}) {
+                             footnote: GateCopy.deniedFootnote, action: {}) {
             EmptyView()
-        }, phone: phone, to: base.appendingPathComponent("10-denied-gate.png"))
+        }, phone: phone, to: base.appendingPathComponent("10-denied-gate-render.png"))
     }
 
     @ViewBuilder

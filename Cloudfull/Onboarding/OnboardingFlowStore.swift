@@ -34,9 +34,10 @@ protocol OnboardingReminder {
 extension DailyReminder: OnboardingReminder {}
 
 extension Access {
-    /// A SETTLED unlock. `.unknown` is unlocked for the rest of the app, but
-    /// the first-run screen 6 treats it as not unlocked yet (see the build
-    /// log: spec conflict).
+    /// A SETTLED unlock. `.unknown` is "no facts yet" (`Entitlements` treats it
+    /// that way too, lines 372, 394, 403). Counting it as unlocked would skip
+    /// screen 6 for a locked person who relaunches at that screen, because
+    /// access is `.unknown` until the first refresh. The UI test B showed it.
     var isUnlockedForOnboarding: Bool { isUnlocked && self != .unknown }
 }
 

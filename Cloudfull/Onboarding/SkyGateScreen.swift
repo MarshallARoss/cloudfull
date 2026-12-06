@@ -8,6 +8,35 @@
 
 import SwiftUI
 
+/// The words of the two photo gates. One source for the app and the review
+/// shots in the tests.
+enum GateCopy {
+    static let limitedTitle = "Cloudfull Needs Your Whole Library"
+    static let limitedMessage = "You picked a few photos to share. Cloudfull shuffles everything you have, so it needs full access to find your videos."
+    static let limitedFootnote = "In Settings, choose Photos \u{2192} All Photos."
+    static let deniedTitle = "Photo Access Is Off"
+    static let deniedMessage = "Cloudfull only reads the videos already on your phone. Without access there is nothing to show."
+    static let deniedFootnote = "In Settings, turn on Photos \u{2192} All Photos."
+}
+
+/// The numbered step list shown only in the `.limited` state. Without it,
+/// "Open Settings" alone leaves the user in Settings with no indication which
+/// toggle to change.
+struct LimitedGateSteps: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("1.  Tap Open Settings")
+            Text("2.  Choose Photos")
+            Text("3.  Choose All Photos")
+        }
+        .font(.subheadline)
+        .foregroundStyle(OnboardingStyle.navy)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("permission_limited_steps")     // do not change this identifier; tests depend on it
+        .accessibilityLabel("Step 1, tap Open Settings. Step 2, choose Photos. Step 3, choose All Photos.")
+    }
+}
+
 /// The limited-access and no-access screens in the sky look: small cloud,
 /// title, message, an optional extra view, one primary button, a footnote.
 /// The caller passes the words and the identifiers unchanged.

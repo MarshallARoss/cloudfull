@@ -651,8 +651,43 @@ struct OnboardingFlowTests {
             #expect(sim.s.isReplay == false)
             #expect(sim.s.busy == nil)
             #expect(sim.last.contains(.finished(replay: true)))
+            #expect(!sim.last.contains(.track(.replayFinished)), "an interrupted replay is not a finished replay")
             #expect(!sim.s.isPresented(photos: dropped))
         }
+    }
+
+    @Test("Replay: a privacy reset ends the replay and the first-run welcome shows")
+    func replayEndsWhenPhotosReset() {
+        var sim = Sim(stage: .done, photos: .full)
+        sim.send(.replayRequested)
+        sim.tapAndSettle(.continue)
+        sim.send(.photosChanged(.notDetermined))
+        #expect(sim.s.isReplay == false)
+        #expect(sim.s.screen == .welcome)
+        #expect(sim.s.stage == .photos)
+        #expect(!sim.last.contains(.track(.replayFinished)))
+    }
+
+    @Test("First run: the paywall closes after Photos dropped: the flow does not finish")
+    func paywallClosedAfterPhotosDrop() {
+        var sim = Sim(stage: .subscribe, photos: .full)
+        sim.send(.slideFinished(sim.s.screen))
+        sim.tap(.subscribeNow)
+        // PermissionGateView sends the live Photos answer before .paywallClosed.
+        sim.send(.photosChanged(.limited))
+        sim.send(.paywallClosed)
+        #expect(sim.s.stage == .subscribe)
+        #expect(sim.s.busy == nil)
+        #expect(!sim.tracks.contains(.completed))
+        // Reducer guard alone: busy still set while Photos is not full.
+        var guarded = Sim(stage: .subscribe, photos: .full)
+        guarded.send(.slideFinished(guarded.s.screen))
+        guarded.tap(.subscribeNow)
+        guarded.s.photos = .limited
+        guarded.send(.paywallClosed)
+        #expect(guarded.s.stage == .subscribe)
+        #expect(guarded.s.busy == nil)
+        #expect(!guarded.tracks.contains(.completed))
     }
 
     @Test("Replay: Subscribe now busy, then Photos drops: the replay ends, the stuck busy flag is gone")

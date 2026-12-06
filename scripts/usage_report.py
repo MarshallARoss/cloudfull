@@ -350,11 +350,17 @@ def print_onboarding_funnel(S, C):
     print("Onboarding funnel (new installs, first run)")
     # `gateScreen.welcome.continue` and `onboarding.completed` also meant the
     # one old welcome screen and the old tour up to 1.1. Count those two only
-    # from sessions of a build that sends the new screen keys.
+    # from installs that have the new screen keys.
+    # Chosen by install, not by session: a completion can land in a later
+    # session (the app went to the background behind the paywall or the iOS
+    # alert) that has no onboarding.screen.* key of its own.
+    NEW_KEYS = ("onboarding.screen.", "onboarding.autoSkip.", "onboarding.resumed")
+    byInstall = collections.defaultdict(list)
+    for r in S: byInstall[r["install"]].append(r)
     N = collections.Counter()
-    for r in S:
-        if any(k.startswith(("onboarding.screen.", "onboarding.autoSkip.", "onboarding.resumed")) for k in r["counts"]):
-            N.update(r["counts"])
+    for rs in byInstall.values():
+        if any(k.startswith(NEW_KEYS) for r in rs for k in r["counts"]):
+            for r in rs: N.update(r["counts"])
     OB = (("welcome", ("continue",)), ("whatItDoes", ("continue",)), ("howItWorks", ("continue",)),
           ("allowAccess", ("continue",)), ("notifications", ("enableNotifications", "skip")),
           ("subscribe", ("subscribeNow", "tryItFirst")))
@@ -375,8 +381,6 @@ def print_onboarding_funnel(S, C):
         if r + l: print(f"  feed at reveal ({m}): ready={r} loading={l} ({pct(r, r + l)} ready)")
     print(f"  paywall from onboarding: shown={C.get('paywall.shown.onboarding', 0)}  replays finished={C.get('onboardingReplay.finished', 0)}")
     # Per install: how many installs reached each screen at least once (any session in S).
-    byInstall = collections.defaultdict(list)
-    for r in S: byInstall[r["install"]].append(r)
     for s, _ in OB:
         n = sum(1 for rs in byInstall.values() if any(r["counts"].get(f"onboarding.screen.{s}.shown") for r in rs))
         if n: print(f"  installs that saw {s}: {n}")

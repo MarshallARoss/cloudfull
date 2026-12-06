@@ -214,11 +214,13 @@ private struct Machine {
         fx.append(.finished(replay: false))
     }
 
-    mutating func endReplay() {
+    /// Ends a replay. `completed` is true only when a replay button ends it
+    /// (counted as `onboardingReplay.finished`); a Photos drop is not a finish.
+    mutating func endReplay(completed: Bool = true) {
         s.isReplay = false
         clearScreen()
         s.busy = nil
-        track(.replayFinished)
+        if completed { track(.replayFinished) }
         fx.append(.finished(replay: true))
     }
 
@@ -267,7 +269,12 @@ private struct Machine {
             }
         case .paywallClosed:
             guard s.busy == .paywall else { return }
-            if s.isReplay { endReplay() } else { finish() }
+            if s.isReplay { endReplay() } else if s.photos == .full {
+                finish()
+            } else {
+                // Photos dropped while the paywall was up: the flow is not done.
+                s.busy = nil
+            }
         case .replayRequested:
             guard !s.isPresented(photos: s.photos) else { return }
             s.isReplay = true
@@ -314,9 +321,10 @@ private struct Machine {
         if s.isReplay {
             // The overlay of a replay sits on top of the feed. Without full
             // access there is no feed and no paywall cover, so a stuck replay
-            // would hide the photo gate: end it.
-            if p != .full { endReplay() }
-            return
+            // would hide the photo gate: end it (not counted as finished),
+            // then let the first-run rules below place the person.
+            if p == .full { return }
+            endReplay(completed: false)
         }
         if s.testShortcut {
             s.busy = nil
