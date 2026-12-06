@@ -438,84 +438,60 @@ struct OnboardingFlowTests {
         #expect(five.s.screen == .notifications)
     }
 
-    @Test("10c: unknown access shows the sky only, then routes on the first settled answer")
-    func unknownAccessWaitsForSettledAnswer() {
-        var locked = Sim(stage: .subscribe, photos: .full, unlock: .unknown)
-        #expect(locked.s.screen == nil)
-        #expect(locked.s.isPresented(photos: .full), "the sky stays up")
-        #expect(!locked.tracks.contains(.screenShown(.subscribe)))
-        locked.send(.accessKnown(.locked))
-        #expect(locked.s.screen == .subscribe)
-        #expect(locked.lastTracks.contains(.screenShown(.subscribe)))
-        var unlocked = Sim(stage: .subscribe, photos: .full, unlock: .unknown)
-        unlocked.send(.accessKnown(.unlocked))
-        #expect(unlocked.s.screen == nil)
-        #expect(unlocked.s.stage == .done)
-        #expect(unlocked.lastTracks.contains(.autoSkipped(.subscribe)))
-        #expect(unlocked.last.contains(.finished(replay: false)))
-        // Skip on 5 with unknown access: the sky, not screen 6.
-        var five = Sim(stage: .notifications, photos: .full, notifications: .undecided, unlock: .unknown)
-        five.tap(.skip)
-        #expect(five.s.stage == .subscribe)
-        #expect(five.s.screen == nil)
+    @Test("10c: Skip on screen 5 with unknown access shows screen 6 at once")
+    func unknownAccessSkipShowsScreenSix() {
+        var sim = Sim(stage: .notifications, photos: .full, notifications: .undecided, unlock: .unknown)
+        sim.send(.slideFinished(sim.s.screen))
+        sim.tap(.skip)
+        #expect(sim.s.stage == .subscribe)
+        #expect(sim.s.screen == .subscribe)
+        #expect(sim.lastTracks.contains(.screenShown(.subscribe)))
     }
 
-    @Test("10c: when the wait runs out, screen 6 shows; a later unlock still leaves it")
-    func unknownAccessWaitExpires() {
-        var sim = Sim(stage: .subscribe, photos: .full, unlock: .unknown)
-        sim.send(.accessWaitExpired)
+    @Test("10c: a launch at stage subscribe with unknown access and full photos shows screen 6")
+    func unknownAccessLaunchShowsScreenSix() {
+        let sim = Sim(stage: .subscribe, photos: .full, unlock: .unknown)
         #expect(sim.s.screen == .subscribe)
+        #expect(sim.tracks.contains(.screenShown(.subscribe)))
+    }
+
+    @Test("10c: unknown access, screen 6 shown, then a settled unlock closes it")
+    func unknownThenUnlockedClosesScreenSix() {
+        var sim = Sim(stage: .subscribe, photos: .full, unlock: .unknown)
         sim.send(.slideFinished(.subscribe))
         sim.send(.accessKnown(.unlocked))
+        #expect(sim.lastTracks.contains(.closedByUnlock(.subscribe)))
+        #expect(sim.lastTracks.contains(.completed))
+        #expect(sim.last.contains(.finished(replay: false)))
         #expect(sim.s.stage == .done)
         #expect(sim.s.screen == nil)
-        // The expiry changes nothing in other states.
-        var other = Sim(stage: .notifications, photos: .full, notifications: .undecided, unlock: .unknown)
-        other.send(.accessWaitExpired)
-        #expect(other.s.screen == .notifications)
-        var done = Sim(stage: .done, photos: .full, unlock: .unknown)
-        done.send(.accessWaitExpired)
-        #expect(done.s.screen == nil)
     }
 
-    @Test("10c: store, unknown access: sky first, screen 6 after the wait")
-    func storeUnknownAccessWait() async {
-        let defaults = throwawayDefaults()
-        defaults.set("subscribe", forKey: OnboardingFlowStore.stageKey)
-        let store = OnboardingFlowStore(
-            defaults: defaults, analytics: NoOpOnboardingAnalytics(),
-            inputs: .init(photos: .full, unlock: .unknown, testShortcut: false, stageOverride: nil),
-            hold: FeedHold(), holdReleaseDelay: .zero, accessWait: .milliseconds(100))
-        #expect(store.state.screen == nil)
-        let shown = await pollUntil { store.state.screen == .subscribe }
-        #expect(shown, "screen 6 shows after the wait")
-        // A settled answer inside the wait cancels it.
-        let quick = OnboardingFlowStore(
-            defaults: defaults, analytics: NoOpOnboardingAnalytics(),
-            inputs: .init(photos: .full, unlock: .unknown, testShortcut: false, stageOverride: nil),
-            hold: FeedHold(), holdReleaseDelay: .zero, accessWait: .milliseconds(100))
-        quick.send(.accessKnown(.locked))
-        #expect(quick.state.screen == .subscribe)
+    @Test("10c: unknown access, screen 6 shown, then a settled lock changes nothing")
+    func unknownThenLockedChangesNothing() {
+        var sim = Sim(stage: .subscribe, photos: .full, unlock: .unknown)
+        sim.send(.slideFinished(.subscribe))
+        let before = sim.s
+        sim.send(.accessKnown(.locked))
+        #expect(sim.last.isEmpty)
+        var expected = before
+        expected.unlock = .locked
+        #expect(sim.s == expected)
+        #expect(sim.s.screen == .subscribe)
     }
 
-    @Test("10c: a settled answer cancels the pending wait (screen 6 is shown exactly once)")
-    func settledAnswerCancelsWait() async {
-        let defaults = throwawayDefaults()
-        defaults.set("subscribe", forKey: OnboardingFlowStore.stageKey)
-        let sink = RecordingSink()
-        let store = OnboardingFlowStore(
-            defaults: defaults, analytics: sink,
-            inputs: .init(photos: .full, unlock: .unknown, testShortcut: false, stageOverride: nil),
-            hold: FeedHold(), holdReleaseDelay: .zero, accessWait: .milliseconds(100))
-        #expect(store.state.screen == nil)
-        store.send(.accessKnown(.locked))
-        #expect(store.state.screen == .subscribe)
-        // Wait well past `accessWait`: an expiry that was not cancelled would
-        // fire now. It would be ignored by the reducer, so the proof is the
-        // recorded events, and that the wait is no longer armed.
-        try? await Task.sleep(for: .milliseconds(500))
-        #expect(sink.events.filter { $0 == .screenShown(.subscribe) }.count == 1)
-        #expect(store.state.screen == .subscribe)
+    @Test("10c: unknown access, paywall up from Subscribe now, an unlock waits for the paywall to close")
+    func unknownUnlockDuringPaywallFinishesOnClose() {
+        var sim = Sim(stage: .subscribe, photos: .full, unlock: .unknown)
+        sim.send(.slideFinished(.subscribe))
+        sim.tap(.subscribeNow)
+        #expect(sim.s.busy == .paywall)
+        sim.send(.accessKnown(.unlocked))
+        #expect(!sim.last.contains(.finished(replay: false)))
+        #expect(sim.s.stage == .subscribe)
+        sim.send(.paywallClosed)
+        #expect(sim.last.contains(.finished(replay: false)))
+        #expect(sim.s.stage == .done)
     }
 
     @Test("10c: the resolver tri-state")

@@ -103,7 +103,7 @@ struct QuotedFootnote: View {
                 line("Choose \(quoted) on the next screen, or Cloudfull is just a fluffy brick.")
             }
         }
-        .font(.subheadline)
+        .font(.footnote)
         .foregroundStyle(OnboardingStyle.body)
         .multilineTextAlignment(.center)
     }

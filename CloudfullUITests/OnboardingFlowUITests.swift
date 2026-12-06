@@ -63,8 +63,8 @@ final class OnboardingFlowUITests: FeedUITestCase {
             .filter { $0 != titleID }
         XCTAssertTrue(waitFor(timeout: 5) { others.allSatisfy { !self.snapshotExists($0) } },
                       "the old screen did not leave after the slide to \(titleID)", file: file, line: line)
-        // The silhouettes drift 0.7 s: let the picture rest.
-        Thread.sleep(forTimeInterval: 1.0)
+        // The silhouettes drift 1.3 s: let the picture rest.
+        Thread.sleep(forTimeInterval: 1.5)
     }
 
     private func tapContinue(file: StaticString = #filePath, line: UInt = #line) {

@@ -44,15 +44,16 @@ struct OnboardingSkyTests {
         #expect(drifts(.subscribe, .welcome) == false)       // 5 -> 0: backward
         #expect(drifts(.whatItDoes, .whatItDoes) == false)   // same screen
         #expect(drifts(.whatItDoes, .howItWorks) == true)    // 2 -> 3
-        // 4 -> nil -> 5: the nil changes nothing and `lastShown` keeps 4.
-        var last: OnboardingScreen? = .notifications
-        var moves = 0
-        for new: OnboardingScreen? in [nil, .subscribe] {
-            if let new {
-                if drifts(last, new) { moves += 1 }
-                last = new
-            }
-        }
-        #expect(moves == 1)
+        // 4 -> nil -> 5: the nil changes nothing and `last` keeps 4.
+        var step = OnboardingFlowView.advance(last: .notifications, moves: 0, to: nil)
+        #expect(step.last == .notifications && step.moves == 0)
+        step = OnboardingFlowView.advance(last: step.last, moves: step.moves, to: .subscribe)
+        #expect(step.last == .subscribe && step.moves == 1)
+        // A nil start, then 5: no move, `last` becomes 5.
+        step = OnboardingFlowView.advance(last: nil, moves: 0, to: .subscribe)
+        #expect(step.last == .subscribe && step.moves == 0)
+        // 5 -> 0: no move, `last` becomes 0.
+        step = OnboardingFlowView.advance(last: .subscribe, moves: 3, to: .welcome)
+        #expect(step.last == .welcome && step.moves == 3)
     }
 }

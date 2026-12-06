@@ -42,6 +42,15 @@ struct OnboardingFlowView: View {
         return new.order > last.order
     }
 
+    /// The sky bookkeeping for one change of the flow's screen. A nil screen
+    /// changes nothing. Any other screen becomes the last one shown, and it
+    /// adds one move when it drifts.
+    static func advance(last: OnboardingScreen?, moves: Int, to new: OnboardingScreen?)
+        -> (last: OnboardingScreen?, moves: Int) {
+        guard let new else { return (last, moves) }
+        return (new, drifts(from: last, to: new) ? moves + 1 : moves)
+    }
+
     init(screen: OnboardingScreen?, isBusy: Bool, isCompact: Bool,
          onButton: @escaping (OnboardingButton, OnboardingScreen) -> Void,
          onSlideFinished: @escaping (OnboardingScreen?) -> Void) {
@@ -75,10 +84,9 @@ struct OnboardingFlowView: View {
         }
         .environment(\.onboardingCompact, isCompact)
         .onChange(of: screen) { _, new in
-            if let new {
-                if Self.drifts(from: lastShown, to: new) { skyMoves += 1 }
-                lastShown = new
-            }
+            let step = Self.advance(last: lastShown, moves: skyMoves, to: new)
+            lastShown = step.last
+            skyMoves = step.moves
             let animation: Animation = reduceMotion
                 ? .easeInOut(duration: 0.25) : .smooth(duration: 0.5)
             withAnimation(animation, completionCriteria: .logicallyComplete) {
