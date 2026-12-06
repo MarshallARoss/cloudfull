@@ -10,11 +10,14 @@ from, from the App Store Connect Analytics Reports API. READ-ONLY.
 
 What it returns (plain rows, no app change needed):
   * downloads by Source Type (App Store search, App Store browse, App
-    referrer, Web referrer, ...), from the "App Store Downloads" report.
+    referrer, Web referrer, ...), from the STANDARD "App Downloads" report.
+    Apple hides rows with fewer than 5 users, and the Detailed report has
+    more columns, so it hides more rows. The script uses the Detailed
+    report for source totals only when the Standard report has no rows.
   * downloads, purchases, proceeds and paying users by Campaign (the `ct`
-    value of a tagged App Store link), from the DETAILED "App Store
-    Downloads" and "App Store Purchases" reports. Apple puts the Campaign
-    column in the Detailed reports only.
+    value of a tagged App Store link), from the DETAILED "App Downloads"
+    and "App Store Purchases" reports. Apple puts the Campaign column in
+    the Detailed reports only.
 
 This script sends GET requests only. It never sends POST, PATCH or
 DELETE. Creating the analytics report request is a POST that changes the
@@ -149,51 +152,88 @@ def dedupe_newest(rows_by_instance):
     return list(seen.values())
 
 
-def summarize(download_rows, purchase_rows):
+def _has_campaign_column(row):
+    return any((k or "").strip().lower() == "campaign" for k in row)
+
+
+def summarize(download_rows, purchase_rows, detailed_download_rows=None, detailed_purchase_rows=None):
     """Plain summary for the dashboard.
 
     by_source:   {source type: first-time downloads}
     by_campaign: {campaign token: {downloads, redownloads, purchases, proceeds, paying_users}}
     Rows with no Campaign are not listed under a token (they are still in by_source).
     Paying users are added up across rows; Apple says they are not summable, so the
-    figure can count one person twice."""
+    figure can count one person twice.
+
+    Where the numbers come from:
+      * download_rows / purchase_rows are the Standard report rows. They give
+        by_source, redownloads and the purchases total.
+      * detailed_download_rows / detailed_purchase_rows are the Detailed report
+        rows. They give by_campaign, because only the Detailed reports have the
+        Campaign column. They also replace the Standard rows for by_source,
+        redownloads or the purchases total when the Standard rows are empty.
+      * If both detailed arguments are None (the old call form), download_rows
+        and purchase_rows serve both roles, as before."""
+    if detailed_download_rows is None and detailed_purchase_rows is None:
+        detailed_download_rows, detailed_purchase_rows = download_rows, purchase_rows
+    detailed_download_rows = detailed_download_rows or []
+    detailed_purchase_rows = detailed_purchase_rows or []
+    total_dl_rows = download_rows or detailed_download_rows
+    total_pu_rows = purchase_rows or detailed_purchase_rows
+
     by_source = collections.Counter()
     by_campaign = collections.defaultdict(lambda: {"downloads": 0, "redownloads": 0, "purchases": 0,
                                                    "proceeds": 0.0, "paying_users": 0})
     redownloads = 0
+    purchases_total = 0
     dates = []
     has_campaign_column = False
-    for r in download_rows:
+
+    used_dl = {id(r) for r in total_dl_rows}
+    used_pu = {id(r) for r in total_pu_rows}
+
+    def note_date(r):
         d = _col(r, "Date")
         if d:
             dates.append(d)
+
+    # Source totals and redownloads: Standard rows, else Detailed rows.
+    for r in total_dl_rows:
+        note_date(r)
         n = _num(_col(r, "Counts"))
         dtype = _col(r, "Download Type").lower()
-        src = _col(r, "Source Type") or "Unavailable"
-        camp = _col(r, "Campaign")
-        if any((k or "").strip().lower() == "campaign" for k in r):
-            has_campaign_column = True
         if dtype == "first-time download":
-            by_source[src] += n
-            if camp:
-                by_campaign[camp]["downloads"] += n
+            by_source[_col(r, "Source Type") or "Unavailable"] += n
         elif dtype == "redownload":
             redownloads += n
-            if camp:
-                by_campaign[camp]["redownloads"] += n
-    purchases_total = 0
-    for r in purchase_rows:
-        d = _col(r, "Date")
-        if d:
-            dates.append(d)
-        camp = _col(r, "Campaign")
-        if any((k or "").strip().lower() == "campaign" for k in r):
+    # Purchases total: Standard rows, else Detailed rows.
+    for r in total_pu_rows:
+        note_date(r)
+        purchases_total += _num(_col(r, "Purchases"))
+    # Campaign numbers: Detailed rows only.
+    for r in detailed_download_rows:
+        if id(r) not in used_dl:
+            note_date(r)
+        if _has_campaign_column(r):
             has_campaign_column = True
-        p = _num(_col(r, "Purchases"))
-        purchases_total += p
+        camp = _col(r, "Campaign")
+        if not camp:
+            continue
+        n = _num(_col(r, "Counts"))
+        dtype = _col(r, "Download Type").lower()
+        if dtype == "first-time download":
+            by_campaign[camp]["downloads"] += n
+        elif dtype == "redownload":
+            by_campaign[camp]["redownloads"] += n
+    for r in detailed_purchase_rows:
+        if id(r) not in used_pu:
+            note_date(r)
+        if _has_campaign_column(r):
+            has_campaign_column = True
+        camp = _col(r, "Campaign")
         if camp:
             c = by_campaign[camp]
-            c["purchases"] += p
+            c["purchases"] += _num(_col(r, "Purchases"))
             c["proceeds"] += _num(_col(r, "Proceeds in USD"))
             c["paying_users"] += _num(_col(r, "Paying Users"))
     return {
@@ -209,11 +249,15 @@ def summarize(download_rows, purchase_rows):
     }
 
 
-def summarize_texts(download_texts, purchase_texts):
-    """For tests: lists of report file texts -> summary (no network)."""
-    d = [r for t in download_texts for r in parse_report_text(t)]
-    p = [r for t in purchase_texts for r in parse_report_text(t)]
-    return summarize(d, p)
+def summarize_texts(download_texts, purchase_texts, detailed_download_texts=None, detailed_purchase_texts=None):
+    """For tests: lists of report file texts -> summary (no network).
+    The first two arguments are the Standard report texts. The last two are
+    the Detailed report texts. Leave both out to use the first two for everything."""
+    def rows(texts):
+        return None if texts is None else [r for t in texts for r in parse_report_text(t)]
+    d, p = rows(download_texts), rows(purchase_texts)
+    dd, dp = rows(detailed_download_texts), rows(detailed_purchase_texts)
+    return summarize(d, p, dd, dp)
 
 
 # ---------------------------------------------------------------------------
@@ -236,17 +280,21 @@ def list_report_requests(key_id, issuer_id, app_id=APP_ID):
     return _get_all(url, key_id, issuer_id)
 
 
+# The four report names Apple uses (verified 2026-12-06), lower case.
+_REPORT_NAMES = {
+    "app downloads standard": ("downloads", False),
+    "app downloads detailed": ("downloads", True),
+    "app store purchases standard": ("purchases", False),
+    "app store purchases detailed": ("purchases", True),
+}
+
+
 def _want(report_name):
-    """Which reports matter: (kind, detailed?) or None. UNVERIFIED exact names:
-    Apple's page titles are 'App Store Downloads' / 'App Store Purchases', and
-    the API report names carry a Standard or Detailed suffix, so match loosely."""
-    n = (report_name or "").lower()
-    detailed = "detailed" in n
-    if "download" in n and "pre-order" not in n and "preorder" not in n:
-        return ("downloads", detailed)
-    if "purchase" in n and "pre-order" not in n and "preorder" not in n:
-        return ("purchases", detailed)
-    return None
+    """Which reports matter: (kind, detailed?) or None. Only the four exact
+    names above match, ignoring case. Other reports are skipped, for example
+    'Streaming Downloads Performance', 'App Store Pre-Orders Standard' and
+    'App Store Installation and Deletion Standard'."""
+    return _REPORT_NAMES.get((report_name or "").strip().lower())
 
 
 def fetch_sources(days=DEFAULT_DAYS, app_id=APP_ID):
@@ -285,14 +333,13 @@ def fetch_sources(days=DEFAULT_DAYS, app_id=APP_ID):
                             collected[kind][detailed].append((pdate, parse_report_text(_download_segment(seg_url))))
         if found_reports == 0:
             return {"status": "no_data", "reason": "The report request exists, but Apple has not listed the download or purchase reports yet. The first report arrives 1 to 2 days after the request.", "summary": None}
-        # Campaign lives in the Detailed reports; use them when present, else the Standard ones (source type only).
-        def rows(kind):
-            use = collected[kind][True] or collected[kind][False]
-            return dedupe_newest(use)
-        dl, pu = rows("downloads"), rows("purchases")
+        # Standard rows give the source totals. Detailed rows give the campaign numbers.
+        dl_std, dl_det = dedupe_newest(collected["downloads"][False]), dedupe_newest(collected["downloads"][True])
+        pu_std, pu_det = dedupe_newest(collected["purchases"][False]), dedupe_newest(collected["purchases"][True])
+        dl, pu = dl_std or dl_det, pu_std or pu_det
         if not dl and not pu:
             return {"status": "no_data", "reason": f"The reports exist, but no daily report instance in the last {days} days has data yet (Apple hides rows with fewer than 5 users).", "summary": None}
-        return {"status": "ok", "reason": "", "summary": summarize(dl, pu)}
+        return {"status": "ok", "reason": "", "summary": summarize(dl_std, pu_std, dl_det, pu_det)}
     except SourcesError as e:
         return {"status": "not_set_up" if "refused" in str(e) else "no_data", "reason": str(e), "summary": None}
     except SystemExit as e:  # sales_report._load_asc_key exits when the key is missing
