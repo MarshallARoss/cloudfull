@@ -131,7 +131,7 @@ final class Usage {
     enum PaywallLink: String { case terms, privacy, support, supportPage, restore, close, tryAgain }
     /// How a timed paywall visit ended, for the `paywall.seconds.*` keys.
     /// `lost` (photo access went away under the cover) counts no seconds.
-    enum PaywallClose: String { case dismissed, purchased, restored, lost }
+    enum PaywallClose: String { case dismissed, purchased, restored, unlockedElsewhere, lost }
 
     /// The iPhone Duo's physical pose, as analytics records it. Mirrors
     /// `DuoPose` (`DuoLayout.swift`), but splits the closed pose into
@@ -455,8 +455,13 @@ final class Usage {
     /// `alreadyUnlocked` is true for a Settings visit by someone who has
     /// access already: that visit is not timed.
     func paywallShown(_ source: Entitlements.PaywallSource, alreadyUnlocked: Bool = false, at: Date = Date()) {
-        paywallTimed = !alreadyUnlocked
-        paywallClock = alreadyUnlocked ? nil : at
+        // A paywall re-presented while a timed clock runs keeps its start.
+        if paywallTimed, paywallClock != nil, !alreadyUnlocked {
+            // keep the running clock
+        } else {
+            paywallTimed = !alreadyUnlocked
+            paywallClock = alreadyUnlocked ? nil : at
+        }
         paywallAwaitingReturn = false
         paywallLinkMarker = nil
         bump("paywall.shown.\(source.rawValue)")
@@ -491,7 +496,7 @@ final class Usage {
         guard paywallTimed, let start = paywallClock, outcome != .lost else { return }
         // `timedClose.<outcome>` counts the visits whose seconds were added,
         // so the report divides seconds by the matching count.
-        bump("paywall.seconds.\(outcome.rawValue)", by: Int(at.timeIntervalSince(start)), userEvent: false)
+        bump("paywall.seconds.\(outcome.rawValue)", by: max(0, Int(at.timeIntervalSince(start))), userEvent: false)
         bump("paywall.timedClose.\(outcome.rawValue)", userEvent: false)
     }
     /// A tap on a paywall link row, noted right before the app leaves, so
@@ -503,8 +508,8 @@ final class Usage {
     /// the session is sealed, so the counts land in the session that ends.
     func paywallLeftApp(at: Date = Date()) {
         guard paywallTimed, let start = paywallClock else { return }
-        let seconds = Int(at.timeIntervalSince(start))
-        if let marker = paywallLinkMarker, at.timeIntervalSince(marker.at) <= 5 {
+        let seconds = max(0, Int(at.timeIntervalSince(start)))
+        if let marker = paywallLinkMarker, (0...5).contains(at.timeIntervalSince(marker.at)) {
             bump("paywall.leftApp.viaLink.\(marker.name.rawValue)", userEvent: false)
             bump("paywall.seconds.leftApp.viaLink", by: seconds, userEvent: false)
             bump("paywall.timedClose.viaLink", userEvent: false)

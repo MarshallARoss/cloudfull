@@ -192,14 +192,103 @@ struct PaywallTimingTests {
         #expect(!entitlements.access.isUnlocked)
         let usage = Usage.shared
         usage.beginSession(cold: false)   // an open session: an earlier test may have sealed the last one
-        let before = usage.current.counts["paywall.seconds.dismissed"]
         entitlements.require(.keep) {}
         entitlements.dismissPaywall()
-        #expect(usage.current.counts["paywall.seconds.dismissed"] != nil)
         let after = usage.current.counts["paywall.seconds.dismissed"]
-        #expect(after != nil && (before == nil || after! >= before!))
+        #expect(after != nil)
+        let dismissedCloses = usage.current.counts["paywall.timedClose.dismissed"]
         entitlements.require(.keep) {}
         entitlements.clearPaywall()   // locked: the photo-access-lost path
         #expect(usage.current.counts["paywall.seconds.dismissed"] == after)
+        #expect(usage.current.counts["paywall.timedClose.dismissed"] == dismissedCloses)
+    }
+
+    /// Runs one visit through the real `Entitlements` close hook. `prepare` acts on
+    /// the open paywall; the visit then unlocks through a DEBUG override and closes.
+    private func outcomeKeys(unlockAs override: AccessOverride.Value, prepare: (Entitlements) async -> Void) async -> (Int, Int, Int, Int) {
+        let savedOverride = AccessOverride.shared.value
+        AccessOverride.shared.value = .real
+        defer { AccessOverride.shared.value = savedOverride }
+        let entitlements = Entitlements(source: FakeStoreFactsSource())
+        await entitlements.refresh()
+        let usage = Usage.shared
+        usage.beginSession(cold: false)
+        func n(_ k: String) -> Int { usage.current.counts["paywall.timedClose." + k] ?? 0 }
+        let b = (n("purchased"), n("restored"), n("unlockedElsewhere"), n("dismissed"))
+        entitlements.require(.keep) {}
+        await prepare(entitlements)
+        AccessOverride.shared.value = override
+        await entitlements.refresh()          // locked -> unlocked drops the cover
+        entitlements.clearPaywall()           // no-op if the unlock already closed it
+        return (n("purchased") - b.0, n("restored") - b.1, n("unlockedElsewhere") - b.2, n("dismissed") - b.3)
+    }
+
+    @Test("Entitlements: an unlock after a purchase on this visit counts purchased")
+    func entitlementsPurchased() async {
+        let d = await outcomeKeys(unlockAs: .lifetime) { $0.notePurchaseForTiming() }
+        #expect(d == (1, 0, 0, 0))
+    }
+
+    @Test("Entitlements: an unlock with no purchase on this visit counts unlockedElsewhere")
+    func entitlementsUnlockedElsewhere() async {
+        let d = await outcomeKeys(unlockAs: .trial) { _ in }
+        #expect(d == (0, 0, 1, 0))
+    }
+
+    @Test("Entitlements: a restore that found the unlock counts restored")
+    func entitlementsRestored() async {
+        let savedOverride = AccessOverride.shared.value
+        AccessOverride.shared.value = .real
+        defer { AccessOverride.shared.value = savedOverride }
+        let entitlements = Entitlements(source: FakeStoreFactsSource())
+        await entitlements.refresh()
+        let usage = Usage.shared
+        usage.beginSession(cold: false)
+        let before = usage.current.counts["paywall.timedClose.restored"] ?? 0
+        entitlements.require(.keep) {}
+        AccessOverride.shared.value = .lifetime
+        let outcome = await entitlements.restore()
+        #expect(outcome == .restored)
+        entitlements.clearPaywall()
+        #expect((usage.current.counts["paywall.timedClose.restored"] ?? 0) - before == 1)
+    }
+
+    @Test("closeOutcome: the pure choice")
+    func closeOutcomeChoice() {
+        #expect(Entitlements.closeOutcome(restored: true, purchased: true, unlocked: true) == .restored)
+        #expect(Entitlements.closeOutcome(restored: false, purchased: true, unlocked: true) == .purchased)
+        #expect(Entitlements.closeOutcome(restored: false, purchased: false, unlocked: true) == .unlockedElsewhere)
+        #expect(Entitlements.closeOutcome(restored: false, purchased: true, unlocked: false) == .lost)
+    }
+
+    @Test("unlockedElsewhere adds seconds and a timedClose under its own keys")
+    func unlockedElsewhereKeys() {
+        let usage = makeUsage()
+        usage.paywallShown(.keep, at: t0)
+        usage.paywallClosed(.unlockedElsewhere, at: t0.addingTimeInterval(11))
+        #expect(usage.current.counts["paywall.seconds.unlockedElsewhere"] == 11)
+        #expect(usage.current.counts["paywall.timedClose.unlockedElsewhere"] == 1)
+        #expect(usage.current.counts["paywall.seconds.purchased"] == nil)
+    }
+
+    @Test("A clock moved back counts 0 seconds, never negative")
+    func clockMovedBack() {
+        let usage = makeUsage()
+        usage.paywallShown(.keep, at: t0)
+        usage.paywallClosed(.dismissed, at: t0.addingTimeInterval(-30))
+        #expect(usage.current.counts["paywall.seconds.dismissed"] == 0)
+        usage.paywallShown(.keep, at: t0)
+        usage.paywallLeftApp(at: t0.addingTimeInterval(-30))
+        #expect(usage.current.counts["paywall.seconds.leftApp"] == 0)
+    }
+
+    @Test("A second paywallShown while the clock runs keeps the first start")
+    func reshownKeepsClock() {
+        let usage = makeUsage()
+        usage.paywallShown(.keep, at: t0)
+        usage.paywallShown(.keep, at: t0.addingTimeInterval(10))
+        usage.paywallClosed(.dismissed, at: t0.addingTimeInterval(25))
+        #expect(usage.current.counts["paywall.seconds.dismissed"] == 25)
+        #expect(usage.current.counts["paywall.shown.keep"] == 2)
     }
 }

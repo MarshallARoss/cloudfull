@@ -84,9 +84,10 @@ final class Entitlements: ObservableObject {
             // a user close; any other close with access unlocked is a
             // purchase; the rest (photo access lost) counts no seconds.
             if oldValue != nil, paywallRequest == nil {
-                Usage.shared.paywallClosed(pendingPaywallClose ?? (restoredWhilePaywallUp ? .restored : access.isUnlocked ? .purchased : .lost))
+                Usage.shared.paywallClosed(pendingPaywallClose ?? Self.closeOutcome(restored: restoredWhilePaywallUp, purchased: purchasedThisVisit, unlocked: access.isUnlocked))
                 pendingPaywallClose = nil
                 restoredWhilePaywallUp = false
+                purchasedThisVisit = false
             }
         }
     }
@@ -94,6 +95,20 @@ final class Entitlements: ObservableObject {
     /// Set when a restore found the unlock with the paywall up, so the
     /// close that follows counts as `restored`, not `purchased`.
     private var restoredWhilePaywallUp = false
+    /// Set when `handlePurchase` got a verified, unrevoked purchase during
+    /// this visit. Only then does an unlock close count as `purchased`.
+    private var purchasedThisVisit = false
+    /// How a close that no user action marked is counted. `purchased` needs
+    /// a real purchase on this visit. Any other unlock (Ask to Buy approval,
+    /// Family Sharing, offer code, a trial found by restore, a late refresh)
+    /// is `unlockedElsewhere`. Still locked means photo access was lost.
+    static func closeOutcome(restored: Bool, purchased: Bool, unlocked: Bool) -> Usage.PaywallClose {
+        if restored { return .restored }
+        guard unlocked else { return .lost }
+        return purchased ? .purchased : .unlockedElsewhere
+    }
+    /// Test seam: records a purchase for the open visit, as `handlePurchase` does.
+    func notePurchaseForTiming() { purchasedThisVisit = true }
     /// The feed's mute value from before the paywall rose, restored when
     /// it drops. `nil` while no paywall is up.
     private var mutedBeforePaywall: Bool?
@@ -457,6 +472,7 @@ final class Entitlements: ObservableObject {
             action()
             return
         }
+        purchasedThisVisit = false
         Usage.shared.paywallShown(source)
         AdEvents.shared.paywallShown()
         paywallRequest = source
@@ -482,6 +498,7 @@ final class Entitlements: ObservableObject {
     /// check, since Settings shows it on request even to an already
     /// unlocked user (to manage or upgrade).
     func presentPaywall(from source: PaywallSource) {
+        purchasedThisVisit = false
         Usage.shared.paywallShown(source, alreadyUnlocked: access.isUnlocked)
         AdEvents.shared.paywallShown()
         paywallRequest = source
@@ -629,6 +646,7 @@ final class Entitlements: ObservableObject {
                 // under later refreshes until StoreKit agrees. After the
                 // hold above, so nothing can drop the cover first.
                 if transaction.revocationDate == nil {
+                    purchasedThisVisit = true   // before `apply`: the unlock can close the paywall
                     let proven = Self.accessProven(by: transaction, kind: kind)
                     provenPurchase = (transaction.id, proven)
                     provenProductID = transaction.productID

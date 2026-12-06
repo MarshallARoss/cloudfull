@@ -771,7 +771,7 @@ def main():
         # session; `paywall.timedClose.<k>` counts the timed visits behind it.
         # Average = seconds sum / timedClose sum. Per-session range = that
         # session's seconds / its timedClose. Over S, so --channel applies.
-        PW = (("dismissed", "before close"), ("purchased", "before buy"), ("restored", "before restore"),
+        PW = (("dismissed", "before close"), ("purchased", "before buy"), ("restored", "before restore"), ("unlockedElsewhere", "before unlock elsewhere"),
               ("leftApp", "before leaving the app"), ("leftApp.viaLink", "before leaving via a link"))
         def _tc(r, k): return r["counts"].get("paywall.timedClose." + k.replace("leftApp.viaLink", "viaLink"), 0)
         timeRows = {k: [(r["counts"]["paywall.seconds." + k], _tc(r, k)) for r in S if "paywall.seconds." + k in r["counts"]] for k, _ in PW}
@@ -781,9 +781,9 @@ def main():
                 rows = timeRows[k]
                 secs, n = sum(a for a, _ in rows), sum(b for _, b in rows)
                 if not rows: continue
-                print(f"    average {label:26} {secs / n:.1f} s   ({secs} s over {n} visits, {len(rows)} sessions)" if n else f"    average {label:26} n/a (no timed visits)")
+                print(f"    average {label:26} {secs / n:.1f} s   ({secs} s over {n} legs, {len(rows)} sessions)" if n else f"    average {label:26} n/a (no timed legs)")
             buckets = [("under 3 s", 0, 3), ("3-10 s", 3, 10), ("10-30 s", 10, 30), ("30-60 s", 30, 60), ("over 60 s", 60, float("inf"))]
-            print("    per-session range (a session's seconds / its timed visits; a session with 2+ visits is averaged):")
+            print("    per-session range (a session's seconds / its timed legs; a session with 2+ legs is averaged):")
             for k, label in PW:
                 per = [a / b for a, b in timeRows[k] if b]
                 if not per: continue
@@ -791,7 +791,8 @@ def main():
                 print(f"      {label:26} {cells}   (n={len(per)} sessions)")
             vl = {k.split("paywall.leftApp.viaLink.")[1]: v for k, v in C.items() if k.startswith("paywall.leftApp.viaLink.")}
             if vl: print("    left via a link: " + "  ".join(f"{n}={c}" for n, c in sorted(vl.items())))
-            print(f"    restored visits: {C.get('paywall.timedClose.restored', 0)}")
+            print(f"    restored visits: {C.get('paywall.timedClose.restored', 0)}   unlocked elsewhere: {C.get('paywall.timedClose.unlockedElsewhere', 0)}")
+            print(f"    a leave and return splits one visit into two legs; returned-to legs: {C.get('paywall.returnedTo', 0)}")
         else:
             print("  paywall time: n/a (no sessions with paywall seconds yet)")
         print(f"  paywall returned to (came back to a paywall still up): {C.get('paywall.returnedTo', 0)}   lifetime bought while monthly renewing: {C.get('purchase.lifetime.fromMonthly', 0)}   tapped cancel-monthly in the upgrade prompt: {C.get('paywall.upgradePrompt.cancelTapped', 0)}   paywall Try again taps: {C.get('paywall.link.tryAgain', 0)}")
