@@ -10,13 +10,25 @@ import SwiftUI
 
 /// The sky: a full-bleed blue fill and four soft cloud silhouettes, partly
 /// off the edges. Same placement on every screen. When `step` grows and
-/// `drifts` is true, the silhouettes drift one period to the left, slower
-/// than the content (parallax), then rest at the same placement again.
+/// `drifts` is true, the silhouettes drift one period to the left over 1.3 s,
+/// about half the speed of the 0.5 s content slide (parallax), then rest at
+/// the same placement again. The copies are laid out side by side, one per
+/// step, so a drift that is still running when the next one starts never
+/// needs a jump back.
 struct SkyBackground: View {
     let step: Int
     let drifts: Bool
 
-    @State private var offset: CGFloat = 0
+    @State private var position: Int
+
+    init(step: Int, drifts: Bool) {
+        self.step = step
+        self.drifts = drifts
+        _position = State(initialValue: step)
+    }
+
+    /// One copy for every screen, and one more for the copy that arrives.
+    private static let copyCount = OnboardingScreen.allCases.count + 1
 
     /// Placement from the mock-up (402 x 874): width, distance from the
     /// trailing edge or x from the leading edge, and y as a fraction of the height.
@@ -40,24 +52,21 @@ struct SkyBackground: View {
             // The gap keeps the off-edge clouds of one copy out of the next.
             let period = w + 140
             ZStack(alignment: .topLeading) {
-                ForEach(-1..<2, id: \.self) { copy in
+                ForEach(0..<Self.copyCount, id: \.self) { copy in
                     silhouettes(width: w, height: h)
                         .offset(x: CGFloat(copy) * period)
                 }
             }
             .frame(width: w, height: h, alignment: .topLeading)
-            .offset(x: offset)
+            .offset(x: -CGFloat(position) * period)
             .frame(width: w, height: h, alignment: .topLeading)
             .clipped()
             .onChange(of: step) { old, new in
-                guard drifts, new > old else { return }
-                withAnimation(.easeInOut(duration: 0.7), completionCriteria: .logicallyComplete) {
-                    offset = -period
-                } completion: {
-                    // The copies are identical: the reset cannot be seen.
-                    var t = Transaction()
-                    t.disablesAnimations = true
-                    withTransaction(t) { offset = 0 }
+                let target = min(max(new, 0), Self.copyCount - 2)
+                if drifts, new > old {
+                    withAnimation(.easeInOut(duration: 1.3)) { position = target }
+                } else {
+                    position = target
                 }
             }
         }

@@ -218,7 +218,7 @@ struct PermissionGateView: View {
             }
         }
         .onChange(of: entitlements.access) { _, access in
-            onboarding.send(.accessChanged(isUnlocked: access.isUnlockedForOnboarding))
+            onboarding.send(.accessKnown(access.unlockKnowledge))
         }
         // The paywall cover cleared (bought, or closed with its button).
         // The flow ignores this unless it waits for the paywall.

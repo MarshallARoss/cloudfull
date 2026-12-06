@@ -39,6 +39,13 @@ extension Access {
     /// screen 6 for a locked person who relaunches at that screen, because
     /// access is `.unknown` until the first refresh. The UI test B showed it.
     var isUnlockedForOnboarding: Bool { isUnlocked && self != .unknown }
+
+    /// The tri-state the flow routes screen 6 from. `.unknown` is kept apart
+    /// from `.locked`: it waits for the first settled answer.
+    var unlockKnowledge: UnlockKnowledge {
+        if self == .unknown { return .unknown }
+        return isUnlocked ? .unlocked : .locked
+    }
 }
 
 extension PhotosAccess {
@@ -92,6 +99,8 @@ final class OnboardingFlowStore: ObservableObject {
     struct Inputs {
         var photos: PhotosAccess
         var isUnlocked: Bool
+        /// Overrides `isUnlocked` when set (the real path always sets it).
+        var unlock: UnlockKnowledge?
         var testShortcut: Bool
         var stageOverride: OnboardingStage?
     }
@@ -107,6 +116,10 @@ final class OnboardingFlowStore: ObservableObject {
     private let holdReleaseDelay: Duration
     private var holdToken = 0
     private var slideToken = 0
+    private var accessWaitToken = 0
+    private var accessWaiting = false
+    /// How long screen 6 waits for a settled access answer before it shows.
+    private let accessWait: Duration
     /// Set by `PermissionGateView`: was the feed under the onboarding already
     /// dealt? Read once, when the first-run flow ends. nil = no feed to read.
     var feedReadiness: (() -> (mode: Usage.Mode, ready: Bool)?)?
@@ -116,10 +129,12 @@ final class OnboardingFlowStore: ObservableObject {
          inputs: Inputs? = nil,
          reminder: OnboardingReminder? = nil,
          hold: FeedHold? = nil,
-         holdReleaseDelay: Duration = .milliseconds(300)) {
+         holdReleaseDelay: Duration = .milliseconds(300),
+         accessWait: Duration = .seconds(3)) {
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
             isUnlocked: Entitlements.shared.access.isUnlockedForOnboarding,
+            unlock: Entitlements.shared.access.unlockKnowledge,
             testShortcut: OnboardingFlowLaunch.isTestShortcut,
             stageOverride: OnboardingFlowLaunch.stageOverride)
         if let override = facts.stageOverride, !facts.testShortcut {
@@ -130,15 +145,18 @@ final class OnboardingFlowStore: ObservableObject {
         self.reminder = reminder ?? DailyReminder.shared
         self.hold = hold ?? FeedHold.shared
         self.holdReleaseDelay = holdReleaseDelay
+        self.accessWait = accessWait
         var initial = OnboardingFlowState(
             stage: defaults.string(forKey: Self.stageKey).flatMap(OnboardingStage.init(rawValue:)),
             photos: facts.photos,
             isUnlocked: facts.isUnlocked,
+            unlock: facts.unlock,
             testShortcut: facts.testShortcut)
         let effects = OnboardingFlow.reduce(&initial, .launched)
         self.state = initial
         run(effects)
         self.hold.set(initial.holdsFeed)
+        armAccessWait()
         if inputs == nil { refreshNotificationStatus() }
     }
 
@@ -152,6 +170,7 @@ final class OnboardingFlowStore: ObservableObject {
         applyHold(next.holdsFeed)
         run(effects)
         if next.isTransitioning, next.screen != oldScreen { armSlideFallback() }
+        armAccessWait()
     }
 
     /// Settings: replay the whole onboarding, then come back to Settings.
@@ -182,6 +201,28 @@ final class OnboardingFlowStore: ObservableObject {
             try? await Task.sleep(for: holdReleaseDelay)
             guard token == holdToken else { return }
             hold.set(false)
+        }
+    }
+
+    /// Screen 6 waits on the sky for a settled access answer. If none comes,
+    /// show it anyway after `accessWait`.
+    private func armAccessWait() {
+        guard state.stage == .subscribe, state.screen == nil, state.unlock == .unknown,
+              !state.isReplay, state.isPresented(photos: state.photos) else {
+            accessWaitToken += 1   // cancels a pending wait that is no longer needed
+            accessWaiting = false
+            return
+        }
+        if accessWaiting { return }   // one wait at a time: other events do not restart it
+        accessWaiting = true
+        accessWaitToken += 1
+        let token = accessWaitToken
+        Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(for: accessWait)
+            guard token == accessWaitToken else { return }
+            accessWaiting = false
+            send(.accessWaitExpired)
         }
     }
 

@@ -31,6 +31,12 @@ enum NotificationAnswer: Equatable {
     case undecided, answered
 }
 
+/// What the access resolver knows. `.unknown` is "no facts yet" (no network on
+/// a new install, or the first refresh after a launch has not finished).
+enum UnlockKnowledge: Equatable {
+    case unlocked, locked, unknown
+}
+
 /// Where the paywall is raised from.
 enum OnboardingPaywallEntry: Equatable {
     case onboarding, settings
@@ -47,8 +53,10 @@ struct OnboardingFlowState: Equatable {
     var photos: PhotosAccess
     /// Nil: the iOS answer has not been read yet.
     var notifications: NotificationAnswer?
-    /// A SETTLED unlock. `.unknown` access counts as not unlocked here.
-    var isUnlocked: Bool
+    /// What the access resolver says. Screen 6 is decided only from a settled
+    /// answer; `.unknown` waits (see `routeSubscribe`).
+    var unlock: UnlockKnowledge
+    var isUnlocked: Bool { unlock == .unlocked }
     /// DEBUG only: the `-cloudfull-reset-deck-state` path for UI tests.
     var testShortcut: Bool
     /// What `OnboardingFlowView` shows. Not persisted.
@@ -59,11 +67,11 @@ struct OnboardingFlowState: Equatable {
     var isTransitioning = false
 
     init(stage: OnboardingStage?, photos: PhotosAccess, notifications: NotificationAnswer? = nil,
-         isUnlocked: Bool, testShortcut: Bool) {
+         isUnlocked: Bool = false, unlock: UnlockKnowledge? = nil, testShortcut: Bool) {
         self.stage = stage
         self.photos = photos
         self.notifications = notifications
-        self.isUnlocked = isUnlocked
+        self.unlock = unlock ?? (isUnlocked ? .unlocked : .locked)
         self.testShortcut = testShortcut
     }
 
@@ -97,6 +105,10 @@ enum OnboardingEvent: Equatable {
     case photosChanged(PhotosAccess)
     case notificationsKnown(NotificationAnswer)
     case accessChanged(isUnlocked: Bool)
+    /// The resolver answer, with `.unknown` kept apart from `.locked`.
+    case accessKnown(UnlockKnowledge)
+    /// The wait for a settled access answer ran out: show screen 6.
+    case accessWaitExpired
     /// `on` is the screen whose view sent the tap.
     case tapped(OnboardingButton, on: OnboardingScreen)
     /// The slide to this screen (nil: the sky alone) is done. A slide that was
@@ -198,11 +210,16 @@ private struct Machine {
     }
 
     mutating func routeSubscribe() {
-        if s.isUnlocked {
+        switch s.unlock {
+        case .unlocked:
             track(.autoSkipped(.subscribe))
             finish()
-        } else {
+        case .locked:
             show(.subscribe)
+        case .unknown:
+            // No facts yet: the sky alone, until the first settled answer
+            // (`accessKnown`) or the store's short wait (`accessWaitExpired`).
+            clearScreen()
         }
     }
 
@@ -238,13 +255,13 @@ private struct Machine {
                 routePostPhotos()
             }
         case .accessChanged(let u):
-            if u, !s.isReplay, s.screen == .subscribe, s.busy == nil {
-                // A settled unlock arrived while screen 6 shows: leave it.
-                s.isUnlocked = true
-                track(.autoSkipped(.subscribe))
-                finish()
-            } else {
-                s.isUnlocked = u
+            accessKnown(u ? .unlocked : .locked)
+        case .accessKnown(let k):
+            accessKnown(k)
+        case .accessWaitExpired:
+            if s.stage == .subscribe, s.screen == nil, s.unlock == .unknown, !s.isReplay,
+               s.isPresented(photos: s.photos) {
+                show(.subscribe)
             }
         case .slideFinished(let target):
             if target == s.screen { s.isTransitioning = false }
@@ -280,6 +297,20 @@ private struct Machine {
             s.isReplay = true
             s.screen = .welcome
             s.isTransitioning = false   // the overlay is built with this screen: no slide runs
+        }
+    }
+
+    mutating func accessKnown(_ k: UnlockKnowledge) {
+        s.unlock = k
+        guard !s.isReplay, s.busy == nil else { return }
+        if k == .unlocked, s.screen == .subscribe {
+            // A settled unlock arrived while screen 6 shows: leave it.
+            track(.autoSkipped(.subscribe))
+            finish()
+        } else if k != .unknown, s.stage == .subscribe, s.screen == nil,
+                  s.isPresented(photos: s.photos) {
+            // Screen 6 waited for the answer: route now.
+            routeSubscribe()
         }
     }
 
