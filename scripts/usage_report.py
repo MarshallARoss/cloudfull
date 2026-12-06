@@ -342,6 +342,52 @@ def print_apple_ads(S, C):
             print(f"    {key:44}{row['installs']:>9}{row['buyers']:>8}{row['monthly']:>9}{row['lifetime']:>9}")
     print()
 
+def print_onboarding_funnel(S, C):
+    """The first-run onboarding, screen by screen: shown, then went on. S is the
+    (channel-filtered) session list, C the summed counts. Screens come from the
+    `onboarding.screen.<screen>.*` keys (builds after 1.1); older sessions do not
+    have them. A replay from Settings is never counted in these keys."""
+    print("Onboarding funnel (new installs, first run)")
+    # `gateScreen.welcome.continue` and `onboarding.completed` also meant the
+    # one old welcome screen and the old tour up to 1.1. Count those two only
+    # from installs that have the new screen keys.
+    # Chosen by install, not by session: a completion can land in a later
+    # session (the app went to the background behind the paywall or the iOS
+    # alert) that has no onboarding.screen.* key of its own.
+    NEW_KEYS = ("onboarding.screen.", "onboarding.autoSkip.", "onboarding.resumed")
+    byInstall = collections.defaultdict(list)
+    for r in S: byInstall[r["install"]].append(r)
+    N = collections.Counter()
+    for rs in byInstall.values():
+        if any(k.startswith(NEW_KEYS) for r in rs for k in r["counts"]):
+            for r in rs: N.update(r["counts"])
+    OB = (("welcome", ("continue",)), ("whatItDoes", ("continue",)), ("howItWorks", ("continue",)),
+          ("allowAccess", ("continue",)), ("notifications", ("enableNotifications", "skip")),
+          ("subscribe", ("subscribeNow", "tryItFirst")))
+    for s, buttons in OB:
+        sh = C.get(f"onboarding.screen.{s}.shown", 0)
+        if not sh: continue
+        taps = {b: C.get(f"onboarding.screen.{s}.{b}", 0) for b in buttons}; went = sum(taps.values())
+        tail = "  ".join(f"{b}={n}" for b, n in taps.items()) if len(buttons) > 1 else ""
+        # Screen 6 can also end with no tap: a settled unlock arrived while it showed.
+        if s == "subscribe": tail += f"  unlocked={C.get('onboarding.screen.subscribe.unlocked', 0)}"
+        # Seconds are recorded only when the screen is shown and left in the
+        # same session; `timed` counts those visits, so it is the divisor.
+        timed = C.get(f"onboarding.screen.{s}.timed", 0)
+        avg_s = f"avg {C.get(f'onboarding.screen.{s}.seconds', 0)/timed:.0f} s (of {timed} timed)" if timed else "avg n/a"
+        print(f"  {s}: shown={sh} went on={went} ({pct(went, sh)}) {tail} {avg_s}")
+    print(f"  iOS photo prompt: asked={N.get('gateScreen.welcome.continue', 0)} (answers above under First run and gates)")
+    print(f"  auto-skipped: notifications={C.get('onboarding.autoSkip.notifications', 0)} subscribe={C.get('onboarding.autoSkip.subscribe', 0)}  resumed={C.get('onboarding.resumed', 0)}  completed={N.get('onboarding.completed', 0)}")
+    for m in ("videos", "photos"):
+        r, l = C.get(f"onboarding.feedRevealed.{m}.ready", 0), C.get(f"onboarding.feedRevealed.{m}.loading", 0)
+        if r + l: print(f"  feed at reveal ({m}): ready={r} loading={l} ({pct(r, r + l)} ready)")
+    print(f"  paywall from onboarding: shown={C.get('paywall.shown.onboarding', 0)}  replays finished={C.get('onboardingReplay.finished', 0)}")
+    # Per install: how many installs reached each screen at least once (any session in S).
+    for s, _ in OB:
+        n = sum(1 for rs in byInstall.values() if any(r["counts"].get(f"onboarding.screen.{s}.shown") for r in rs))
+        if n: print(f"  installs that saw {s}: {n}")
+    print()
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--env", default="development", choices=["development", "production"])
@@ -467,6 +513,9 @@ def main():
         xs = fnums(f"daysToFirst.{w}")
         if xs: print(f"  days to first {w}: avg {avg(xs)} (n={len(xs)})")
     print()
+
+    print_onboarding_funnel(S, C)
+
 
     print("Waiting")
     for m in ("videos","photos"):
@@ -656,7 +705,7 @@ def main():
     else:
         byInstall = collections.defaultdict(list)
         for r in SENT: byInstall[r["install"]].append(r)
-        PRODUCTS, SOURCES = ("monthly", "lifetime"), ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings")
+        PRODUCTS, SOURCES = ("monthly", "lifetime"), ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding")
         def hasCount(rs, key): return any(r["counts"].get(key, 0) > 0 for r in rs)
         def hasPrefix(rs, prefix): return any(k.startswith(prefix) and v > 0 for r in rs for k, v in r["counts"].items())
         def hasPurchaseSuccess(rs): return any(k.startswith("purchase.") and k.endswith(".success") and v > 0 for r in rs for k, v in r["counts"].items())

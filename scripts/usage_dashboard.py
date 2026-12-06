@@ -678,10 +678,10 @@ def build_reminder(M, S):
 # ---------------------------------------------------------------------------
 
 PAYWALL_PRODUCTS = ("monthly", "lifetime")
-PAYWALL_SOURCES = ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings")
+PAYWALL_SOURCES = ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding")
 PAYWALL_SOURCE_LABELS = {
     "keep": "Keep", "unkeep": "Undo a keep", "delete": "Delete", "share": "Share", "album": "Album",
-    "shrink": "Shrink", "emptyBin": "Empty the bin", "settings": "Settings",
+    "shrink": "Shrink", "emptyBin": "Empty the bin", "settings": "Settings", "onboarding": "Onboarding",
 }
 PAYWALL_DAY_BUCKETS = ("0", "1", "2-3", "4-7", "8-14", "15+")
 

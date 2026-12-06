@@ -800,7 +800,7 @@ struct PhotoFeedView: View {
                     }
                 }
                 // The end of "this date" is one full-height last row, in
-                // the welcome screen's style.
+                // a plain layout, not a glass card.
                 if deck.isDoneForToday {
                     DoneForTodayPage(
                         mode: .photos,

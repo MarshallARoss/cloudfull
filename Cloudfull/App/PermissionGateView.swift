@@ -30,25 +30,46 @@ struct PermissionGateView: View {
     /// records the access level the user returns with.
     @MainActor private static var sentToSettings = false
     @StateObject private var sessionHolder = SessionHolder()
-    // The gate state is read here so `authorizedView` only chains the
-    // `.fullScreenCover` onto its return value. See `OnboardingGateState`
-    // for why a plain `UserDefaults` reader cannot reliably show the
-    // cover again from another screen.
-    @ObservedObject private var onboardingGate = OnboardingGateState.shared
+    /// The first-run onboarding: six screens over the feed while photo access
+    /// is not answered yet, and the screens after the answer that a quit
+    /// interrupted. It also owns the Settings replay.
+    @ObservedObject private var onboarding = OnboardingFlowStore.shared
+    /// One value for the whole flow, from the full container height (see
+    /// `OnboardingLayout.isCompact`). It is never measured per screen.
+    @State private var isCompact = false
     /// Drives the paywall's `.fullScreenCover`, in `authorizedView`
     /// below — the same view every rail tap and Settings row routes
     /// through, so one cover shows above both feeds, every Duo pose,
     /// and Settings.
     @ObservedObject private var entitlements = Entitlements.shared
 
+    /// True while the onboarding overlay is on screen.
+    private var overlayUp: Bool {
+        onboarding.state.isPresented(photos: PhotosAccess(library.authStatus))
+    }
+
+    /// The sky look (light, dark status bar) shows on the onboarding and on
+    /// the two photo gates. The rest of the app stays dark.
+    private var usesSkyLook: Bool {
+        if overlayUp { return true }
+        switch library.authStatus {
+        case .limited, .denied, .restricted: return true
+        default: return false
+        }
+    }
+
     var body: some View {
         ZStack {
             Group {
                 switch library.authStatus {
                 case .notDetermined:
-                    notDeterminedView
+                    // Under the onboarding overlay. It also shows for the
+                    // frame before the overlay builds.
+                    SkyBackground(step: 0, drifts: false)
                 case .authorized:
-                    authorizedView
+                    // The app under the sky layer is always dark, as on main; only
+                    // the sky layer and the two photo gates are light.
+                    authorizedView.environment(\.colorScheme, .dark)
                 case .limited:
                     limitedView
                 case .denied, .restricted:
@@ -57,6 +78,24 @@ struct PermissionGateView: View {
                     deniedView
                 }
             }
+            // The onboarding is an overlay in this tree, not a cover, so the
+            // paywall cover from `authorizedView` can present above it. One
+            // `OnboardingFlowView` identity lives across the Photos answer,
+            // so screen 4 to 5 slides like every other step.
+            ZStack {
+                if overlayUp {
+                    OnboardingFlowView(
+                        screen: onboarding.state.screen,
+                        isBusy: onboarding.state.busy != nil,
+                        isCompact: isCompact,
+                        onButton: { button, screen in onboarding.send(.tapped(button, on: screen)) },
+                        onSlideFinished: { onboarding.send(.slideFinished($0)) }
+                    )
+                    .zIndex(1)
+                    .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.25), value: overlayUp)
             #if DEBUG
             // `GateProbes` mounts here, not in `FeedView`. This keeps the
             // probes readable in every authorization state, including
@@ -70,14 +109,30 @@ struct PermissionGateView: View {
             // `SessionHolder`'s comment below for why that guarantee
             // matters.
             GateProbes()
+            // The feed-hold probe sits here, outside `RootView`, because
+            // `RootView` is accessibility-hidden while the overlay is up.
+            FeedHoldProbe()
             #endif
         }
+        // The compact rule: one value from the full-bleed container height,
+        // SwiftUI geometry only. The safe area is added back because this
+        // stack sits inside it.
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+        } action: { height in
+            isCompact = OnboardingLayout.isCompact(containerHeight: height)
+        }
+        .environment(\.onboardingCompact, isCompact)
+        // Only the onboarding and the photo gates are light. This used to be
+        // one `.preferredColorScheme(.dark)` on the window in `CloudfullApp`.
+        .preferredColorScheme(usesSkyLook ? .light : .dark)
         // PhotoKit sends no notification when the user changes access in
         // Settings. Without this check, `authStatus` stays stale, for
         // example after a downgrade to limited access, until a full
         // relaunch.
         .onChange(of: scenePhase) { oldPhase, newPhase in
             if newPhase == .active {
+                onboarding.refreshNotificationStatus()
                 library.refreshAuthStatus()
                 // The paywall cover hangs off `authorizedView`. If photo
                 // access just left `.authorized`, that view and its cover
@@ -145,6 +200,37 @@ struct PermissionGateView: View {
             case .denied, .restricted: Usage.shared.gateShown(.denied)
             default: break
             }
+            onboarding.send(.photosChanged(PhotosAccess(status)))
+            if status == .authorized { onboarding.refreshNotificationStatus() }
+        }
+        .onAppear {
+            // What the first-run flow reads when it ends: was the feed under
+            // the screens already dealt? Reads in-memory state only, and never
+            // creates a session.
+            onboarding.feedReadiness = { [sessionHolder] in
+                switch AppModeStore.shared.mode {
+                case .videos:
+                    guard let deck = sessionHolder.current?.deck else { return nil }
+                    return (.videos, deck.hasDealtFirstDeck)
+                case .photos:
+                    return (.photos, PhotoDeck.shared.hasDealtFirstDeck)
+                case .settings:
+                    return nil
+                }
+            }
+        }
+        .onChange(of: entitlements.access, initial: true) { _, access in
+            onboarding.send(.accessKnown(access.unlockKnowledge))
+        }
+        // The paywall cover cleared (bought, or closed with its button).
+        // The flow ignores this unless it waits for the paywall.
+        .onChange(of: entitlements.paywallRequest) { old, new in
+            if old != nil, new == nil {
+                // Send the live Photos answer first, so the order of the two
+                // onChange handlers cannot decide whether the flow finishes.
+                onboarding.send(.photosChanged(PhotosAccess(library.authStatus)))
+                onboarding.send(.paywallClosed)
+            }
         }
         // This modifier sits here, deliberately outside `authorizedView`.
         // That computed property re-evaluates on every body pass, for
@@ -197,20 +283,12 @@ struct PermissionGateView: View {
     private var authorizedView: some View {
         let activeSession = sessionHolder.session(library: .shared, modelContext: modelContext)
         return RootView(deck: activeSession.deck, trash: activeSession.trash, shrink: activeSession.shrink)
-            // One-time onboarding, presented after photo access is
-            // granted. The DEBUG launch argument
-            // `-cloudfull-reset-deck-state` suppresses the cover. Every
-            // UI test uses that argument, so the tests see the feed
-            // only.
-            .fullScreenCover(isPresented: Binding(
-                get: { !onboardingGate.hasCompleted && !OnboardingGate.isSuppressedByLaunchArgument },
-                set: { if !$0 { onboardingGate.hasCompleted = true } }
-            )) {
-                OnboardingView { onboardingGate.hasCompleted = true }
-            }
-            // The paywall. Sits on the same view as the onboarding cover
-            // above, so it covers both feeds, every Duo pose, and
+            // VoiceOver must not read the feed under the onboarding. This
+            // sits before the paywall cover below, so the cover is unaffected.
+            .accessibilityHidden(overlayUp)
+            // The paywall. It covers both feeds, every Duo pose, and
             // Settings — whichever rail tap, or Settings row, raised it.
+            // It also presents above the onboarding overlay (screen 6).
             // A full-screen cover has no swipe; the close button calls
             // `dismissPaywall()` itself. The setter only covers a
             // system-driven dismissal. A move from locked to unlocked
@@ -239,167 +317,41 @@ struct PermissionGateView: View {
 
     // MARK: - Permission gate states
 
-    /// The welcome screen's content, defined in one place.
-    ///
-    /// The app has two first-run screens: this one, shown before photo
-    /// access is granted, and `OnboardingView`, the tour shown after.
-    /// Settings can open either screen. Both read from this single
-    /// definition, so their text stays the same.
-    static let welcomeTitle = "Welcome to Cloudfull"
-    static let welcomeMessage = "Cloudfull shuffles the videos already in your library so you can rediscover them and clear space."
-    // Anonymous usage counts leave the device. Photos and videos never do.
-    static let welcomeFootnote = "No account. Your photos and videos stay in your library."
-    static let welcomeRows: [GateRow] = [
-        GateRow(symbol: "shuffle", title: "Shuffled", body: "Every video in your library, in a random order."),
-        GateRow(symbol: "heart", title: "Keep", body: "A kept video is shielded. Cloudfull can never delete it."),
-        GateRow(symbol: "arrow.down.right.and.arrow.up.left", title: "Shrink", body: "Turn a 4K video into HD. Same memory, a fraction of the space."),
-        GateRow(symbol: "plus.rectangle.on.rectangle", title: "Add to album", body: "File a photo or video into any album, without leaving the feed."),
-    ]
-
-    private var notDeterminedView: some View {
-        gateLayout(
-            title: Self.welcomeTitle,
-            message: Self.welcomeMessage,
-            rows: Self.welcomeRows,
-            primaryTitle: "Continue",
-            // Do not attach an identifier to this button.
-            // `FeedUITestCase` finds this button by its visible title,
-            // `app.buttons["Continue"]`. An identifier changes
-            // how XCUITest resolves that subscript and breaks the gated
-            // UI tests. Pass `nil` here.
-            primaryIdentifier: nil,
-            primaryAction: {
-                Task {
-                    // Records the seconds spent on the welcome screen.
-                    // Records the permission answer.
-                    // Records the seconds the system prompt took to answer.
-                    Usage.shared.gateLeft(.welcome, via: "continue")
-                    let asked = Date()
-                    let status = await library.requestAccess()
-                    Usage.shared.permissionAnswered(status, secondsToAnswer: Int(Date().timeIntervalSince(asked)))
-                }
-            },
-            footnote: Self.welcomeFootnote
-        ) {
-            EmptyView()
-        }
-    }
-
     private var limitedView: some View {
-        gateLayout(
-            title: "Cloudfull Needs Your Whole Library",
-            message: "You picked a few photos to share. Cloudfull shuffles everything you have, so it needs full access to find your videos.",
-            rows: [],
-            primaryTitle: "Open Settings",
-            primaryIdentifier: "permission_limited_settings",
-            primaryAction: openSettings,
-            footnote: "In Settings, choose Photos → All Photos."
+        gate(
+            title: GateCopy.limitedTitle,
+            message: GateCopy.limitedMessage,
+            buttonIdentifier: "permission_limited_settings",
+            footnote: GateCopy.limitedFootnote
         ) {
-            limitedSteps
+            LimitedGateSteps()
         }
     }
 
     private var deniedView: some View {
-        gateLayout(
-            title: "Photo Access Is Off",
-            message: "Cloudfull only reads the videos already on your phone. Without access there is nothing to show.",
-            rows: [],
-            primaryTitle: "Open Settings",
-            primaryIdentifier: "permission_denied_settings",
-            primaryAction: openSettings,
-            footnote: "In Settings, turn on Photos → All Photos."
+        gate(
+            title: GateCopy.deniedTitle,
+            message: GateCopy.deniedMessage,
+            buttonIdentifier: "permission_denied_settings",
+            footnote: GateCopy.deniedFootnote
         ) {
             EmptyView()
         }
     }
 
-    /// The numbered step list shown only in the `.limited` state. Without
-    /// it, "Open Settings" alone leaves the user in Settings with no
-    /// indication which toggle to change.
-    private var limitedSteps: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("1.  Tap Open Settings")
-            Text("2.  Choose Photos")
-            Text("3.  Choose All Photos")
-        }
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("permission_limited_steps")     // do not change this identifier; tests depend on it
-        .accessibilityLabel("Step 1, tap Open Settings. Step 2, choose Photos. Step 3, choose All Photos.")
-    }
-
-    // MARK: - Shared layout
-
-    private func gateLayout<Extra: View>(
+    private func gate<Extra: View>(
         title: String,
         message: String,
-        rows: [GateRow],
-        primaryTitle: String,
-        primaryIdentifier: String?,
-        primaryAction: @escaping () -> Void,
-        footnote: String?,
+        buttonIdentifier: String,
+        footnote: String,
         @ViewBuilder extra: () -> Extra
     ) -> some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(title)
-                            .font(.largeTitle.bold())
-                            .accessibilityAddTraits(.isHeader)
-                        Text(message)
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                    }
-                    VStack(alignment: .leading, spacing: 22) {
-                        ForEach(rows) { row in featureRow(row) }
-                    }
-                    extra()
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 28)
-                .padding(.top, 48)
-                .padding(.bottom, 24)
-            }
-            .scrollBounceBehavior(.basedOnSize)
+        ZStack {
+            SkyBackground(step: 0, drifts: false)
+            SkyGateScreen(title: title, message: message, buttonTitle: "Open Settings",
+                          buttonIdentifier: buttonIdentifier, footnote: footnote,
+                          action: openSettings, extra: extra)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemBackground))
-        .safeAreaInset(edge: .bottom) {
-            VStack(spacing: 10) {
-                Button(primaryTitle, action: primaryAction)
-                    .buttonStyle(.borderedProminent)
-                    .accentButtonLabel()
-                    .controlSize(.large)
-                    .frame(maxWidth: .infinity)
-                    .modifier(OptionalAccessibilityIdentifier(id: primaryIdentifier))
-                if let footnote {
-                    Text(footnote)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
-            }
-            .padding(.horizontal, 28)
-            .padding(.bottom, 16)
-        }
-    }
-
-    private func featureRow(_ row: GateRow) -> some View {
-        HStack(alignment: .top, spacing: 16) {
-            Image(systemName: row.symbol)
-                .font(.system(size: 26))
-                .frame(width: 34)
-                .foregroundStyle(.tint)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(row.title).font(.headline)
-                Text(row.body).font(.subheadline).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .accessibilityElement(children: .combine)
     }
 
     private func openSettings() {
@@ -407,31 +359,6 @@ struct PermissionGateView: View {
         Usage.shared.gateLeft(library.authStatus == .limited ? .limited : .denied, via: "openSettings")
         Self.sentToSettings = true
         UIApplication.shared.open(url)
-    }
-}
-
-/// A single feature row inside `gateLayout`.
-/// Internal, not private: `WelcomeScreenView` below renders the same
-/// rows, so Settings can show the welcome screen on demand without a
-/// second copy of the content.
-struct GateRow: Identifiable {
-    let id = UUID()
-    let symbol: String
-    let title: String
-    let body: String
-}
-
-/// Applies `.accessibilityIdentifier(id)` only when `id` is not nil. Used
-/// by the not-determined state's primary button, which must stay a plain
-/// `Button` resolvable only by its exact visible title.
-private struct OptionalAccessibilityIdentifier: ViewModifier {
-    let id: String?
-    func body(content: Content) -> some View {
-        if let id {
-            content.accessibilityIdentifier(id)
-        } else {
-            content
-        }
     }
 }
 
@@ -520,63 +447,16 @@ private final class AuthorizedSession {
     }
 }
 
-// MARK: - Welcome screen, on demand
-
-/// The permission gate's welcome screen, presentable from Settings.
-///
-/// The gate itself appears only while photo access is `.notDetermined`.
-/// Once a user grants access, the gate becomes unreachable. This view
-/// shows the same content on demand.
-///
-/// Its button says "Done" rather than "Continue".
-/// Access is already granted by the time anyone reaches this screen, so
-/// asking again would do nothing.
-struct WelcomeScreenView: View {
-    let onDone: () -> Void
-
+#if DEBUG
+/// `feed_hold_<0|1>`: whether the feed is held behind the onboarding.
+/// Invisible, 1 x 1, like the other probes. It observes `FeedHold` itself,
+/// so `GateProbes` does not redraw on every change.
+private struct FeedHoldProbe: View {
+    @ObservedObject private var hold = FeedHold.shared
     var body: some View {
-        VStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(PermissionGateView.welcomeTitle)
-                            .font(.largeTitle.weight(.bold))
-                        Text(PermissionGateView.welcomeMessage)
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                    }
-                    VStack(alignment: .leading, spacing: 20) {
-                        ForEach(PermissionGateView.welcomeRows) { row in
-                            HStack(alignment: .top, spacing: 14) {
-                                Image(systemName: row.symbol)
-                                    .font(.system(size: 20, weight: .medium))
-                                    .frame(width: 28)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(row.title).font(.headline)
-                                    Text(row.body).font(.subheadline).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 28)
-                .padding(.top, 60)
-            }
-            VStack(spacing: 12) {
-                Button("Done", action: onDone)
-                    .buttonStyle(.borderedProminent)
-                    .accentButtonLabel()
-                    .controlSize(.large)
-                    .accessibilityIdentifier("welcome_done")
-                Text(PermissionGateView.welcomeFootnote)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.horizontal, 28)
-            .padding(.bottom, 24)
-        }
-        .accessibilityIdentifier("welcome_screen")
+        Color.clear
+            .frame(width: 1, height: 1)
+            .accessibilityIdentifier("feed_hold_\(hold.isHeld ? 1 : 0)")
     }
 }
+#endif

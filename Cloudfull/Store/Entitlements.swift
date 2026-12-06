@@ -40,7 +40,7 @@ final class Entitlements: ObservableObject {
     /// this type directly, so its own event vocabulary never drifts from
     /// this one.
     enum PaywallSource: String, Identifiable {
-        case keep, unkeep, delete, share, album, shrink, emptyBin, settings
+        case keep, unkeep, delete, share, album, shrink, emptyBin, settings, onboarding
         var id: String { rawValue }
     }
 
@@ -531,6 +531,20 @@ final class Entitlements: ObservableObject {
         Usage.shared.paywallShown(source, alreadyUnlocked: access.isUnlocked)
         AdEvents.shared.paywallShown()
         paywallRequest = source
+    }
+
+    /// Screen 6 of the first-run onboarding. The same as `presentPaywall(from:)`
+    /// (it sends the ad `paywallShown` event too); the only difference is
+    /// the `alreadyUnlocked` value, which comes from `isUnlockedForOnboarding`.
+    func presentOnboardingPaywall() {
+        purchasedThisVisit = false
+        purchaseInFlight = false
+        // Not `access.isUnlocked`: that is true for `.unknown`, which would mark
+        // the visit alreadyUnlocked and leave it untimed. Screen 6 shows only
+        // when the person is not settled-unlocked.
+        Usage.shared.paywallShown(.onboarding, alreadyUnlocked: access.isUnlockedForOnboarding)
+        AdEvents.shared.paywallShown()
+        paywallRequest = .onboarding
     }
 
     // MARK: - Transaction.updates
