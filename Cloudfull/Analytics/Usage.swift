@@ -483,8 +483,10 @@ final class Usage {
     func paywallLink(_ name: PaywallLink) { bump("paywall.link.\(name.rawValue)") }
     /// "Cancel my monthly plan" in the prompt after a lifetime purchase.
     func upgradePromptCancelTapped() { bump("paywall.upgradePrompt.cancelTapped") }
-    /// A lifetime purchase made while a monthly plan still auto-renews.
+    /// A lifetime purchase made while a paid monthly plan was live (auto-renew on or off).
     func lifetimeFromMonthly() { bump("purchase.lifetime.fromMonthly", userEvent: false) }
+    /// A lifetime purchase made while a monthly trial was live.
+    func lifetimeFromTrial() { bump("purchase.lifetime.fromTrial", userEvent: false) }
 
     // Paywall time. One clock per visit, whole seconds, truncated like the
     // gate screens. None of these move the idle clock: a close, leaving

@@ -795,7 +795,7 @@ def main():
             print(f"    a leave and return splits one visit into two legs; returned-to legs: {C.get('paywall.returnedTo', 0)}")
         else:
             print("  paywall time: n/a (no sessions with paywall seconds yet)")
-        print(f"  paywall returned to (came back to a paywall still up): {C.get('paywall.returnedTo', 0)}   lifetime bought while monthly renewing: {C.get('purchase.lifetime.fromMonthly', 0)}   tapped cancel-monthly in the upgrade prompt: {C.get('paywall.upgradePrompt.cancelTapped', 0)}   paywall Try again taps: {C.get('paywall.link.tryAgain', 0)}")
+        print(f"  paywall returned to (came back to a paywall still up): {C.get('paywall.returnedTo', 0)}   lifetime bought by paid monthly subscribers: {C.get('purchase.lifetime.fromMonthly', 0)}   lifetime bought during trial: {C.get('purchase.lifetime.fromTrial', 0)}   tapped cancel-monthly in the upgrade prompt: {C.get('paywall.upgradePrompt.cancelTapped', 0)}   paywall Try again taps: {C.get('paywall.link.tryAgain', 0)}")
 
         # 7. Cancellers.
         cancellers = [r for r in SENT if r["facts"].get("subscription.autoRenew") == "false"]
