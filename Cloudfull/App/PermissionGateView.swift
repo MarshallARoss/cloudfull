@@ -87,7 +87,7 @@ struct PermissionGateView: View {
                         isBusy: onboarding.state.busy != nil,
                         isCompact: isCompact,
                         onButton: { button, screen in onboarding.send(.tapped(button, on: screen)) },
-                        onSlideFinished: { onboarding.send(.slideFinished) }
+                        onSlideFinished: { onboarding.send(.slideFinished($0)) }
                     )
                     .zIndex(1)
                     .transition(.opacity)

@@ -840,6 +840,8 @@ final class Usage {
         bump("onboarding.screen.\(screen.rawValue).\(button.rawValue)")
         if let clock = onboardingScreenClock, clock.screen == screen {
             bump("onboarding.screen.\(screen.rawValue).seconds", by: max(0, Int(at.timeIntervalSince(clock.at))))
+            // The number of visits that have seconds: the divisor of the average.
+            bump("onboarding.screen.\(screen.rawValue).timed", userEvent: false)
         }
         onboardingScreenClock = nil
     }

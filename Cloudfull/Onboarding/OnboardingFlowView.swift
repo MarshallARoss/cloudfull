@@ -19,7 +19,7 @@ struct OnboardingFlowView: View {
     let isBusy: Bool
     let isCompact: Bool
     let onButton: (OnboardingButton, OnboardingScreen) -> Void
-    let onSlideFinished: () -> Void
+    let onSlideFinished: (OnboardingScreen?) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// What is on screen now. It follows `screen` inside an animation.
@@ -27,7 +27,7 @@ struct OnboardingFlowView: View {
 
     init(screen: OnboardingScreen?, isBusy: Bool, isCompact: Bool,
          onButton: @escaping (OnboardingButton, OnboardingScreen) -> Void,
-         onSlideFinished: @escaping () -> Void) {
+         onSlideFinished: @escaping (OnboardingScreen?) -> Void) {
         self.screen = screen
         self.isBusy = isBusy
         self.isCompact = isCompact
@@ -62,7 +62,7 @@ struct OnboardingFlowView: View {
             withAnimation(animation, completionCriteria: .logicallyComplete) {
                 displayed = new
             } completion: {
-                onSlideFinished()
+                onSlideFinished(new)
             }
         }
     }
@@ -90,7 +90,7 @@ private struct OnboardingFlowPreview: View {
                                let all = OnboardingScreen.allCases
                                screen = all.indices.contains(from.order + 1) ? all[from.order + 1] : .welcome
                            },
-                           onSlideFinished: {})
+                           onSlideFinished: { _ in })
     }
 }
 

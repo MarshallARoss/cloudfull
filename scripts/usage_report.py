@@ -348,6 +348,13 @@ def print_onboarding_funnel(S, C):
     `onboarding.screen.<screen>.*` keys (builds after 1.1); older sessions do not
     have them. A replay from Settings is never counted in these keys."""
     print("Onboarding funnel (new installs, first run)")
+    # `gateScreen.welcome.continue` and `onboarding.completed` also meant the
+    # one old welcome screen and the old tour up to 1.1. Count those two only
+    # from sessions of a build that sends the new screen keys.
+    N = collections.Counter()
+    for r in S:
+        if any(k.startswith(("onboarding.screen.", "onboarding.autoSkip.", "onboarding.resumed")) for k in r["counts"]):
+            N.update(r["counts"])
     OB = (("welcome", ("continue",)), ("whatItDoes", ("continue",)), ("howItWorks", ("continue",)),
           ("allowAccess", ("continue",)), ("notifications", ("enableNotifications", "skip")),
           ("subscribe", ("subscribeNow", "tryItFirst")))
@@ -356,9 +363,13 @@ def print_onboarding_funnel(S, C):
         if not sh: continue
         taps = {b: C.get(f"onboarding.screen.{s}.{b}", 0) for b in buttons}; went = sum(taps.values())
         tail = "  ".join(f"{b}={n}" for b, n in taps.items()) if len(buttons) > 1 else ""
-        print(f"  {s}: shown={sh} went on={went} ({pct(went, sh)}) {tail} avg {C.get(f'onboarding.screen.{s}.seconds', 0)/sh:.0f} s")
-    print(f"  iOS photo prompt: asked={C.get('gateScreen.welcome.continue', 0)} (answers above under First run and gates)")
-    print(f"  auto-skipped: notifications={C.get('onboarding.autoSkip.notifications', 0)} subscribe={C.get('onboarding.autoSkip.subscribe', 0)}  resumed={C.get('onboarding.resumed', 0)}  completed={C.get('onboarding.completed', 0)}")
+        # Seconds are recorded only when the screen is shown and left in the
+        # same session; `timed` counts those visits, so it is the divisor.
+        timed = C.get(f"onboarding.screen.{s}.timed", 0)
+        avg_s = f"avg {C.get(f'onboarding.screen.{s}.seconds', 0)/timed:.0f} s (of {timed} timed)" if timed else "avg n/a"
+        print(f"  {s}: shown={sh} went on={went} ({pct(went, sh)}) {tail} {avg_s}")
+    print(f"  iOS photo prompt: asked={N.get('gateScreen.welcome.continue', 0)} (answers above under First run and gates)")
+    print(f"  auto-skipped: notifications={C.get('onboarding.autoSkip.notifications', 0)} subscribe={C.get('onboarding.autoSkip.subscribe', 0)}  resumed={C.get('onboarding.resumed', 0)}  completed={N.get('onboarding.completed', 0)}")
     for m in ("videos", "photos"):
         r, l = C.get(f"onboarding.feedRevealed.{m}.ready", 0), C.get(f"onboarding.feedRevealed.{m}.loading", 0)
         if r + l: print(f"  feed at reveal ({m}): ready={r} loading={l} ({pct(r, r + l)} ready)")

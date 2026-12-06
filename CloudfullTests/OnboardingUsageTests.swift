@@ -45,6 +45,7 @@ struct OnboardingUsageTests {
         #expect(c["onboarding.screen.welcome.shown"] == 1)
         #expect(c["onboarding.screen.welcome.continue"] == 1)
         #expect(c["onboarding.screen.welcome.seconds"] == 4)
+        #expect(c["onboarding.screen.welcome.timed"] == 1, "one visit with seconds: the divisor of the average")
         #expect(c["onboarding.screen.notifications.shown"] == 2)
         #expect(c["onboarding.screen.notifications.enableNotifications"] == 1)
         #expect(c["onboarding.screen.notifications.skip"] == 1)
@@ -61,6 +62,7 @@ struct OnboardingUsageTests {
         usage.onboardingScreenLeft(.whatItDoes, via: .continue, at: t0.addingTimeInterval(8))
         #expect(usage.current.counts["onboarding.screen.whatItDoes.continue"] == 1)
         #expect(usage.current.counts["onboarding.screen.whatItDoes.seconds"] == nil)
+        #expect(usage.current.counts["onboarding.screen.whatItDoes.timed"] == nil)
     }
 
     @Test("Auto-skip, feed reveal, replay finished, and the paywall source")
@@ -119,6 +121,7 @@ struct OnboardingUsageTests {
         #expect(c["gateScreen.limited.seconds"] == nil)
         #expect(c["onboarding.screen.howItWorks.continue"] == 1)
         #expect(c["onboarding.screen.howItWorks.seconds"] == nil)
+        #expect(c["onboarding.screen.howItWorks.timed"] == nil, "a reopened visit is not timed")
     }
 
     @Test("The store and the Usage sink: every analytics event lands on the right key")
@@ -126,20 +129,21 @@ struct OnboardingUsageTests {
         let usage = makeUsage()
         let store = OnboardingFlowStore(
             defaults: throwawayDefaults(), analytics: usage,
-            inputs: .init(photos: .notDetermined, isUnlocked: false, testShortcut: false, stageOverride: nil))
+            inputs: .init(photos: .notDetermined, isUnlocked: false, testShortcut: false, stageOverride: nil),
+            hold: FeedHold())
         store.send(.notificationsKnown(.undecided))
         for _ in 0..<3 {
             guard let screen = store.state.screen else { Issue.record("no screen"); return }
             store.send(.tapped(.continue, on: screen))
-            store.send(.slideFinished)
+            store.send(.slideFinished(store.state.screen))
         }
         #expect(store.state.screen == .allowAccess)
         // The real Continue on 4 would ask Photos, so the answer is injected.
         store.send(.photosChanged(.full))
-        store.send(.slideFinished)
+        store.send(.slideFinished(store.state.screen))
         #expect(store.state.screen == .notifications)
         store.send(.tapped(.skip, on: .notifications))
-        store.send(.slideFinished)
+        store.send(.slideFinished(store.state.screen))
         store.send(.tapped(.tryItFirst, on: .subscribe))
         let c = usage.current.counts
         #expect(c["onboarding.screen.welcome.shown"] == 1)
@@ -153,7 +157,6 @@ struct OnboardingUsageTests {
         #expect(c["onboarding.completed"] == 1)
         #expect(c["onboarding.resumed"] == nil)
         #expect(c["onboardingReplay.finished"] == nil)
-        FeedHold.shared.set(false)
     }
 
     @Test("The store and the sink: resumed, auto-skip, and replay")
@@ -163,7 +166,8 @@ struct OnboardingUsageTests {
         defaults.set("notifications", forKey: OnboardingFlowStore.stageKey)
         let resumed = OnboardingFlowStore(
             defaults: defaults, analytics: usage,
-            inputs: .init(photos: .full, isUnlocked: true, testShortcut: false, stageOverride: nil))
+            inputs: .init(photos: .full, isUnlocked: true, testShortcut: false, stageOverride: nil),
+            hold: FeedHold())
         resumed.send(.notificationsKnown(.answered))
         #expect(usage.current.counts["onboarding.resumed"] == 1)
         #expect(usage.current.counts["onboarding.autoSkip.notifications"] == 1)
@@ -175,15 +179,14 @@ struct OnboardingUsageTests {
         for _ in 0..<4 {
             guard let screen = resumed.state.screen else { Issue.record("no screen"); return }
             resumed.send(.tapped(.continue, on: screen))
-            resumed.send(.slideFinished)
+            resumed.send(.slideFinished(resumed.state.screen))
         }
         #expect(resumed.state.screen == .notifications)
         resumed.send(.tapped(.skip, on: .notifications))
-        resumed.send(.slideFinished)
+        resumed.send(.slideFinished(resumed.state.screen))
         resumed.send(.tapped(.tryItFirst, on: .subscribe))
         #expect(usage.current.counts["onboardingReplay.finished"] == 1)
         #expect(usage.current.counts["onboarding.screen.welcome.shown"] == nil)
         #expect(usage.current.counts["onboarding.completed"] == 1)
-        FeedHold.shared.set(false)
     }
 }

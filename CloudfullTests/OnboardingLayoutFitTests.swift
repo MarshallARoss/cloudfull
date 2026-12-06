@@ -74,9 +74,14 @@ struct OnboardingLayoutFitTests {
                 let buttonsHeight = height(of: buttons, width: column, compact: phone.compact)
                 // Buttons block: its own bottom padding 16, plus the content's bottom padding 16.
                 let usable = phone.height - phone.safeTop - phone.safeBottom - buttonsHeight - 16
+                // The scaffold measures the scroll view from before the bottom
+                // inset, so its hero padding can use a height that still
+                // includes the buttons. Use that larger height here: a
+                // conservative (larger) top, so a pass is a real pass.
+                let measured = usable + buttonsHeight + 16
                 let top: CGFloat = {
                     switch screen {
-                    case .welcome, .whatItDoes: return max(16, 0.20 * usable)
+                    case .welcome, .whatItDoes: return max(16, 0.20 * measured)
                     default: return 24
                     }
                 }()
@@ -88,36 +93,69 @@ struct OnboardingLayoutFitTests {
         }
     }
 
-    @Test("Best effort: write compact screen PNGs for a reviewer; a failure is logged, not a failure")
-    func writeCompactShots() {
-        let dir = URL(fileURLWithPath: "/Users/barrychanleerwilliams/Downloads/cloudfull/design/onboarding-build-shots/compact")
-        do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) } catch {
-            print("OnboardingLayoutFitTests: cannot create \(dir.path): \(error)")
-            return
+    /// The folder for the review PNGs. Unset on a normal run and on the gate:
+    /// then nothing is written. Set it with `TEST_RUNNER_ONBOARDING_SHOTS_DIR`
+    /// (the same variable the UI test reads).
+    private static var shotsDirectory: URL? {
+        guard let path = ProcessInfo.processInfo.environment["ONBOARDING_SHOTS_DIR"], !path.isEmpty else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    private func render<V: View>(_ view: V, phone: Phone, to url: URL) {
+        let root = ZStack {
+            SkyBackground(step: 0, drifts: false)
+            view
         }
-        let phone = Self.phones[1]
+        .environment(\.onboardingCompact, phone.compact)
+        .safeAreaPadding(.top, phone.safeTop)
+        .frame(width: phone.width, height: phone.height)
+        let host = UIHostingController(rootView: root)
+        host.safeAreaRegions = []
+        host.view.frame = CGRect(x: 0, y: 0, width: phone.width, height: phone.height)
+        // A window that is shown but never key: the app's real window keeps focus.
+        let window = UIWindow(frame: host.view.frame)
+        window.rootViewController = host
+        window.isHidden = false
+        host.view.layoutIfNeeded()
+        let renderer = UIGraphicsImageRenderer(size: host.view.bounds.size)
+        let image = renderer.image { _ in host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true) }
+        window.isHidden = true
+        do { try image.pngData()?.write(to: url) } catch {
+            Issue.record("cannot write \(url.path): \(error)")
+        }
+    }
+
+    @Test("Review PNGs: the six screens at 375 x 667 and the two photo gates; only when ONBOARDING_SHOTS_DIR is set")
+    func writeReviewShots() throws {
+        guard let base = Self.shotsDirectory else { return }
+        let dir = base.appendingPathComponent("compact", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let compactPhone = Self.phones[1]
         for screen in OnboardingScreen.allCases {
-            let root = ZStack {
-                SkyBackground(step: 0, drifts: false)
-                screenView(screen)
-            }
-            .environment(\.onboardingCompact, true)
-            .safeAreaPadding(.top, phone.safeTop)
-            .frame(width: phone.width, height: phone.height)
-            let host = UIHostingController(rootView: root)
-            host.safeAreaRegions = []
-            host.view.frame = CGRect(x: 0, y: 0, width: phone.width, height: phone.height)
-            let window = UIWindow(frame: host.view.frame)
-            window.rootViewController = host
-            window.makeKeyAndVisible()
-            host.view.layoutIfNeeded()
-            let renderer = UIGraphicsImageRenderer(size: host.view.bounds.size)
-            let image = renderer.image { _ in host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true) }
-            let url = dir.appendingPathComponent("\(screen.order + 1)-\(screen.rawValue)-375x667.png")
-            do { try image.pngData()?.write(to: url) } catch {
-                print("OnboardingLayoutFitTests: cannot write \(url.path): \(error)")
-            }
+            render(screenView(screen), phone: compactPhone,
+                   to: dir.appendingPathComponent("\(screen.order + 1)-\(screen.rawValue)-375x667.png"))
         }
+        // The two photo gates in the sky look, with the words and the steps of
+        // `PermissionGateView` (copied here: the views there are private).
+        let phone = Self.phones[0]
+        render(SkyGateScreen(title: "Cloudfull Needs Your Whole Library",
+                             message: "You picked a few photos to share. Cloudfull shuffles everything you have, so it needs full access to find your videos.",
+                             buttonTitle: "Open Settings", buttonIdentifier: "permission_limited_settings",
+                             footnote: "In Settings, choose Photos \u{2192} All Photos.", action: {}) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("1.  Tap Open Settings")
+                Text("2.  Choose Photos")
+                Text("3.  Choose All Photos")
+            }
+            .font(.subheadline)
+            .foregroundStyle(OnboardingStyle.navy)
+        }, phone: phone, to: base.appendingPathComponent("9-limited-gate.png"))
+        render(SkyGateScreen(title: "Photo Access Is Off",
+                             message: "Cloudfull only reads the videos already on your phone. Without access there is nothing to show.",
+                             buttonTitle: "Open Settings", buttonIdentifier: "permission_denied_settings",
+                             footnote: "In Settings, turn on Photos \u{2192} All Photos.", action: {}) {
+            EmptyView()
+        }, phone: phone, to: base.appendingPathComponent("10-denied-gate.png"))
     }
 
     @ViewBuilder

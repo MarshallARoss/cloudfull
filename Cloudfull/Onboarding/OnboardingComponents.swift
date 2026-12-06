@@ -75,7 +75,9 @@ struct SkyBodyText: View {
                 line(text)
             }
         }
-        .font(.body)
+        // Tight leading: the mock-up lines sit closer than the default (59 px
+        // against 65 px per line at 3x).
+        .font(.body.leading(.tight))
         .foregroundStyle(OnboardingStyle.body)
         .multilineTextAlignment(.center)
     }
@@ -219,7 +221,7 @@ struct FeatureRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
-                    .font(.headline)
+                    .font(.headline.leading(.tight))
                     .foregroundStyle(OnboardingStyle.navy)
                 if let subtitle {
                     Text(subtitle)

@@ -1078,8 +1078,8 @@ struct FeedView: View {
                     .accessibilityIdentifier("page_\(entry.id)")
                 }
                 // The end of "this date" is one more page after the last
-                // video, paged like every other page. It uses the
-                // welcome screen's style, not a glass card.
+                // video, paged like every other page. It uses a plain
+                // layout, not a glass card.
                 if viewModel.showsDoneForTodayAtEnd {
                     DoneForTodayPage(
                         mode: .videos,

@@ -161,12 +161,32 @@ struct AllowAccessScreen: View {
                 forcedBreaks: "Cloudfull shuffles everything in\nyour library. To do that it needs\nfull access to your photo library.")
                 .padding(.bottom, 22)
             PhotosAlertDrawing()
+            ScrolledFootnote()
+        }
+    }
+
+    /// At accessibility text sizes the footnote is taller than a quarter of the
+    /// screen. It then moves into the scrolling content, so that only the
+    /// button stays pinned (spec 1: content scrolls, the buttons stay).
+    private struct ScrolledFootnote: View {
+        @Environment(\.dynamicTypeSize) private var typeSize
+        var body: some View {
+            if typeSize.isAccessibilitySize {
+                QuotedFootnote().padding(.top, 20)
+            }
+        }
+    }
+
+    private struct PinnedFootnote: View {
+        @Environment(\.dynamicTypeSize) private var typeSize
+        var body: some View {
+            if !typeSize.isAccessibilitySize { QuotedFootnote() }
         }
     }
 
     static func buttons(isBusy: Bool, onButton: @escaping (OnboardingButton) -> Void) -> some View {
         VStack(spacing: 12) {
-            QuotedFootnote()
+            PinnedFootnote()
             Button("Continue") { onButton(.continue) }
                 .buttonStyle(SkyPrimaryButtonStyle())
                 .disabled(isBusy)

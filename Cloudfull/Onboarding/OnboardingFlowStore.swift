@@ -23,6 +23,16 @@ struct NoOpOnboardingAnalytics: OnboardingAnalyticsSink {
     func track(_ event: OnboardingAnalyticsEvent) {}
 }
 
+/// The part of `DailyReminder` the flow uses. The store takes it as a
+/// protocol so a test can see the order of the two calls.
+@MainActor
+protocol OnboardingReminder {
+    func markAskAnsweredByOnboarding()
+    func enable() async -> Bool
+}
+
+extension DailyReminder: OnboardingReminder {}
+
 extension Access {
     /// A SETTLED unlock. `.unknown` is unlocked for the rest of the app, but
     /// the first-run screen 6 treats it as not unlocked yet (see the build
@@ -89,6 +99,12 @@ final class OnboardingFlowStore: ObservableObject {
 
     private let defaults: UserDefaults
     private let analytics: OnboardingAnalyticsSink
+    private let reminder: OnboardingReminder
+    private let hold: FeedHold
+    /// How long the feed stays held after the flow ends: the overlay fades
+    /// out over 0.25 s and nothing may play or sound before it is gone.
+    private let holdReleaseDelay: Duration
+    private var holdToken = 0
     private var slideToken = 0
     /// Set by `PermissionGateView`: was the feed under the onboarding already
     /// dealt? Read once, when the first-run flow ends. nil = no feed to read.
@@ -96,7 +112,10 @@ final class OnboardingFlowStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard,
          analytics: OnboardingAnalyticsSink? = nil,
-         inputs: Inputs? = nil) {
+         inputs: Inputs? = nil,
+         reminder: OnboardingReminder? = nil,
+         hold: FeedHold? = nil,
+         holdReleaseDelay: Duration = .milliseconds(300)) {
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
             isUnlocked: Entitlements.shared.access.isUnlockedForOnboarding,
@@ -107,6 +126,9 @@ final class OnboardingFlowStore: ObservableObject {
         }
         self.defaults = defaults
         self.analytics = analytics ?? Usage.shared
+        self.reminder = reminder ?? DailyReminder.shared
+        self.hold = hold ?? FeedHold.shared
+        self.holdReleaseDelay = holdReleaseDelay
         var initial = OnboardingFlowState(
             stage: defaults.string(forKey: Self.stageKey).flatMap(OnboardingStage.init(rawValue:)),
             photos: facts.photos,
@@ -115,7 +137,7 @@ final class OnboardingFlowStore: ObservableObject {
         let effects = OnboardingFlow.reduce(&initial, .launched)
         self.state = initial
         run(effects)
-        FeedHold.shared.set(initial.holdsFeed)
+        self.hold.set(initial.holdsFeed)
         if inputs == nil { refreshNotificationStatus() }
     }
 
@@ -126,7 +148,7 @@ final class OnboardingFlowStore: ObservableObject {
         var next = state
         let effects = OnboardingFlow.reduce(&next, event)
         if next != state { state = next }
-        FeedHold.shared.set(next.holdsFeed)
+        applyHold(next.holdsFeed)
         run(effects)
         if next.isTransitioning, next.screen != oldScreen { armSlideFallback() }
     }
@@ -145,6 +167,23 @@ final class OnboardingFlowStore: ObservableObject {
 
     // MARK: Effects
 
+    /// Holding starts at once. Releasing waits for the overlay to fade out,
+    /// so no video starts, and no sound plays, while the sky is still visible.
+    private func applyHold(_ held: Bool) {
+        holdToken += 1
+        if held || holdReleaseDelay == .zero || !hold.isHeld {
+            hold.set(held)
+            return
+        }
+        let token = holdToken
+        Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(for: holdReleaseDelay)
+            guard token == holdToken else { return }
+            hold.set(false)
+        }
+    }
+
     /// A slide that never reports its end (Reduce Motion, nothing to
     /// animate) must not block taps for good.
     private func armSlideFallback() {
@@ -153,7 +192,7 @@ final class OnboardingFlowStore: ObservableObject {
         Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(800))
             guard let self, token == self.slideToken, self.state.isTransitioning else { return }
-            self.send(.slideFinished)
+            self.send(.slideFinished(self.state.screen))
         }
     }
 
@@ -170,14 +209,18 @@ final class OnboardingFlowStore: ObservableObject {
                     let asked = Date()
                     let status = await PhotoLibraryService.shared.requestAccess()
                     Usage.shared.permissionAnswered(status, secondsToAnswer: Int(Date().timeIntervalSince(asked)))
+                    // Tell the flow the new answer first. The view reports it
+                    // on a later frame, and a Continue tapped in between
+                    // would ask Photos a second time.
+                    send(.photosChanged(PhotosAccess(status)))
                     send(.photoRequestFinished)
                 }
             case .requestNotifications:
                 Task {
                     // Mark the in-app ask answered BEFORE the iOS box: a quit
                     // during the box must still silence the card for good.
-                    DailyReminder.shared.markAskAnsweredByOnboarding()
-                    await DailyReminder.shared.enable()
+                    reminder.markAskAnsweredByOnboarding()
+                    _ = await reminder.enable()
                     send(.notificationRequestFinished)
                 }
             case .presentPaywall(let entry):

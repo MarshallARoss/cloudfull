@@ -152,11 +152,22 @@ final class OnboardingFlowUITests: FeedUITestCase {
         XCTAssertTrue(tryFirst.waitForExistence(timeout: 5))
         tryFirst.tap()
 
-        // The feed, already loaded.
-        XCTAssertNotNil(centeredPage(timeout: 30), "No page_ element within 30 s after the last onboarding screen")
+        // The feed, already loaded (spec 3.6). The feed is accessibility-hidden
+        // while the screens are up, so the check starts at the tap: the
+        // loading pill (`videos_loading`, shown only while the first deck is
+        // not dealt) must not show at any poll in the first 2 seconds, and a
+        // page must be centred within 3 seconds. A feed that still loads
+        // after the reveal fails the first check.
+        var loadingSeen = false
+        let pollUntil = Date().addingTimeInterval(2)
+        repeat {
+            if snapshotExists("videos_loading") { loadingSeen = true }
+            Thread.sleep(forTimeInterval: 0.1)
+        } while Date() < pollUntil
+        XCTAssertFalse(loadingSeen, "The loading pill showed after Try it first: the feed was not ready at the reveal")
+        XCTAssertNotNil(centeredPage(timeout: 3), "No page_ element within 3 s after Try it first")
         XCTAssertTrue(waitFor(timeout: 10) { self.snapshotExists("feed_hold_0") }, "feed_hold_0 did not appear: the hold did not lift")
         XCTAssertTrue(titles().isEmpty, "An onboarding title is still on screen: \(titles())")
-        XCTAssertFalse(app.staticTexts["Loading videos…"].exists, "The loading state showed after the onboarding")
         shot("7-feed")
     }
 

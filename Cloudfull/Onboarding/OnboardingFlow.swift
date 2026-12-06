@@ -99,7 +99,9 @@ enum OnboardingEvent: Equatable {
     case accessChanged(isUnlocked: Bool)
     /// `on` is the screen whose view sent the tap.
     case tapped(OnboardingButton, on: OnboardingScreen)
-    case slideFinished
+    /// The slide to this screen (nil: the sky alone) is done. A slide that was
+    /// replaced by a newer one is stale and is ignored.
+    case slideFinished(OnboardingScreen?)
     case photoRequestFinished
     case notificationRequestFinished
     case paywallClosed
@@ -242,8 +244,8 @@ private struct Machine {
             } else {
                 s.isUnlocked = u
             }
-        case .slideFinished:
-            s.isTransitioning = false
+        case .slideFinished(let target):
+            if target == s.screen { s.isTransitioning = false }
         case .tapped(let b, let on):
             guard on == s.screen, s.busy == nil, s.screen != nil, !s.isTransitioning else { return }
             if s.isReplay { replayTap(b, on) } else { firstRunTap(b, on) }
@@ -309,7 +311,13 @@ private struct Machine {
     mutating func photosChanged(_ p: PhotosAccess) {
         guard p != s.photos else { return }
         s.photos = p
-        if s.isReplay { return }
+        if s.isReplay {
+            // The overlay of a replay sits on top of the feed. Without full
+            // access there is no feed and no paywall cover, so a stuck replay
+            // would hide the photo gate: end it.
+            if p != .full { endReplay() }
+            return
+        }
         if s.testShortcut {
             s.busy = nil
             if p == .notDetermined { show(.allowAccess) } else { clearScreen() }
