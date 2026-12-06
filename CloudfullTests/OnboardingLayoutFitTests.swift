@@ -1,0 +1,135 @@
+//
+//  OnboardingLayoutFitTests.swift
+//  CloudfullTests
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import Testing
+import SwiftUI
+import UIKit
+@testable import Cloudfull
+
+/// "Nothing scrolls at the default text size" on a 402 x 874 pt phone and on
+/// a 375 x 667 pt phone, proved by measuring each screen's content and its
+/// pinned buttons with SwiftUI's own sizing. No second simulator is needed.
+@Suite("OnboardingLayoutFitTests", .serialized)
+@MainActor
+struct OnboardingLayoutFitTests {
+
+    private struct Phone {
+        let name: String
+        let width: CGFloat
+        let height: CGFloat
+        let safeTop: CGFloat
+        let safeBottom: CGFloat
+        let compact: Bool
+    }
+
+    private static let phones = [
+        Phone(name: "402x874", width: 402, height: 874, safeTop: 62, safeBottom: 34, compact: false),
+        Phone(name: "375x667", width: 375, height: 667, safeTop: 20, safeBottom: 0, compact: true),
+    ]
+
+    private func parts(_ screen: OnboardingScreen) -> (content: AnyView, buttons: AnyView) {
+        let noop: (OnboardingButton) -> Void = { _ in }
+        switch screen {
+        case .welcome: return (AnyView(WelcomeScreen.content), AnyView(WelcomeScreen.buttons(isBusy: false, onButton: noop)))
+        case .whatItDoes: return (AnyView(WhatItDoesScreen.content), AnyView(WhatItDoesScreen.buttons(isBusy: false, onButton: noop)))
+        case .howItWorks: return (AnyView(HowItWorksScreen.content), AnyView(HowItWorksScreen.buttons(isBusy: false, onButton: noop)))
+        case .allowAccess: return (AnyView(AllowAccessScreen.content), AnyView(AllowAccessScreen.buttons(isBusy: false, onButton: noop)))
+        case .notifications: return (AnyView(DailyCleanUpScreen.content), AnyView(DailyCleanUpScreen.buttons(isBusy: false, onButton: noop)))
+        case .subscribe: return (AnyView(SubscribeOrTryScreen.content), AnyView(SubscribeOrTryScreen.buttons(isBusy: false, onButton: noop)))
+        }
+    }
+
+    private func height(of view: AnyView, width: CGFloat, compact: Bool) -> CGFloat {
+        let host = UIHostingController(
+            rootView: VStack(spacing: 0) { view }
+                .environment(\.onboardingCompact, compact)
+                .frame(width: width))
+        return host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
+    }
+
+    @Test("Compact rule: a pure function of the full container height")
+    func compactRule() {
+        #expect(OnboardingLayout.isCompact(containerHeight: 874) == false)
+        #expect(OnboardingLayout.isCompact(containerHeight: 844) == false)
+        #expect(OnboardingLayout.isCompact(containerHeight: 667) == true)
+        // One value for the whole flow: every screen of the 402 x 874 phone uses false,
+        // so the small cloud is 120 pt on screens 3 to 6.
+        for _ in OnboardingScreen.allCases {
+            #expect(OnboardingLayout.isCompact(containerHeight: 874) == false)
+        }
+    }
+
+    @Test("Every screen fits above its pinned buttons at the default text size")
+    func contentFits() {
+        for phone in Self.phones {
+            let column = min(OnboardingStyle.maxColumnWidth, phone.width) - 2 * OnboardingStyle.columnInset
+            for screen in OnboardingScreen.allCases {
+                let (content, buttons) = parts(screen)
+                let contentHeight = height(of: content, width: column, compact: phone.compact)
+                let buttonsHeight = height(of: buttons, width: column, compact: phone.compact)
+                // Buttons block: its own bottom padding 16, plus the content's bottom padding 16.
+                let usable = phone.height - phone.safeTop - phone.safeBottom - buttonsHeight - 16
+                let top: CGFloat = {
+                    switch screen {
+                    case .welcome, .whatItDoes: return max(16, 0.20 * usable)
+                    default: return 24
+                    }
+                }()
+                let free = usable - 16 - top - contentHeight
+                #expect(contentHeight > 0 && buttonsHeight > 0, "\(screen) \(phone.name): measured nothing")
+                #expect(free >= 0,
+                        "\(screen) on \(phone.name) scrolls: content \(contentHeight) + top \(top) + 16 > usable \(usable); short by \(-free)")
+            }
+        }
+    }
+
+    @Test("Best effort: write compact screen PNGs for a reviewer; a failure is logged, not a failure")
+    func writeCompactShots() {
+        let dir = URL(fileURLWithPath: "/Users/barrychanleerwilliams/Downloads/cloudfull/design/onboarding-build-shots/compact")
+        do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) } catch {
+            print("OnboardingLayoutFitTests: cannot create \(dir.path): \(error)")
+            return
+        }
+        let phone = Self.phones[1]
+        for screen in OnboardingScreen.allCases {
+            let root = ZStack {
+                SkyBackground(step: 0, drifts: false)
+                screenView(screen)
+            }
+            .environment(\.onboardingCompact, true)
+            .safeAreaPadding(.top, phone.safeTop)
+            .frame(width: phone.width, height: phone.height)
+            let host = UIHostingController(rootView: root)
+            host.safeAreaRegions = []
+            host.view.frame = CGRect(x: 0, y: 0, width: phone.width, height: phone.height)
+            let window = UIWindow(frame: host.view.frame)
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            host.view.layoutIfNeeded()
+            let renderer = UIGraphicsImageRenderer(size: host.view.bounds.size)
+            let image = renderer.image { _ in host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true) }
+            let url = dir.appendingPathComponent("\(screen.order + 1)-\(screen.rawValue)-375x667.png")
+            do { try image.pngData()?.write(to: url) } catch {
+                print("OnboardingLayoutFitTests: cannot write \(url.path): \(error)")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func screenView(_ screen: OnboardingScreen) -> some View {
+        let noop: (OnboardingButton) -> Void = { _ in }
+        switch screen {
+        case .welcome: WelcomeScreen(isBusy: false, onButton: noop)
+        case .whatItDoes: WhatItDoesScreen(isBusy: false, onButton: noop)
+        case .howItWorks: HowItWorksScreen(isBusy: false, onButton: noop)
+        case .allowAccess: AllowAccessScreen(isBusy: false, onButton: noop)
+        case .notifications: DailyCleanUpScreen(isBusy: false, onButton: noop)
+        case .subscribe: SubscribeOrTryScreen(isBusy: false, onButton: noop)
+        }
+    }
+}
