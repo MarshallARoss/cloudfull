@@ -139,6 +139,7 @@ struct PaywallView: View {
             Button(PaywallCopy.cancelTrialButton) {
                 showManageSubscriptions = true
                 entitlements.manageSubscriptionsOpened()
+                Usage.shared.upgradePromptCancelTapped()
             }
             .accessibilityIdentifier("paywall_cancel_trial_alert")
             Button(PaywallCopy.alertOK, role: .cancel) {
@@ -172,10 +173,10 @@ struct PaywallView: View {
         // same pattern `SettingsView` uses for its own links.
         .environment(\.openURL, OpenURLAction { url in
             switch url {
-            case Self.termsURL: Usage.shared.paywallLink(.terms)
-            case Self.privacyURL: Usage.shared.paywallLink(.privacy)
-            case Self.supportURL: Usage.shared.paywallLink(.support)
-            case Self.supportPageURL: Usage.shared.paywallLink(.supportPage)
+            case Self.termsURL: Usage.shared.paywallLink(.terms); Usage.shared.paywallLeavingViaLink(.terms)
+            case Self.privacyURL: Usage.shared.paywallLink(.privacy); Usage.shared.paywallLeavingViaLink(.privacy)
+            case Self.supportURL: Usage.shared.paywallLink(.support); Usage.shared.paywallLeavingViaLink(.support)
+            case Self.supportPageURL: Usage.shared.paywallLink(.supportPage); Usage.shared.paywallLeavingViaLink(.supportPage)
             default: break
             }
             return .systemAction
@@ -266,6 +267,7 @@ struct PaywallView: View {
                     .accessibilityIdentifier(deadEndIdentifier(deadEnd))
                 if deadEnd != .askToBuyPending {
                     Button(PaywallCopy.tryAgain) {
+                        Usage.shared.paywallLink(.tryAgain)
                         Task { await entitlements.refresh() }
                     }
                     .buttonStyle(.glassProminent)

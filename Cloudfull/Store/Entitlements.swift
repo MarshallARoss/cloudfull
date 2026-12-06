@@ -78,8 +78,22 @@ final class Entitlements: ObservableObject {
     /// `dismissPaywall()`, or automatically once `access` becomes
     /// unlocked.
     @Published private(set) var paywallRequest: PaywallSource? {
-        didSet { muteFeedWhilePaywallIsUp(wasUp: oldValue != nil, isUp: paywallRequest != nil) }
+        didSet {
+            muteFeedWhilePaywallIsUp(wasUp: oldValue != nil, isUp: paywallRequest != nil)
+            // The one close hook for paywall timing. `dismissPaywall` marks
+            // a user close; any other close with access unlocked is a
+            // purchase; the rest (photo access lost) counts no seconds.
+            if oldValue != nil, paywallRequest == nil {
+                Usage.shared.paywallClosed(pendingPaywallClose ?? (restoredWhilePaywallUp ? .restored : access.isUnlocked ? .purchased : .lost))
+                pendingPaywallClose = nil
+                restoredWhilePaywallUp = false
+            }
+        }
     }
+    private var pendingPaywallClose: Usage.PaywallClose?
+    /// Set when a restore found the unlock with the paywall up, so the
+    /// close that follows counts as `restored`, not `purchased`.
+    private var restoredWhilePaywallUp = false
     /// The feed's mute value from before the paywall rose, restored when
     /// it drops. `nil` while no paywall is up.
     private var mutedBeforePaywall: Bool?
@@ -450,7 +464,9 @@ final class Entitlements: ObservableObject {
 
     func dismissPaywall() {
         holdsPaywallForPrompt = false
+        if paywallRequest != nil { pendingPaywallClose = .dismissed }
         paywallRequest = nil
+        pendingPaywallClose = nil
         Usage.shared.paywallDismissed()
     }
 
@@ -466,7 +482,7 @@ final class Entitlements: ObservableObject {
     /// check, since Settings shows it on request even to an already
     /// unlocked user (to manage or upgrade).
     func presentPaywall(from source: PaywallSource) {
-        Usage.shared.paywallShown(source)
+        Usage.shared.paywallShown(source, alreadyUnlocked: access.isUnlocked)
         AdEvents.shared.paywallShown()
         paywallRequest = source
     }
@@ -621,6 +637,7 @@ final class Entitlements: ObservableObject {
                 await refresh()
                 Usage.shared.purchase(kind, .success, from: purchaseSource, tier: StoreProducts.tier(of: product.id))
                 if promptToCancelMonthly {
+                    Usage.shared.lifetimeFromMonthly()
                     return .successCancelTrialPrompt
                 }
                 if access.isUnlocked { paywallRequest = nil }   // the hold set at start may have kept it up
@@ -706,6 +723,7 @@ final class Entitlements: ObservableObject {
             holdsPaywallForPrompt = false   // nothing to celebrate, the paywall stays as it is
         }
         Usage.shared.restore(outcome == .restored ? .restored : .nothingFound)
+        if outcome == .restored, paywallRequest != nil { restoredWhilePaywallUp = true }
         return outcome
     }
 
