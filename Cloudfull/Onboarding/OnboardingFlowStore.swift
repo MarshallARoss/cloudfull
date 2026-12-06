@@ -11,7 +11,8 @@ import Combine
 import Photos
 import UserNotifications
 
-/// Receives the analytics events of the flow. Stage C maps them to `Usage`.
+/// Receives the analytics events of the flow. `Usage` is the live sink (see
+/// the extension at the end of `Usage.swift`).
 @MainActor
 protocol OnboardingAnalyticsSink {
     func track(_ event: OnboardingAnalyticsEvent)
@@ -20,18 +21,6 @@ protocol OnboardingAnalyticsSink {
 /// Drops every event.
 struct NoOpOnboardingAnalytics: OnboardingAnalyticsSink {
     func track(_ event: OnboardingAnalyticsEvent) {}
-}
-
-/// Keeps the two `onboarding.*` keys that already exist alive until Stage C
-/// connects the full set. It adds no new key.
-struct ExistingKeysOnboardingAnalytics: OnboardingAnalyticsSink {
-    func track(_ event: OnboardingAnalyticsEvent) {
-        switch event {
-        case .postPhotosStarted: Usage.shared.onboarding("shown")
-        case .completed: Usage.shared.onboarding("completed")
-        default: break
-        }
-    }
 }
 
 extension Access {
@@ -101,6 +90,9 @@ final class OnboardingFlowStore: ObservableObject {
     private let defaults: UserDefaults
     private let analytics: OnboardingAnalyticsSink
     private var slideToken = 0
+    /// Set by `PermissionGateView`: was the feed under the onboarding already
+    /// dealt? Read once, when the first-run flow ends. nil = no feed to read.
+    var feedReadiness: (() -> (mode: Usage.Mode, ready: Bool)?)?
 
     init(defaults: UserDefaults = .standard,
          analytics: OnboardingAnalyticsSink? = nil,
@@ -114,7 +106,7 @@ final class OnboardingFlowStore: ObservableObject {
             defaults.set(override.rawValue, forKey: Self.stageKey)
         }
         self.defaults = defaults
-        self.analytics = analytics ?? ExistingKeysOnboardingAnalytics()
+        self.analytics = analytics ?? Usage.shared
         var initial = OnboardingFlowState(
             stage: defaults.string(forKey: Self.stageKey).flatMap(OnboardingStage.init(rawValue:)),
             photos: facts.photos,
@@ -193,8 +185,12 @@ final class OnboardingFlowStore: ObservableObject {
                 case .onboarding: Entitlements.shared.presentOnboardingPaywall()
                 case .settings: Entitlements.shared.presentPaywall(from: .settings)
                 }
-            case .finished:
-                break   // the overlay leaves and the feed hold lifts through `state`
+            case .finished(let replay):
+                // The overlay leaves and the feed hold lifts through `state`.
+                // A first run also records whether the feed was ready.
+                if !replay, let reading = feedReadiness?() {
+                    Usage.shared.onboardingFeedRevealed(mode: reading.mode, ready: reading.ready)
+                }
             case .track(let event):
                 analytics.track(event)
             }

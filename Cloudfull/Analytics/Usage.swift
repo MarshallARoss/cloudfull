@@ -434,7 +434,7 @@ final class Usage {
     /// place by an `OpenURLAction` on the List. Counted on tap, not on
     /// whether Safari finished opening.
     func settingsLinkTapped(_ link: SettingsLink) { bump("settingsLink.\(link.rawValue)") }
-    func showWelcomeTapped() { bump("showWelcomeTapped") }
+    // `showWelcomeTapped` was sent up to 1.1. Its button is gone: it is documented only.
     func showOnboardingAgainTapped() { bump("showOnboardingAgainTapped") }
     /// A tap on "Turn on notifications in iOS Settings", the button shown
     /// only once the daily reminder's notification permission is denied.
@@ -821,12 +821,38 @@ final class Usage {
     func keepAlbumFailed() { bump("keepAlbum.failed", userEvent: false) }
 
     // First run and gates
-    func gateShown(_ gate: Gate) { bump("gateScreen.\(gate.rawValue).shown"); gateShownAt = Date() }
-    func gateLeft(_ gate: Gate, via: String) {
+    func gateShown(_ gate: Gate, at: Date = Date()) { bump("gateScreen.\(gate.rawValue).shown"); gateShownAt = at }
+    func gateLeft(_ gate: Gate, via: String, at: Date = Date()) {
         bump("gateScreen.\(gate.rawValue).\(via)")
-        if let at = gateShownAt { bump("gateScreen.\(gate.rawValue).seconds", by: Int(Date().timeIntervalSince(at))) }
+        if let shownAt = gateShownAt { bump("gateScreen.\(gate.rawValue).seconds", by: max(0, Int(at.timeIntervalSince(shownAt)))) }
         gateShownAt = nil
     }
+
+    // First-run onboarding, screen by screen (six screens, see
+    // `OnboardingScreen`). The seconds on a screen count only when the
+    // screen is shown and left in the same session, like the gates. A
+    // replay from Settings sends none of these (the flow does not call them).
+    func onboardingScreenShown(_ screen: OnboardingScreen, at: Date = Date()) {
+        bump("onboarding.screen.\(screen.rawValue).shown")
+        onboardingScreenClock = (screen, at)
+    }
+    func onboardingScreenLeft(_ screen: OnboardingScreen, via button: OnboardingButton, at: Date = Date()) {
+        bump("onboarding.screen.\(screen.rawValue).\(button.rawValue)")
+        if let clock = onboardingScreenClock, clock.screen == screen {
+            bump("onboarding.screen.\(screen.rawValue).seconds", by: max(0, Int(at.timeIntervalSince(clock.at))))
+        }
+        onboardingScreenClock = nil
+    }
+    /// A first-run screen skipped without being shown: `notifications` when
+    /// iOS already had a notification answer, `subscribe` when unlocked.
+    func onboardingAutoSkipped(_ screen: OnboardingScreen) {
+        bump("onboarding.autoSkip.\(screen.rawValue)", userEvent: false)
+    }
+    /// At the end of the first-run flow: was the feed under it already dealt?
+    func onboardingFeedRevealed(mode: Mode, ready: Bool) {
+        bump("onboarding.feedRevealed.\(mode.rawValue).\(ready ? "ready" : "loading")", userEvent: false)
+    }
+    func onboardingReplayFinished() { bump("onboardingReplay.finished") }
     /// One mapping for every photo-permission fact and field.
     nonisolated static func permissionName(_ status: PHAuthorizationStatus) -> String {
         switch status {
@@ -933,6 +959,8 @@ final class Usage {
     private var lastEventAt: Date?
     private var notificationTapAt: Date?
     private var gateShownAt: Date?
+    /// The onboarding screen on show and when it appeared.
+    private var onboardingScreenClock: (screen: OnboardingScreen, at: Date)?
     /// The paywall visit's clock. `paywallTimed` is false for a visit by
     /// someone already unlocked. `paywallAwaitingReturn` is true from
     /// leaving the app until the next foreground (`beginSession`) or close.
@@ -1039,12 +1067,22 @@ final class Usage {
         }
         current = Self.freshSession(install: current.install, cold: cold)
         if let carried { current.counts = carried.counts; current.facts = carried.facts }
+        // A cold first launch shows the first onboarding screen (or a gate)
+        // before the first `.active`, so the clocks started in the carried
+        // provisional session. Keep them there. Clearing them lost
+        // `gateScreen.welcome.seconds` on every cold first launch. Any other
+        // session start still clears them: the seconds count only when a
+        // screen is shown and left in the same session.
+        let keepClocks = carried != nil
         mergePendingCounts()
         sessionHasBegun = true
         firstActionAt = nil
         lastEventAt = nil
         notificationTapAt = nil
-        gateShownAt = nil
+        if !keepClocks {
+            gateShownAt = nil
+            onboardingScreenClock = nil
+        }
         lastDelete = nil
         postsSeenSinceFilter = 0
         postsSeenThisSession = 0
@@ -1642,4 +1680,19 @@ final class Usage {
         }
     }
 
+}
+
+/// The onboarding flow reports to the usage record through this one mapping.
+extension Usage: OnboardingAnalyticsSink {
+    func track(_ event: OnboardingAnalyticsEvent) {
+        switch event {
+        case .screenShown(let screen): onboardingScreenShown(screen)
+        case .screenLeft(let screen, let button): onboardingScreenLeft(screen, via: button)
+        case .autoSkipped(let screen): onboardingAutoSkipped(screen)
+        case .postPhotosStarted: onboarding("shown")
+        case .resumed: onboarding("resumed")
+        case .completed: onboarding("completed")
+        case .replayFinished: onboardingReplayFinished()
+        }
+    }
 }

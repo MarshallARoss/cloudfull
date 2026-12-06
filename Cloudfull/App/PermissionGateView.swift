@@ -201,6 +201,22 @@ struct PermissionGateView: View {
             onboarding.send(.photosChanged(PhotosAccess(status)))
             if status == .authorized { onboarding.refreshNotificationStatus() }
         }
+        .onAppear {
+            // What the first-run flow reads when it ends: was the feed under
+            // the screens already dealt? Reads in-memory state only, and never
+            // creates a session.
+            onboarding.feedReadiness = { [sessionHolder] in
+                switch AppModeStore.shared.mode {
+                case .videos:
+                    guard let deck = sessionHolder.current?.deck else { return nil }
+                    return (.videos, deck.hasDealtFirstDeck)
+                case .photos:
+                    return (.photos, PhotoDeck.shared.hasDealtFirstDeck)
+                case .settings:
+                    return nil
+                }
+            }
+        }
         .onChange(of: entitlements.access) { _, access in
             onboarding.send(.accessChanged(isUnlocked: access.isUnlockedForOnboarding))
         }
