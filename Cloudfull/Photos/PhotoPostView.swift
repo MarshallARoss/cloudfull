@@ -239,6 +239,8 @@ struct PhotoPostView: View {
 
     @ObservedObject private var resolver = AssetKeyResolver.shared
     @ObservedObject private var scrollGate = ScrollPhaseGate.shared
+    /// True while the first-run onboarding covers the feed: no Live Photo auto-play.
+    @ObservedObject private var feedHold = FeedHold.shared
     /// The share picker uses this to select its expand and collapse
     /// animations, as `ChinNavigation` does.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -708,8 +710,8 @@ struct PhotoPostView: View {
         // since its `id` changes, before `playNonce` ever bumps. A quick
         // pass-through never triggers a play that starts after the post
         // has already scrolled on.
-        .task(id: "\(isInCenterBand)|\(isLiveOn)|\(tier1?.isLivePhoto ?? false)|\(entry.assetID)") {
-            guard isInCenterBand, isLiveOn, let tier1, tier1.isLivePhoto, !hasAutoPlayedLive else { return }
+        .task(id: "\(isInCenterBand)|\(isLiveOn)|\(tier1?.isLivePhoto ?? false)|\(entry.assetID)|\(feedHold.isHeld)") {
+            guard isInCenterBand, isLiveOn, !feedHold.isHeld, let tier1, tier1.isLivePhoto, !hasAutoPlayedLive else { return }
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled, isInCenterBand else { return }
             hasAutoPlayedLive = true

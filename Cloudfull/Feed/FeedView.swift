@@ -287,6 +287,8 @@ struct FeedView: View {
     /// any one `FeedView`. `DeckViewModel.start()` reads the same
     /// instance at launch.
     @ObservedObject private var optionsStore = FeedOptionsStore.shared
+    /// True while the first-run onboarding covers the feed: build and load, but no playback.
+    @ObservedObject private var feedHold = FeedHold.shared
     /// The pager id of the end-of-date page. Not a deck entry, so every
     /// `deck.firstIndex(where:)` lookup on it finds nothing.
     private static let doneForTodayPageID = "done_today_page"
@@ -322,8 +324,12 @@ struct FeedView: View {
     /// `PlayerHolder.setSuspended` and resumes when the sheet closes. The
     /// share sheet and the album picker play no video, so the feed keeps
     /// playing under them.
+    ///
+    /// It is also true while the first-run onboarding still covers the
+    /// feed (`FeedHold`). The feed then builds and loads, but plays no video
+    /// and makes no sound until the onboarding leaves.
     private var isFeedSuspended: Bool {
-        showTrash || shrinkTarget != nil
+        showTrash || shrinkTarget != nil || feedHold.isHeld
     }
 
     /// True unless the bin, the shrink sheet, the album picker, or the
@@ -400,8 +406,10 @@ struct FeedView: View {
     /// true)` in `body`, which hands this value to `RotationPolicy
     /// .shared` — the single switch `CloudfullSceneDelegate
     /// .supportedInterfaceOrientations(for:)` actually reads.
+    ///
+    /// Never while the onboarding covers the feed: its screens are portrait only.
     private var allowsLandscape: Bool {
-        pageAllowsLandscape || hingeStatus == .partial
+        (pageAllowsLandscape || hingeStatus == .partial) && !feedHold.isHeld
     }
 
     /// `DuoLayout.current`, behind the `#available` check its own
@@ -1070,8 +1078,8 @@ struct FeedView: View {
                     .accessibilityIdentifier("page_\(entry.id)")
                 }
                 // The end of "this date" is one more page after the last
-                // video, paged like every other page. It uses the
-                // welcome screen's style, not a glass card.
+                // video, paged like every other page. It uses a plain
+                // layout, not a glass card.
                 if viewModel.showsDoneForTodayAtEnd {
                     DoneForTodayPage(
                         mode: .videos,

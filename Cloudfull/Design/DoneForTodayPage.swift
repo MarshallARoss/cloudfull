@@ -35,7 +35,7 @@ private struct FeedCard<Content: View>: View {
 /// item once, then ends, rather than scrolling forever. The title on
 /// screen is "That's history."
 ///
-/// This uses `OnboardingView`'s layout, not a glass card: a large title,
+/// This uses a plain layout, not a glass card: a large title,
 /// plain text, and two large buttons at the bottom, on the plain
 /// background. The video pager mounts it as one more page; the photo
 /// feed mounts it as one full-height last row.

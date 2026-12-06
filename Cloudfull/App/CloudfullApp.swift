@@ -142,14 +142,13 @@ struct CloudfullApp: App {
         _ = DiagnosticsLog.shared
         if ProcessInfo.processInfo.arguments.contains(Self.resetStateArgument) {
             Self.eraseLocalStore()
-            // Onboarding is a one-time full-screen cover. A UI test that
+            // The first-run onboarding must not cover a UI test that
             // relaunches without the reset flag
-            // (`testResumesSavedPositionAfterRelaunch`) would otherwise
-            // show onboarding on the second launch and find no
-            // `page_` elements. Marking onboarding complete here keeps the
+            // (`testResumesSavedPositionAfterRelaunch`): it would find no
+            // `page_` elements. Marking the flow done here keeps the
             // flag's contract across the relaunch: with the reset flag,
             // the process shows only the feed, also after a relaunch.
-            UserDefaults.standard.set(true, forKey: OnboardingGate.storageKey)
+            UserDefaults.standard.set(OnboardingStage.done.rawValue, forKey: OnboardingFlowStore.stageKey)
             // A reset run must also start from the real (non-overridden)
             // access state, not whatever a previous Settings pick left
             // behind.
@@ -202,8 +201,9 @@ struct CloudfullApp: App {
 
     var body: some Scene {
         WindowGroup {
+            // The app is dark. `PermissionGateView` switches to light on
+            // the onboarding and the photo gates only.
             PermissionGateView()
-                .preferredColorScheme(.dark)
         }
         .modelContainer(CloudfullModelContainer.shared)
     }

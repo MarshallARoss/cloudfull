@@ -38,12 +38,6 @@ struct SettingsView: View {
     @AppStorage(AppModeStore.openModeKey) private var openMode = AppMode.videos.rawValue
     /// The daily "On this date" reminder.
     @ObservedObject private var reminder = DailyReminder.shared
-    /// The same shared flag `PermissionGateView`'s `.fullScreenCover`
-    /// observes. Setting it to false shows the one-time onboarding cover
-    /// again at once. See `OnboardingGateState`'s comment for why two
-    /// independent readers of the same `UserDefaults` key are not
-    /// reliable enough for this button to work.
-    @ObservedObject private var onboardingGate = OnboardingGateState.shared
     /// Backs `accessSection` below: the unlock status row, and the
     /// Unlock / Manage Subscription / Buy Lifetime / Restore rows that
     /// depend on it.
@@ -53,8 +47,6 @@ struct SettingsView: View {
     /// `diagnosticsSection`.
     @ObservedObject private var accessOverride = AccessOverride.shared
     #endif
-    /// Drives the on-demand welcome screen. See the Help section below.
-    @State private var showWelcome = false
     @State private var freeSpaceText = "…"
     /// Owns the tip jar's product list and purchase state. `TipJar` is an
     /// `ObservableObject`, like the rest of this file's stores, so it is
@@ -237,9 +229,6 @@ struct SettingsView: View {
                                           barLeading: duoLayout.barEdge == .leading, windowWidth: Int(windowSize.width),
                                           seesHinge: false),
                       initial: true) { _, input in Usage.shared.poseReported(input) }
-            .fullScreenCover(isPresented: $showWelcome) {
-                WelcomeScreenView { showWelcome = false }
-            }
             .alert("Thank you!", isPresented: $showTipThankYou) {
                 Button("OK") {}
             } message: {
@@ -478,21 +467,16 @@ struct SettingsView: View {
         }
     }
 
-    // The app has two first-run screens: the welcome screen before
-    // photo access and the tour after it. After the user grants access,
-    // only this section can show the welcome screen. The links after
-    // the buttons (website, contact, privacy policy, and public source
-    // code) each open Safari.
+    // The first-run onboarding has six screens. After the user grants
+    // access, only this section can show them again: one button replays
+    // all six, then returns to Settings. The links after the button
+    // (website, contact, privacy policy, and public source code) each
+    // open Safari.
     private var assistanceSection: some View {
         Section("Assistance") {
-            Button("Show welcome screen") {
-                Usage.shared.showWelcomeTapped()
-                showWelcome = true
-            }
-            .accessibilityIdentifier("settings_show_welcome")
             Button("Show onboarding again") {
                 Usage.shared.showOnboardingAgainTapped()
-                onboardingGate.hasCompleted = false
+                OnboardingFlowStore.shared.startReplay()
             }
             .accessibilityIdentifier("settings_reset_onboarding")
             Link(destination: SettingsLinks.website) {
