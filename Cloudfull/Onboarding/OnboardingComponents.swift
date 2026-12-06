@@ -1,0 +1,338 @@
+//
+//  OnboardingComponents.swift
+//  Cloudfull
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import SwiftUI
+
+// MARK: - Compact (short phone) environment value
+
+extension EnvironmentValues {
+    /// True on a short phone (375 x 667 pt). `PermissionGateView` measures the
+    /// full container once and sets it for the whole flow. Default `false`.
+    @Entry var onboardingCompact: Bool = false
+}
+
+// MARK: - Text
+
+/// Title style: SF Pro Black, tracking about -0.8, tight lines, centred, navy.
+struct SkyTitle: View {
+    enum Size { case large, medium }
+
+    let text: String
+    var size: Size = .medium
+    var identifier: String? = nil
+
+    @Environment(\.onboardingCompact) private var compact
+    @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
+    @AccessibilityFocusState private var focused: Bool
+
+    private var base: CGFloat {
+        switch (size, compact) {
+        case (.large, false): 38
+        case (.large, true): 32
+        case (.medium, false): 30
+        case (.medium, true): 26
+        }
+    }
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: base * scale, weight: .black))
+            .tracking(-0.8)
+            // The mock-up uses a small negative line spacing. SwiftUI may ignore it.
+            .lineSpacing(size == .large ? -0.8 : -0.6)
+            .foregroundStyle(OnboardingStyle.navy)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityFocused($focused)
+            .optionalIdentifier(identifier)
+            .onAppear { DispatchQueue.main.async { focused = true } }
+    }
+}
+
+/// Body text: `.body`, black at 68 percent, centred. With `forcedBreaks` the
+/// mock-up line breaks are used when they fit and the text size is at most
+/// Large; otherwise the text flows freely. The words never change.
+struct SkyBodyText: View {
+    let text: String
+    var forcedBreaks: String? = nil
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if let forced = forcedBreaks, typeSize <= .large {
+                ViewThatFits(in: .horizontal) {
+                    line(forced)
+                    line(text)
+                }
+            } else {
+                line(text)
+            }
+        }
+        .font(.body)
+        .foregroundStyle(OnboardingStyle.body)
+        .multilineTextAlignment(.center)
+    }
+
+    private func line(_ s: String) -> some View {
+        Text(s).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The screen 4 line above the button. The quoted words are navy semibold and
+/// never split across lines (no-break spaces).
+struct QuotedFootnote: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if typeSize <= .large {
+                ViewThatFits(in: .horizontal) {
+                    line("Choose \(quoted) on the next screen,\nor Cloudfull is just a fluffy brick.")
+                    line("Choose \(quoted) on the next screen, or Cloudfull is just a fluffy brick.")
+                }
+            } else {
+                line("Choose \(quoted) on the next screen, or Cloudfull is just a fluffy brick.")
+            }
+        }
+        .font(.subheadline)
+        .foregroundStyle(OnboardingStyle.body)
+        .multilineTextAlignment(.center)
+    }
+
+    private var quoted: Text {
+        Text("\u{201C}Allow\u{00A0}Full\u{00A0}Access\u{201D}")
+            .fontWeight(.semibold)
+            .foregroundStyle(OnboardingStyle.navy)
+    }
+
+    private func line(_ s: LocalizedStringKey) -> some View {
+        Text(s).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+// MARK: - Buttons
+
+/// Full-width navy capsule, white 17 pt semibold label, 50 pt tall.
+struct SkyPrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: OnboardingStyle.buttonHeight)
+            .background(Capsule().fill(OnboardingStyle.navy))
+            .contentShape(Capsule())
+            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.5)
+            // Pinned buttons must never eat the screen.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+}
+
+/// Full-width white capsule, navy label. A full button, not a text link.
+struct SkySecondaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.headline)
+            .foregroundStyle(OnboardingStyle.navy)
+            .frame(maxWidth: .infinity, minHeight: OnboardingStyle.buttonHeight)
+            .background(Capsule().fill(Color.white))
+            .contentShape(Capsule())
+            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.5)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+    }
+}
+
+// MARK: - Pill, card, row
+
+/// White capsule with an icon and words (screen 2). Not tilted.
+struct FeaturePill: View {
+    let symbol: String
+    let text: String
+
+    @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 20
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: iconSize))
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.headline)
+        }
+        .foregroundStyle(OnboardingStyle.navy)
+        .padding(.horizontal, 18)
+        .frame(minHeight: 44)
+        .background(Capsule().fill(Color.white))
+        .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 3)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// White rounded card (radius 20) with a thin outline, as in the mock-up.
+struct FeatureCard<Content: View>: View {
+    @ViewBuilder let content: Content
+    @Environment(\.onboardingCompact) private var compact
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 14 : 20) {
+            content
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: OnboardingStyle.listCardRadius, style: .continuous)
+                .fill(Color.white)
+                .overlay(
+                    RoundedRectangle(cornerRadius: OnboardingStyle.listCardRadius, style: .continuous)
+                        .stroke(Color.black.opacity(0.12), lineWidth: 1)
+                )
+        )
+    }
+}
+
+/// One row of a `FeatureCard`: icon, navy title, optional small line.
+struct FeatureRow: View {
+    let symbol: String
+    let title: String
+    var subtitle: String? = nil
+    var identifier: String? = nil
+
+    @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 26
+    @ScaledMetric(relativeTo: .headline) private var iconFrame: CGFloat = 34
+
+    var body: some View {
+        HStack(alignment: subtitle == nil ? .center : .top, spacing: 16) {
+            Image(systemName: symbol)
+                .font(.system(size: iconSize))
+                .frame(width: iconFrame)
+                .foregroundStyle(OnboardingStyle.navy)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(OnboardingStyle.navy)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.subheadline)
+                        .foregroundStyle(OnboardingStyle.body)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+        .optionalIdentifier(identifier)
+    }
+}
+
+// MARK: - Drawings (pictures, not controls)
+
+/// A drawing of the iOS Photos alert. Not tappable, hidden from VoiceOver
+/// (the footnote already says what to choose). The rows are `Text` in
+/// shapes, never `Button`.
+struct PhotosAlertDrawing: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("\u{201C}Cloudfull\u{201D} Would Like to Access Your Photo Library")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(.black)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 18)
+                .padding(.horizontal, 16)
+            VStack(spacing: 8) {
+                answer("Limit Access\u{2026}", primary: false)
+                answer("Allow Full Access", primary: true)
+                    .scaleEffect(1.06)
+                    .shadow(color: OnboardingStyle.navy.opacity(0.3), radius: 10)
+                answer("Don\u{2019}t Allow", primary: false)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.bottom, 18)
+        }
+        .frame(maxWidth: 300)
+        .background(
+            RoundedRectangle(cornerRadius: OnboardingStyle.alertRadius, style: .continuous)
+                .fill(Color.white)
+                .shadow(color: .black.opacity(0.14), radius: 16, x: 0, y: 8)
+        )
+        .accessibilityHidden(true)
+    }
+
+    private func answer(_ title: String, primary: Bool) -> some View {
+        HStack(spacing: 6) {
+            if primary {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(.white)
+            }
+            Text(title)
+                .font(.body.weight(primary ? .semibold : .regular))
+                .foregroundStyle(primary ? Color.white : OnboardingStyle.alertText)
+        }
+        .frame(maxWidth: .infinity, minHeight: 46)
+        .background(Capsule().fill(primary ? OnboardingStyle.navy : OnboardingStyle.alertFill))
+    }
+}
+
+/// A drawing of the daily notification banner. Not tappable, hidden from VoiceOver.
+struct NotificationDrawing: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(OnboardingStyle.skyLight)
+                Image("OnboardingMascot")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 28)
+            }
+            .frame(width: 40, height: 40)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text("On this date")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.black)
+                    Spacer(minLength: 0)
+                    Text("now")
+                        .font(.footnote)
+                        .foregroundStyle(OnboardingStyle.alertText)
+                }
+                Text("See what you shot on this day in past years.")
+                    .font(.subheadline)
+                    .foregroundStyle(.black)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: 322)
+        .background(
+            RoundedRectangle(cornerRadius: OnboardingStyle.notificationRadius, style: .continuous)
+                .fill(Color.white)
+                .shadow(color: .black.opacity(0.14), radius: 16, x: 0, y: 8)
+        )
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Helpers
+
+extension View {
+    /// Adds an identifier only when there is one. Put it on a real element,
+    /// never on a bare stack (it would overwrite the children's identifiers).
+    @ViewBuilder
+    func optionalIdentifier(_ id: String?) -> some View {
+        if let id { accessibilityIdentifier(id) } else { self }
+    }
+}

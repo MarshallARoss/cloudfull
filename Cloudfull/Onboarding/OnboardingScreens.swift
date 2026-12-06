@@ -1,0 +1,332 @@
+//
+//  OnboardingScreens.swift
+//  Cloudfull
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import SwiftUI
+
+// The six first-run screens (spec section 2: the words are the owner's, do
+// not change them). Each screen reports its button taps through `onButton`
+// and is not wired into the app yet. `content` and `buttons` are exposed as
+// static builders so a layout test can measure them.
+
+private func bigCloud(_ compact: Bool) -> CGFloat { compact ? 150 : 200 }
+private func smallCloud(_ compact: Bool) -> CGFloat { compact ? 84 : 120 }
+
+// MARK: 1 Welcome
+
+struct WelcomeScreen: View {
+    let isBusy: Bool
+    let onButton: (OnboardingButton) -> Void
+
+    var body: some View {
+        OnboardingScaffold(layout: .hero) { Self.content } buttons: {
+            Self.buttons(isBusy: isBusy, onButton: onButton)
+        }
+    }
+
+    static var content: some View { Content() }
+
+    private struct Content: View {
+        @Environment(\.onboardingCompact) private var compact
+        var body: some View {
+            CloudMascot(width: bigCloud(compact), floats: true)
+                .padding(.bottom, 28)
+            SkyTitle(text: "Welcome to\nCloudfull", size: .large,
+                     identifier: "onboarding_title_welcome")
+        }
+    }
+
+    static func buttons(isBusy: Bool, onButton: @escaping (OnboardingButton) -> Void) -> some View {
+        // The Continue buttons carry no identifier: FeedUITestCase finds them by label.
+        Button("Continue") { onButton(.continue) }
+            .buttonStyle(SkyPrimaryButtonStyle())
+            .disabled(isBusy)
+    }
+}
+
+// MARK: 2 What it does
+
+struct WhatItDoesScreen: View {
+    let isBusy: Bool
+    let onButton: (OnboardingButton) -> Void
+
+    var body: some View {
+        OnboardingScaffold(layout: .hero) { Self.content } buttons: {
+            Self.buttons(isBusy: isBusy, onButton: onButton)
+        }
+    }
+
+    static var content: some View { Content() }
+
+    private struct Content: View {
+        @Environment(\.onboardingCompact) private var compact
+        var body: some View {
+            CloudMascot(width: bigCloud(compact), floats: true)
+                .padding(.bottom, 24)
+            SkyTitle(text: "Cloudfull shuffles\nyour camera roll", size: .medium,
+                     identifier: "onboarding_title_whatItDoes")
+                .padding(.bottom, 20)
+            VStack(spacing: 10) {
+                FeaturePill(symbol: "memories", text: "Rediscover memories")
+                FeaturePill(symbol: "arrowshape.turn.up.right", text: "Share with friends")
+                FeaturePill(symbol: "trash", text: "Clear storage")
+            }
+        }
+    }
+
+    static func buttons(isBusy: Bool, onButton: @escaping (OnboardingButton) -> Void) -> some View {
+        Button("Continue") { onButton(.continue) }
+            .buttonStyle(SkyPrimaryButtonStyle())
+            .disabled(isBusy)
+    }
+}
+
+// MARK: 3 How it works
+
+struct HowItWorksScreen: View {
+    let isBusy: Bool
+    let onButton: (OnboardingButton) -> Void
+
+    var body: some View {
+        OnboardingScaffold(layout: .top) { Self.content } buttons: {
+            Self.buttons(isBusy: isBusy, onButton: onButton)
+        }
+    }
+
+    static var content: some View { Content() }
+
+    private struct Content: View {
+        @Environment(\.onboardingCompact) private var compact
+        var body: some View {
+            CloudMascot(width: smallCloud(compact))
+                .padding(.bottom, 16)
+            // Keeps the id of the old tour title: the old tour lives on as this screen.
+            SkyTitle(text: "How it works", size: .large, identifier: "onboarding_title")
+                .padding(.bottom, 20)
+            FeatureCard {
+                FeatureRow(symbol: "hand.draw", title: "Scroll your camera roll",
+                           identifier: "onboarding_row_scroll")
+                FeatureRow(symbol: "heart", title: "Keep your favorites safe",
+                           identifier: "onboarding_row_keep")
+                FeatureRow(symbol: "arrowshape.turn.up.right", title: "Share with friends",
+                           identifier: "onboarding_row_share")
+                FeatureRow(symbol: "plus.rectangle.on.rectangle", title: "Add to your albums",
+                           identifier: "onboarding_row_album")
+                FeatureRow(symbol: "arrow.down.right.and.arrow.up.left", title: "Shrink",
+                           subtitle: "Turn a 4K video into HD",
+                           identifier: "onboarding_row_shrink")
+                FeatureRow(symbol: "trash", title: "Delete media you don't want",
+                           identifier: "onboarding_row_delete")
+                FeatureRow(symbol: "photo.on.rectangle", title: "Photos too",
+                           identifier: "onboarding_row_photos")
+            }
+        }
+    }
+
+    static func buttons(isBusy: Bool, onButton: @escaping (OnboardingButton) -> Void) -> some View {
+        Button("Continue") { onButton(.continue) }
+            .buttonStyle(SkyPrimaryButtonStyle())
+            .disabled(isBusy)
+    }
+}
+
+// MARK: 4 Allow full access
+
+struct AllowAccessScreen: View {
+    let isBusy: Bool
+    let onButton: (OnboardingButton) -> Void
+
+    var body: some View {
+        OnboardingScaffold(layout: .top) { Self.content } buttons: {
+            Self.buttons(isBusy: isBusy, onButton: onButton)
+        }
+    }
+
+    static var content: some View { Content() }
+
+    private struct Content: View {
+        @Environment(\.onboardingCompact) private var compact
+        var body: some View {
+            CloudMascot(width: smallCloud(compact))
+                .padding(.bottom, 16)
+            SkyTitle(text: "Allow full access", size: .medium,
+                     identifier: "onboarding_title_allowAccess")
+                .padding(.bottom, 8)
+            SkyBodyText(
+                text: "Cloudfull shuffles everything in your library. To do that it needs full access to your photo library.",
+                forcedBreaks: "Cloudfull shuffles everything in\nyour library. To do that it needs\nfull access to your photo library.")
+                .padding(.bottom, 22)
+            PhotosAlertDrawing()
+        }
+    }
+
+    static func buttons(isBusy: Bool, onButton: @escaping (OnboardingButton) -> Void) -> some View {
+        VStack(spacing: 12) {
+            QuotedFootnote()
+            Button("Continue") { onButton(.continue) }
+                .buttonStyle(SkyPrimaryButtonStyle())
+                .disabled(isBusy)
+        }
+    }
+}
+
+// MARK: 5 Daily clean up
+
+struct DailyCleanUpScreen: View {
+    let isBusy: Bool
+    let onButton: (OnboardingButton) -> Void
+
+    var body: some View {
+        OnboardingScaffold(layout: .top) { Self.content } buttons: {
+            Self.buttons(isBusy: isBusy, onButton: onButton)
+        }
+    }
+
+    static var content: some View { Content() }
+
+    private struct Content: View {
+        @Environment(\.onboardingCompact) private var compact
+        var body: some View {
+            CloudMascot(width: smallCloud(compact))
+                .padding(.bottom, 16)
+            SkyTitle(text: "Daily clean up", size: .medium,
+                     identifier: "onboarding_title_notifications")
+                .padding(.bottom, 8)
+            SkyBodyText(
+                text: "Want a daily notification to sort what you shot on this date?",
+                forcedBreaks: "Want a daily notification to sort\nwhat you shot on this date?")
+                .padding(.bottom, 22)
+            NotificationDrawing()
+        }
+    }
+
+    static func buttons(isBusy: Bool, onButton: @escaping (OnboardingButton) -> Void) -> some View {
+        VStack(spacing: 8) {
+            Button("Enable notifications") { onButton(.enableNotifications) }
+                .buttonStyle(SkyPrimaryButtonStyle())
+                .accessibilityIdentifier("onboarding_enable_notifications")
+                .disabled(isBusy)
+            Button("Skip") { onButton(.skip) }
+                .buttonStyle(SkySecondaryButtonStyle())
+                .accessibilityIdentifier("onboarding_skip")
+                .disabled(isBusy)
+        }
+    }
+}
+
+// MARK: 6 Subscribe or try
+
+struct SubscribeOrTryScreen: View {
+    let isBusy: Bool
+    let onButton: (OnboardingButton) -> Void
+
+    var body: some View {
+        OnboardingScaffold(layout: .top) { Self.content } buttons: {
+            Self.buttons(isBusy: isBusy, onButton: onButton)
+        }
+    }
+
+    static var content: some View { Content() }
+
+    private struct Content: View {
+        @Environment(\.onboardingCompact) private var compact
+        var body: some View {
+            CloudMascot(width: smallCloud(compact))
+                .padding(.bottom, 16)
+            SkyTitle(text: "Keep the best.\nDelete the rest.", size: .medium,
+                     identifier: "onboarding_title_subscribe")
+                .padding(.bottom, 20)
+            FeatureCard {
+                FeatureRow(symbol: "trash", title: "Free up space to save on iCloud costs.")
+                FeatureRow(symbol: "arrow.down.right.and.arrow.up.left",
+                           title: "Shrink 4K videos to save even more space.")
+                FeatureRow(symbol: "memories", title: "Relive priceless memories.")
+                FeatureRow(symbol: "hand.draw", title: "Hopescroll your camera roll.")
+            }
+        }
+    }
+
+    static func buttons(isBusy: Bool, onButton: @escaping (OnboardingButton) -> Void) -> some View {
+        VStack(spacing: 8) {
+            Button("Subscribe now") { onButton(.subscribeNow) }
+                .buttonStyle(SkyPrimaryButtonStyle())
+                .accessibilityIdentifier("onboarding_subscribe_now")
+                .disabled(isBusy)
+            Button("Try it first") { onButton(.tryItFirst) }
+                .buttonStyle(SkySecondaryButtonStyle())
+                .accessibilityIdentifier("onboarding_try_it_first")
+                .disabled(isBusy)
+        }
+    }
+}
+
+// MARK: - Previews
+
+#if DEBUG
+/// Sky plus one screen at a fixed phone size, for Xcode previews.
+private struct OnboardingPreviewShell<Screen: View>: View {
+    let width: CGFloat
+    let height: CGFloat
+    let compact: Bool
+    @ViewBuilder let screen: Screen
+
+    var body: some View {
+        ZStack {
+            SkyBackground(step: 0, drifts: false)
+            screen
+        }
+        .environment(\.onboardingCompact, compact)
+        .frame(width: width, height: height)
+    }
+}
+
+private let noop: (OnboardingButton) -> Void = { _ in }
+
+#Preview("1 Welcome 402x874", traits: .fixedLayout(width: 402, height: 874)) {
+    OnboardingPreviewShell(width: 402, height: 874, compact: false) { WelcomeScreen(isBusy: false, onButton: noop) }
+}
+#Preview("2 What it does 402x874", traits: .fixedLayout(width: 402, height: 874)) {
+    OnboardingPreviewShell(width: 402, height: 874, compact: false) { WhatItDoesScreen(isBusy: false, onButton: noop) }
+}
+#Preview("3 How it works 402x874", traits: .fixedLayout(width: 402, height: 874)) {
+    OnboardingPreviewShell(width: 402, height: 874, compact: false) { HowItWorksScreen(isBusy: false, onButton: noop) }
+}
+#Preview("4 Allow full access 402x874", traits: .fixedLayout(width: 402, height: 874)) {
+    OnboardingPreviewShell(width: 402, height: 874, compact: false) { AllowAccessScreen(isBusy: false, onButton: noop) }
+}
+#Preview("5 Daily clean up 402x874", traits: .fixedLayout(width: 402, height: 874)) {
+    OnboardingPreviewShell(width: 402, height: 874, compact: false) { DailyCleanUpScreen(isBusy: false, onButton: noop) }
+}
+#Preview("6 Subscribe or try 402x874", traits: .fixedLayout(width: 402, height: 874)) {
+    OnboardingPreviewShell(width: 402, height: 874, compact: false) { SubscribeOrTryScreen(isBusy: false, onButton: noop) }
+}
+#Preview("1 Welcome 375x667", traits: .fixedLayout(width: 375, height: 667)) {
+    OnboardingPreviewShell(width: 375, height: 667, compact: true) { WelcomeScreen(isBusy: false, onButton: noop) }
+}
+#Preview("2 What it does 375x667", traits: .fixedLayout(width: 375, height: 667)) {
+    OnboardingPreviewShell(width: 375, height: 667, compact: true) { WhatItDoesScreen(isBusy: false, onButton: noop) }
+}
+#Preview("3 How it works 375x667", traits: .fixedLayout(width: 375, height: 667)) {
+    OnboardingPreviewShell(width: 375, height: 667, compact: true) { HowItWorksScreen(isBusy: false, onButton: noop) }
+}
+#Preview("4 Allow full access 375x667", traits: .fixedLayout(width: 375, height: 667)) {
+    OnboardingPreviewShell(width: 375, height: 667, compact: true) { AllowAccessScreen(isBusy: false, onButton: noop) }
+}
+#Preview("5 Daily clean up 375x667", traits: .fixedLayout(width: 375, height: 667)) {
+    OnboardingPreviewShell(width: 375, height: 667, compact: true) { DailyCleanUpScreen(isBusy: false, onButton: noop) }
+}
+#Preview("6 Subscribe or try 375x667", traits: .fixedLayout(width: 375, height: 667)) {
+    OnboardingPreviewShell(width: 375, height: 667, compact: true) { SubscribeOrTryScreen(isBusy: false, onButton: noop) }
+}
+#Preview("3 How it works, large text", traits: .fixedLayout(width: 402, height: 874)) {
+    OnboardingPreviewShell(width: 402, height: 874, compact: false) { HowItWorksScreen(isBusy: false, onButton: noop) }
+        .dynamicTypeSize(.accessibility2)
+}
+#Preview("Duo inner display 720x874", traits: .fixedLayout(width: 720, height: 874)) {
+    OnboardingPreviewShell(width: 720, height: 874, compact: false) { AllowAccessScreen(isBusy: false, onButton: noop) }
+}
+#endif
