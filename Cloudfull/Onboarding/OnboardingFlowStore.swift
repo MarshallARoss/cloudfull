@@ -112,6 +112,8 @@ final class OnboardingFlowStore: ObservableObject {
     /// How long the feed stays held after the flow ends: the overlay fades
     /// out over 0.25 s and nothing may play or sound before it is gone.
     private let holdReleaseDelay: Duration
+    /// How long a slide may run before the flow treats it as finished.
+    private let slideFallbackDelay: Duration
     private var holdToken = 0
     private var slideToken = 0
     /// Set by `PermissionGateView`: was the feed under the onboarding already
@@ -123,7 +125,8 @@ final class OnboardingFlowStore: ObservableObject {
          inputs: Inputs? = nil,
          reminder: OnboardingReminder? = nil,
          hold: FeedHold? = nil,
-         holdReleaseDelay: Duration = .milliseconds(300)) {
+         holdReleaseDelay: Duration = .milliseconds(300),
+         slideFallbackDelay: Duration = .milliseconds(800)) {
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
             unlock: Entitlements.shared.access.unlockKnowledge,
@@ -137,6 +140,7 @@ final class OnboardingFlowStore: ObservableObject {
         self.reminder = reminder ?? DailyReminder.shared
         self.hold = hold ?? FeedHold.shared
         self.holdReleaseDelay = holdReleaseDelay
+        self.slideFallbackDelay = slideFallbackDelay
         var initial = OnboardingFlowState(
             stage: defaults.string(forKey: Self.stageKey).flatMap(OnboardingStage.init(rawValue:)),
             photos: facts.photos,
@@ -153,12 +157,15 @@ final class OnboardingFlowStore: ObservableObject {
 
     func send(_ event: OnboardingEvent) {
         let oldScreen = state.screen
+        let wasTransitioning = state.isTransitioning
         var next = state
         let effects = OnboardingFlow.reduce(&next, event)
         if next != state { state = next }
         applyHold(next.holdsFeed)
         run(effects)
-        if next.isTransitioning, next.screen != oldScreen { armSlideFallback() }
+        // One step can leave the same screen with a new slide (welcome -> nil -> welcome):
+        // the view sees no change then, so the fallback must arm.
+        if next.isTransitioning, next.screen != oldScreen || !wasTransitioning { armSlideFallback() }
     }
 
     /// Settings: replay the whole onboarding, then come back to Settings.
@@ -198,7 +205,7 @@ final class OnboardingFlowStore: ObservableObject {
         slideToken += 1
         let token = slideToken
         Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(800))
+            try? await Task.sleep(for: slideFallbackDelay)
             guard let self, token == self.slideToken, self.state.isTransitioning else { return }
             self.send(.slideFinished(self.state.screen))
         }

@@ -57,11 +57,6 @@ struct OnboardingLayoutFitTests {
         #expect(OnboardingLayout.isCompact(containerHeight: 874) == false)
         #expect(OnboardingLayout.isCompact(containerHeight: 844) == false)
         #expect(OnboardingLayout.isCompact(containerHeight: 667) == true)
-        // One value for the whole flow: every screen of the 402 x 874 phone uses false,
-        // so the small cloud is 120 pt on screens 3 to 6.
-        for _ in OnboardingScreen.allCases {
-            #expect(OnboardingLayout.isCompact(containerHeight: 874) == false)
-        }
     }
 
     @Test("Every screen fits above its pinned buttons at the default text size")

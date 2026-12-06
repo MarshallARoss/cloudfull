@@ -875,6 +875,25 @@ struct OnboardingFlowTests {
         return condition()
     }
 
+    @Test("A privacy reset during a replay on welcome does not leave taps blocked")
+    func replayPrivacyResetKeepsTapsWorking() async {
+        let defaults = throwawayDefaults()
+        defaults.set("done", forKey: OnboardingFlowStore.stageKey)
+        let store = OnboardingFlowStore(
+            defaults: defaults, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .unlocked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero, slideFallbackDelay: .milliseconds(100))
+        store.startReplay()
+        #expect(store.state.screen == .welcome)
+        #expect(!store.state.isTransitioning)
+        // welcome -> nil -> welcome inside one reducer step: same screen, transitioning.
+        store.send(.photosChanged(.notDetermined))
+        #expect(store.state.screen == .welcome)
+        #expect(await pollUntil { !store.state.isTransitioning }, "the fallback must end the slide")
+        store.send(.tapped(.continue, on: .welcome))
+        #expect(store.state.screen == .whatItDoes, "a tap must move on")
+    }
+
     private func walkToAllowAccess() -> Sim {
         var sim = Sim(stage: nil, photos: .notDetermined)
         for _ in 0..<3 { sim.tapAndSettle(.continue) }

@@ -67,7 +67,9 @@ struct PermissionGateView: View {
                     // frame before the overlay builds.
                     SkyBackground(step: 0, drifts: false)
                 case .authorized:
-                    authorizedView
+                    // The app under the sky layer is always dark, as on main; only
+                    // the sky layer and the two photo gates are light.
+                    authorizedView.environment(\.colorScheme, .dark)
                 case .limited:
                     limitedView
                 case .denied, .restricted:

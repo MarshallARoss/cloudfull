@@ -175,6 +175,7 @@ struct OnboardingUsageTests {
         #expect(usage.current.counts["onboarding.completed"] == 1)
         #expect(resumed.state.stage == .done)
         // Replay from the same store: all six screens, one replay key, no screen keys.
+        let before = usage.current.counts
         resumed.startReplay()
         for _ in 0..<4 {
             guard let screen = resumed.state.screen else { Issue.record("no screen"); return }
@@ -186,7 +187,11 @@ struct OnboardingUsageTests {
         resumed.send(.slideFinished(resumed.state.screen))
         resumed.send(.tapped(.tryItFirst, on: .subscribe))
         #expect(usage.current.counts["onboardingReplay.finished"] == 1)
-        #expect(usage.current.counts["onboarding.screen.welcome.shown"] == nil)
-        #expect(usage.current.counts["onboarding.completed"] == 1)
+        let after = usage.current.counts
+        let screenKeys = Set(before.keys).union(after.keys).filter { $0.hasPrefix("onboarding.screen.") }
+        for key in screenKeys { #expect(after[key] == before[key], "a replay changed \(key)") }
+        for key in ["onboarding.shown", "onboarding.completed", "onboarding.resumed"] {
+            #expect(after[key] == before[key], "a replay changed \(key)")
+        }
     }
 }

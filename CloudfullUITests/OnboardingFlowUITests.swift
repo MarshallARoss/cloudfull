@@ -190,6 +190,15 @@ final class OnboardingFlowUITests: FeedUITestCase {
         let close = element("paywall_close")
         XCTAssertTrue(close.waitForExistence(timeout: 10))
         close.tap()
+        // The feed must already be loaded: the loading pill must not show in the
+        // first 2 seconds after the tap.
+        var loadingSeen = false
+        let pollUntil = Date().addingTimeInterval(2)
+        repeat {
+            if snapshotExists("videos_loading") { loadingSeen = true }
+            Thread.sleep(forTimeInterval: 0.1)
+        } while Date() < pollUntil
+        XCTAssertFalse(loadingSeen, "The loading pill showed after the paywall closed: the feed was not ready")
         XCTAssertTrue(waitFor(timeout: 10) { !self.snapshotExists("paywall_root") }, "The paywall stayed open")
         XCTAssertTrue(waitFor(timeout: 10) { self.snapshotExists("feed_hold_0") }, "feed_hold_0 did not appear after the paywall closed")
         XCTAssertNotNil(centeredPage(timeout: 30), "No page_ element after the paywall closed")
