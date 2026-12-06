@@ -767,6 +767,36 @@ def main():
         afterDismiss = "  ".join(f"postsSeenAfterPaywallDismiss.{m}={C.get(f'postsSeenAfterPaywallDismiss.{m}', 0)}" for m in ("videos", "photos"))
         print(f"  posts seen before first paywall (locked sessions): median {sorted(pwBefore)[len(pwBefore)//2] if pwBefore else '–'} (n={len(pwBefore)})   dismissed {C.get('paywall.dismissed',0)}   reopened {C.get('paywall.reopened',0)}   {afterDismiss}")
 
+        # 6b. Paywall time. `paywall.seconds.<k>` is a whole-second total per
+        # session; `paywall.timedClose.<k>` counts the timed visits behind it.
+        # Average = seconds sum / timedClose sum. Per-session range = that
+        # session's seconds / its timedClose. Over S, so --channel applies.
+        PW = (("dismissed", "before close"), ("purchased", "before buy"), ("restored", "before restore"), ("unlockedElsewhere", "before unlock elsewhere"),
+              ("leftApp", "before leaving the app"), ("leftApp.viaLink", "before leaving via a link"))
+        def _tc(r, k): return r["counts"].get("paywall.timedClose." + k.replace("leftApp.viaLink", "viaLink"), 0)
+        timeRows = {k: [(r["counts"]["paywall.seconds." + k], _tc(r, k)) for r in S if "paywall.seconds." + k in r["counts"]] for k, _ in PW}
+        if any(timeRows.values()):
+            print("  paywall time (seconds on screen):")
+            for k, label in PW:
+                rows = timeRows[k]
+                secs, n = sum(a for a, _ in rows), sum(b for _, b in rows)
+                if not rows: continue
+                print(f"    average {label:26} {secs / n:.1f} s   ({secs} s over {n} legs, {len(rows)} sessions)" if n else f"    average {label:26} n/a (no timed legs)")
+            buckets = [("under 3 s", 0, 3), ("3-10 s", 3, 10), ("10-30 s", 10, 30), ("30-60 s", 30, 60), ("over 60 s", 60, float("inf"))]
+            print("    per-session range (a session's seconds / its timed legs; a session with 2+ legs is averaged):")
+            for k, label in PW:
+                per = [a / b for a, b in timeRows[k] if b]
+                if not per: continue
+                cells = "  ".join(f"{name}={sum(1 for x in per if lo <= x < hi)}" for name, lo, hi in buckets)
+                print(f"      {label:26} {cells}   (n={len(per)} sessions)")
+            vl = {k.split("paywall.leftApp.viaLink.")[1]: v for k, v in C.items() if k.startswith("paywall.leftApp.viaLink.")}
+            if vl: print("    left via a link: " + "  ".join(f"{n}={c}" for n, c in sorted(vl.items())))
+            print(f"    restored visits: {C.get('paywall.timedClose.restored', 0)}   unlocked elsewhere: {C.get('paywall.timedClose.unlockedElsewhere', 0)}")
+            print(f"    a leave and return splits one visit into two legs; returned-to legs: {C.get('paywall.returnedTo', 0)}")
+        else:
+            print("  paywall time: n/a (no sessions with paywall seconds yet)")
+        print(f"  paywall returned to (came back to a paywall still up): {C.get('paywall.returnedTo', 0)}   lifetime bought by paid monthly subscribers: {C.get('purchase.lifetime.fromMonthly', 0)}   lifetime bought during trial: {C.get('purchase.lifetime.fromTrial', 0)}   tapped cancel-monthly in the upgrade prompt: {C.get('paywall.upgradePrompt.cancelTapped', 0)}   paywall Try again taps: {C.get('paywall.link.tryAgain', 0)}")
+
         # 7. Cancellers.
         cancellers = [r for r in SENT if r["facts"].get("subscription.autoRenew") == "false"]
         ages = [int(r["facts"]["subscription.ageDays"]) for r in cancellers if r["facts"].get("subscription.ageDays", "").lstrip("-").isdigit()]
@@ -793,7 +823,7 @@ def main():
     stored_only_facts = ("appleAds.adGroupId", "appleAds.claimType", "appleAds.conversionType", "appleAds.supplyPlacement")
     # Key families the script matches with `startswith`, instead of naming each key.
     scanned = ["setting.", "filterOn.", "filterOff.", "sortChanged.", "shareTarget", "shareTargetRaw.", "shareKind.", "shrink.originalKept.", "notificationTap.", "deleted.videos.res.", "deleted.photos.res.", "video.served.", "daysToFirst.", "settingsLink.", "tip.tapped.", "tip.outcome.", "tip.unavailable.", "bin.restore.",
-               "secondsInPose.", "poseChange.", "afterDeleteByButton.", "video.rotatedToFullscreenIn.", "laptopPager.", "duoGrid.", "foldPlayback.", "foldResumeSeconds."]
+               "secondsInPose.", "poseChange.", "afterDeleteByButton.", "video.rotatedToFullscreenIn.", "laptopPager.", "duoGrid.", "foldPlayback.", "foldResumeSeconds.", "paywall.seconds.", "paywall.leftApp", "paywall.timedClose."]
     unread = sorted(k for k in C if k not in named and not any(_fn.fnmatch(k, n) for n in named if "*" in n) and not any(k.startswith(p) for p in scanned))
     if unread: print("  counts not read by this script: " + "  ".join(f"{k}={C[k]}" for k in unread))
     # Lists the facts whose names do not appear in this file. A name

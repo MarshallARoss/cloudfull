@@ -128,7 +128,10 @@ final class Usage {
     enum AccessKind: String { case unknown, fork, debug, legacy, trial, monthly, lifetime, none }
     /// A link row tapped on the paywall screen itself, separate from
     /// `SettingsLink`.
-    enum PaywallLink: String { case terms, privacy, support, supportPage, restore, close }
+    enum PaywallLink: String { case terms, privacy, support, supportPage, restore, close, tryAgain }
+    /// How a timed paywall visit ended, for the `paywall.seconds.*` keys.
+    /// `lost` (photo access went away under the cover) counts no seconds.
+    enum PaywallClose: String { case dismissed, purchased, restored, unlockedElsewhere, lost }
 
     /// The iPhone Duo's physical pose, as analytics records it. Mirrors
     /// `DuoPose` (`DuoLayout.swift`), but splits the closed pose into
@@ -449,7 +452,18 @@ final class Usage {
     // offer code.
     /// A paywall was raised, by what required it. `Entitlements.require`
     /// and `presentPaywall` both call this before showing it.
-    func paywallShown(_ source: Entitlements.PaywallSource) {
+    /// `alreadyUnlocked` is true for a Settings visit by someone who has
+    /// access already: that visit is not timed.
+    func paywallShown(_ source: Entitlements.PaywallSource, alreadyUnlocked: Bool = false, at: Date = Date()) {
+        // A paywall re-presented while a timed clock runs keeps its start.
+        if paywallTimed, paywallClock != nil, !alreadyUnlocked {
+            // keep the running clock
+        } else {
+            paywallTimed = !alreadyUnlocked
+            paywallClock = alreadyUnlocked ? nil : at
+        }
+        paywallAwaitingReturn = false
+        paywallLinkMarker = nil
         bump("paywall.shown.\(source.rawValue)")
         paywallShownThisSession += 1
         raise("paywall.shownInSession", to: paywallShownThisSession)
@@ -467,6 +481,49 @@ final class Usage {
     }
     /// A tap on one of the paywall's own outbound links.
     func paywallLink(_ name: PaywallLink) { bump("paywall.link.\(name.rawValue)") }
+    /// "Cancel my monthly plan" in the prompt after a lifetime purchase.
+    func upgradePromptCancelTapped() { bump("paywall.upgradePrompt.cancelTapped") }
+    /// A lifetime purchase made while a paid monthly plan was live (auto-renew on or off).
+    func lifetimeFromMonthly() { bump("purchase.lifetime.fromMonthly", userEvent: false) }
+    /// A lifetime purchase made while a monthly trial was live.
+    func lifetimeFromTrial() { bump("purchase.lifetime.fromTrial", userEvent: false) }
+
+    // Paywall time. One clock per visit, whole seconds, truncated like the
+    // gate screens. None of these move the idle clock: a close, leaving
+    // the app and coming back are not new taps.
+    /// The paywall closed. Adds the visit's seconds under the outcome, if
+    /// the visit was timed and a clock was running.
+    func paywallClosed(_ outcome: PaywallClose, at: Date = Date()) {
+        defer { paywallTimed = false; paywallClock = nil; paywallAwaitingReturn = false; paywallLinkMarker = nil }
+        guard paywallTimed, let start = paywallClock, outcome != .lost else { return }
+        // `timedClose.<outcome>` counts the visits whose seconds were added,
+        // so the report divides seconds by the matching count.
+        bump("paywall.seconds.\(outcome.rawValue)", by: max(0, Int(at.timeIntervalSince(start))), userEvent: false)
+        bump("paywall.timedClose.\(outcome.rawValue)", userEvent: false)
+    }
+    /// A tap on a paywall link row, noted right before the app leaves, so
+    /// the next `paywallLeftApp` is told apart from a plain background.
+    func paywallLeavingViaLink(_ name: PaywallLink, at: Date = Date()) {
+        paywallLinkMarker = (name, at)
+    }
+    /// The app went to the background with the paywall up. Call before
+    /// the session is sealed, so the counts land in the session that ends.
+    func paywallLeftApp(at: Date = Date()) {
+        guard paywallTimed, let start = paywallClock else { return }
+        let seconds = max(0, Int(at.timeIntervalSince(start)))
+        if let marker = paywallLinkMarker, (0...5).contains(at.timeIntervalSince(marker.at)) {
+            bump("paywall.leftApp.viaLink.\(marker.name.rawValue)", userEvent: false)
+            bump("paywall.seconds.leftApp.viaLink", by: seconds, userEvent: false)
+            bump("paywall.timedClose.viaLink", userEvent: false)
+        } else {
+            bump("paywall.leftApp", userEvent: false)
+            bump("paywall.seconds.leftApp", by: seconds, userEvent: false)
+            bump("paywall.timedClose.leftApp", userEvent: false)
+        }
+        paywallLinkMarker = nil
+        paywallClock = nil
+        paywallAwaitingReturn = true
+    }
     /// Maps a product id's plan prefix to its plan, e.g.
     /// `com.cloudfull.app.unlock.monthly.299` → `.monthly`.
     static func purchaseProduct(for productID: String) -> PurchaseProduct? {
@@ -876,6 +933,13 @@ final class Usage {
     private var lastEventAt: Date?
     private var notificationTapAt: Date?
     private var gateShownAt: Date?
+    /// The paywall visit's clock. `paywallTimed` is false for a visit by
+    /// someone already unlocked. `paywallAwaitingReturn` is true from
+    /// leaving the app until the next foreground (`beginSession`) or close.
+    private var paywallClock: Date?
+    private var paywallTimed = false
+    private var paywallAwaitingReturn = false
+    private var paywallLinkMarker: (name: PaywallLink, at: Date)?
     private var volumeObserver: NSObjectProtocol?
     private var pathMonitor: NWPathMonitor?
     /// False until the first `.active` of the process (see `beginSession`).
@@ -987,6 +1051,14 @@ final class Usage {
         paywallShownThisSession = 0
         paywallDismissedThisSession = false
         modeSince = Date()
+        // The paywall was still up when the app left: count the return and
+        // start a new clock. Not reset above, since the visit spans sessions.
+        if paywallAwaitingReturn {
+            paywallAwaitingReturn = false
+            paywallLinkMarker = nil
+            paywallClock = Date()
+            bump("paywall.returnedTo", userEvent: false)
+        }
         startPoseFinalized = false
         // Does not reset `committedPose`: no host reports again on a
         // foreground with no change, so the pose from before this
@@ -1278,6 +1350,7 @@ final class Usage {
     /// A failure is silent. The next call tries again, so a phone that is
     /// not signed in to iCloud never uploads.
     func flush() {
+        paywallLeftApp()   // before the session is sealed below
         #if DEBUG
         stallsSoFar(MainThreadWatchdog.shared.stallCount)
         #endif

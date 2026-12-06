@@ -78,7 +78,63 @@ final class Entitlements: ObservableObject {
     /// `dismissPaywall()`, or automatically once `access` becomes
     /// unlocked.
     @Published private(set) var paywallRequest: PaywallSource? {
-        didSet { muteFeedWhilePaywallIsUp(wasUp: oldValue != nil, isUp: paywallRequest != nil) }
+        didSet {
+            muteFeedWhilePaywallIsUp(wasUp: oldValue != nil, isUp: paywallRequest != nil)
+            // The one close hook for paywall timing. `dismissPaywall` marks
+            // a user close. Otherwise `currentCloseOutcome()` picks restored,
+            // purchased (done or in flight), unlockedElsewhere, or lost.
+            if oldValue != nil, paywallRequest == nil {
+                Usage.shared.paywallClosed(pendingPaywallClose ?? currentCloseOutcome())
+                pendingPaywallClose = nil
+                restoredWhilePaywallUp = false
+                purchasedThisVisit = false
+                purchaseInFlight = false
+            }
+        }
+    }
+    private var pendingPaywallClose: Usage.PaywallClose?
+    /// Set when a restore found the unlock with the paywall up, so the
+    /// close that follows counts as `restored`, not `purchased`.
+    private var restoredWhilePaywallUp = false
+    /// Set when `handlePurchase` got a verified, unrevoked purchase during
+    /// this visit. Only then does an unlock close count as `purchased`.
+    private var purchasedThisVisit = false
+    /// Set by `purchaseStarted` (unlock products, paywall up) and cleared on
+    /// every return path of `handlePurchase`. Apple's sheet makes the scene
+    /// inactive, and the `.active` refresh after it can unlock and close the
+    /// paywall before `handlePurchase` sets `purchasedThisVisit`. A close in
+    /// that window is still a purchase.
+    private var purchaseInFlight = false
+    /// The live monthly plan at the start of a purchase: `nil` for none,
+    /// `true` for a trial, `false` for a paid plan (auto-renew on or off).
+    private var monthlyAtPurchaseStart: Bool?
+    /// How a close that no user action marked is counted. `purchased` needs
+    /// a real purchase on this visit (done or still in flight). Any other
+    /// unlock (Ask to Buy approval, Family Sharing, offer code, a late
+    /// refresh) is `unlockedElsewhere`. A trial found by Restore is
+    /// `restored`: `restore()` reports `.restored` for any `.monthly`
+    /// access, trial or paid. Still locked means photo access was lost.
+    static func closeOutcome(restored: Bool, purchased: Bool, unlocked: Bool) -> Usage.PaywallClose {
+        if restored { return .restored }
+        guard unlocked else { return .lost }
+        return purchased ? .purchased : .unlockedElsewhere
+    }
+    /// The close outcome for the live state: a purchase done or in flight counts as purchased.
+    private func currentCloseOutcome() -> Usage.PaywallClose {
+        Self.closeOutcome(restored: restoredWhilePaywallUp, purchased: purchasedThisVisit || purchaseInFlight, unlocked: access.isUnlocked)
+    }
+    /// What `purchaseStarted` records, for any unlock product.
+    private func beginPurchaseAttempt() {
+        purchaseInFlight = paywallRequest != nil
+        if case .monthly(_, let isTrial, _, _) = access { monthlyAtPurchaseStart = isTrial } else { monthlyAtPurchaseStart = nil }
+    }
+    /// What every `handlePurchase` path that is not a success does: releases
+    /// the paywall hold and the in-flight mark. Also used for the success
+    /// return paths, for the in-flight mark.
+    private func releasePurchaseAttempt() {
+        holdsPaywallForPrompt = false
+        purchaseInFlight = false
+        monthlyAtPurchaseStart = nil
     }
     /// The feed's mute value from before the paywall rose, restored when
     /// it drops. `nil` while no paywall is up.
@@ -443,6 +499,8 @@ final class Entitlements: ObservableObject {
             action()
             return
         }
+        purchasedThisVisit = false
+        purchaseInFlight = false
         Usage.shared.paywallShown(source)
         AdEvents.shared.paywallShown()
         paywallRequest = source
@@ -450,7 +508,9 @@ final class Entitlements: ObservableObject {
 
     func dismissPaywall() {
         holdsPaywallForPrompt = false
+        if paywallRequest != nil { pendingPaywallClose = .dismissed }
         paywallRequest = nil
+        pendingPaywallClose = nil
         Usage.shared.paywallDismissed()
     }
 
@@ -466,7 +526,9 @@ final class Entitlements: ObservableObject {
     /// check, since Settings shows it on request even to an already
     /// unlocked user (to manage or upgrade).
     func presentPaywall(from source: PaywallSource) {
-        Usage.shared.paywallShown(source)
+        purchasedThisVisit = false
+        purchaseInFlight = false
+        Usage.shared.paywallShown(source, alreadyUnlocked: access.isUnlocked)
         AdEvents.shared.paywallShown()
         paywallRequest = source
     }
@@ -554,6 +616,7 @@ final class Entitlements: ObservableObject {
         purchaseSource = paywallRequest
         Usage.shared.purchase(kind, .started, tier: StoreProducts.tier(of: product.id))
         AdEvents.shared.checkoutStarted(kind, price: product.price, currencyCode: product.priceFormatStyle.currencyCode)
+        beginPurchaseAttempt()
         holdsPaywallForPrompt = kind == .lifetime && hasLiveSubscription
     }
 
@@ -573,14 +636,14 @@ final class Entitlements: ObservableObject {
         case .failure(let error):
             logger.error("Purchase of \(product.id, privacy: .public) threw: \(error.localizedDescription, privacy: .public)")
             Usage.shared.purchase(kind, .failed, tier: StoreProducts.tier(of: product.id))
-            holdsPaywallForPrompt = false
+            releasePurchaseAttempt()
             return .failed
         case .success(let purchaseResult):
             switch purchaseResult {
             case .success(let verification):
                 guard case .verified(let transaction) = verification else {
                     Usage.shared.purchase(kind, .unverified, tier: StoreProducts.tier(of: product.id))
-                    holdsPaywallForPrompt = false
+                    releasePurchaseAttempt()
                     return .unverified
                 }
                 // Before `finish()` and the awaits below: a kill after them would lose the sale.
@@ -613,6 +676,7 @@ final class Entitlements: ObservableObject {
                 // under later refreshes until StoreKit agrees. After the
                 // hold above, so nothing can drop the cover first.
                 if transaction.revocationDate == nil {
+                    purchasedThisVisit = true   // before `apply`: the unlock can close the paywall
                     let proven = Self.accessProven(by: transaction, kind: kind)
                     provenPurchase = (transaction.id, proven)
                     provenProductID = transaction.productID
@@ -620,6 +684,11 @@ final class Entitlements: ObservableObject {
                 }
                 await refresh()
                 Usage.shared.purchase(kind, .success, from: purchaseSource, tier: StoreProducts.tier(of: product.id))
+                if kind == .lifetime, transaction.revocationDate == nil, let wasTrial = monthlyAtPurchaseStart {
+                    if wasTrial { Usage.shared.lifetimeFromTrial() } else { Usage.shared.lifetimeFromMonthly() }
+                }
+                purchaseInFlight = false
+                monthlyAtPurchaseStart = nil
                 if promptToCancelMonthly {
                     return .successCancelTrialPrompt
                 }
@@ -627,15 +696,15 @@ final class Entitlements: ObservableObject {
                 return .success
             case .userCancelled:
                 Usage.shared.purchase(kind, .cancelled, tier: StoreProducts.tier(of: product.id))
-                holdsPaywallForPrompt = false
+                releasePurchaseAttempt()
                 return .userCancelled
             case .pending:
                 Usage.shared.purchase(kind, .pending, tier: StoreProducts.tier(of: product.id))
-                holdsPaywallForPrompt = false
+                releasePurchaseAttempt()
                 return .pending
             @unknown default:
                 Usage.shared.purchase(kind, .failed, tier: StoreProducts.tier(of: product.id))
-                holdsPaywallForPrompt = false
+                releasePurchaseAttempt()
                 return .failed
             }
         }
@@ -706,6 +775,7 @@ final class Entitlements: ObservableObject {
             holdsPaywallForPrompt = false   // nothing to celebrate, the paywall stays as it is
         }
         Usage.shared.restore(outcome == .restored ? .restored : .nothingFound)
+        if outcome == .restored, paywallRequest != nil { restoredWhilePaywallUp = true }
         return outcome
     }
 
