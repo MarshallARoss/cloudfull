@@ -67,11 +67,11 @@ struct OnboardingFlowState: Equatable {
     var isTransitioning = false
 
     init(stage: OnboardingStage?, photos: PhotosAccess, notifications: NotificationAnswer? = nil,
-         isUnlocked: Bool = false, unlock: UnlockKnowledge? = nil, testShortcut: Bool) {
+         unlock: UnlockKnowledge = .locked, testShortcut: Bool) {
         self.stage = stage
         self.photos = photos
         self.notifications = notifications
-        self.unlock = unlock ?? (isUnlocked ? .unlocked : .locked)
+        self.unlock = unlock
         self.testShortcut = testShortcut
     }
 
@@ -104,7 +104,6 @@ enum OnboardingEvent: Equatable {
     case launched
     case photosChanged(PhotosAccess)
     case notificationsKnown(NotificationAnswer)
-    case accessChanged(isUnlocked: Bool)
     /// The resolver answer, with `.unknown` kept apart from `.locked`.
     case accessKnown(UnlockKnowledge)
     /// The wait for a settled access answer ran out: show screen 6.
@@ -124,6 +123,9 @@ enum OnboardingAnalyticsEvent: Equatable {
     case screenShown(OnboardingScreen)
     case screenLeft(OnboardingScreen, via: OnboardingButton)
     case autoSkipped(OnboardingScreen)
+    /// A screen that was shown ended with no tap: a settled unlock arrived
+    /// while it showed.
+    case closedByUnlock(OnboardingScreen)
     /// The flow reached the part after the Photos question.
     case postPhotosStarted
     /// A launch continued an unfinished after-Photos part.
@@ -254,8 +256,6 @@ private struct Machine {
             if s.stage == .notifications, s.screen == nil, !s.isReplay, s.isPresented(photos: s.photos) {
                 routePostPhotos()
             }
-        case .accessChanged(let u):
-            accessKnown(u ? .unlocked : .locked)
         case .accessKnown(let k):
             accessKnown(k)
         case .accessWaitExpired:
@@ -305,7 +305,7 @@ private struct Machine {
         guard !s.isReplay, s.busy == nil else { return }
         if k == .unlocked, s.screen == .subscribe {
             // A settled unlock arrived while screen 6 shows: leave it.
-            track(.autoSkipped(.subscribe))
+            track(.closedByUnlock(.subscribe))
             finish()
         } else if k != .unknown, s.stage == .subscribe, s.screen == nil,
                   s.isPresented(photos: s.photos) {

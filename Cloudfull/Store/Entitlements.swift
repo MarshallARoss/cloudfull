@@ -533,9 +533,9 @@ final class Entitlements: ObservableObject {
         paywallRequest = source
     }
 
-    /// Screen 6 of the first-run onboarding. Like `presentPaywall(from:)`,
-    /// without `AdEvents.shared.paywallShown()`: nothing new goes to the ad
-    /// SDKs from this work.
+    /// Screen 6 of the first-run onboarding. The same as `presentPaywall(from:)`
+    /// (it sends `AdEvents.shared.paywallShown()` too); the only difference is
+    /// the `alreadyUnlocked` value, which comes from `isUnlockedForOnboarding`.
     func presentOnboardingPaywall() {
         purchasedThisVisit = false
         purchaseInFlight = false
@@ -543,6 +543,7 @@ final class Entitlements: ObservableObject {
         // the visit alreadyUnlocked and leave it untimed. Screen 6 shows only
         // when the person is not settled-unlocked.
         Usage.shared.paywallShown(.onboarding, alreadyUnlocked: access.isUnlockedForOnboarding)
+        AdEvents.shared.paywallShown()
         paywallRequest = .onboarding
     }
 

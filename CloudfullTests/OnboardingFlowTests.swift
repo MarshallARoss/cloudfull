@@ -28,10 +28,10 @@ struct OnboardingFlowTests {
 
         init(stage: OnboardingStage?, photos: PhotosAccess,
              notifications: NotificationAnswer? = .undecided,
-             unlocked: Bool = false, unlock: UnlockKnowledge? = nil,
+             unlock: UnlockKnowledge = .locked,
              shortcut: Bool = false, launch: Bool = true) {
             s = OnboardingFlowState(stage: stage, photos: photos, notifications: notifications,
-                                    isUnlocked: unlocked, unlock: unlock, testShortcut: shortcut)
+                                    unlock: unlock, testShortcut: shortcut)
             if launch { send(.launched) }
         }
 
@@ -189,16 +189,16 @@ struct OnboardingFlowTests {
         let notificationValues: [NotificationAnswer?] = [nil, .undecided, .answered]
         for photos in [PhotosAccess.full, .limited, .denied] {
             for notifications in notificationValues {
-                for unlocked in [true, false] {
-                    var sim = Sim(stage: nil, photos: photos, notifications: notifications, unlocked: unlocked)
-                    let tag = "\(photos) \(String(describing: notifications)) unlocked=\(unlocked)"
+                for unlock in [UnlockKnowledge.unlocked, .locked] {
+                    var sim = Sim(stage: nil, photos: photos, notifications: notifications, unlock: unlock)
+                    let tag = "\(photos) \(String(describing: notifications)) unlock=\(unlock)"
                     #expect(sim.s.screen == nil, "launched: \(tag)")
                     #expect(sim.all.isEmpty, "launched effects: \(tag)")
                     #expect(!sim.s.isPresented(photos: photos), "presented: \(tag)")
                     var events: [OnboardingEvent] = [
                         .photosChanged(.full), .photosChanged(.limited), .photosChanged(.denied),
                         .notificationsKnown(.undecided), .notificationsKnown(.answered),
-                        .accessChanged(isUnlocked: true), .accessChanged(isUnlocked: false),
+                        .accessKnown(.unlocked), .accessKnown(.locked),
                         .slideFinished(nil), .photoRequestFinished, .notificationRequestFinished, .paywallClosed,
                     ]
                     for screen in Self.allScreens {
@@ -224,7 +224,7 @@ struct OnboardingFlowTests {
             let hold = FeedHold()
             let store = OnboardingFlowStore(
                 defaults: defaults, analytics: NoOpOnboardingAnalytics(),
-                inputs: .init(photos: .full, isUnlocked: false, testShortcut: false, stageOverride: nil),
+                inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
                 hold: hold)
             #expect(store.state.screen == nil)
             #expect(!store.state.isPresented(photos: .full))
@@ -232,7 +232,7 @@ struct OnboardingFlowTests {
             #expect(defaults.string(forKey: OnboardingFlowStore.stageKey) == nil)
             #expect(hold.isHeld == false)
             store.send(.notificationsKnown(.undecided))
-            store.send(.accessChanged(isUnlocked: false))
+            store.send(.accessKnown(.locked))
             #expect(store.state.screen == nil)
         }
     }
@@ -243,7 +243,7 @@ struct OnboardingFlowTests {
         let hold = FeedHold()
         let first = OnboardingFlowStore(
             defaults: defaults, analytics: NoOpOnboardingAnalytics(),
-            inputs: .init(photos: .notDetermined, isUnlocked: false, testShortcut: false, stageOverride: nil),
+            inputs: .init(photos: .notDetermined, unlock: .locked, testShortcut: false, stageOverride: nil),
             hold: hold)
         #expect(first.state.screen == .welcome)
         #expect(defaults.string(forKey: OnboardingFlowStore.stageKey) == "photos")
@@ -252,7 +252,7 @@ struct OnboardingFlowTests {
         defaults.set("notifications", forKey: OnboardingFlowStore.stageKey)
         let second = OnboardingFlowStore(
             defaults: defaults, analytics: NoOpOnboardingAnalytics(),
-            inputs: .init(photos: .full, isUnlocked: false, testShortcut: false, stageOverride: nil),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
             hold: hold)
         #expect(second.state.stage == .notifications)
         #expect(second.state.screen == nil, "waits for the iOS notification answer")
@@ -262,7 +262,7 @@ struct OnboardingFlowTests {
         defaults.set("done", forKey: OnboardingFlowStore.stageKey)
         let third = OnboardingFlowStore(
             defaults: defaults, analytics: NoOpOnboardingAnalytics(),
-            inputs: .init(photos: .full, isUnlocked: false, testShortcut: false, stageOverride: nil),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
             hold: hold)
         #expect(third.state.screen == nil)
         #expect(hold.isHeld == false, "a finished flow never holds the feed")
@@ -273,7 +273,7 @@ struct OnboardingFlowTests {
     @Test("holdsFeed is false for no stage and for done, true for the three stages")
     func holdsFeedByStage() {
         for (stage, expected) in [(nil, false), (.done, false), (.photos, true), (.notifications, true), (.subscribe, true)] as [(OnboardingStage?, Bool)] {
-            let s = OnboardingFlowState(stage: stage, photos: .full, isUnlocked: false, testShortcut: false)
+            let s = OnboardingFlowState(stage: stage, photos: .full, unlock: .locked, testShortcut: false)
             #expect(s.holdsFeed == expected, "stage \(String(describing: stage))")
         }
     }
@@ -282,14 +282,14 @@ struct OnboardingFlowTests {
     func isPresentedTable() {
         let stages: [OnboardingStage?] = [nil, .photos, .notifications, .subscribe, .done]
         for stage in stages {
-            let s = OnboardingFlowState(stage: stage, photos: .full, isUnlocked: false, testShortcut: false)
+            let s = OnboardingFlowState(stage: stage, photos: .full, unlock: .locked, testShortcut: false)
             #expect(s.isPresented(photos: .notDetermined), "notDetermined always presents")
             #expect(!s.isPresented(photos: .limited), "limited shows the gate, stage \(String(describing: stage))")
             #expect(!s.isPresented(photos: .denied))
             let inProgress = stage == .photos || stage == .notifications || stage == .subscribe
             #expect(s.isPresented(photos: .full) == inProgress, "full, stage \(String(describing: stage))")
         }
-        var replay = OnboardingFlowState(stage: nil, photos: .full, isUnlocked: false, testShortcut: false)
+        var replay = OnboardingFlowState(stage: nil, photos: .full, unlock: .locked, testShortcut: false)
         replay.isReplay = true
         for live in [PhotosAccess.full, .limited, .denied, .notDetermined] {
             #expect(replay.isPresented(photos: live))
@@ -385,23 +385,23 @@ struct OnboardingFlowTests {
 
     // MARK: 10 to 14 Skips, enable, paywall
 
-    @Test("An unlocked person skips 6; unknown access (not settled) shows it")
+    @Test("An unlocked person skips 6; a locked person sees it")
     func unlockedSkipsSix() {
-        let unlocked = Sim(stage: .subscribe, photos: .full, unlocked: true)
+        let unlocked = Sim(stage: .subscribe, photos: .full, unlock: .unlocked)
         #expect(unlocked.s.screen == nil)
         #expect(unlocked.tracks.contains(.autoSkipped(.subscribe)))
         #expect(unlocked.all.contains(.finished(replay: false)))
         #expect(unlocked.s.stage == .done)
-        let locked = Sim(stage: .subscribe, photos: .full, unlocked: false)
+        let locked = Sim(stage: .subscribe, photos: .full, unlock: .locked)
         #expect(locked.s.screen == .subscribe)
     }
 
     @Test("10a: a settled unlock while 6 shows leaves 6, with no screenLeft")
     func settledUnlockWhileOnSix() {
-        var sim = Sim(stage: .subscribe, photos: .full, unlocked: false)
+        var sim = Sim(stage: .subscribe, photos: .full, unlock: .locked)
         sim.send(.slideFinished(sim.s.screen))
-        sim.send(.accessChanged(isUnlocked: true))
-        #expect(sim.lastTracks.contains(.autoSkipped(.subscribe)))
+        sim.send(.accessKnown(.unlocked))
+        #expect(sim.lastTracks.contains(.closedByUnlock(.subscribe)))
         #expect(sim.last.contains(.persist(.done)))
         #expect(sim.lastTracks.contains(.completed))
         #expect(sim.last.contains(.finished(replay: false)))
@@ -411,11 +411,11 @@ struct OnboardingFlowTests {
 
     @Test("10a: with the paywall up only the flag changes, and the close finishes")
     func settledUnlockWhilePaywallUp() {
-        var sim = Sim(stage: .subscribe, photos: .full, unlocked: false)
+        var sim = Sim(stage: .subscribe, photos: .full, unlock: .locked)
         sim.send(.slideFinished(sim.s.screen))
         sim.tap(.subscribeNow)
         #expect(sim.s.busy == .paywall)
-        sim.send(.accessChanged(isUnlocked: true))
+        sim.send(.accessKnown(.unlocked))
         #expect(sim.last.isEmpty)
         #expect(sim.s.isUnlocked)
         #expect(sim.s.screen == .subscribe)
@@ -426,14 +426,14 @@ struct OnboardingFlowTests {
 
     @Test("10a: in a replay and on other screens an unlock does not re-route")
     func unlockElsewhereDoesNotRoute() {
-        var replay = Sim(stage: .done, photos: .full, unlocked: false)
+        var replay = Sim(stage: .done, photos: .full, unlock: .locked)
         replay.send(.replayRequested)
         for _ in 0..<5 { replay.tapAndSettle(.continue) ; if replay.s.screen == .notifications { break } }
-        replay.send(.accessChanged(isUnlocked: true))
+        replay.send(.accessKnown(.unlocked))
         #expect(replay.last.isEmpty)
         #expect(replay.s.isReplay)
         var five = Sim(stage: .notifications, photos: .full, notifications: .undecided)
-        five.send(.accessChanged(isUnlocked: true))
+        five.send(.accessKnown(.unlocked))
         #expect(five.last.isEmpty)
         #expect(five.s.screen == .notifications)
     }
@@ -484,18 +484,38 @@ struct OnboardingFlowTests {
         defaults.set("subscribe", forKey: OnboardingFlowStore.stageKey)
         let store = OnboardingFlowStore(
             defaults: defaults, analytics: NoOpOnboardingAnalytics(),
-            inputs: .init(photos: .full, isUnlocked: false, unlock: .unknown, testShortcut: false, stageOverride: nil),
+            inputs: .init(photos: .full, unlock: .unknown, testShortcut: false, stageOverride: nil),
             hold: FeedHold(), holdReleaseDelay: .zero, accessWait: .milliseconds(100))
         #expect(store.state.screen == nil)
-        try? await Task.sleep(for: .milliseconds(400))
-        #expect(store.state.screen == .subscribe)
+        let shown = await pollUntil { store.state.screen == .subscribe }
+        #expect(shown, "screen 6 shows after the wait")
         // A settled answer inside the wait cancels it.
         let quick = OnboardingFlowStore(
             defaults: defaults, analytics: NoOpOnboardingAnalytics(),
-            inputs: .init(photos: .full, isUnlocked: false, unlock: .unknown, testShortcut: false, stageOverride: nil),
+            inputs: .init(photos: .full, unlock: .unknown, testShortcut: false, stageOverride: nil),
             hold: FeedHold(), holdReleaseDelay: .zero, accessWait: .milliseconds(100))
         quick.send(.accessKnown(.locked))
         #expect(quick.state.screen == .subscribe)
+    }
+
+    @Test("10c: a settled answer cancels the pending wait (screen 6 is shown exactly once)")
+    func settledAnswerCancelsWait() async {
+        let defaults = throwawayDefaults()
+        defaults.set("subscribe", forKey: OnboardingFlowStore.stageKey)
+        let sink = RecordingSink()
+        let store = OnboardingFlowStore(
+            defaults: defaults, analytics: sink,
+            inputs: .init(photos: .full, unlock: .unknown, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero, accessWait: .milliseconds(100))
+        #expect(store.state.screen == nil)
+        store.send(.accessKnown(.locked))
+        #expect(store.state.screen == .subscribe)
+        // Wait well past `accessWait`: an expiry that was not cancelled would
+        // fire now. It would be ignored by the reducer, so the proof is the
+        // recorded events, and that the wait is no longer armed.
+        try? await Task.sleep(for: .milliseconds(500))
+        #expect(sink.events.filter { $0 == .screenShown(.subscribe) }.count == 1)
+        #expect(store.state.screen == .subscribe)
     }
 
     @Test("10c: the resolver tri-state")
@@ -558,7 +578,7 @@ struct OnboardingFlowTests {
 
     @Test("Subscribe now presents the paywall; its close finishes; a stray close is ignored")
     func subscribeNowPaywall() {
-        var sim = Sim(stage: .subscribe, photos: .full, unlocked: false)
+        var sim = Sim(stage: .subscribe, photos: .full, unlock: .locked)
         sim.send(.slideFinished(sim.s.screen))
         sim.send(.paywallClosed)
         #expect(sim.last.isEmpty)
@@ -599,7 +619,7 @@ struct OnboardingFlowTests {
 
     @Test("Replay: six screens in order, no persist, no screen analytics, replayFinished")
     func replayWalk() {
-        var sim = Sim(stage: .done, photos: .full, notifications: .undecided, unlocked: false)
+        var sim = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .locked)
         sim.send(.replayRequested)
         #expect(sim.s.isReplay)
         #expect(sim.s.screen == .welcome)
@@ -631,7 +651,7 @@ struct OnboardingFlowTests {
 
     @Test("Replay: unlocked ends at Subscribe now; answered notifications just go on; Skip goes on")
     func replayBranches() {
-        var unlocked = Sim(stage: .done, photos: .full, notifications: .answered, unlocked: true)
+        var unlocked = Sim(stage: .done, photos: .full, notifications: .answered, unlock: .unlocked)
         unlocked.send(.replayRequested)
         for _ in 0..<4 { unlocked.tapAndSettle(.continue) }
         #expect(unlocked.s.screen == .notifications)
@@ -809,7 +829,7 @@ struct OnboardingFlowTests {
         let fake = FakeReminder()
         let store = OnboardingFlowStore(
             defaults: throwawayDefaults(), analytics: NoOpOnboardingAnalytics(),
-            inputs: .init(photos: .full, isUnlocked: false, testShortcut: false, stageOverride: nil),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
             reminder: fake, hold: FeedHold(), holdReleaseDelay: .zero)
         store.send(.notificationsKnown(.undecided))
         // The stage on disk is photos (a new flow): put it on 5 the way a grant does.
@@ -829,7 +849,7 @@ struct OnboardingFlowTests {
         let fake = FakeReminder()
         let store = OnboardingFlowStore(
             defaults: throwawayDefaults(), analytics: NoOpOnboardingAnalytics(),
-            inputs: .init(photos: .full, isUnlocked: false, testShortcut: false, stageOverride: nil),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
             reminder: fake, hold: FeedHold(), holdReleaseDelay: .zero)
         store.send(.notificationsKnown(.undecided))
         store.send(.photosChanged(.notDetermined))
@@ -848,7 +868,7 @@ struct OnboardingFlowTests {
         defaults.set("subscribe", forKey: OnboardingFlowStore.stageKey)
         let store = OnboardingFlowStore(
             defaults: defaults, analytics: NoOpOnboardingAnalytics(),
-            inputs: .init(photos: .full, isUnlocked: false, testShortcut: false, stageOverride: nil),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
             hold: hold, holdReleaseDelay: .milliseconds(150))
         #expect(store.state.screen == .subscribe)
         #expect(hold.isHeld)
@@ -856,11 +876,28 @@ struct OnboardingFlowTests {
         store.send(.tapped(.tryItFirst, on: .subscribe))
         #expect(store.state.stage == .done)
         #expect(hold.isHeld, "still held while the sky fades")
-        try? await Task.sleep(for: .milliseconds(400))
-        #expect(hold.isHeld == false)
+        let released = await pollUntil { hold.isHeld == false }
+        #expect(released, "the hold lifts after the fade")
     }
 
     // MARK: Helpers
+
+    /// Records every analytics event the store sends.
+    private final class RecordingSink: OnboardingAnalyticsSink {
+        private(set) var events: [OnboardingAnalyticsEvent] = []
+        func track(_ event: OnboardingAnalyticsEvent) { events.append(event) }
+    }
+
+    /// Polls in 50 ms steps until `condition` holds or the deadline passes.
+    private func pollUntil(deadline: Duration = .seconds(3), _ condition: () -> Bool) async -> Bool {
+        let clock = ContinuousClock()
+        let end = clock.now.advanced(by: deadline)
+        while clock.now < end {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return condition()
+    }
 
     private func walkToAllowAccess() -> Sim {
         var sim = Sim(stage: nil, photos: .notDetermined)

@@ -129,7 +129,7 @@ struct OnboardingUsageTests {
         let usage = makeUsage()
         let store = OnboardingFlowStore(
             defaults: throwawayDefaults(), analytics: usage,
-            inputs: .init(photos: .notDetermined, isUnlocked: false, testShortcut: false, stageOverride: nil),
+            inputs: .init(photos: .notDetermined, unlock: .locked, testShortcut: false, stageOverride: nil),
             hold: FeedHold())
         store.send(.notificationsKnown(.undecided))
         for _ in 0..<3 {
@@ -166,7 +166,7 @@ struct OnboardingUsageTests {
         defaults.set("notifications", forKey: OnboardingFlowStore.stageKey)
         let resumed = OnboardingFlowStore(
             defaults: defaults, analytics: usage,
-            inputs: .init(photos: .full, isUnlocked: true, testShortcut: false, stageOverride: nil),
+            inputs: .init(photos: .full, unlock: .unlocked, testShortcut: false, stageOverride: nil),
             hold: FeedHold())
         resumed.send(.notificationsKnown(.answered))
         #expect(usage.current.counts["onboarding.resumed"] == 1)

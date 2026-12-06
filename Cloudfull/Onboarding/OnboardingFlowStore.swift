@@ -98,9 +98,7 @@ final class OnboardingFlowStore: ObservableObject {
     /// The starting facts. Tests pass their own.
     struct Inputs {
         var photos: PhotosAccess
-        var isUnlocked: Bool
-        /// Overrides `isUnlocked` when set (the real path always sets it).
-        var unlock: UnlockKnowledge?
+        var unlock: UnlockKnowledge
         var testShortcut: Bool
         var stageOverride: OnboardingStage?
     }
@@ -133,7 +131,6 @@ final class OnboardingFlowStore: ObservableObject {
          accessWait: Duration = .seconds(3)) {
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
-            isUnlocked: Entitlements.shared.access.isUnlockedForOnboarding,
             unlock: Entitlements.shared.access.unlockKnowledge,
             testShortcut: OnboardingFlowLaunch.isTestShortcut,
             stageOverride: OnboardingFlowLaunch.stageOverride)
@@ -149,7 +146,6 @@ final class OnboardingFlowStore: ObservableObject {
         var initial = OnboardingFlowState(
             stage: defaults.string(forKey: Self.stageKey).flatMap(OnboardingStage.init(rawValue:)),
             photos: facts.photos,
-            isUnlocked: facts.isUnlocked,
             unlock: facts.unlock,
             testShortcut: facts.testShortcut)
         let effects = OnboardingFlow.reduce(&initial, .launched)

@@ -10,7 +10,13 @@ import SwiftUI
 
 /// The sky plus the current screen, with the move "across the sky" between
 /// screens: the next screen arrives from the side while the cloud silhouettes
-/// drift slower behind it (parallax). With Reduce Motion it is a cross-fade.
+/// drift slower behind it (parallax). With Reduce Motion it is a cross-fade
+/// and the clouds do not move.
+///
+/// The sky counts forward moves (`skyMoves`). A move is a change to a screen
+/// of higher order than the last screen shown (`lastShown`). A nil screen (the
+/// sky alone), a backward change (replay start, privacy reset) and the first
+/// screen after a nil start change nothing. See `drifts(from:to:)`.
 ///
 /// Each screen's buttons report the screen they belong to, so a tap on the
 /// outgoing view is recognised as stale by whoever owns the flow state.
@@ -24,6 +30,17 @@ struct OnboardingFlowView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// What is on screen now. It follows `screen` inside an animation.
     @State private var displayed: OnboardingScreen?
+    /// The number of forward moves so far. It drives `SkyBackground`.
+    @State private var skyMoves = 0
+    /// The last non-nil screen the flow moved to.
+    @State private var lastShown: OnboardingScreen?
+
+    /// True when a change of the flow's screen drifts the sky: the new screen
+    /// is not nil, and a last screen is known and has a lower order.
+    static func drifts(from last: OnboardingScreen?, to new: OnboardingScreen?) -> Bool {
+        guard let new, let last else { return false }
+        return new.order > last.order
+    }
 
     init(screen: OnboardingScreen?, isBusy: Bool, isCompact: Bool,
          onButton: @escaping (OnboardingButton, OnboardingScreen) -> Void,
@@ -34,6 +51,7 @@ struct OnboardingFlowView: View {
         self.onButton = onButton
         self.onSlideFinished = onSlideFinished
         _displayed = State(initialValue: screen)
+        _lastShown = State(initialValue: screen)
     }
 
     private var slide: AnyTransition {
@@ -45,7 +63,7 @@ struct OnboardingFlowView: View {
 
     var body: some View {
         ZStack {
-            SkyBackground(step: displayed?.order ?? 0, drifts: !reduceMotion)
+            SkyBackground(step: skyMoves, drifts: !reduceMotion)
             ZStack {
                 if let displayed {
                     screenView(displayed)
@@ -57,6 +75,10 @@ struct OnboardingFlowView: View {
         }
         .environment(\.onboardingCompact, isCompact)
         .onChange(of: screen) { _, new in
+            if let new {
+                if Self.drifts(from: lastShown, to: new) { skyMoves += 1 }
+                lastShown = new
+            }
             let animation: Animation = reduceMotion
                 ? .easeInOut(duration: 0.25) : .smooth(duration: 0.5)
             withAnimation(animation, completionCriteria: .logicallyComplete) {

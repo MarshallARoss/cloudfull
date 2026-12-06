@@ -217,7 +217,7 @@ struct PermissionGateView: View {
                 }
             }
         }
-        .onChange(of: entitlements.access) { _, access in
+        .onChange(of: entitlements.access, initial: true) { _, access in
             onboarding.send(.accessKnown(access.unlockKnowledge))
         }
         // The paywall cover cleared (bought, or closed with its button).

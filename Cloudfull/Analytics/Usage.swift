@@ -850,6 +850,11 @@ final class Usage {
     func onboardingAutoSkipped(_ screen: OnboardingScreen) {
         bump("onboarding.autoSkip.\(screen.rawValue)", userEvent: false)
     }
+    /// A first-run screen that WAS shown ended with no tap, because a settled
+    /// unlock arrived while it showed (`subscribe`). Not a user event.
+    func onboardingClosedByUnlock(_ screen: OnboardingScreen) {
+        bump("onboarding.screen.\(screen.rawValue).unlocked", userEvent: false)
+    }
     /// At the end of the first-run flow: was the feed under it already dealt?
     func onboardingFeedRevealed(mode: Mode, ready: Bool) {
         bump("onboarding.feedRevealed.\(mode.rawValue).\(ready ? "ready" : "loading")", userEvent: false)
@@ -1691,6 +1696,7 @@ extension Usage: OnboardingAnalyticsSink {
         case .screenShown(let screen): onboardingScreenShown(screen)
         case .screenLeft(let screen, let button): onboardingScreenLeft(screen, via: button)
         case .autoSkipped(let screen): onboardingAutoSkipped(screen)
+        case .closedByUnlock(let screen): onboardingClosedByUnlock(screen)
         case .postPhotosStarted: onboarding("shown")
         case .resumed: onboarding("resumed")
         case .completed: onboarding("completed")

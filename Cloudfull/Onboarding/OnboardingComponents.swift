@@ -239,13 +239,26 @@ struct FeatureRow: View {
 
 // MARK: - Drawings (pictures, not controls)
 
+/// The words of `PhotosAlertDrawing`. They follow the alert the running iOS
+/// shows: iOS 27 has a different title and `Select Photos` as the first button.
+enum PhotosAlertCopy {
+    static var title: String {
+        if #available(iOS 27, *) { return "Allow \u{201C}Cloudfull\u{201D} to access your photo library?" }
+        return "\u{201C}Cloudfull\u{201D} Would Like to Access Your Photo Library"
+    }
+    static var limitedButton: String {
+        if #available(iOS 27, *) { return "Select Photos" }
+        return "Limit Access\u{2026}"
+    }
+}
+
 /// A drawing of the iOS Photos alert. Not tappable, hidden from VoiceOver
 /// (the footnote already says what to choose). The rows are `Text` in
 /// shapes, never `Button`.
 struct PhotosAlertDrawing: View {
     var body: some View {
         VStack(spacing: 0) {
-            Text("\u{201C}Cloudfull\u{201D} Would Like to Access Your Photo Library")
+            Text(PhotosAlertCopy.title)
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(.black)
                 .multilineTextAlignment(.center)
@@ -253,7 +266,7 @@ struct PhotosAlertDrawing: View {
                 .padding(.top, 18)
                 .padding(.horizontal, 16)
             VStack(spacing: 8) {
-                answer("Limit Access\u{2026}", primary: false)
+                answer(PhotosAlertCopy.limitedButton, primary: false)
                 answer("Allow Full Access", primary: true)
                     .scaleEffect(1.06)
                     .shadow(color: OnboardingStyle.navy.opacity(0.3), radius: 10)

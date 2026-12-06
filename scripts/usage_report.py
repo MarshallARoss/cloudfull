@@ -369,6 +369,8 @@ def print_onboarding_funnel(S, C):
         if not sh: continue
         taps = {b: C.get(f"onboarding.screen.{s}.{b}", 0) for b in buttons}; went = sum(taps.values())
         tail = "  ".join(f"{b}={n}" for b, n in taps.items()) if len(buttons) > 1 else ""
+        # Screen 6 can also end with no tap: a settled unlock arrived while it showed.
+        if s == "subscribe": tail += f"  unlocked={C.get('onboarding.screen.subscribe.unlocked', 0)}"
         # Seconds are recorded only when the screen is shown and left in the
         # same session; `timed` counts those visits, so it is the divisor.
         timed = C.get(f"onboarding.screen.{s}.timed", 0)
