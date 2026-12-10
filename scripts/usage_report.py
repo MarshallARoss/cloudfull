@@ -388,6 +388,39 @@ def print_onboarding_funnel(S, C):
         if n: print(f"  installs that saw {s}: {n}")
     print()
 
+KNOWN_CHANNELS = ("appStore", "testFlight", "debug")
+
+def resolve_channels(sessions):
+    """Pure. The effective install channel of each session, as a list in the
+    same order. The app reads StoreKit once per launch; on a first launch the
+    read can fail and the whole first session is stored as `unknown`. A known
+    value is never changed. An `unknown` or missing one takes the install's
+    channel when every known session of that install agrees on one; else it
+    counts as appStore when `ads.state` is `on` (the ad gate only opens in a
+    Release build with a verified production AppTransaction); else `unknown`.
+    The stored facts are not touched."""
+    known = collections.defaultdict(set)
+    for r in sessions:
+        c = r["facts"].get("installChannel")
+        if c in KNOWN_CHANNELS: known[r["install"]].add(c)
+    out = []
+    for r in sessions:
+        c = r["facts"].get("installChannel")
+        if c in KNOWN_CHANNELS: out.append(c)
+        elif len(known[r["install"]]) == 1: out.append(next(iter(known[r["install"]])))
+        elif r["facts"].get("ads.state") == "on": out.append("appStore")
+        else: out.append("unknown")
+    return out
+
+def tag_channels(sessions):
+    """Sets r["effectiveChannel"] on every session (see resolve_channels).
+    Returns how many `unknown`/missing sessions were re-assigned."""
+    n = 0
+    for r, c in zip(sessions, resolve_channels(sessions)):
+        r["effectiveChannel"] = c
+        if r["facts"].get("installChannel") not in KNOWN_CHANNELS and c != "unknown": n += 1
+    return n
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--env", default="development", choices=["development", "production"])
@@ -396,7 +429,11 @@ def main():
                     help="Only sessions whose installChannel fact has this value.")
     a = ap.parse_args()
     S = [r for r in fetch(a.env, a.month) if r["day"].startswith(a.month)]
-    if a.channel: S = [r for r in S if r["facts"].get("installChannel") == a.channel]
+    tag_channels(S)
+    if a.channel: S = [r for r in S if r["effectiveChannel"] == a.channel]
+    reassigned = sum(1 for r in S if r["facts"].get("installChannel") not in KNOWN_CHANNELS and r["effectiveChannel"] != "unknown")
+    if a.channel and reassigned:
+        print(f"  note: {reassigned} session(s) with installChannel unknown counted as {a.channel} (same install or ad gate)")
     if not S: sys.exit(f"no UsageSession records for {a.month} in {a.env}" + (f" with installChannel {a.channel}" if a.channel else ""))
     # Every key with an `@` is a Duo pose twin of a plain key already in
     # `counts` — split out so the existing totals and `startswith` scans
