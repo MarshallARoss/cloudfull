@@ -1296,31 +1296,17 @@ final class Usage {
         markDirty()
     }
 
-    /// Where this copy of the app came from, read once per launch:
-    /// `appStore`, `testFlight` (StoreKit's sandbox), `debug` (a Debug
-    /// build run from Xcode), or `unknown` when StoreKit cannot say.
-    /// Uses `AppTransaction.shared`, which never shows a sign-in sheet
-    /// (only `refresh()` can).
-    private static var installChannel: String?
+    /// Where this copy of the app came from: `appStore`, `testFlight`
+    /// (StoreKit's sandbox), `debug` (a Debug build run from Xcode), or
+    /// `unknown` when StoreKit cannot say. A failed read is tried again in the
+    /// same launch (see `InstallChannelResolver`); the later answer is written
+    /// to the session that is current then. Never uses `AppTransaction.refresh()`.
     private func noteInstallChannel() {
         #if DEBUG
         set("installChannel", "debug")
         #else
-        if let channel = Self.installChannel { set("installChannel", channel); return }
-        Task { @MainActor in
-            var channel = "unknown"
-            if let result = try? await AppTransaction.shared {
-                let environment: AppStore.Environment
-                switch result {
-                case .verified(let transaction): environment = transaction.environment
-                case .unverified(let transaction, _): environment = transaction.environment
-                }
-                if environment == .production { channel = "appStore" }
-                else if environment == .sandbox { channel = "testFlight" }
-                else if environment == .xcode { channel = "debug" }
-            }
-            Self.installChannel = channel
-            self.set("installChannel", channel)
+        InstallChannelResolver.live.start { [weak self] channel in
+            self?.set("installChannel", channel)
         }
         #endif
     }
