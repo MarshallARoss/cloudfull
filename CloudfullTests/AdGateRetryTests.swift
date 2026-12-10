@@ -97,6 +97,8 @@ private final class GateRig {
     let region = RegionProbe()
     let events: AdEvents
     var appleAdsStarts = 0
+    /// What the fake storefront read answers.
+    var storefrontCode: String?
     var done = false
     var task: Task<Void, Never>?
 
@@ -127,6 +129,7 @@ private final class GateRig {
                                 appTransaction: { await self.read.read() },
                                 region: { self.region.decision },
                                 regionChanges: { self.region.changes() },
+                                storefront: { self.storefrontCode },
                                 startAppleAds: { self.appleAdsStarts += 1 })
             self.done = true
         }
@@ -171,6 +174,7 @@ struct AdGateRetryTests {
         #expect(rig.log.values("ads.sinks") == ["none", "meta"])
         #expect(rig.log.values("ads.gateRead") == ["failed", "late"])
         #expect(rig.read.reads == 2)
+        #expect(rig.read.sleeps == [.seconds(2)])
         await rig.finish()
     }
 
@@ -199,6 +203,7 @@ struct AdGateRetryTests {
         await settle { rig.read.sleeps.count == 1 }
         await idle()
         #expect(rig.read.sleeps.count == 1)
+        #expect(rig.read.reads == 1)
         #expect(!rig.done)
         #expect(rig.sink.started.isEmpty)
         #expect(!rig.events.isSending)
@@ -327,6 +332,44 @@ struct AdGateRetryTests {
         #expect(rig.sink.started.count == 1)
         #expect(rig.events.isSending)
         #expect(rig.log.values("ads.state").last == "on")
+        await rig.finish()
+    }
+
+    @Test("During the wait the storefront fact is written")
+    func storefrontIsWrittenDuringTheWait() async {
+        let rig = GateRig(reads: [nil, productionTx])
+        rig.storefrontCode = "USA"
+        rig.read.gated = true
+        rig.start()
+        await settle { rig.read.sleeps.count == 1 }
+        await settle { rig.log.values("storefront") == ["USA"] }
+        #expect(rig.log.values("storefront") == ["USA"])
+        #expect(!rig.done)
+        #expect(rig.log.values("ads.state") == ["offGate"])
+        await rig.finish()
+    }
+
+    @Test("A late production answer in an off region: Apple Ads starts, no sink starts, the held purchase is off, the referrer is cleared")
+    func lateAnswerInAnOffRegion() async {
+        let rig = GateRig(reads: [nil, productionTx])
+        rig.region.decision = .off
+        rig.defaults.set("https://example.com", forKey: "source_url")
+        rig.defaults.set("quick action", forKey: "refer")
+        rig.read.gated = true
+        rig.start()
+        await settle { rig.read.sleeps.count == 1 }
+        rig.events.purchased(rig.fact())
+        #expect(rig.defaults.string(forKey: "source_url") == "https://example.com")
+        rig.read.releaseAll()
+        await settle { rig.done }
+        #expect(rig.done)
+        #expect(rig.appleAdsStarts == 1)
+        #expect(rig.sink.started.isEmpty)
+        #expect(!rig.events.isSending)
+        #expect(rig.log.values("ads.state").last == "offRegion")
+        #expect(rig.log.counts == ["ads.purchase.heldEarly", "ads.purchase.off"])
+        #expect(rig.defaults.object(forKey: "source_url") == nil)
+        #expect(rig.defaults.object(forKey: "refer") == nil)
         await rig.finish()
     }
 }

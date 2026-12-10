@@ -520,7 +520,8 @@ final class AdEvents {
 
     /// The store code hands over a FRESH `AppTransaction.shared` result of this process. It sends
     /// nothing and starts nothing by itself. A launch that waits for a late AppTransaction answer
-    /// (step 3 of `launch`) takes it at once; outside a running wait it is only kept.
+    /// (step 3 of `launch`) ends the wait with it, also while a timed read is running; outside a
+    /// running wait it is only kept, and a later wait returns it first.
     func offerAppTransaction(_ facts: AppTransactionFacts) {
         lateAppTransaction.offer(facts)
     }
@@ -529,7 +530,7 @@ final class AdEvents {
     /// only waits for the first frame and passes the live ones.
     func launch(input staticInput: AdGateInput,
                 keys: AdKeys,
-                appTransaction: () async -> AppTransactionFacts?,
+                appTransaction: @escaping () async -> AppTransactionFacts?,
                 region: () async -> AdRegion.Decision,
                 regionChanges: () -> AsyncStream<Void>,
                 storefront: @escaping () async -> String? = { nil },
@@ -554,6 +555,8 @@ final class AdEvents {
         if input.appTransaction == nil, !input.debugOverride {
             // What a closed gate writes, so a session that ends in the wait looks as before.
             recordGateUsage(AdGate.evaluate(input), keys: keys, waiting: false)
+            // The storefront fact does not depend on the gate: a session that ends in the wait has it too.
+            noteStorefront(storefront)
             input.appTransaction = await lateAppTransaction.wait(schedule: retrySchedule, read: appTransaction)
             if input.appTransaction != nil { usage.fact("ads.gateRead", "late") }
         }
