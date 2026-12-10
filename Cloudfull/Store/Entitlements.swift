@@ -326,6 +326,10 @@ final class Entitlements: ObservableObject {
         // Compiled in every configuration; a Debug build never reads the
         // resolver (it writes `debug` itself), so the offer changes nothing there.
         if let appTx {
+            // The ad gate waits for a late answer when its own first read failed. This fresh result
+            // ends that wait. It sends nothing. Never a saved one: an in-place update from
+            // TestFlight to the App Store keeps the saved value.
+            AdEvents.shared.offerAppTransaction(appTx)
             switch appTx.environment {
             case .production: InstallChannelResolver.live.offer("appStore")
             case .sandbox: InstallChannelResolver.live.offer("testFlight")

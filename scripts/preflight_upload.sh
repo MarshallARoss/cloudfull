@@ -133,8 +133,9 @@ echo "## GoogleService-Info.plist is present, BUNDLE_ID is com.cloudfull.app, an
 # The usage-record round adds AdUsageKeysTests and the TransactionUsage tests in
 # TransactionUsageStoreKitTests.swift (another extension of EntitlementsStoreKitTests).
 # The install-channel round adds InstallChannelTests (14 tests).
+# The ad-gate retry round adds LateValueTests (9 tests) and AdGateRetryTests (11 tests).
 # Change this one value whenever a unit test is added or removed.
-EXPECTED_UNIT_TESTS=365
+EXPECTED_UNIT_TESTS=385
 
 echo "################ UNIT TESTS (CloudfullTests) ################"
 if ! xcodebuild test -project "$PROJ/Cloudfull.xcodeproj" -scheme Cloudfull \

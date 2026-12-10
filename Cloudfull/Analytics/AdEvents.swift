@@ -168,7 +168,8 @@ enum AdState: String, CaseIterable, Sendable {
     /// The storefront is not known yet. The SDKs start late if it turns out to be outside the off-list.
     case waiting
     /// A production condition failed: not a Release build, a fork, the simulator, a test host, or the
-    /// App Store receipt is not a verified production one (TestFlight, Xcode).
+    /// App Store receipt is not a verified production one (TestFlight, Xcode), or the App Store receipt
+    /// could not be read yet. The gate can still open later in the same launch.
     case offGate
     /// Production conditions hold but the build has no ad key.
     case offKeys
@@ -431,6 +432,8 @@ final class AdEvents {
     private var pendingFacts: [AdPurchaseFact] = []
     /// Paywall shown and purchase started while the storefront is unknown. Sent after a late start.
     private var pendingEvents: [AdEvent] = []
+    /// False while the launch waits for a late AppTransaction answer (see `launch`, step 3): purchases
+    /// and funnel events are held in memory meanwhile.
     private var launchDecided = false
     /// True when the static gate checks failed at launch (Debug, the simulator, a fork, a test
     /// host): `apply` never runs, so `purchased` counts `off` for the purchases held in memory.
@@ -442,12 +445,23 @@ final class AdEvents {
     private var launchTask: Task<Void, Never>?
     private let conversion: AdConversionWriter?
     private let usage: AdUsage
+    /// The AppTransaction answer when the first read of the launch failed.
+    private let lateAppTransaction: LateValue<AppTransactionFacts>
+    private let retrySchedule: [Duration]
+
+    /// Waits before each later read of a failed AppTransaction read. After the list ends, the launch
+    /// waits with no time limit for a fresh answer from the store code (`offerAppTransaction`).
+    nonisolated static let appTransactionRetrySchedule: [Duration] = [.seconds(2), .seconds(5), .seconds(15), .seconds(30), .seconds(60)]
 
     /// `conversionUpdater` nil means the app never writes Apple's conversion value (tests that do
     /// not cover it, so the test host never reaches StoreKit).
     init(defaults: UserDefaults, now: @escaping () -> Date, makeSinks: @escaping @MainActor (AdKeys) -> [any AdSink],
-         conversionUpdater: (any AdConversionUpdating)? = nil, usage: AdUsage? = nil) {
+         conversionUpdater: (any AdConversionUpdating)? = nil, usage: AdUsage? = nil,
+         retrySchedule: [Duration] = AdEvents.appTransactionRetrySchedule,
+         sleep: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
         self.usage = usage ?? .live
+        self.retrySchedule = retrySchedule
+        self.lateAppTransaction = LateValue(sleep: sleep)
         self.defaults = defaults
         self.now = now
         self.makeSinks = makeSinks
@@ -504,11 +518,19 @@ final class AdEvents {
         )
     }
 
+    /// The store code hands over a FRESH `AppTransaction.shared` result of this process. It sends
+    /// nothing and starts nothing by itself. A launch that waits for a late AppTransaction answer
+    /// (step 3 of `launch`) ends the wait with it, also while a timed read is running; outside a
+    /// running wait it is only kept, and a later wait returns it first.
+    func offerAppTransaction(_ facts: AppTransactionFacts) {
+        lateAppTransaction.offer(facts)
+    }
+
     /// Steps 2 to 7 of the launch. Internal so a test drives it with fake providers; `runLaunch`
     /// only waits for the first frame and passes the live ones.
     func launch(input staticInput: AdGateInput,
                 keys: AdKeys,
-                appTransaction: () async -> AppTransactionFacts?,
+                appTransaction: @escaping () async -> AppTransactionFacts?,
                 region: () async -> AdRegion.Decision,
                 regionChanges: () -> AsyncStream<Void>,
                 storefront: @escaping () async -> String? = { nil },
@@ -526,8 +548,18 @@ final class AdEvents {
             return
         }
 
-        // 3. AppTransaction. Async. It never shows a sign-in sheet.
+        // 3. AppTransaction. Async. It never shows a sign-in sheet. A failed read is not a "no":
+        // the decision waits for a late answer (timed reads, or a fresh result from the store code).
         input.appTransaction = await appTransaction()
+        usage.fact("ads.gateRead", input.appTransaction == nil ? "failed" : "first")
+        if input.appTransaction == nil, !input.debugOverride {
+            // What a closed gate writes, so a session that ends in the wait looks as before.
+            recordGateUsage(AdGate.evaluate(input), keys: keys, waiting: false)
+            // The storefront fact does not depend on the gate: a session that ends in the wait has it too.
+            noteStorefront(storefront)
+            input.appTransaction = await lateAppTransaction.wait(schedule: retrySchedule, read: appTransaction)
+            if input.appTransaction != nil { usage.fact("ads.gateRead", "late") }
+        }
 
         // 4. Apple Ads. Nothing goes to another company, so the region does not matter.
         if AdGate.evaluate(input).appleAdsMayRun { startAppleAds() }

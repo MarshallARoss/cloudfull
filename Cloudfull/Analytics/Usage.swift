@@ -600,7 +600,7 @@ final class Usage {
         defaults.removeObject(forKey: Self.pendingCountsKey)
         markDirty()
     }
-    /// One fact of the ad measurement code (`ads.state`, `ads.sinks`, `ads.conversionWriter`,
+    /// One fact of the ad measurement code (`ads.state`, `ads.sinks`, `ads.gateRead`, `ads.conversionWriter`,
     /// `ads.conversionValue`, `storefront`). Kept in memory and written again into each new session,
     /// because the ad launch runs once per process and a session can end and begin again.
     func adsFact(_ key: String, _ value: String) {
