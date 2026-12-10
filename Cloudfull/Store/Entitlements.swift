@@ -321,6 +321,18 @@ final class Entitlements: ObservableObject {
         // is the one place that asks Apple again, with a sign-in if needed.
         let appTx = await source.appTransaction()
         logInstallFactsIfNeeded(appTx)
+        // `appTx` was read from StoreKit just now, not from the saved cache
+        // (`lastAppTx`), so it can tell the usage log where this copy came from.
+        // Compiled in every configuration; a Debug build never reads the
+        // resolver (it writes `debug` itself), so the offer changes nothing there.
+        if let appTx {
+            switch appTx.environment {
+            case .production: InstallChannelResolver.live.offer("appStore")
+            case .sandbox: InstallChannelResolver.live.offer("testFlight")
+            case .xcode: InstallChannelResolver.live.offer("debug")
+            case .other: break
+            }
+        }
 
         #if DEBUG
         // `auto` unlocks a Debug build in Xcode's StoreKit environment and

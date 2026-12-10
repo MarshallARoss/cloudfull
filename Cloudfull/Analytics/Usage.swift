@@ -1210,6 +1210,14 @@ final class Usage {
         volumeObserver = nil
         pathMonitor?.cancel()
         pathMonitor = nil
+        // A session that ended before `appOpened` runs gets the channel here, when it is known.
+        if current.facts["installChannel"] == nil {
+            #if DEBUG
+            set("installChannel", "debug")
+            #else
+            if let channel = InstallChannelResolver.live.cached { set("installChannel", channel) }
+            #endif
+        }
         current.endedAt = Date()
         current.facts["endReason"] = by
         current.facts["sessionSeconds"] = String(Int(current.endedAt!.timeIntervalSince(current.startedAt)))

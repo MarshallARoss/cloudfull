@@ -64,31 +64,61 @@ final class InstallChannelResolver {
         self.schedule = schedule
     }
 
+    /// The write callback of the latest `start`. Every later value goes here.
+    private var latestWrite: ((String) -> Void)?
+    /// True once one loop has used every retry in this process. A later
+    /// `start` then reads once, with no timed loop.
+    private var exhausted = false
+
+    private static let knownChannels: Set<String> = ["appStore", "testFlight", "debug"]
+
     /// Hands every value to `write`: the cached known value at once, or `unknown`
     /// when a read fails and then the known value if a later retry succeeds.
     /// At most one loop runs; a start while it runs only writes `unknown`.
+    /// After one loop used every retry, a later start reads once.
+    /// Later values go to the callback of the latest start.
     /// Returns the loop so a caller can wait for it, or nil when the value was cached.
     @discardableResult
     func start(write: @escaping (String) -> Void) -> Task<Void, Never>? {
+        latestWrite = write
         if let cached { write(cached); return nil }
         if let loop { write("unknown"); return loop }
+        let retries = exhausted ? [] : schedule
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
-            if let channel = await self.read() { self.finish(channel, write); return }
-            write("unknown")
-            for delay in self.schedule {
+            if await self.attempt() { return }
+            self.latestWrite?("unknown")
+            for delay in retries {
                 await self.sleep(delay)
-                if let channel = await self.read() { self.finish(channel, write); return }
+                if self.cached != nil { self.loop = nil; return }   // an offer answered while asleep
+                if await self.attempt() { return }
             }
+            if !retries.isEmpty { self.exhausted = true }
             self.loop = nil
         }
         loop = task
         return task
     }
 
-    private func finish(_ channel: String, _ write: (String) -> Void) {
+    /// Takes a channel the app already got from StoreKit in this process. A known
+    /// value is cached when nothing is cached yet and goes to the latest
+    /// callback; a running loop stops at its next step. Never writes `unknown`
+    /// and never replaces a cached value.
+    func offer(_ channel: String) {
+        guard cached == nil, Self.knownChannels.contains(channel) else { return }
+        cached = channel
+        latestWrite?(channel)
+    }
+
+    /// One read. True when the loop is done: the read gave a known value, or an
+    /// offer already cached one while the read ran.
+    private func attempt() async -> Bool {
+        let channel = await read()
+        if cached != nil { loop = nil; return true }
+        guard let channel else { return false }
         cached = channel
         loop = nil
-        write(channel)
+        latestWrite?(channel)
+        return true
     }
 }

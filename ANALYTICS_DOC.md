@@ -59,7 +59,7 @@ to the key.
 | `openedFromNotification` | Whether this session was opened by tapping a notification. | Boolean, `0` or `1`. |
 | `notificationKind` | Which notification type opened the session. | Fixed value, `daily`. |
 | `runsOn` | What kind of hardware the app runs on. | One of `iPhone`, `iPadCompat` (an iPad running the iPhone app in compatibility mode), `mac`, `other`. |
-| `installChannel` | Where this copy of the app came from. | One of `appStore`, `testFlight`, `debug` (a Debug build run from Xcode), `unknown`. |
+| `installChannel` | Where this copy of the app came from. | One of `appStore`, `testFlight`, `debug` (a Debug build run from Xcode), `unknown`. `unknown` can be replaced by the known value later in the same session. A session that ends before the app becomes active gets the value at its end when it is known. |
 | `appleAds.attribution` | Whether Apple's AdServices says an Apple Ads tap or view brought this install. Asked once per install, and written into every later session like `installChannel`. Absent until Apple answers. | `true` or `false`. |
 | `appleAds.campaignId` | The Apple Ads campaign that brought this install. Only when `appleAds.attribution` is `true`. | Apple's campaign number, as text. |
 | `appleAds.adGroupId` | The Apple Ads ad group. Only when `appleAds.attribution` is `true`. | Apple's ad group number, as text. |
