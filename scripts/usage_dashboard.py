@@ -229,7 +229,7 @@ def tester_reason(sessions, launch_date):
     predates_launch = False
     has_non_app_store = False
     for r in sessions:
-        if r["facts"].get("installChannel") != "appStore":
+        if r.get("effectiveChannel", r["facts"].get("installChannel")) != "appStore":
             has_non_app_store = True
             continue
         dsi = r.get("daysSinceInstall")
@@ -269,7 +269,7 @@ def determine_surviving_installs(raw, launch_date):
         if reason is None:
             survivors.add(install)
             continue
-        if any(r["facts"].get("installChannel") == "appStore" for r in sessions):
+        if any(r.get("effectiveChannel", r["facts"].get("installChannel")) == "appStore" for r in sessions):
             dropped.append(reason)
     return survivors, dropped
 
@@ -290,13 +290,14 @@ def print_dropped(dropped):
 
 def filter_sessions(raw, args):
     month, channel = args.month, args.channel
+    usage_report.tag_channels(raw)   # effective channel per session, over the whole pull
     S_month = [r for r in raw if r["day"].startswith(month)]
     if channel == "appStore":
         survivors, dropped = determine_surviving_installs(raw, args.launch)
         print_dropped(dropped)
         S = [r for r in S_month if r["install"] in survivors]
     elif channel != "all":
-        S = [r for r in S_month if r["facts"].get("installChannel") == channel]
+        S = [r for r in S_month if r["effectiveChannel"] == channel]
     else:
         S = S_month
     if not S:
