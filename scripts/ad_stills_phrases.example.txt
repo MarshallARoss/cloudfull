@@ -1,0 +1,7 @@
+# Phrases of the five live ad stills (01-05). One phrase per line.
+# Blank lines and lines that start with '#' are skipped; '|' forces a line break.
+Stop paying $30/mo for iCloud
+Get ready for your new phone
+Clean your cloud
+Video organization that’s private, effective, familiar, and fun
+Hopescroll
