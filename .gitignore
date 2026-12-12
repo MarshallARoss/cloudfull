@@ -59,3 +59,6 @@ usage-pull*.json
 # Ad SDK keys (local only; the repo is public). Template: Config/AdKeys.example.xcconfig
 Config/AdKeys.xcconfig
 GoogleService-Info.plist
+
+# Local ad still renders (scripts/ad_stills.py)
+ad-stills-out/
