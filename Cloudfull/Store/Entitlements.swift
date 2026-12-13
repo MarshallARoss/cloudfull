@@ -41,6 +41,9 @@ final class Entitlements: ObservableObject {
     /// this one.
     enum PaywallSource: String, Identifiable {
         case keep, unkeep, delete, share, album, shrink, emptyBin, settings, onboarding
+        /// The paywall that "Keep the best" Continue raises for every new person (V4). `onboarding`
+        /// keeps its old meaning, the opt-in "Subscribe now".
+        case onboardingEnd
         var id: String { rawValue }
     }
 
@@ -84,7 +87,13 @@ final class Entitlements: ObservableObject {
             // a user close. Otherwise `currentCloseOutcome()` picks restored,
             // purchased (done or in flight), unlockedElsewhere, or lost.
             if oldValue != nil, paywallRequest == nil {
-                Usage.shared.paywallClosed(pendingPaywallClose ?? currentCloseOutcome())
+                let close = pendingPaywallClose ?? currentCloseOutcome()
+                // F4: the end of the onboarding paywall visit, the last one wins.
+                if oldValue == .onboardingEnd {
+                    Usage.shared.setInstallFact("onboardingPaywallResult", Self.onboardingPaywallResult(close, deadEnds: deadEndsThisVisit))
+                }
+                Usage.shared.paywallClosed(close)
+                deadEndsThisVisit = []
                 pendingPaywallClose = nil
                 restoredWhilePaywallUp = false
                 purchasedThisVisit = false
@@ -93,6 +102,48 @@ final class Entitlements: ObservableObject {
         }
     }
     private var pendingPaywallClose: Usage.PaywallClose?
+    /// The dead ends the paywall showed in this visit (K20, F4). Cleared when a visit starts and ends.
+    private var deadEndsThisVisit: Set<Usage.PaywallDeadEnd> = []
+
+    /// A dead end the open paywall shows. The first time per reason and visit it is counted.
+    /// Nothing happens with no paywall up (a late call while the cover goes away).
+    func paywallDeadEndShown(_ reason: Usage.PaywallDeadEnd) {
+        guard paywallRequest != nil else { return }
+        if deadEndsThisVisit.insert(reason).inserted {
+            Usage.shared.paywallDeadEnd(reason, source: paywallRequest)
+        }
+    }
+
+    /// F4. The value of `onboardingPaywallResult` for a visit that ended with `close`. A close with no
+    /// way to buy is kept apart from a real close, so the "just closed it" number stays honest.
+    static func onboardingPaywallResult(_ close: Usage.PaywallClose, deadEnds: Set<Usage.PaywallDeadEnd>) -> String {
+        if close == .dismissed {
+            if deadEnds.contains(.askToBuyPending) { return "dismissedPending" }
+            if deadEnds.contains(.productsFailed) || deadEnds.contains(.paymentsOff) { return "dismissedNoPlans" }
+        }
+        return close.rawValue
+    }
+
+    /// K23. Maps a purchase error to a fixed word. Anything else, and a missing error, is `other`.
+    static func purchaseErrorReason(_ error: Error?) -> String {
+        guard let storeKitError = error as? StoreKitError else { return "other" }
+        switch storeKitError {
+        case .networkError: return "network"
+        case .notAvailableInStorefront: return "notAvailableInStorefront"
+        case .systemError: return "systemError"
+        case .notEntitled: return "notEntitled"
+        case .unsupported: return "unsupported"
+        default: return "other"
+        }
+    }
+
+    /// K24. Whose sale a `Transaction.updates` purchase is: Family Sharing, no token, this install's
+    /// token, or another install's token (the same buyer on another device).
+    static func purchaseOwner(isFamilyShared: Bool, token: UUID?, installToken: UUID) -> String {
+        if isFamilyShared { return "familyShared" }
+        guard let token else { return "noToken" }
+        return token == installToken ? "thisInstall" : "otherInstall"
+    }
     /// Set when a restore found the unlock with the paywall up, so the
     /// close that follows counts as `restored`, not `purchased`.
     private var restoredWhilePaywallUp = false
@@ -501,6 +552,7 @@ final class Entitlements: ObservableObject {
         }
         purchasedThisVisit = false
         purchaseInFlight = false
+        deadEndsThisVisit = []
         Usage.shared.paywallShown(source)
         AdEvents.shared.paywallShown()
         paywallRequest = source
@@ -509,9 +561,10 @@ final class Entitlements: ObservableObject {
     func dismissPaywall() {
         holdsPaywallForPrompt = false
         if paywallRequest != nil { pendingPaywallClose = .dismissed }
+        let source = paywallRequest   // read before it is cleared: the close hook ends the visit's source
         paywallRequest = nil
         pendingPaywallClose = nil
-        Usage.shared.paywallDismissed()
+        Usage.shared.paywallDismissed(from: source)
     }
 
     /// Drops the cover without counting a user dismissal: after the
@@ -528,6 +581,7 @@ final class Entitlements: ObservableObject {
     func presentPaywall(from source: PaywallSource) {
         purchasedThisVisit = false
         purchaseInFlight = false
+        deadEndsThisVisit = []
         Usage.shared.paywallShown(source, alreadyUnlocked: access.isUnlocked)
         AdEvents.shared.paywallShown()
         paywallRequest = source
@@ -539,6 +593,7 @@ final class Entitlements: ObservableObject {
     func presentOnboardingPaywall() {
         purchasedThisVisit = false
         purchaseInFlight = false
+        deadEndsThisVisit = []
         // Not `access.isUnlocked`: that is true for `.unknown`, which would mark
         // the visit alreadyUnlocked and leave it untimed. Screen 6 shows only
         // when the person is not settled-unlocked.
@@ -573,6 +628,10 @@ final class Entitlements: ObservableObject {
             // not delivered here, so this never double counts.)
             if transaction.reason == .purchase, transaction.revocationDate == nil, let kind = Usage.purchaseProduct(for: transaction.productID) {
                 Usage.shared.purchase(kind, .success, tier: StoreProducts.tier(of: transaction.productID))
+                Usage.shared.purchaseElsewhere(kind, owner: Self.purchaseOwner(
+                    isFamilyShared: transaction.ownershipType != .purchased,
+                    token: transaction.appAccountToken,
+                    installToken: AdEvents.installAccountToken()))
                 // Another device of the same buyer gets this transaction too; only the install
                 // whose token is on it counts the sale, so one sale is not counted twice.
                 AdEvents.shared.purchased(AdPurchaseFact(transaction, kind: kind, installToken: AdEvents.installAccountToken()))
@@ -628,6 +687,7 @@ final class Entitlements: ObservableObject {
     func purchaseStarted(_ product: Product) {
         guard let kind = Usage.purchaseProduct(for: product.id) else { return }
         purchaseSource = paywallRequest
+        Usage.shared.purchaseStarted(kind, from: purchaseSource)
         Usage.shared.purchase(kind, .started, tier: StoreProducts.tier(of: product.id))
         AdEvents.shared.checkoutStarted(kind, price: product.price, currencyCode: product.priceFormatStyle.currencyCode)
         beginPurchaseAttempt()
@@ -650,6 +710,7 @@ final class Entitlements: ObservableObject {
         case .failure(let error):
             logger.error("Purchase of \(product.id, privacy: .public) threw: \(error.localizedDescription, privacy: .public)")
             Usage.shared.purchase(kind, .failed, tier: StoreProducts.tier(of: product.id))
+            Usage.shared.purchaseError(Self.purchaseErrorReason(error))
             releasePurchaseAttempt()
             return .failed
         case .success(let purchaseResult):
@@ -657,6 +718,7 @@ final class Entitlements: ObservableObject {
             case .success(let verification):
                 guard case .verified(let transaction) = verification else {
                     Usage.shared.purchase(kind, .unverified, tier: StoreProducts.tier(of: product.id))
+                    Usage.shared.purchaseOutcomeFrom(kind, "unverifiedFrom", purchaseSource)
                     releasePurchaseAttempt()
                     return .unverified
                 }
@@ -710,14 +772,17 @@ final class Entitlements: ObservableObject {
                 return .success
             case .userCancelled:
                 Usage.shared.purchase(kind, .cancelled, tier: StoreProducts.tier(of: product.id))
+                Usage.shared.purchaseOutcomeFrom(kind, "cancelFrom", purchaseSource)
                 releasePurchaseAttempt()
                 return .userCancelled
             case .pending:
                 Usage.shared.purchase(kind, .pending, tier: StoreProducts.tier(of: product.id))
+                Usage.shared.purchaseOutcomeFrom(kind, "pendingFrom", purchaseSource)
                 releasePurchaseAttempt()
                 return .pending
             @unknown default:
                 Usage.shared.purchase(kind, .failed, tier: StoreProducts.tier(of: product.id))
+                Usage.shared.purchaseError(Self.purchaseErrorReason(nil))
                 releasePurchaseAttempt()
                 return .failed
             }
@@ -752,6 +817,7 @@ final class Entitlements: ObservableObject {
     @discardableResult
     func restore() async -> RestoreOutcome {
         Usage.shared.restore(.tapped)
+        let restoreSource = paywallRequest   // the paywall that was up when the person tapped Restore
         isRestoring = true
         defer { isRestoring = false }
         // A restore from the paywall unlocks access, and the unlock would
@@ -772,6 +838,7 @@ final class Entitlements: ObservableObject {
             logger.error("AppStore.sync() failed: \(error.localizedDescription, privacy: .public)")
             holdsPaywallForPrompt = false
             Usage.shared.restore(.failed)
+            Usage.shared.restoreFrom(.failed, restoreSource)
             return .failed
         }
         if lastAppTx == nil || lastAppTx?.isVerified == false {
@@ -789,6 +856,7 @@ final class Entitlements: ObservableObject {
             holdsPaywallForPrompt = false   // nothing to celebrate, the paywall stays as it is
         }
         Usage.shared.restore(outcome == .restored ? .restored : .nothingFound)
+        Usage.shared.restoreFrom(outcome == .restored ? .restored : .nothingFound, restoreSource)
         if outcome == .restored, paywallRequest != nil { restoredWhilePaywallUp = true }
         return outcome
     }

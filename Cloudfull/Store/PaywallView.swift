@@ -59,6 +59,9 @@ struct PaywallView: View {
     @State private var restoreAlertMessage = ""
     /// Drives the staggered reveal on first appearance.
     @State private var revealed = false
+    /// Analytics, once per visit: the plans that were unavailable, and whether the scroll was counted.
+    @State private var reportedUnavailable: Set<String> = []
+    @State private var scrolledReported = false
     /// One size for the title and the card prices, scaled with Dynamic
     /// Type so the price stays as big as the title at every text size.
     @ScaledMetric(relativeTo: .largeTitle) private var headlineSize: CGFloat = 32
@@ -119,13 +122,32 @@ struct PaywallView: View {
                     .frame(minHeight: proxy.size.height)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                // K16: the first real scroll of the visit, so the plans below the fold are measured.
+                .onScrollGeometryChange(for: Bool.self, of: { $0.contentOffset.y + $0.contentInsets.top > 8 }) { _, scrolled in
+                    guard scrolled, !scrolledReported else { return }
+                    scrolledReported = true
+                    Usage.shared.paywallScrolled(entitlements.paywallRequest ?? source)
+                }
                 .accessibilityIdentifier("paywall_root")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(OnboardingStyle.sky)
         .preferredColorScheme(.light)
-        .onAppear { revealed = true }
+        .onAppear {
+            revealed = true
+            // K22: the plans are not loaded yet, so the cards use the slower fallback.
+            if entitlements.products.isEmpty { Usage.shared.paywallCardsNotReady() }
+        }
+        // K20: a plain message in place of the plan cards, once per visit and reason.
+        .onChange(of: deadEnd, initial: true) { _, reason in
+            guard let reason else { return }
+            switch reason {
+            case .productsFailed: entitlements.paywallDeadEndShown(.productsFailed)
+            case .paymentsOff: entitlements.paywallDeadEndShown(.paymentsOff)
+            case .askToBuyPending: entitlements.paywallDeadEndShown(.askToBuyPending)
+            }
+        }
         // `paywall_root` goes on the ScrollView above, not on the ZStack:
         // an identifier on a bare stack is pushed down onto every child,
         // and would overwrite the close button's `paywall_close`.
@@ -315,6 +337,8 @@ struct PaywallView: View {
                     button: PaywallCopy.subscribeButton,
                     priceSize: headlineSize,
                     captionIdentifier: "paywall_terms_text",
+                    plan: .monthly,
+                    onUnavailable: reportUnavailable,
                     retry: { Task { await entitlements.refresh() } }
                 ))
                 .accessibilityIdentifier("paywall_monthly")
@@ -324,11 +348,18 @@ struct PaywallView: View {
                     caption: PaywallCopy.buyLabel,
                     button: PaywallCopy.buyButton,
                     priceSize: headlineSize,
+                    plan: .lifetime,
+                    onUnavailable: reportUnavailable,
                     retry: { Task { await entitlements.refresh() } }
                 ))
                 .accessibilityIdentifier("paywall_lifetime")
             }
         }
+    }
+
+    /// K21: one plan card is unavailable. Counted once per plan and visit.
+    private func reportUnavailable(_ plan: Usage.PurchaseProduct) {
+        if reportedUnavailable.insert(plan.rawValue).inserted { Usage.shared.paywallCardUnavailable(plan) }
     }
 
     @ViewBuilder
@@ -510,6 +541,10 @@ private struct PaywallCardStyle: ProductViewStyle {
     let button: String
     let priceSize: CGFloat
     var captionIdentifier: String = ""
+    /// Which plan this card is, for the `paywall.cardUnavailable.<plan>` count.
+    var plan: Usage.PurchaseProduct = .monthly
+    /// Runs when this card first shows its unavailable row.
+    var onUnavailable: (Usage.PurchaseProduct) -> Void = { _ in }
     /// Runs when StoreKit reports `.failure`/`.unavailable` for this one
     /// product and the user taps Try again.
     var retry: () -> Void = {}
@@ -589,6 +624,7 @@ private struct PaywallCardStyle: ProductViewStyle {
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(OnboardingStyle.navy)
         }
+        .onAppear { onUnavailable(plan) }
     }
 
     @ViewBuilder

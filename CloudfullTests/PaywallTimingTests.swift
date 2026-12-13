@@ -206,4 +206,77 @@ struct PaywallTimingTests {
         #expect(usage.current.counts["paywall.seconds.dismissed"] == 25)
         #expect(usage.current.counts["paywall.shown.keep"] == 2)
     }
+    // MARK: - Split by source (K12 to K15)
+
+    @Test("K12: a close counts paywall.dismissed.from.<source> and keeps paywall.dismissed")
+    func dismissedFromSource() {
+        let usage = makeUsage()
+        usage.paywallDismissed(from: .onboardingEnd)
+        usage.paywallDismissed()
+        #expect(usage.current.counts["paywall.dismissed"] == 2)
+        #expect(usage.current.counts["paywall.dismissed.from.onboardingEnd"] == 1)
+    }
+
+    @Test("K13: seconds and timedClose are also counted per source and outcome")
+    func secondsFromSource() {
+        let usage = makeUsage()
+        usage.paywallShown(.onboardingEnd, at: t0)
+        usage.paywallClosed(.dismissed, at: t0.addingTimeInterval(8.4))
+        #expect(usage.current.counts["paywall.seconds.dismissed.from.onboardingEnd"] == 8)
+        #expect(usage.current.counts["paywall.timedClose.dismissed.from.onboardingEnd"] == 1)
+        #expect(usage.current.counts["paywall.seconds.dismissed"] == 8)   // the old key is unchanged
+        #expect(usage.current.counts["paywall.quickDismiss.from.onboardingEnd"] == nil)
+        // The source is gone after the close: an untimed visit adds nothing.
+        usage.paywallClosed(.dismissed, at: t0.addingTimeInterval(20))
+        #expect(usage.current.counts["paywall.timedClose.dismissed.from.onboardingEnd"] == 1)
+    }
+
+    @Test("K15: a close under 3 s counts quickDismiss; 3 s, a purchase and an untimed visit do not")
+    func quickDismiss() {
+        let usage = makeUsage()
+        usage.paywallShown(.keep, at: t0)
+        usage.paywallClosed(.dismissed, at: t0.addingTimeInterval(2.9))
+        #expect(usage.current.counts["paywall.quickDismiss.from.keep"] == 1)
+        usage.paywallShown(.keep, at: t0)
+        usage.paywallClosed(.dismissed, at: t0.addingTimeInterval(3))
+        #expect(usage.current.counts["paywall.quickDismiss.from.keep"] == 1)
+        usage.paywallShown(.keep, at: t0)
+        usage.paywallClosed(.purchased, at: t0.addingTimeInterval(1))
+        #expect(usage.current.counts["paywall.quickDismiss.from.keep"] == 1)
+        usage.paywallShown(.settings, alreadyUnlocked: true, at: t0)
+        usage.paywallClosed(.dismissed, at: t0.addingTimeInterval(1))
+        #expect(usage.current.counts["paywall.quickDismiss.from.settings"] == nil)
+    }
+
+    @Test("K15: a visit that left the app and came back is not a quick dismiss")
+    func noQuickDismissAfterLeave() {
+        let usage = makeUsage()
+        usage.paywallShown(.share, at: t0)
+        usage.paywallLeftApp(at: t0.addingTimeInterval(1))
+        usage.beginSession(cold: false)
+        usage.paywallClosed(.dismissed, at: Date().addingTimeInterval(1))   // the new clock reads about 1 s
+        #expect(usage.current.counts["paywall.timedClose.dismissed.from.share"] == 1)
+        #expect(usage.current.counts["paywall.quickDismiss.from.share"] == nil)
+        // The next visit starts clean.
+        usage.paywallShown(.share, at: t0)
+        usage.paywallClosed(.dismissed, at: t0.addingTimeInterval(1))
+        #expect(usage.current.counts["paywall.quickDismiss.from.share"] == 1)
+    }
+
+    @Test("K14: leaving and returning count the source keys; a link leave does not")
+    func leftAndReturnedFromSource() {
+        let usage = makeUsage()
+        usage.paywallShown(.delete, at: t0)
+        usage.paywallLeftApp(at: t0.addingTimeInterval(4))
+        #expect(usage.current.counts["paywall.leftApp.from.delete"] == 1)
+        usage.beginSession(cold: false)
+        #expect(usage.current.counts["paywall.returnedTo.from.delete"] == 1)
+        #expect(usage.current.counts["paywall.returnedTo"] == 1)
+        usage.paywallClosed(.dismissed)
+        usage.paywallShown(.delete, at: t0)
+        usage.paywallLeavingViaLink(.terms, at: t0.addingTimeInterval(5))
+        usage.paywallLeftApp(at: t0.addingTimeInterval(6))
+        #expect(usage.current.counts["paywall.leftApp.from.delete"] == nil)   // a link leave has its own key
+        #expect(usage.current.counts["paywall.leftApp.viaLink.terms"] == 1)
+    }
 }
