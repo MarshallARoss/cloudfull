@@ -679,10 +679,10 @@ def build_reminder(M, S):
 # ---------------------------------------------------------------------------
 
 PAYWALL_PRODUCTS = ("monthly", "lifetime")
-PAYWALL_SOURCES = ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding")
+PAYWALL_SOURCES = ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding", "onboardingEnd")
 PAYWALL_SOURCE_LABELS = {
     "keep": "Keep", "unkeep": "Undo a keep", "delete": "Delete", "share": "Share", "album": "Album",
-    "shrink": "Shrink", "emptyBin": "Empty the bin", "settings": "Settings", "onboarding": "Onboarding",
+    "shrink": "Shrink", "emptyBin": "Empty the bin", "settings": "Settings", "onboarding": "Onboarding", "onboardingEnd": "Onboarding end",
 }
 PAYWALL_DAY_BUCKETS = ("0", "1", "2-3", "4-7", "8-14", "15+")
 
@@ -840,6 +840,108 @@ def build_paywall(M, S):
              "sources": {s: (n, b) for s, n, b in src_rows}}
     return html, check
 
+
+
+# ---------------------------------------------------------------------------
+# Onboarding change -- flow 1 (the old onboarding) against flow 2 (the new one).
+# Numbers come from usage_report.onboarding_change(S), the same function the
+# text report prints from, so the page and the report cannot drift apart.
+# ---------------------------------------------------------------------------
+
+def build_onboarding_change(M, S):
+    """The "Onboarding change" section: payers and the feed by flow, the
+    onboarding paywall funnel, the six walk-through steps, the plan mix, list-price
+    money per 100 starters, and whether the walk-through costs paywall views."""
+    NO_DATA = "no data yet"
+    O = usage_report.onboarding_change(S)
+    n1, n2 = O["per"]["1"]["n"], O["per"]["2"]["n"]
+    if not (n1 or n2):
+        return f"""
+  <section>
+    <h2>Onboarding change · old flow against new flow</h2>
+    <div class="panel"><p>{NO_DATA}. The numbers start with installs that began the first-run onboarding on version 1.2 or later.</p></div>
+  </section>"""
+
+    def bar_row(label, a, da, b, db):
+        wa = f"{100 * a / da:.0f}" if da else "0"
+        wb = f"{100 * b / db:.0f}" if db else "0"
+        return (f'<div class="row"><div class="label">{esc(label)}</div>'
+                f'<div class="track"><div class="bar v" style="width:{wa}%"></div><div class="bar p" style="width:{wb}%"></div></div>'
+                f'<div class="num"><b class="v">{a}/{da}</b><b class="p">{b}/{db}</b></div></div>')
+
+    P1, P2 = O["per"]["1"], O["per"]["2"]
+    bars_html = f"""
+    <div class="panel">
+      <h3>Payers and the feed, by flow</h3>
+      <div class="legend"><span class="v">Flow 1 · old</span><span class="p">Flow 2 · new</span></div>
+      <div class="bars">
+        {bar_row("Paid in 7 days", P1["within7"], P1["n"], P2["within7"], P2["n"])}
+        {bar_row("Reached the feed", P1["completed"], P1["n"], P2["completed"], P2["n"])}
+      </div>
+      <p>Flow 1 = started the onboarding on 1.2. Flow 2 = started it on the new build. Installs that were mid-flow at the update ({O['flows']['1.5']}) are in neither. Each number counts installs. A big change shows at this volume; a small one does not.</p>
+    </div>"""
+
+    W = O["paywall"]
+    def step(n, label, prev, prev_label, first=False):
+        if first:
+            return f'<div class="step"><div class="n">{n}</div><div class="t">{esc(label)}</div><div class="pct">&nbsp;</div></div>'
+        if not prev:
+            return f'<div class="step"><div class="n">{n}</div><div class="t">{esc(label)}</div><div class="pct">{NO_DATA}</div></div>'
+        return (f'<div class="step"><div class="n">{n}</div><div class="t">{esc(label)}</div>'
+                f'<div class="pct">{esc(usage_report.pct(n, prev))} of {esc(prev_label)}</div></div>')
+    dismissed = W["results"].get("dismissed", 0)
+    funnel_html = f"""
+    <div class="panel">
+      <h3>The paywall at the end of the onboarding</h3>
+      <div class="funnel">
+        {step(W["shown"], "Saw it", None, "", first=True)}
+        {step(dismissed, "Just closed it", W["shown"], "those who saw it")}
+        {step(W["boughtOnIt"], "Paid on it", W["shown"], "those who saw it")}
+        {step(W["reopened"], "Closed, then opened a paywall again from a rail button", W["closers"], "closers")}
+      </div>
+      <p>Closes at a dead end (no plans loaded: {W["results"].get("dismissedNoPlans", 0)}, Ask to Buy: {W["results"].get("dismissedPending", 0)}) are kept apart from real closes.</p>
+    </div>"""
+
+    K = O["walk"]
+    if K["n"]:
+        step_rows = "".join(
+            f"<tr><td>{esc(humanize(s))}</td><td>{K['reached'][s]}</td><td>{K['last'].get(s, 0)}</td><td>{K['leftAt'][s]}</td></tr>"
+            for s in usage_report.WT_ORDER)
+        walk_html = f"""
+    <div class="panel">
+      <h3>The walk-through, step by step</h3>
+      <div class="tablewrap"><table><thead><tr><th>Step</th><th>Reached (installs)</th><th>Last one reached (installs)</th><th>Left the app here (count)</th></tr></thead><tbody>{step_rows}</tbody></table></div>
+      <p>Shown to {K["n"]} installs. {K["noContinue"]} left before Continue ({esc(usage_report.pct(K["noContinue"], K["n"]))}). Planned length {usage_report.WT_PLANNED_SECONDS} s; real length on average {esc(usage_report._fmt_avg(K["secondsToEnd"]))} s.</p>
+    </div>"""
+    else:
+        walk_html = f'<div class="panel"><h3>The walk-through, step by step</h3><p>{NO_DATA}. Nobody has seen it yet.</p></div>'
+
+    mixrow = lambda f, P: f"<tr><td>{f}</td><td>{P['mix']['monthly']}</td><td>{P['mix']['lifetime']}</td><td>{('$' + format(P['money'] * 100 / P['mature30'], '.0f')) if P['mature30'] else NO_DATA}</td><td>{P['mature30']}</td></tr>"
+    mix_html = f"""
+    <div class="panel">
+      <h3>Plan mix and money</h3>
+      <div class="tablewrap"><table><thead><tr><th>Flow</th><th>Monthly payers</th><th>Lifetime payers</th><th>List-price money per 100 starters at day 30</th><th>Installs 30+ days old</th></tr></thead><tbody>
+        {mixrow("Flow 1 · old", P1)}{mixrow("Flow 2 · new", P2)}
+      </tbody></table></div>
+      <p>Money is at US list price, not what Apple pays out. The sales report has the real proceeds.</p>
+    </div>"""
+
+    c = O["cost"]
+    def pc(n, d): return f"{n}/{d} ({esc(usage_report.pct(n, d))})"
+    cost_html = f"""
+    <div class="panel">
+      <h3>Does the walk-through cost paywall views?</h3>
+      <div class="tablewrap"><table><thead><tr><th>Group</th><th>Reached the paywall</th></tr></thead><tbody>
+        <tr><td>Flow 2, walk-through shown</td><td>{pc(c["withWalkReached"], c["withWalk"])}</td></tr>
+        <tr><td>Flow 2, walk-through skipped</td><td>{pc(c["skipWalkReached"], c["skipWalk"])}</td></tr>
+        <tr><td>Flow 1, last old screen shown</td><td>{pc(c["f1reached"], c["f1past"])}</td></tr>
+      </tbody></table></div>
+      <p>Phones with fewer than 3 videos skip the walk-through, so the two flow 2 groups are not a random split.</p>
+    </div>"""
+    return f"""
+  <section>
+    <h2>Onboarding change · old flow against new flow</h2>{bars_html}{funnel_html}{walk_html}{mix_html}{cost_html}
+  </section>"""
 
 # ---------------------------------------------------------------------------
 # Apple Ads -- which campaign and keyword brought the people who paid.
@@ -1384,7 +1486,7 @@ def run_cross_checks(args, S, M, q1_check, pw_check=None):
     argv = ["usage_report.py", "--env", args.env, "--month", args.month]
     if args.channel != "all":
         argv += ["--channel", args.channel]
-    usage_report.fetch = lambda env, month: S
+    usage_report.fetch = lambda env, month: S if month == args.month else []
     sys.argv = argv
     buf = io.StringIO()
     try:
@@ -1707,7 +1809,7 @@ PAGE_CSS = """
 """
 
 
-def build_page(args, S, M, money_html, n_lifetime, tiles_html, q1_html, q2_html, reminder_html, apple_ads_html, health_html, location_html, customers_html, static_html, raw_fields_html, paywall_html="", sources_html=""):
+def build_page(args, S, M, money_html, n_lifetime, tiles_html, q1_html, q2_html, reminder_html, apple_ads_html, health_html, location_html, customers_html, static_html, raw_fields_html, paywall_html="", sources_html="", onboarding_html=""):
     channel_label = CHANNEL_LABEL[args.channel]
     intro = CHANNEL_INTRO[args.channel]
     pulled = datetime.datetime.now(datetime.timezone.utc).strftime("%-d %b %Y %H:%M UTC")
@@ -1743,7 +1845,7 @@ def build_page(args, S, M, money_html, n_lifetime, tiles_html, q1_html, q2_html,
 <style>{PAGE_CSS}</style>
 </head>
 <body>
-<div class="wrap">{header}{money_html}{tiles_html}{q1_html}{q2_html}{reminder_html}{paywall_html}{apple_ads_html}{sources_html}{health_html}{location_html}{customers_html}{static_html}{raw_fields_html}
+<div class="wrap">{header}{money_html}{tiles_html}{q1_html}{q2_html}{reminder_html}{paywall_html}{onboarding_html}{apple_ads_html}{sources_html}{health_html}{location_html}{customers_html}{static_html}{raw_fields_html}
 </div>
 </body>
 </html>
@@ -1770,6 +1872,7 @@ def main():
     q2_html, q2_check = build_q2(M, S)
     reminder_html = build_reminder(M, S)
     paywall_html, pw_check = build_paywall(M, S)
+    onboarding_html = build_onboarding_change(M, S)
     apple_ads_html = build_apple_ads(args, S)
     sources_html = build_sources(args)
     health_html = build_health(M, S)
@@ -1781,7 +1884,7 @@ def main():
     run_cross_checks(args, S, M, q1_check, pw_check)
     check_customers(M, S, customers_check, q1_check, tiles_check, q2_check)
 
-    page = build_page(args, S, M, money_html, n_lifetime, tiles_html, q1_html, q2_html, reminder_html, apple_ads_html, health_html, location_html, customers_html, static_html, raw_fields_html, paywall_html, sources_html)
+    page = build_page(args, S, M, money_html, n_lifetime, tiles_html, q1_html, q2_html, reminder_html, apple_ads_html, health_html, location_html, customers_html, static_html, raw_fields_html, paywall_html, sources_html, onboarding_html)
     with open(args.out, "w", encoding="utf-8") as f:
         f.write(page)
 
