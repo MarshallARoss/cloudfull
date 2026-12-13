@@ -848,12 +848,29 @@ def build_paywall(M, S):
 # text report prints from, so the page and the report cannot drift apart.
 # ---------------------------------------------------------------------------
 
-def build_onboarding_change(M, S):
+def onboarding_sessions(raw, args):
+    """The sessions the "Onboarding change" panel reads: every month the page
+    pulled (from --launch for appStore, else only --month) through the end of
+    --month, with the same tester rule (appStore) or channel filter as the page.
+    A cohort and its payments span months, so one month alone would cut them.
+    Copies with the Duo pose twins split off, so `raw` is not changed."""
+    month, channel = args.month, args.channel
+    rows = [r for r in raw if (r.get("day") or "")[:7] <= month]
+    if channel == "appStore":
+        survivors, _ = determine_surviving_installs(raw, args.launch)
+        rows = [r for r in rows if r["install"] in survivors]
+    elif channel != "all":
+        rows = [r for r in rows if r.get("effectiveChannel") == channel]
+    return [dict(r, counts={k: v for k, v in r["counts"].items() if "@" not in k}) for r in rows]
+
+
+def build_onboarding_change(M, S, OS=None, asof=None):
     """The "Onboarding change" section: payers and the feed by flow, the
     onboarding paywall funnel, the six walk-through steps, the plan mix, list-price
-    money per 100 starters, and whether the walk-through costs paywall views."""
+    money per 100 starters, and whether the walk-through costs paywall views.
+    `OS` = onboarding_sessions() (all months pulled); `S` alone is one month."""
     NO_DATA = "no data yet"
-    O = usage_report.onboarding_change(S)
+    O = usage_report.onboarding_change(OS if OS is not None else S, asof)
     n1, n2 = O["per"]["1"]["n"], O["per"]["2"]["n"]
     if not (n1 or n2):
         return f"""
@@ -875,10 +892,10 @@ def build_onboarding_change(M, S):
       <h3>Payers and the feed, by flow</h3>
       <div class="legend"><span class="v">Flow 1 · old</span><span class="p">Flow 2 · new</span></div>
       <div class="bars">
-        {bar_row("Paid in 7 days", P1["within7"], P1["n"], P2["within7"], P2["n"])}
+        {bar_row("Paid in 7 days (installs 7+ days old)", P1["within7Mature"], P1["mature7"], P2["within7Mature"], P2["mature7"])}
         {bar_row("Reached the feed", P1["completed"], P1["n"], P2["completed"], P2["n"])}
       </div>
-      <p>Flow 1 = started the onboarding on 1.2. Flow 2 = started it on the new build. Installs that were mid-flow at the update ({O['flows']['1.5']}) are in neither. Each number counts installs. A big change shows at this volume; a small one does not.</p>
+      <p>Flow 1 = started the onboarding on 1.2. Flow 2 = started it on the new build. Installs that were mid-flow at the update ({O['flows']['1.5']}) are in neither. Each number counts installs, over every month the page pulled (from launch on the App Store page; only this month on other pages). A big change shows at this volume; a small one does not.</p>
     </div>"""
 
     W = O["paywall"]
@@ -1872,7 +1889,7 @@ def main():
     q2_html, q2_check = build_q2(M, S)
     reminder_html = build_reminder(M, S)
     paywall_html, pw_check = build_paywall(M, S)
-    onboarding_html = build_onboarding_change(M, S)
+    onboarding_html = build_onboarding_change(M, S, onboarding_sessions(raw, args), usage_report.report_asof(args.month))
     apple_ads_html = build_apple_ads(args, S)
     sources_html = build_sources(args)
     health_html = build_health(M, S)

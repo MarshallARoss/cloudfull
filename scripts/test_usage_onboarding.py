@@ -10,7 +10,7 @@ scripts/usage_dashboard.py. No network, no keys, fake sessions only.
 
 Run: python3 -m unittest discover -s scripts -p 'test_*.py'
 """
-import ast, contextlib, io, os, re, sys, unittest
+import ast, contextlib, datetime, io, os, re, sys, unittest
 
 os.environ.setdefault("CLOUDFULL_TEAM_ID", "TEST")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -102,6 +102,7 @@ class SourcesMatch(unittest.TestCase):
         self.assertTrue(ur and ud)
         self.assertEqual(ast.literal_eval(ur.group(1)), ast.literal_eval(ud.group(1)))
         self.assertIn("onboardingEnd", ast.literal_eval(ur.group(1)))
+        self.assertEqual(ast.literal_eval(ur.group(1)), U.ALL_SOURCES)
 
     def test_dashboard_labels_onboarding_end(self):
         self.assertIn('"onboardingEnd": "Onboarding end"', source_of("usage_dashboard.py"))
@@ -139,10 +140,12 @@ def fake_sessions():
 
 
 def run_report(sessions, argv):
-    """Runs usage_report.main() over fake sessions. Returns (stdout, list of months asked)."""
+    """Runs usage_report.main() over fake sessions. Returns (stdout, list of months asked).
+    The fake fetch returns only the sessions that started in the month asked, as
+    the real CloudKit query does (a startedAt range per month)."""
     asked, buf = [], io.StringIO()
     orig_fetch, orig_argv = U.fetch, sys.argv
-    U.fetch = lambda env, month: (asked.append(month), sessions)[1]
+    U.fetch = lambda env, month: (asked.append(month), [dict(r, counts=dict(r["counts"]), facts=dict(r["facts"])) for r in sessions if r["day"][:7] == month])[1]
     sys.argv = ["usage_report.py"] + argv
     try:
         with contextlib.redirect_stdout(buf): U.main()
@@ -209,6 +212,124 @@ class Printed(unittest.TestCase):
         out2, _ = run_report(fake_sessions() + [old], ["--since", "2026-12-07", "--month", "2026-12"])
         self.assertIn("phones: 6 ", out2)                       # the 5 November session left out
         self.assertIn("phones: 7 ", out)
+        self.assertNotIn("WARNING: the onboarding change numbers", out)
+
+    def test_without_since_the_block_warns_first(self):
+        out, _ = run_report(fake_sessions(), ["--month", "2026-12"])
+        block = out[out.index("WARNING: the onboarding change numbers"):]
+        self.assertTrue(block.startswith("WARNING: the onboarding change numbers below cover 2026-12 only."))
+        self.assertIn("--since YYYY-MM", block.splitlines()[0])
+        self.assertIn("Onboarding change (", block.splitlines()[1])
+
+    def test_old_lines_unchanged_for_old_data(self):
+        out, _ = run_report([sess("o", counts={"onboarding.screen.subscribe.shown": 1, "onboarding.screen.subscribe.tryItFirst": 1})], ["--month", "2026-12"])
+        self.assertIn("  subscribe: shown=1 went on=1 (100%) subscribeNow=0  tryItFirst=1  unlocked=0 avg n/a\n", out)
+        self.assertRegex(out, r"(?m)^  auto-skipped: notifications=0 subscribe=0  resumed=0  completed=0$")
+        self.assertRegex(out, r"(?m)^  paywall from onboarding: shown=0  replays finished=0$")
+
+
+class Cohorts(unittest.TestCase):
+    ASOF = datetime.date(2027, 1, 20)
+
+    def test_install_age_counts_people_who_never_came_back(self):
+        once = [sess("a", app="1.3 (1)", day="2026-12-01", facts={"onboardingFlowVersion": "2"}, dsi=0)]
+        self.assertEqual(U.install_age(once, self.ASOF), 50)
+        came_back = [sess("b", day="2026-12-01", dsi=2), sess("b", day="2026-12-20", at="2026-12-20T10:00:00.000Z", dsi=21)]
+        self.assertEqual(U.install_age(came_back, self.ASOF), 52)
+
+    def test_money_per_100_divides_by_every_old_install(self):
+        rs = [sess("a", app="1.3 (1)", day="2026-12-01", facts={"onboardingFlowVersion": "2"}),
+              sess("b", app="1.3 (1)", day="2026-12-01", facts={"onboardingFlowVersion": "2", "daysToFirst.paid": "0"}, counts={"firstPaid.lifetime": 1})]
+        P = U.onboarding_change(rs, self.ASOF)["per"]["2"]
+        self.assertEqual((P["mature30"], P["mature7"]), (2, 2))
+        self.assertAlmostEqual(P["money"] * 100 / P["mature30"], 499.5)
+
+    def test_payers_in_7_days_use_installs_7_days_old(self):
+        rs = [sess("a", app="1.3 (1)", day="2027-01-18", facts={"onboardingFlowVersion": "2", "daysToFirst.paid": "0"}, counts={"firstPaid.monthly": 1}),
+              sess("b", app="1.3 (1)", day="2027-01-01", facts={"onboardingFlowVersion": "2"})]
+        P = U.onboarding_change(rs, self.ASOF)["per"]["2"]
+        self.assertEqual((P["within7"], P["n"], P["within7Mature"], P["mature7"]), (1, 2, 0, 1))
+
+    def test_report_asof_is_the_month_end_for_a_past_month(self):
+        self.assertEqual(U.report_asof("2026-12", datetime.date(2027, 2, 3)), datetime.date(2026, 12, 31))
+        self.assertEqual(U.report_asof("2026-12", datetime.date(2026, 12, 13)), datetime.date(2026, 12, 13))
+
+    def test_a_payment_in_another_month_needs_since(self):
+        dec = sess("a", app="1.3 (1)", day="2026-12-28", facts={"onboardingFlowVersion": "2", "daysToFirst.paid": "0"}, counts={"firstPaid.lifetime": 1, "onboarding.shown": 1})
+        jan = sess("a", app="1.3 (1)", day="2027-01-03", facts={"onboardingFlowVersion": "2", "daysToFirst.paid": "0"}, dsi=6)
+        self.assertEqual(U.onboarding_change([jan])["per"]["2"]["payers"], 0)          # one month cuts the payment off
+        self.assertEqual(U.onboarding_change([dec, jan])["per"]["2"]["payers"], 1)
+        out, asked = run_report([dec, jan], ["--since", "2026-12", "--month", "2027-01"])
+        self.assertEqual(asked, ["2026-12", "2027-01"])
+        self.assertIn("payers ever 1 ", out)
+
+    def test_flow_1_payment_in_a_newer_build_is_not_flow_1_money(self):
+        rs = [sess("f", counts={"onboarding.screen.welcome.shown": 1}, day="2026-12-10"),
+              sess("f", app="1.3 (1)", day="2027-01-20", counts={"purchase.lifetime.success": 1, "purchase.lifetime.999.success": 1}, dsi=41)]
+        P = U.onboarding_change(rs, self.ASOF)["per"]["1"]
+        self.assertEqual((P["payers"], P["money"]), (0, 0.0))
+
+    def test_skipped_group_is_auto_skip_only(self):
+        quit_early = sess("q", app="1.3 (1)", facts={"onboardingFlowVersion": "2"}, counts={"onboarding.shown": 1})
+        skipped = sess("s", app="1.3 (1)", facts={"onboardingFlowVersion": "2"}, counts={"onboarding.shown": 1, "onboarding.autoSkip.walkthrough": 1})
+        T = U.onboarding_change([quit_early, skipped])["teach"]
+        self.assertEqual(T["flow 2 walk-through skipped"]["n"], 1)
+        self.assertEqual(T["flow 2"]["n"], 2)
+
+    def test_flow_2_wins_over_a_welcome_in_a_12_session(self):
+        rs = [sess("m", counts={"onboarding.screen.welcome.shown": 1}, day="2026-12-10"),
+              sess("m", app="1.3 (1)", day="2026-12-23", facts={"onboardingFlowVersion": "2"})]
+        self.assertEqual(U.flow_of(rs), "2")
+
+    def test_a_1_5_install_is_left_out_of_flows_and_the_paywall(self):
+        mid = sess("m", app="1.3 (1)", counts={"onboarding.screen.welcome.shown": 1, "paywall.shown.onboardingEnd": 1, "firstPaid.monthly": 1},
+                   facts={"onboardingFlowVersion": "1.5", "onboardingPaywallResult": "dismissed", "daysToFirst.paid": "0"})
+        O = U.onboarding_change([mid])
+        self.assertEqual(O["flows"], {"1": 0, "2": 0, "1.5": 1})
+        self.assertEqual((O["paywall"]["shown"], O["paywall"]["closers"]), (0, 0))
+        self.assertEqual((O["per"]["1"]["payers"], O["per"]["2"]["payers"]), (0, 0))
+
+    def test_reduce_motion_comes_from_the_walkthrough_session(self):
+        rs = [sess("w", app="1.3 (1)", day="2026-12-23", counts={"onboarding.screen.walkthrough.shown": 1}, facts={"onboardingFlowVersion": "2", "reduceMotion": "1"}),
+              sess("w", app="1.3 (1)", day="2026-12-24", facts={"onboardingFlowVersion": "2", "reduceMotion": "0"}, dsi=1)]
+        self.assertEqual(U.onboarding_change(rs)["walk"]["reduceMotion"]["n"], 1)
+
+
+class UnreadCheck(unittest.TestCase):
+    def unread(self, counts):
+        out, _ = run_report([sess("u", counts=counts)], ["--month", "2026-12"])
+        line = next((l for l in out.splitlines() if "counts not read by this script:" in l), "")
+        return line
+
+    def test_misspelled_new_keys_show_as_unread(self):
+        line = self.unread({"onboarding.walkthrough.step.photosAndSettings": 1, "paywall.dismissed.from.onboardingEnds": 1,
+                            "firstPaid.monthly.from.nowhere": 1, "restore.restored": 1})
+        for k in ("onboarding.walkthrough.step.photosAndSettings", "paywall.dismissed.from.onboardingEnds", "firstPaid.monthly.from.nowhere", "restore.restored"):
+            self.assertIn(k + "=", line)
+
+    def test_exact_new_keys_are_read(self):
+        line = self.unread({"onboarding.walkthrough.step.photosSettings": 1, "firstPaid.lifetime.999": 1, "restore.restored.from.onboardingEnd": 1,
+                            "purchase.monthly.cancelFrom.keep": 1, "ads.paid.missed.stale": 1, "onboarding.resumedAt.walkthrough": 1})
+        self.assertEqual(line, "")
+
+    def test_tiers_are_printed(self):
+        out, _ = run_report([sess("t", counts={"firstPaid.lifetime": 1, "firstPaid.lifetime.999": 1})], ["--month", "2026-12"])
+        self.assertIn("clean payers by plan and price tier (installs): lifetime.999=1", out)
+
+
+class DashboardSessions(unittest.TestCase):
+    def test_panel_reads_every_pulled_month_with_the_channel_filter(self):
+        fn = ud_function("onboarding_sessions")
+        fn.__globals__["determine_surviving_installs"] = lambda raw, launch: ({"a"}, [])
+        raw = [dict(sess("a", day="2026-11-20"), effectiveChannel="appStore"), dict(sess("a", day="2026-12-02", counts={"x": 1, "x@1V": 1}), effectiveChannel="appStore"),
+               dict(sess("b", day="2026-12-02"), effectiveChannel="testFlight"), dict(sess("a", day="2027-01-02"), effectiveChannel="appStore")]
+        class A: month, channel, launch = "2026-12", "appStore", "2026-10-29"
+        got = fn(raw, A)
+        self.assertEqual([r["day"] for r in got], ["2026-11-20", "2026-12-02"])
+        self.assertEqual(got[1]["counts"], {"x": 1})
+        self.assertEqual(raw[1]["counts"], {"x": 1, "x@1V": 1})       # the pulled data is not changed
+        A.channel = "testFlight"
+        self.assertEqual([r["install"] for r in fn(raw, A)], ["b"])
 
 
 if __name__ == "__main__":
