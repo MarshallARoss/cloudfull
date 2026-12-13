@@ -1,0 +1,36 @@
+import Testing
+import SwiftUI
+@testable import Cloudfull
+
+@Suite("KeepCloud")
+struct KeepCloudTests {
+    private let rect = CGRect(x: 0, y: 0, width: 834, height: 544)
+
+    // The union of the circles spans x 109...925 and y 247...775 inside the
+    // 834 x 544 design box, so the ink is 816 x 528 design units.
+    @Test func boundsHaveTheUnionAspectRatio() {
+        let b = CloudShape().path(in: rect).boundingRect
+        #expect(abs(b.width / b.height - 816.0 / 528.0) / (816.0 / 528.0) < 0.005)
+    }
+
+    @Test func outlineHasARimAndAnEmptyCentre() {
+        let outline = CloudOutline(thickness: 30).path(in: rect)
+        // Left edge of the left circle: inside the rim.
+        #expect(outline.contains(CGPoint(x: 5 + 10, y: 612 - 240)))
+        // Centre of the cloud: cut out.
+        #expect(!outline.contains(CGPoint(x: 417 , y: 400)))
+    }
+
+    @Test func filledShapeContainsTheCentre() {
+        let filled = CloudShape().path(in: rect)
+        #expect(filled.contains(CGPoint(x: 417, y: 400)))
+        #expect(!filled.contains(CGPoint(x: 2, y: 2)))
+    }
+
+    @Test func zeroInsetMatchesTheUnionBounds() {
+        let b = CloudShape(inset: 0).path(in: rect).boundingRect
+        #expect(abs(b.width - 816) < 2)
+        #expect(abs(b.height - 528) < 2)
+        #expect(abs(b.midX - 417) < 2)
+    }
+}

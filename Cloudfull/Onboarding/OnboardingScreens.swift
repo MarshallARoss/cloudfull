@@ -110,7 +110,7 @@ struct HowItWorksScreen: View {
             FeatureCard {
                 FeatureRow(symbol: "hand.draw", title: "Scroll your camera roll",
                            identifier: "onboarding_row_scroll")
-                FeatureRow(symbol: "heart", title: "Keep your favorites safe",
+                FeatureRow(keepCloudTitle: "Keep your favorites safe",
                            identifier: "onboarding_row_keep")
                 FeatureRow(symbol: "arrowshape.turn.up.right", title: "Share with friends",
                            identifier: "onboarding_row_share")

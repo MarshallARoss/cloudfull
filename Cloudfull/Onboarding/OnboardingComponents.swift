@@ -203,22 +203,48 @@ struct FeatureCard<Content: View>: View {
 }
 
 /// One row of a `FeatureCard`: icon, navy title, optional small line.
+enum FeatureRowIcon {
+    case system(String)
+    case keepCloud
+}
+
 struct FeatureRow: View {
-    let symbol: String
+    let icon: FeatureRowIcon
     let title: String
     var subtitle: String? = nil
     var identifier: String? = nil
+
+    init(symbol: String, title: String, subtitle: String? = nil, identifier: String? = nil) {
+        self.icon = .system(symbol)
+        self.title = title
+        self.subtitle = subtitle
+        self.identifier = identifier
+    }
+
+    init(keepCloudTitle title: String, identifier: String? = nil) {
+        self.icon = .keepCloud
+        self.title = title
+        self.subtitle = nil
+        self.identifier = identifier
+    }
 
     @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 26
     @ScaledMetric(relativeTo: .headline) private var iconFrame: CGFloat = 34
 
     var body: some View {
         HStack(alignment: subtitle == nil ? .center : .top, spacing: 16) {
-            Image(systemName: symbol)
-                .font(.system(size: iconSize))
-                .frame(width: iconFrame)
-                .foregroundStyle(OnboardingStyle.navy)
-                .accessibilityHidden(true)
+            Group {
+                switch icon {
+                case .system(let symbol):
+                    Image(systemName: symbol)
+                        .font(.system(size: iconSize))
+                case .keepCloud:
+                    KeepCloudGlyph(isOn: false, width: iconSize * 1.15, offColor: OnboardingStyle.navy)
+                }
+            }
+            .frame(width: iconFrame)
+            .foregroundStyle(OnboardingStyle.navy)
+            .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(title)
                     .font(.headline.leading(.tight))

@@ -842,9 +842,9 @@ struct PhotoPostView: View {
         // never used a star for this, and its own vocabulary is the
         // heart.
         //
-        // The Keep control is also a heart. This badge is white and
-        // is in the header. Keep is red when on and is in the
-        // actions row.
+        // The Keep control is a cloud, not a heart. This badge is a
+        // white heart in the header. Keep is a blue cloud when on and
+        // is in the actions row.
         case .favorite: return "heart.fill"
         case .burst: return "square.stack.3d.up"
         case .edited: return "pencil.circle"
@@ -1509,17 +1509,14 @@ struct PhotoPostView: View {
     private var keepButton: some View {
         Button(action: toggleKeepFromRail) {
             HStack(spacing: 6) {
-                Image(systemName: isKept ? "heart.fill" : "heart")
-                    .font(.system(size: Self.actionGlyphSize, weight: .regular))
-                    .contentTransition(.symbolEffect(.replace))
-                    .symbolEffect(.bounce, options: .speed(1.4), value: likeBounceToken)
+                KeepCloudGlyph(isOn: isKept, width: 26, bounceToken: likeBounceToken)
                     .frame(height: Self.actionGlyphBox)
                 Text("Keep")
                     .font(.system(size: 15, weight: .regular))
                     .lineLimit(1)
                     .fixedSize()
             }
-            .foregroundStyle(isKept ? .red : .white)
+            .foregroundStyle(.white)
             .frame(height: 44)
             .contentShape(Rectangle())
         }

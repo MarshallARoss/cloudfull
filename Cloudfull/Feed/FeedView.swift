@@ -36,7 +36,7 @@ struct FeedView: View {
     /// double tap, and this counter bumps a per-page nonce. The page's own
     /// `FeedPageContent` watches that nonce and calls
     /// `keepFromDoubleTap()`. This keeps the keep logic, its guards, and
-    /// the heart's bounce in one place. The key is the page id, not the
+    /// the Keep cloud's bounce in one place. The key is the page id, not the
     /// asset id, so the same asset shown on two slots never fires the keep
     /// twice.
     @State private var doubleTapKeepNonces: [String: Int] = [:]
@@ -303,10 +303,10 @@ struct FeedView: View {
     private enum ShrinkToastKind: Equatable {
         case reclaimed, kept, failed
 
-        var glyph: String {
+        var glyph: String? {
             switch self {
             case .reclaimed: return "checkmark.circle.fill"
-            case .kept: return "heart.fill"
+            case .kept: return nil
             case .failed: return "exclamationmark.triangle.fill"
             }
         }
@@ -2152,9 +2152,13 @@ struct FeedView: View {
 
     private func toastLabel(_ message: String) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: shrinkToastKind.glyph)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(shrinkToastKind == .failed ? .red : .white)
+            if let glyph = shrinkToastKind.glyph {
+                Image(systemName: glyph)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(shrinkToastKind == .failed ? .red : .white)
+            } else {
+                KeepCloudGlyph(isOn: true, width: 18)
+            }
             Text(message)
                 .font(.system(size: 13))
                 .foregroundStyle(.white)
@@ -3472,8 +3476,8 @@ private struct FeedPageContent: View {
     @Environment(\.railShowsLabels) private var railShowsLabels
 
     /// Bumped only when this page's own like turns on. Drives this page's
-    /// heart `.symbolEffect(.bounce)`. Local to the page rather than
-    /// shared, so liking one page never bounces a neighbor's heart.
+    /// Keep cloud bounce. Local to the page rather than
+    /// shared, so liking one page never bounces a neighbor's cloud.
     @State private var likeBounceToken: Int = 0
 
     /// Bottom-left triage facts for this page. Loaded once per asset
@@ -4523,13 +4527,9 @@ private struct FeedPageContent: View {
 
     private func likeButton(_ rail: RailState) -> some View {
         Button(action: toggleLike) {
-            RailItem(
-                systemName: rail.liked ? "heart.fill" : "heart",
-                label: "Keep",
-                tint: rail.liked ? .red : .white
-            )
-            .contentTransition(.symbolEffect(.replace))
-            .symbolEffect(.bounce, options: .speed(1.4), value: likeBounceToken)
+            RailItemLayout(label: "Keep") {
+                KeepCloudGlyph(isOn: rail.liked, width: 30, bounceToken: likeBounceToken)
+            }
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(isActive && !hideForFullscreen ? "rail_like" : "")
@@ -4743,12 +4743,12 @@ private struct FeedPageContent: View {
     /// double tap must not strip protection from a video the user
     /// deliberately kept, so unkeeping stays an explicit rail tap. Same
     /// mid-delete guard as `toggleLike`. An already-kept video just
-    /// bounces the rail heart again, so the tap is still acknowledged.
+    /// bounces the Keep cloud again, so the tap is still acknowledged.
     private func keepFromDoubleTap() {
         let assetID = entry.assetID
         guard !trashService.pendingEmptyIDs.contains(assetID) else { return }
         // An already-kept video changes nothing, so it is not gated: the
-        // heart bounces as an acknowledgement, the same as the photo
+        // cloud bounces as an acknowledgement, the same as the photo
         // feed's double tap.
         guard !viewModel.isLiked(assetID) else {
             Usage.shared.keepTapNoop(mode: .videos)   // a double tap on an already-kept video
@@ -4845,9 +4845,24 @@ struct RailItem: View {
     @Environment(\.railShowsLabels) private var railShowsLabels
 
     var body: some View {
-        VStack(spacing: 3) {
+        RailItemLayout(label: label, tint: tint) {
             Image(systemName: systemName)
                 .font(.system(size: glyphSize, weight: .medium))    // Rail.glyph by default
+        }
+    }
+}
+
+/// The layout of a rail item with any glyph view: a 40 x 40 frame, the
+/// caption, the shadow. `RailItem` and the Keep cloud share it.
+struct RailItemLayout<Glyph: View>: View {
+    let label: String
+    var tint: Color = .white
+    @ViewBuilder let glyph: Glyph
+    @Environment(\.railShowsLabels) private var railShowsLabels
+
+    var body: some View {
+        VStack(spacing: 3) {
+            glyph
                 .frame(width: Rail.hit, height: Rail.hit)           // 40 × 40
             if railShowsLabels {
                 Text(label)
