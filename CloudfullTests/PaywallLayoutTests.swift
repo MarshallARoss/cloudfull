@@ -44,7 +44,7 @@ struct PaywallLayoutTests {
 
     @Test("Message sentence fits on one line inside the card padding")
     func messageOneLine() {
-        let s = size(Text(PaywallCopy.support).font(PaywallMetrics.messageFont).tracking(PaywallMetrics.messageTracking).fixedSize(), width: nil)
+        let s = size(Text(PaywallCopy.support).font(PaywallMetrics.messageFont).fixedSize(), width: nil)
         #expect(s.width <= column - 2 * PaywallMetrics.cardPadding)
     }
 

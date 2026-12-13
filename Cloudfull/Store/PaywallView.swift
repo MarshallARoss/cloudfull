@@ -14,11 +14,11 @@ enum PaywallMetrics {
     static let sideInset: CGFloat = 12
     static let cardRadius: CGFloat = 20
     static let cardPadding: CGFloat = 16
-    static let cardGap: CGFloat = 16
+    static let cardGap: CGFloat = 15
     static let planButtonHeight: CGFloat = 56
-    static let messageFont = Font.subheadline
-    /// The mock-up's letter spacing for the message sentence (15 pt, -0.4).
-    static let messageTracking: CGFloat = -0.4
+    /// Today's paywall draws this sentence in the rounded design; it is the one
+    /// text that fits one line at 15 pt without tighter letter spacing.
+    static let messageFont = Font.system(.subheadline, design: .rounded)
     static let linkFont = Font.footnote.weight(.semibold)
     static let linkSpacing: CGFloat = 18
     static let bodyBreaks = "Subscribe or buy to delete, keep, share, organize\nyour media, shrink videos, and more."
@@ -101,14 +101,14 @@ struct PaywallView: View {
                         } else {
                             productSection
                                 .reveal(revealed, order: 1, reduceMotion: reduceMotion)
-                                .padding(.top, 26)
+                                .padding(.top, 30)
                         }
                         messageCard
                             .reveal(revealed, order: 2, reduceMotion: reduceMotion)
                             .padding(.top, 29)
                         linkRow
                             .reveal(revealed, order: 3, reduceMotion: reduceMotion)
-                            .padding(.top, 20)
+                            .padding(.top, 22)
                         Spacer(minLength: 20)
                         // 1.2: "Have a code?" row (.offerCodeRedemption) goes here
                     }
@@ -419,7 +419,6 @@ struct PaywallView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(PaywallCopy.support)
                 .font(PaywallMetrics.messageFont)
-                .tracking(PaywallMetrics.messageTracking)
                 .foregroundStyle(OnboardingStyle.body)
                 .lineLimit(typeSize <= .large ? 1 : nil)
                 .fixedSize(horizontal: false, vertical: true)
@@ -433,7 +432,7 @@ struct PaywallView: View {
             }
             .accessibilityIdentifier("paywall_support")
         }
-        .padding(EdgeInsets(top: 14, leading: 16, bottom: 15, trailing: 16))
+        .padding(EdgeInsets(top: 16, leading: 16, bottom: 17, trailing: 16))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: PaywallMetrics.cardRadius, style: .continuous)
             .fill(Color.white.opacity(0.6)))
@@ -557,7 +556,7 @@ private struct PaywallCardStyle: ProductViewStyle {
             }
             .buttonStyle(PaywallPlanButtonStyle())
             .disabled(configuration.product == nil)
-            .padding(.top, 1)
+            .padding(.top, 3)
         }
         .padding(PaywallMetrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
