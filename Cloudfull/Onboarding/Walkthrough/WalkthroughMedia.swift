@@ -133,6 +133,35 @@ enum WalkthroughPoster {
     }
 }
 
+extension WalkthroughPoster {
+    /// Scales the image down (never up) and centre-crops it to the
+    /// shape of `size`, at most `size` pixels. The video layer fills the
+    /// card the same way (`.resizeAspectFill`, centred), so the poster
+    /// and the first frame line up. Safe off the main actor.
+    nonisolated static func fitted(_ image: UIImage, to size: CGSize) -> UIImage {
+        let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        guard pixels.width > 0, pixels.height > 0, size.width > 0, size.height > 0 else { return image }
+        // The largest card-shaped rect inside the image, centred.
+        let targetAspect = size.width / size.height
+        var crop = CGSize(width: pixels.width, height: pixels.width / targetAspect)
+        if crop.height > pixels.height {
+            crop = CGSize(width: pixels.height * targetAspect, height: pixels.height)
+        }
+        let scale = min(1, size.width / crop.width)
+        let output = CGSize(width: (crop.width * scale).rounded(), height: (crop.height * scale).rounded())
+        if abs(output.width - pixels.width) < 1, abs(output.height - pixels.height) < 1 { return image }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let drawScale = output.width / crop.width
+        let drawn = CGSize(width: pixels.width * drawScale, height: pixels.height * drawScale)
+        let origin = CGPoint(x: (output.width - drawn.width) / 2, y: (output.height - drawn.height) / 2)
+        return UIGraphicsImageRenderer(size: output, format: format).image { _ in
+            image.draw(in: CGRect(origin: origin, size: drawn))
+        }
+    }
+}
+
 /// Holds one PhotoKit image request id so the stream can cancel it.
 private final class PosterRequestBox: @unchecked Sendable {
     private let lock = NSLock()
@@ -158,7 +187,9 @@ private final class PosterRequestBox: @unchecked Sendable {
 
 /// The three videos of the walk-through: players, posters and the Bin
 /// size. Every player is silent (no audio track at all, see
-/// `silentAsset(from:)`), muted, and loops.
+/// `silentAsset(from:requiredTrackIDs:)`), muted, and loops. A video with
+/// no silent copy gets no player: its slot shows the poster for the whole
+/// demo (`posterOnly`).
 ///
 /// Load order (`load()`): choose the videos; start the Bin size and the
 /// three posters at once (small and fast, so the 3.0 s fallback and the
@@ -176,27 +207,31 @@ final class WalkthroughMedia: ObservableObject {
     @Published private(set) var ready: [Bool] = [false, false, false]
     @Published private(set) var posters: [UIImage?] = [nil, nil, nil]
     @Published private(set) var binBytes: Int64 = 0
+    /// Slots that show only their poster: the video has no silent copy (an
+    /// iCloud stream, for example), so it gets no player and `ready` stays
+    /// false. This is not a media failure when the poster is there.
+    @Published private(set) var posterOnly: Set<Int> = []
 
     /// The card's size in pixels (306 x 513 points at 3x). Posters are
-    /// requested at this size.
+    /// requested at this size and then cut down to it.
     nonisolated static let posterPixelSize = CGSize(width: 918, height: 1539)
     /// Seconds each looping item buffers ahead.
     nonisolated static let forwardBuffer: TimeInterval = 2
     /// A cap near the card's pixel size. AVPlayerItem.h: it applies only
-    /// to HTTP Live Streaming assets (an iCloud stream may be one); a
-    /// local file still decodes at its own size.
+    /// to HTTP Live Streaming assets; a local file still decodes at its
+    /// own size.
     nonisolated static let maximumResolution = CGSize(width: 1539, height: 1539)
 
-    /// Player engine work (create, play, pause, seek, loop off) runs here,
-    /// never on the main actor, for the same engine-lock reason as the
-    /// feed's `playerWorkQueue` (see `PlayerPageView.swift`).
+    /// Player engine work (create, play, pause, seek, loop off, the last
+    /// release) runs here, never on the main actor, for the same
+    /// engine-lock reason as the feed's `playerWorkQueue` (see
+    /// `PlayerPageView.swift`).
     nonisolated static let workQueue = DispatchQueue(label: "com.cloudfull.walkthrough-player-work", qos: .userInitiated)
 
     private let source: WalkthroughMediaSource
     private let rank: @Sendable ([WalkthroughPicker.Candidate]) -> [String]
 
     private var loopers: [AVPlayerLooper?] = [nil, nil, nil]
-    private var muteObservations: [[NSKeyValueObservation]] = [[], [], []]
     /// Every sampled id, best first. Spare ids replace a dead pick.
     private var pool: [String] = []
     private var used: Set<String> = []
@@ -204,7 +239,11 @@ final class WalkthroughMedia: ObservableObject {
     private var replaced: Set<Int> = []
     /// Slots whose replacement also failed. A restart does not retry them.
     private var deadSlots: Set<Int> = []
+    /// Slots `release(page:)` freed since the last `load()` call. A player
+    /// that arrives for one of them is dropped.
+    private var released: Set<Int> = []
     private var loadTask: Task<Void, Never>?
+    private var loadGeneration = 0
     private var posterTasks: [Task<Void, Never>?] = [nil, nil, nil]
     private var binTask: Task<Void, Never>?
     /// The page `play(page:)` asked for, so a player that arrives late
@@ -228,20 +267,35 @@ final class WalkthroughMedia: ObservableObject {
     }
 
     /// Chooses the videos on the first call. A later call (after a
-    /// restart) keeps the same videos and rebuilds only the players that
+    /// restart) keeps the same videos and rebuilds the players that
     /// `release(page:)` freed. A call while another runs waits for that
-    /// one; it does not start a second load.
+    /// one, then runs one more pass if a slot still needs a player.
     func load() async {
-        if let running = loadTask {
-            await running.value
-            return
+        released.removeAll()
+        repeat {
+            if let running = loadTask {
+                await running.value
+            } else {
+                loadGeneration += 1
+                let generation = loadGeneration
+                let task = Task<Void, Never> { [weak self] in
+                    await self?.performLoad()
+                    // Cleared here, not by the caller, so a waiting caller
+                    // never sees a finished task as still running.
+                    if let self, self.loadGeneration == generation { self.loadTask = nil }
+                }
+                loadTask = task
+                await task.value
+            }
+        } while needsPass && !Task.isCancelled
+    }
+
+    /// A slot that should have a player and has none.
+    private var needsPass: Bool {
+        guard !ids.isEmpty else { return false }
+        return ids.indices.contains { i in
+            players[i] == nil && !deadSlots.contains(i) && !posterOnly.contains(i) && !released.contains(i)
         }
-        let task = Task<Void, Never> { [weak self] in
-            await self?.performLoad()
-        }
-        loadTask = task
-        await task.value
-        loadTask = nil
     }
 
     private func performLoad() async {
@@ -260,24 +314,27 @@ final class WalkthroughMedia: ObservableObject {
 
         // Players one after the other: one download at a time.
         for i in ids.indices {
-            while players[i] == nil, !deadSlots.contains(i) {
+            while players[i] == nil, !deadSlots.contains(i), !posterOnly.contains(i), !released.contains(i) {
                 let id = ids[i]
-                let built = await buildPlayer(for: id)
+                let result = await buildPlayer(for: id)
                 guard ids.indices.contains(i), ids[i] == id else { break }
-                if let built {
+                switch result {
+                case .player(let built):
                     publish(built, slot: i)
-                    break
+                case .posterOnly:
+                    posterOnly.insert(i)
+                case .dead:
+                    guard !replaced.contains(i), let next = pool.first(where: { !used.contains($0) }) else {
+                        deadSlots.insert(i)
+                        break
+                    }
+                    replaced.insert(i)
+                    used.insert(next)
+                    ids[i] = next
+                    posters[i] = nil
+                    startPoster(slot: i)
+                    if i < 2 { refreshBinBytes() }
                 }
-                guard !replaced.contains(i), let next = pool.first(where: { !used.contains($0) }) else {
-                    deadSlots.insert(i)
-                    break
-                }
-                replaced.insert(i)
-                used.insert(next)
-                ids[i] = next
-                posters[i] = nil
-                startPoster(slot: i)
-                if i < 2 { refreshBinBytes() }
             }
         }
 
@@ -302,15 +359,24 @@ final class WalkthroughMedia: ObservableObject {
         let stream = source.poster(id, Self.posterPixelSize)
         posterTasks[i] = Task { [weak self] in
             for await image in stream {
-                guard let self, self.ids.indices.contains(i), self.ids[i] == id else { return }
-                self.posters[i] = image
+                // Cut down off the main actor: an aspect-fill frame of a
+                // landscape video is about 2736 x 1539 (17 MB decoded).
+                let small = await Task.detached(priority: .userInitiated) {
+                    WalkthroughPoster.fitted(image, to: WalkthroughMedia.posterPixelSize)
+                }.value
+                guard let self, !Task.isCancelled, self.ids.indices.contains(i), self.ids[i] == id else { return }
+                self.posters[i] = small
             }
         }
     }
 
     private func publish(_ built: BuiltPlayer, slot i: Int) {
+        if released.contains(i) {
+            // The page scrolled away while this player was built.
+            Self.workQueue.async { built.discard() }
+            return
+        }
         loopers[i] = built.looper
-        muteObservations[i] = built.observations
         players[i] = built.player
         if activePage == i {
             let player = built.player
@@ -318,23 +384,29 @@ final class WalkthroughMedia: ObservableObject {
         }
     }
 
-    /// Builds one silent looping player, or nil if the video cannot load.
-    /// The PhotoKit request and the composition build run off the main
-    /// actor; only the item's `asset` read and the new item's init (both
-    /// main-actor API in the SDK) run here.
-    private func buildPlayer(for id: String) async -> BuiltPlayer? {
-        guard let item = await source.playerItem(id) else { return nil }
-        let template: AVPlayerItem
-        let needsTrackMute: Bool
-        if let silent = await Self.silentAsset(from: item.asset) {
-            template = AVPlayerItem(asset: silent)
-            template.videoComposition = item.videoComposition
-            needsTrackMute = false
-        } else {
-            template = item
-            needsTrackMute = true
+    private enum BuildResult {
+        case player(BuiltPlayer)
+        /// The video loads but has no silent copy: no player at all.
+        case posterOnly
+        /// The video cannot load.
+        case dead
+    }
+
+    /// Builds one silent looping player. The PhotoKit request and the
+    /// composition build run off the main actor; only the item's `asset`
+    /// and `videoComposition` reads and the new item's init (main-actor
+    /// API in the SDK) run here. The PhotoKit item itself never reaches a
+    /// player: its audio track could start the audio session.
+    private func buildPlayer(for id: String) async -> BuildResult {
+        guard let item = await source.playerItem(id) else { return .dead }
+        let videoComposition = item.videoComposition
+        let required = Self.requiredTrackIDs(of: videoComposition)
+        guard let silent = await Self.silentAsset(from: item.asset, requiredTrackIDs: required) else {
+            return .posterOnly
         }
-        return await withCheckedContinuation { (continuation: CheckedContinuation<BuiltPlayer?, Never>) in
+        let template = AVPlayerItem(asset: silent)
+        template.videoComposition = videoComposition
+        let built = await withCheckedContinuation { (continuation: CheckedContinuation<BuiltPlayer, Never>) in
             Self.workQueue.async {
                 let player = AVQueuePlayer()
                 player.isMuted = true
@@ -342,14 +414,11 @@ final class WalkthroughMedia: ObservableObject {
                 player.automaticallyWaitsToMinimizeStalling = true
                 Self.configure(template)
                 let looper = AVPlayerLooper(player: player, templateItem: template)
-                var observations: [NSKeyValueObservation] = []
-                for looped in looper.loopingPlayerItems {
-                    Self.configure(looped)
-                    if needsTrackMute { observations.append(Self.disableAudio(of: looped)) }
-                }
-                continuation.resume(returning: BuiltPlayer(player: player, looper: looper, observations: observations))
+                for looped in looper.loopingPlayerItems { Self.configure(looped) }
+                continuation.resume(returning: BuiltPlayer(player: player, looper: looper))
             }
         }
+        return .player(built)
     }
 
     private nonisolated static func configure(_ item: AVPlayerItem) {
@@ -357,14 +426,30 @@ final class WalkthroughMedia: ObservableObject {
         item.preferredMaximumResolution = maximumResolution
     }
 
-    /// Fallback when no video-only composition exists: turns off every
-    /// audio track of the item as its tracks appear.
-    private nonisolated static func disableAudio(of item: AVPlayerItem) -> NSKeyValueObservation {
-        item.observe(\.tracks, options: [.initial, .new]) { observed, _ in
-            for track in observed.tracks where track.assetTrack?.mediaType == .audio && track.isEnabled {
-                track.isEnabled = false
+    /// Every source track an edit's `videoComposition` reads.
+    /// AVVideoCompositing.h: each instruction may name
+    /// `requiredSourceTrackIDs` (video frames) and
+    /// `requiredSourceSampleDataTrackIDs` (sample data, for example
+    /// metadata); a built-in instruction also names one track per
+    /// `layerInstructions` entry.
+    static func requiredTrackIDs(of videoComposition: AVVideoComposition?) -> Set<CMPersistentTrackID> {
+        guard let videoComposition else { return [] }
+        var ids = Set<CMPersistentTrackID>()
+        for instruction in videoComposition.instructions {
+            if let values = instruction.requiredSourceTrackIDs ?? nil {
+                for value in values {
+                    if let number = value as? NSNumber { ids.insert(number.int32Value) }
+                }
+            }
+            if let numbers = instruction.requiredSourceSampleDataTrackIDs {
+                for number in numbers { ids.insert(number.int32Value) }
+            }
+            if let builtIn = instruction as? AVVideoCompositionInstruction {
+                for layer in builtIn.layerInstructions { ids.insert(layer.trackID) }
             }
         }
+        ids.remove(kCMPersistentTrackID_Invalid)
+        return ids
     }
 
     /// A copy of the asset with no audio track, so the player has nothing
@@ -374,16 +459,17 @@ final class WalkthroughMedia: ObservableObject {
     /// - A PhotoKit `AVComposition` (slow motion, time-lapse) is copied
     ///   whole, so its time mapping stays, and its audio tracks are
     ///   removed.
-    /// - A local file gets a new composition with every track except
-    ///   audio (same track id, time range, transform and natural size).
-    ///   Non-video tracks (for example Cinematic metadata) stay, so an
-    ///   edit's `videoComposition` still finds every track it names. The
-    ///   format descriptions stay, so HDR stays.
-    /// - The caller keeps the item's `videoComposition` (edits); the track
-    ///   ids match.
-    /// - Anything else (a stream, a load error) returns nil; the caller
-    ///   then plays the original item with its audio tracks turned off.
-    nonisolated static func silentAsset(from asset: AVAsset) async -> AVAsset? {
+    /// - A local file gets a new composition with only its ENABLED video
+    ///   tracks (same track id, time range, transform and natural size).
+    ///   A disabled video track (the Cinematic auxiliary track, an
+    ///   alternate-group track) and metadata tracks are left out, because
+    ///   a composition track is enabled by default. A track named in
+    ///   `requiredTrackIDs` (read by the item's `videoComposition`) is
+    ///   copied too, with its enabled state from the source. The format
+    ///   descriptions stay, so HDR stays.
+    /// - Anything else (a stream, a load error, a required track that
+    ///   cannot be copied) returns nil. The caller then makes no player.
+    nonisolated static func silentAsset(from asset: AVAsset, requiredTrackIDs: Set<CMPersistentTrackID> = []) async -> AVAsset? {
         do {
             let composition: AVMutableComposition
             if let source = asset as? AVComposition {
@@ -391,16 +477,23 @@ final class WalkthroughMedia: ObservableObject {
                 for track in copy.tracks(withMediaType: .audio) { copy.removeTrack(track) }
                 composition = copy
             } else if let urlAsset = asset as? AVURLAsset, urlAsset.url.isFileURL {
-                let kept = try await urlAsset.load(.tracks).filter { $0.mediaType != .audio }
-                guard let first = kept.first(where: { $0.mediaType == .video }) else { return nil }
+                var kept: [(track: AVAssetTrack, enabled: Bool)] = []
+                for track in try await urlAsset.load(.tracks) where track.mediaType != .audio {
+                    let enabled = try await track.load(.isEnabled)
+                    if (track.mediaType == .video && enabled) || requiredTrackIDs.contains(track.trackID) {
+                        kept.append((track, enabled))
+                    }
+                }
+                guard let first = kept.first(where: { $0.track.mediaType == .video && $0.enabled })?.track else { return nil }
                 composition = AVMutableComposition()
-                for track in kept {
+                for (track, enabled) in kept {
                     let (range, transform) = try await track.load(.timeRange, .preferredTransform)
                     guard let copy = composition.addMutableTrack(withMediaType: track.mediaType, preferredTrackID: track.trackID) else {
                         return nil
                     }
                     try copy.insertTimeRange(range, of: track, at: range.start)
                     copy.preferredTransform = transform
+                    copy.isEnabled = enabled
                 }
                 composition.naturalSize = try await first.load(.naturalSize)
             } else {
@@ -431,13 +524,14 @@ final class WalkthroughMedia: ObservableObject {
         }
     }
 
-    /// Frees a page's player after it scrolled away.
+    /// Frees a page's player after it scrolled away. A player still being
+    /// built for this page is dropped when it arrives.
     func release(page: Int) {
         guard players.indices.contains(page) else { return }
+        released.insert(page)
         let player = players[page]
         let looper = loopers[page]
         loopers[page] = nil
-        muteObservations[page] = []
         players[page] = nil
         ready[page] = false
         if activePage == page { activePage = nil }
@@ -468,11 +562,16 @@ final class WalkthroughMedia: ObservableObject {
 private final class BuiltPlayer: @unchecked Sendable {
     let player: AVQueuePlayer
     let looper: AVPlayerLooper
-    let observations: [NSKeyValueObservation]
 
-    init(player: AVQueuePlayer, looper: AVPlayerLooper, observations: [NSKeyValueObservation]) {
+    init(player: AVQueuePlayer, looper: AVPlayerLooper) {
         self.player = player
         self.looper = looper
-        self.observations = observations
+    }
+
+    /// Stops a player nobody shows. Call on the work queue.
+    func discard() {
+        player.pause()
+        looper.disableLooping()
+        player.removeAllItems()
     }
 }
