@@ -173,7 +173,7 @@ struct FirstPaymentTests {
         events.apply(AdGateResult(sdksMayStart: true, appleAdsMayRun: true),
                      keys: AdKeys(metaAppID: "1", metaClientToken: "t", tiktokAppID: nil, tiktokAccessToken: nil,
                                   hasFirebaseConfig: false))
-        let payment = make(defaults, Log(), firstPaid: { events.isFirstPaidAfterTrial($0) })
+        let payment = make(defaults, Log(), firstPaid: { events.isFirstPaidAfterOwnTrial($0) })
         let trial = StandIn(id: 1, originalID: 1, offerIsFreeTrial: true, expirationDate: now.addingTimeInterval(-60),
                             purchaseDate: now.addingTimeInterval(-60))
         note(payment, trial, kind: .monthly)

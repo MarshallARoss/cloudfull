@@ -207,7 +207,7 @@ struct AdPaidTests {
             count: { log.counts.append($0) },
             installFact: { log.facts[$0] = $1 },
             day: { _ in 8 },
-            isFirstPaidAfterTrial: { events.isFirstPaidAfterTrial($0) }))
+            isFirstPaidAfterTrial: { events.isFirstPaidAfterOwnTrial($0) }))
     }
 
     /// One delivery of a monthly renewal, in the order of the app's call sites.
@@ -305,8 +305,12 @@ struct AdPaidTests {
         // This launch the gate is closed; the launch check offers the renewal at every foreground.
         let closed = makeEvents(defaults, sink: FakeAdSink(), log: log)
         closed.apply(AdGateResult(sdksMayStart: false, appleAdsMayRun: false), keys: allKeys)
+        let convertedBefore = log.counts.filter { $0 == "trial.converted" }.count
         for _ in 0..<3 { closed.considerFirstPaid(AdPurchaseFact(renewal, kind: .monthly, installToken: mine)) }
         #expect(paidCounts(log) == ["ads.paid.missed.off"])
+        // The miss marks the trial as used (storage only): trial.converted does not count.
+        #expect(log.counts.filter { $0 == "trial.converted" }.count == convertedBefore)
+        #expect(defaults.stringArray(forKey: AdEvents.trialConvertedIDsKey) == ["1"])
         // Much later the facade no longer takes the renewal: the miss is already counted.
         let late = fixedNow.addingTimeInterval(60 * 86_400)
         let after = AdEvents(defaults: defaults, now: { late }, makeSinks: { _ in [] }, usage: log.usage)
@@ -333,12 +337,14 @@ struct AdPaidTests {
         #expect(log.counts.filter { $0 == "firstPaid.monthly" }.count == 1)
         #expect(log.facts["daysToFirst.paid"] == "8")
         #expect(paidCounts(log) == ["ads.paid.missed.off"])
+        #expect(!log.counts.contains("trial.started") && !log.counts.contains("trial.converted"))
         // The next launch, within 35 days, has an open gate: the launch scan sends nothing.
         let sink = FakeAdSink()
         let open = sending(defaults, sink: sink, log: log)
         deliver(renewal, marker(defaults, open, log), open)
         #expect(sink.events.isEmpty)
         #expect(paidCounts(log) == ["ads.paid.missed.off"])
+        #expect(!log.counts.contains("trial.started") && !log.counts.contains("trial.converted"))
     }
 
     @Test("A renewal held back by the seed rule is not used up: after the seed the next refresh sends Subscribe and Paid")

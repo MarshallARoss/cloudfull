@@ -111,7 +111,7 @@ extension EntitlementsStoreKitTests {
         let marks = AdUsageLog()
         let payment = FirstPayment(defaults: defaults, record: FirstPayment.Record(
             count: { marks.counts.append($0) }, installFact: { marks.facts[$0] = $1 }, day: { _ in 7 },
-            isFirstPaidAfterTrial: { events.isFirstPaidAfterTrial($0) }))
+            isFirstPaidAfterTrial: { events.isFirstPaidAfterOwnTrial($0) }))
         payment.seedIfNeeded(access: .monthly(expiresAt: nil, isTrial: true, willAutoRenew: true, inGracePeriod: false))
 
         payment.note(start, kind: .monthly, tier: nil, source: .onboardingEnd, localPurchase: true, installToken: nil)

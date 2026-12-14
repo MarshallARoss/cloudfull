@@ -42,15 +42,15 @@ final class FirstPayment {
         /// Whole days from install to the given date (the payment's purchase date), never below 0.
         var day: @MainActor (Date) -> Int
         /// The ad facade's own rule for "the first paid renewal after a free trial this install started"
-        /// (`AdEvents.isFirstPaidAfterTrial`). The marker asks the same function, so the marker and the
-        /// `Paid` send can never disagree about a renewal.
+        /// (`AdEvents.isFirstPaidAfterOwnTrial`). It is the facade's send rule plus the trials saved while
+        /// the ad gate was closed; where the two differ, the facade counts the `Paid` as missed.
         var isFirstPaidAfterTrial: @MainActor (AdPurchaseFact) -> Bool
 
         @MainActor static let live = Record(
             count: { Usage.shared.firstPaymentCount($0) },
             installFact: { Usage.shared.setInstallFact($0, $1) },
             day: { Usage.shared.daysSinceInstall(to: $0) },
-            isFirstPaidAfterTrial: { AdEvents.shared.isFirstPaidAfterTrial($0) }
+            isFirstPaidAfterTrial: { AdEvents.shared.isFirstPaidAfterOwnTrial($0) }
         )
     }
 
