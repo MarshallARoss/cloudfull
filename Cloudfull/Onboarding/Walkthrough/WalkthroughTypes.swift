@@ -17,9 +17,9 @@ enum WalkthroughStep: String, CaseIterable, Sendable {
     /// last pill again, so it returns the same words as `share`.
     var pillWords: String {
         switch self {
-        case .delete: return "to delete"
+        case .delete: return "to add to trash"
         case .shrink: return "to shrink"
-        case .emptyBin: return "empty bin"
+        case .emptyBin: return "empty trash"
         case .photosSettings: return "Photos and Settings"
         case .keep: return "to keep"
         case .share, .end: return "to share"

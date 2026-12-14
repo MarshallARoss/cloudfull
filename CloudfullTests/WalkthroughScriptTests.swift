@@ -101,9 +101,9 @@ struct WalkthroughScriptTests {
 
     @Test("Pill words match exactly")
     func pillWords() {
-        #expect(WalkthroughStep.delete.pillWords == "to delete")
+        #expect(WalkthroughStep.delete.pillWords == "to add to trash")
         #expect(WalkthroughStep.shrink.pillWords == "to shrink")
-        #expect(WalkthroughStep.emptyBin.pillWords == "empty bin")
+        #expect(WalkthroughStep.emptyBin.pillWords == "empty trash")
         #expect(WalkthroughStep.photosSettings.pillWords == "Photos and Settings")
         #expect(WalkthroughStep.share.pillWords == "to share")
         #expect(WalkthroughStep.keep.pillWords == "to keep")
