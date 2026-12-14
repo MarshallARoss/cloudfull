@@ -1480,9 +1480,10 @@ struct OnboardingFlowTests {
         #expect(replayCounter.calls == 1)
     }
 
-    /// The wait that proves something does NOT happen: short, so it cannot
-    /// race a slow machine into a false pass for an event that is "never".
-    private static let settle: Duration = .milliseconds(40)
+    /// The wait that proves something does NOT happen: long enough that a
+    /// wrong, late count would arrive inside it. Waits for something that
+    /// DOES happen use `pollUntil`.
+    private static let settle: Duration = .milliseconds(150)
 
     @Test("A replay counts the videos again, also after an earlier 0")
     func replayCountsAgain() async {
