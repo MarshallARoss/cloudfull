@@ -125,6 +125,43 @@ class Returners(unittest.TestCase):
         self.assertTrue(U.is_returner(rs))
         self.assertEqual(U.flow_of(rs), "returned")
 
+    def test_a_same_day_update_from_12_is_a_returner(self):
+        """Installed on 1.2, updated and back on the new build on the install day."""
+        rs = [sess("r", counts=WELCOME, day="2026-12-23", at="2026-12-23T09:00:00.000Z"),
+              sess("r", app=NEW, facts=F2, day="2026-12-23", at="2026-12-23T18:00:00.000Z", dsi=0)]
+        self.assertTrue(U.is_returner(rs))
+        self.assertEqual(U.flow_of(rs), "1")
+        self.assertFalse(U.is_returner(rs[1:]))                        # the new build alone, day 0: a new install
+
+    def test_a_first_flow_2_session_on_day_1_is_a_returner(self):
+        rs = [sess("r", app=NEW, facts=F2, dsi=1)]
+        self.assertTrue(U.is_returner(rs))
+        self.assertEqual(U.flow_of(rs), "returned")
+
+    def test_flow_1_reads_the_old_onboarding_in_12_sessions_only(self):
+        """A returner that saw the 1.2 welcome and finished the NEW onboarding later: in flow 1,
+        but its feed, opt-in and last-screen counts from the new build are not flow 1's."""
+        rs = [sess("m", counts={**WELCOME, "onboarding.shown": 1}, day="2026-12-10"),
+              sess("m", app=NEW, day="2026-12-23", dsi=13, facts=F2,
+                   counts={"onboarding.completed": 1, "onboarding.screen.subscribe.shown": 1, "purchase.monthly.from.onboarding": 1})]
+        O = U.onboarding_change(rs)
+        self.assertEqual((O["flows"]["1"], O["per"]["1"]["completed"], O["per"]["1"]["optIn"]), (1, 0, 0))
+        self.assertEqual((O["cost"]["f1past"], O["cost"]["f1reached"]), (1, 0))
+        old = [sess("o", counts={**WELCOME, "onboarding.shown": 1, "onboarding.completed": 1, "onboarding.screen.subscribe.shown": 1, "purchase.monthly.from.onboarding": 1})]
+        O = U.onboarding_change(old)
+        self.assertEqual((O["per"]["1"]["completed"], O["per"]["1"]["optIn"], O["cost"]["f1reached"]), (1, 1, 1))
+
+    def test_each_flow_line_shows_its_install_dates(self):
+        S = [sess("a", counts=WELCOME, day="2026-12-08"), sess("b", counts=WELCOME, day="2026-12-12", dsi=2),
+             sess("n", app=NEW, facts=F2, day="2026-12-23"), dict(sess("x", app=NEW, facts=F2, day="2026-12-25"), daysSinceInstall=-1)]
+        out = printed(S, datetime.date(2026, 12, 26))
+        self.assertTrue(line(out, "  flow 1: payers").endswith("   installs from 2026-12-08 to 2026-12-10"))
+        self.assertTrue(line(out, "  flow 2: payers").endswith("   installs from 2026-12-23 to 2026-12-23"))
+        self.assertEqual(U.install_dates([[dict(sess("x"), daysSinceInstall=-1)]]), "installs from n/a")
+        page = ud_namespace(*Dashboard.NAMES)["build_onboarding_change"](None, S, S, datetime.date(2026, 12, 26))
+        self.assertIn("Flow 1 = started the onboarding on 1.2 (2 installs, installs from 2026-12-08 to 2026-12-10).", page)
+        self.assertIn("(2 installs, installs from 2026-12-23 to 2026-12-23).", page)
+
     def test_a_returner_that_saw_the_12_welcome_counts_in_flow_1_not_flow_2(self):
         rs = [sess("m", counts=WELCOME, day="2026-12-10"), sess("m", app=NEW, day="2026-12-23", dsi=13, facts=F2)]
         self.assertEqual(U.flow_of(rs), "1")
@@ -167,9 +204,9 @@ class Returners(unittest.TestCase):
         f2 = line(out, "  flow 2: payers")
         self.assertIn("payers within 7 days: too early (no install is 7+ days old yet)", f2)
         self.assertIn("(all installs, also the young: 6/30 (20%))", f2)
-        self.assertIn("too early (no install is 30+ days old yet)", line(out, "  flow 2: first-payment money"))
+        self.assertIn("too early (no install is 30+ days old yet)", line(out, "  flow 2: list-price money"))
         self.assertIn("too early", line(out, "  flow 2 cross-check"))
-        for start in ("  flow 2: payers", "  flow 2 cross-check", "  flow 2: first-payment money"):
+        for start in ("  flow 2: payers", "  flow 2 cross-check", "  flow 2: list-price money"):
             self.assertNotRegex(line(out, start).split("(all installs")[0], r"\b0/0\b|\(0%\)|\$0\b")
         self.assertIn("never in flow 2): 4   paid after the return: 1   counted in flow 1 because they saw the 1.2 welcome: 3", line(out, "  returners"))
 
@@ -294,7 +331,7 @@ class Numbers(unittest.TestCase):
     def test_money_uses_list_price_for_old_enough_installs(self):
         O = U.onboarding_change(fake_sessions())
         self.assertEqual(O["per"]["1"]["mature30"], 1)
-        self.assertAlmostEqual(O["per"]["1"]["money"], 9.99)
+        self.assertAlmostEqual(O["per"]["1"]["money"], 0.0)       # the Lifetime session is on day 40: after the 30 days
 
     def test_paid_on_the_onboarding_paywall_needs_that_source(self):
         S = [sess("x", app=NEW, facts=F2, counts={"paywall.shown.onboardingEnd": 1, "paywall.shown.keep": 1, "purchase.monthly.success": 1, "purchase.monthly.from.keep": 1}),
@@ -470,36 +507,44 @@ class Cohorts(unittest.TestCase):
         self.assertEqual(U.money_per_100({"money": 9.99, "mature30": 4}), "$250")
         self.assertEqual(U.money_per_100({"money": 0.0, "mature30": 0}), "too early (no install is 30+ days old yet)")
 
-    def test_money_is_the_first_payment_only_and_the_same_in_both_flows(self):
-        """Monthly on day 0, two renewals and a Lifetime later: $2.99 in each flow."""
-        f1 = [sess("a", day="2026-12-01", counts={**WELCOME, "purchase.monthly.success": 1, "purchase.monthly.299.success": 1}, facts={"daysToFirst.purchase": "0"}),
-              sess("a", day="2026-12-20", dsi=19, counts={"purchase.lifetime.success": 1, "purchase.lifetime.999.success": 1, "renewal.monthly": 2, "renewal.monthly.299": 2})]
-        f2 = [sess("b", app=NEW, day="2026-12-01", counts={"firstPaid.monthly": 1, "purchase.monthly.success": 1}, facts={**F2, "daysToFirst.paid": "0"}),
-              sess("b", app=NEW, day="2026-12-20", dsi=19, counts={"purchase.lifetime.success": 1, "renewal.monthly": 2, "renewal.monthly.299": 2}, facts={**F2, "daysToFirst.paid": "0"})]
+    def test_money_counts_each_plan_once_and_renewals_in_the_first_30_days(self):
+        """Monthly on day 0 (G1: its success counted 2 times), Lifetime on day 19, a renewal on
+        day 30 and one on day 37: $9.99 + $2.99 x 2 in each flow. The day-37 renewal is out."""
+        f1 = [sess("a", day="2026-12-01", counts={**WELCOME, "purchase.monthly.success": 2, "purchase.monthly.299.success": 2}, facts={"daysToFirst.purchase": "0"}),
+              sess("a", day="2026-12-20", dsi=19, counts={"purchase.lifetime.success": 1, "purchase.lifetime.999.success": 1, "purchase.lifetime.fromMonthly": 1}),
+              sess("a", day="2026-12-31", dsi=30, counts={"renewal.monthly": 1, "renewal.monthly.299": 1}),
+              sess("a", day="2027-01-07", dsi=37, counts={"renewal.monthly": 1, "renewal.monthly.299": 1})]
+        f2 = [sess("b", app=NEW, day="2026-12-01", counts={"firstPaid.monthly": 1, "purchase.monthly.success": 2}, facts={**F2, "daysToFirst.paid": "0"}),
+              sess("b", app=NEW, day="2026-12-20", dsi=19, counts={"purchase.lifetime.success": 1}, facts=F2),
+              sess("b", app=NEW, day="2026-12-31", dsi=30, counts={"renewal.monthly": 1}, facts=F2),
+              sess("b", app=NEW, day="2027-01-07", dsi=37, counts={"renewal.monthly": 1}, facts=F2)]
         O = U.onboarding_change(f1 + f2, self.ASOF)
         for f in ("1", "2"):
-            self.assertAlmostEqual(O["per"][f]["money"], 2.99, msg=f)
+            self.assertAlmostEqual(O["per"][f]["money"], 9.99 + 2 * 2.99, msg=f)
             self.assertEqual((O["per"][f]["mature30"], O["per"][f]["moneyPayers"]), (1, 1), f)
         out = printed(f1 + f2, self.ASOF)
         for f in ("1", "2"):
-            text = line(out, f"  flow {f}: first-payment money")
-            self.assertIn("first-payment money per 100 installs 30+ days old: $299 (the first payment only, made in the first 30 days after the install; "
-                          "Monthly $2.99 with no renewals, Lifetime $9.99; installs 30+ days old: 1, payers counted: 1; US list price, not proceeds)", text)
-        # Both plans in ONE session: the Monthly was first (a Lifetime after it is an upgrade).
-        one = [sess("c", day="2026-12-01", facts={"daysToFirst.purchase": "0"},
-                    counts={**WELCOME, "purchase.lifetime.success": 1, "purchase.monthly.success": 1, "purchase.lifetime.fromMonthly": 1})]
-        self.assertAlmostEqual(U.onboarding_change(one, self.ASOF)["per"]["1"]["money"], 2.99)
+            self.assertIn(f"  flow {f}: list-price money in the first 30 days per 100 installs: $1597 (installs 30+ days old only: 1, payers counted: 1; "
+                          "Lifetime $9.99 one time, Monthly $2.99 one time plus each renewal, each only when it happened on day 0 to 30 after the install; "
+                          "US list price, not proceeds)", out)
+        self.assertNotIn("first-payment", out)
 
-    def test_money_counts_a_first_payment_in_the_first_30_days_only(self):
-        def flow2(day):
-            facts = dict(F2) if day is None else {**F2, "daysToFirst.paid": str(day)}
-            return U.onboarding_change([sess("b", app=NEW, day="2026-11-01", facts=facts, counts={"firstPaid.lifetime": 1})], self.ASOF)["per"]["2"]["money"]
-        def flow1(day):
-            rs = [sess("a", day="2026-11-01", counts=WELCOME),
-                  sess("a", day="2026-12-05", dsi=day or 0, counts={"purchase.lifetime.success": 1}, facts={} if day is None else {"daysToFirst.purchase": str(day)})]
+    def test_money_window_is_day_0_to_day_30(self):
+        def flow2(dsi, counts):
+            rs = [sess("b", app=NEW, day="2026-11-01", facts=F2), dict(sess("b", app=NEW, day="2026-12-15", facts=F2, counts=counts), daysSinceInstall=dsi)]
+            return U.onboarding_change(rs, self.ASOF)["per"]["2"]["money"]
+        def flow1(dsi, counts, app="1.2 (1)"):
+            rs = [sess("a", day="2026-11-01", counts=WELCOME), dict(sess("a", app=app, day="2026-12-15", counts=counts), daysSinceInstall=dsi)]
             return U.onboarding_change(rs, self.ASOF)["per"]["1"]["money"]
-        self.assertEqual([flow2(d) for d in (0, 29, 30, 45, None)], [9.99, 9.99, 0.0, 0.0, 0.0])
-        self.assertEqual([flow1(d) for d in (0, 29, 30, 45, None)], [9.99, 9.99, 0.0, 0.0, 0.0])
+        for d, want in ((0, 9.99), (30, 9.99), (31, 0.0), (-1, 0.0)):
+            self.assertAlmostEqual(flow2(d, {"firstPaid.lifetime": 1}), want, msg=d)
+            self.assertAlmostEqual(flow2(d, {"purchase.lifetime.success": 1}), want, msg=d)
+            self.assertAlmostEqual(flow1(d, {"purchase.lifetime.success": 1, "purchase.lifetime.999.success": 1}), want, msg=d)
+        self.assertAlmostEqual(flow1(3, {"purchase.lifetime.success": 1}), 0.0)                       # flow 1 reads the 1.2 tier keys
+        self.assertAlmostEqual(flow1(3, {"purchase.monthly.299.success": 1}), 2.99)
+        self.assertAlmostEqual(flow1(3, {"purchase.lifetime.999.success": 1}, app=NEW), 0.0)        # not a 1.2 session
+        self.assertAlmostEqual(flow2(3, {"renewal.monthly": 2}), 0.0)                                  # a renewal with no Monthly purchase in the window
+        self.assertAlmostEqual(flow2(3, {"purchase.monthly.success": 1, "renewal.monthly": 2}), 3 * 2.99)
 
     def test_payers_in_7_days_use_installs_7_days_old(self):
         rs = [sess("a", app=NEW, day="2027-01-18", facts={**F2, "daysToFirst.paid": "0"}, counts={"firstPaid.monthly": 1}),
@@ -622,6 +667,32 @@ class Scope(unittest.TestCase):
         beta = [dict(sess("beta", app=NEW, facts={"installChannel": "testFlight"}, day="2026-12-09", dsi=300), effectiveChannel="testFlight")]
         self.assertEqual(U.onboarding_scope(beta, "testFlight")[1]["testers"], 0)     # a TestFlight install may be older than the launch
         self.assertEqual(U.onboarding_scope([dict(beta[0], effectiveChannel="appStore")], "appStore")[1]["testers"], 1)
+
+    def test_the_launch_rule_has_one_day_of_slack(self):
+        def testers(dsi):    # a session on 2026-11-08, 10 days after the 2026-10-29 launch
+            rs = [dict(sess("s", day="2026-11-08", dsi=dsi), effectiveChannel="appStore")]
+            return U.onboarding_scope(rs, "appStore")[1]["testers"]
+        self.assertEqual([testers(d) for d in (10, 11, 12)], [0, 0, 1])
+
+    def test_an_unknown_session_next_to_an_app_store_session_is_kept(self):
+        """StoreKit failed at every launch; one session had the ad gate on, so it counts as App
+        Store. The other session (with the payment) stays unknown. Not a tester: a buyer."""
+        def u1():
+            return [sess("u1", app=NEW, day="2026-12-27", facts={**F2, "installChannel": "unknown", "ads.state": "waiting", "daysToFirst.paid": "0"},
+                         counts={**WELCOME, "paywall.shown.onboardingEnd": 1, "paywall.dismissed.from.onboardingEnd": 1, "paywall.dismissed.from.onboardingEnd@4": 1, "firstPaid.lifetime": 1, "purchase.lifetime.success": 1}),
+                    sess("u1", app=NEW, day="2026-12-28", dsi=1, facts={**F2, "installChannel": "unknown", "ads.state": "on", "daysToFirst.paid": "0"})]
+        S = u1(); U.tag_channels(S)
+        self.assertEqual([r["effectiveChannel"] for r in S], ["unknown", "appStore"])
+        rows, info = U.onboarding_scope(S, "appStore")
+        self.assertEqual((len(rows), info["testers"], info["unknown"]), (2, 0, 0))
+        self.assertEqual(U.onboarding_scope(S, "unknown")[1]["testers"], 1)     # for --channel unknown, appStore is another channel
+        self.assertEqual(U.onboarding_change(rows, datetime.date(2027, 1, 10))["per"]["2"]["payers"], 1)
+        out, _ = run_report(u1(), ["--channel", "appStore", "--since", "2026-12", "--month", "2026-12"])
+        block = out[out.index("Onboarding change ("):]
+        self.assertIn("payers ever 1 ", line(block, "  flow 2: payers"))
+        self.assertIn("installs with channel unknown: 0; tester installs (a session on another channel, or an install older than the App Store launch): 0.", line(block, "  limits:"))
+        self.assertIn("  onboarding paywall: saw it 1 ", block)
+        self.assertNotIn("@4", block)
 
     def test_no_channel_filter_keeps_everything_and_counts_nothing(self):
         for channel in (None, "all"):
@@ -786,12 +857,14 @@ class Dashboard(unittest.TestCase):
 
     def test_money_column_matches_the_report_rule(self):
         build = ud_namespace(*self.NAMES)["build_onboarding_change"]
-        S = [sess("a", counts={**WELCOME, "purchase.monthly.success": 1, "renewal.monthly.299": 3}, facts={"daysToFirst.purchase": "0"}, day="2026-12-08"),
+        S = [sess("a", counts={**WELCOME, "purchase.monthly.success": 1, "purchase.monthly.299.success": 1, "renewal.monthly": 3, "renewal.monthly.299": 3}, facts={"daysToFirst.purchase": "0"}, day="2026-12-08"),
              sess("n1", app=NEW, facts={**F2, "daysToFirst.paid": "0"}, counts={"firstPaid.monthly": 1}, day="2026-12-22")]
         page = build(None, S, S, datetime.date(2027, 1, 10))
-        self.assertIn("<td>Flow 1 · old</td><td>1</td><td>0</td><td>1</td><td>$299</td><td>1</td><td>1</td>", page)
+        self.assertIn("<td>Flow 1 · old</td><td>1</td><td>0</td><td>1</td><td>$1196</td><td>1</td><td>1</td>", page)
         self.assertIn("<td>Flow 2 · new</td><td>1</td><td>0</td><td>1</td><td>too early</td><td>0</td><td>0</td>", page)
-        self.assertIn("Money counts the first payment only (Monthly $2.99 with no renewals, Lifetime $9.99), and only when it was made in the first 30 days", page)
+        self.assertIn("List-price money in the first 30 days per 100 installs (installs 30+ days old only)", page)
+        self.assertIn("Money: Lifetime $9.99 one time, Monthly $2.99 one time plus each renewal, each only when it happened on day 0 to 30 after the install.", page)
+        self.assertNotIn("first payment only", page)
         self.assertIn("real length on average n/a", build(None, S + [sess("w", app=NEW, facts=F2, counts={"onboarding.screen.walkthrough.shown": 1})], None, datetime.date(2027, 1, 10)))
 
 

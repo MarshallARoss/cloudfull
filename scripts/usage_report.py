@@ -453,10 +453,10 @@ WT_PLANNED_SECONDS = 26.2
 # Every paywall source (Ent `PaywallSource`). Equal to SOURCES in main() and to
 # usage_dashboard.PAYWALL_SOURCES (a test checks both).
 ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd")
-# US list price of a first payment (N10). A Monthly counts one time, with no renewals.
+# US list price of each plan (N10): Lifetime one time; Monthly one time plus each renewal.
 LIST_PRICE = {"monthly": 2.99, "lifetime": 9.99}
-# N10 counts a first payment made on day 0 to day 29 after the install (the first 30 days).
-FIRST_PAYMENT_DAYS = 30
+# N10 counts a purchase or a renewal only in a session with daysSinceInstall 0 to 30 ("at day 30").
+MONEY_DAYS = 30
 # Flow 1 began on the day 1.2 went live. A pull that starts later cuts flow 1.
 FLOW1_START = "2026-12-07"
 # The App Store launch day. Equal to usage_dashboard.APP_STORE_LAUNCH (a test checks both).
@@ -643,17 +643,21 @@ def _paid_plans_flow2(rs):
     """Flow 2: plans with the clean payer key firstPaid.<p>."""
     return {p for p in PLAN_NAMES if has_in(rs, f"firstPaid.{p}")}
 
-def _first_payment(rs, flow):
-    """Pure. (plan, days from install) of an install's FIRST payment, or (None, None).
-    Flow 1: the first 1.2 session with a purchase success, and `daysToFirst.purchase`.
-    Flow 2: the first session with a firstPaid key, and `daysToFirst.paid`.
-    One session with both plans counts as Monthly (a Lifetime after a Monthly is an upgrade)."""
-    key, dayKey = ("purchase.{}.success", "daysToFirst.purchase") if flow == "1" else ("firstPaid.{}", "daysToFirst.paid")
-    for r in _by_start(rs):
-        if flow == "1" and not is_app_12(r): continue
-        for p in PLAN_NAMES:
-            if r["counts"].get(key.format(p), 0) > 0: return p, install_fact_int(rs, dayKey)
-    return None, None
+def _money_30(rs, flow):
+    """Pure. N10 for one install: list-price money in its first 30 days (analytics list, N10).
+    Only sessions with `daysSinceInstall` 0 to MONEY_DAYS count. Capped at one purchase per plan:
+    Lifetime $9.99 if bought; Monthly $2.99 x (1 + `renewal.monthly` in those sessions) if bought.
+    Flow 1: a purchase counts only in a 1.2 session (`purchase.lifetime.999.success`,
+    `purchase.monthly.299.success`). Flow 2: `firstPaid.<p>` or `purchase.<p>.success`.
+    Both flows use the same window, so the older flow gets no extra renewals."""
+    w = [r for r in rs if valid_dsi(r) is not None and valid_dsi(r) <= MONEY_DAYS]
+    if flow == "1":
+        w12 = [r for r in w if is_app_12(r)]
+        life, monthly = has_in(w12, "purchase.lifetime.999.success"), has_in(w12, "purchase.monthly.299.success")
+    else:
+        life = has_in(w, "firstPaid.lifetime") or has_in(w, "purchase.lifetime.success")
+        monthly = has_in(w, "firstPaid.monthly") or has_in(w, "purchase.monthly.success")
+    return (LIST_PRICE["lifetime"] if life else 0.0) + (LIST_PRICE["monthly"] * (1 + count_in(w, "renewal.monthly")) if monthly else 0.0)
 
 def _within_7(d): return d is not None and 0 <= d <= 6
 
@@ -662,19 +666,30 @@ def _on_newer_build_before_day_7(rs):
     not pay on the 1.2 paywall, so its 7-day window on 1.2 is cut short."""
     return any((app_version(r) or (0, 0, 0)) > (1, 2, 0) and valid_dsi(r) is not None and valid_dsi(r) <= 6 for r in rs)
 
-def install_age(rs, asof):
-    """Pure. Whole days from the install day to `asof` (a datetime.date), or None.
-    Install day = a session's `day` minus its `daysSinceInstall`, from the first session
-    that has both, so an install that never opens the app again still ages (not the newest
-    session's `daysSinceInstall`, which counts only people who came back). A negative
-    `daysSinceInstall` is the app's "missing" value and is not used."""
+def install_day(rs):
+    """Pure. The install day (a datetime.date), or None: a session's `day` minus its
+    `daysSinceInstall`, from the first session that has both. A negative `daysSinceInstall`
+    is the app's "missing" value and is not used."""
     for r in _by_start(rs):
         dsi = valid_dsi(r)
         if dsi is None or not r.get("day"): continue
         try: day = datetime.date.fromisoformat(r["day"])
         except ValueError: continue
-        return (asof - (day - datetime.timedelta(days=dsi))).days
+        return day - datetime.timedelta(days=dsi)
     return None
+
+def install_age(rs, asof):
+    """Pure. Whole days from the install day (install_day) to `asof` (a datetime.date), or None.
+    An install that never opens the app again still ages (not the newest session's
+    `daysSinceInstall`, which counts only people who came back)."""
+    d = install_day(rs)
+    return None if d is None else (asof - d).days
+
+def install_dates(groups):
+    """Pure. "installs from YYYY-MM-DD to YYYY-MM-DD" over the install days of `groups` (lists
+    of one install's sessions), or "installs from n/a" when no install has an install day."""
+    days = [d for d in map(install_day, groups) if d is not None]
+    return f"installs from {min(days).isoformat()} to {max(days).isoformat()}" if days else "installs from n/a"
 
 def report_asof(month, today=None):
     """Pure. The day the cohort ages are measured at: today, or the last day of
@@ -700,9 +715,10 @@ def onboarding_scope(sessions, channel, launch=APP_STORE_LAUNCH):
     out. The text report and the dashboard both call this, so they apply one rule.
     `sessions` = every pulled session of every channel, each with r["effectiveChannel"]
     (tag_channels). `channel` = the --channel value; None or "all" = no filter.
-    An install stays only when every one of its sessions is on `channel`. Left out and counted:
-      testers = installs with a session on `channel` and a session on another channel; and, for
-                appStore, installs with a session that says the install is older than `launch`.
+    An install stays when its sessions are on `channel` or `unknown` (an `unknown` session is
+    not proof of another channel: the app could not read StoreKit then). Left out and counted:
+      testers = installs with a session on `channel` and a session on another known channel; and,
+                for appStore, installs with a session that says the install is older than `launch`.
       unknown = installs whose sessions are all `unknown` (the app could not read the channel;
                 such an install has no session that proves its channel).
     Installs that are only on another known channel are not counted: they are not this block's.
@@ -720,7 +736,9 @@ def onboarding_scope(sessions, channel, launch=APP_STORE_LAUNCH):
         if channel not in chans:
             if chans <= {"unknown", None} and channel != "unknown": info["unknown"] += 1
             continue
-        if len(chans) > 1 or (channel == "appStore" and any(_predates_launch(r, launch) for r in rs)):
+        # Another known channel. For --channel unknown, every other value is another channel.
+        other = chans - {channel} if channel == "unknown" else chans - {channel, "unknown", None}
+        if other or (channel == "appStore" and any(_predates_launch(r, launch) for r in rs)):
             info["testers"] += 1
             continue
         keep.extend(rs)
@@ -737,8 +755,14 @@ def rate_7(n, d):
     return f"{_ratio(n, d)} of installs 7+ days old" if d else TOO_EARLY_7
 
 def money_per_100(P):
-    """Pure. The N10 text of one flow: "$N", or "too early" when no install is 30+ days old."""
+    """Pure. The N10 text of one flow: "$N" (money in the first 30 days x 100 / installs 30+ days
+    old), or "too early" when no install is 30+ days old."""
     return f"${P['money'] * 100 / P['mature30']:.0f}" if P["mature30"] else TOO_EARLY_30
+
+def money_rule():
+    """Pure. The N10 rule in plain words, for the report and the dashboard."""
+    return (f"Lifetime ${LIST_PRICE['lifetime']} one time, Monthly ${LIST_PRICE['monthly']} one time plus each renewal, "
+            f"each only when it happened on day 0 to {MONEY_DAYS} after the install")
 
 def onboarding_change(S, asof=None):
     """Pure. The numbers of the "Onboarding change" block, from the session list S (after
@@ -769,20 +793,18 @@ def onboarding_change(S, asof=None):
         within7 = [rs for rs in payers if _within_7(install_fact_int(rs, daysKey))]
         mature7 = [rs for rs in L if aged(rs, 7)]
         mature30 = [rs for rs in L if aged(rs, 30)]
-        # N10, the same rule in both flows: the FIRST payment only, at list price, and only when
-        # it was made in the first 30 days after the install. No renewals, no second plan.
-        money, moneyPayers = 0.0, 0
-        for rs in mature30:
-            plan, day = _first_payment(rs, f)
-            if plan and day is not None and 0 <= day < FIRST_PAYMENT_DAYS:
-                money += LIST_PRICE[plan]; moneyPayers += 1
+        # N10, the same rule in both flows: list-price money in the first 30 days (_money_30).
+        perInstall = [_money_30(rs, f) for rs in mature30]
+        money, moneyPayers = sum(perInstall), sum(1 for m in perInstall if m > 0)
+        # Flow 1 reads the old onboarding: the feed and the opt-in count only in 1.2 sessions.
+        own = (lambda rs: [r for r in rs if is_app_12(r)]) if f == "1" else (lambda rs: rs)
         mature7ids = {id(rs) for rs in mature7}
         P = {"n": len(L), "payers": len(payers), "within7": len(within7),
              "mature7": len(mature7), "within7Mature": sum(1 for rs in within7 if id(rs) in mature7ids),
-             "completed": sum(1 for rs in L if has_in(rs, "onboarding.completed")),
+             "completed": sum(1 for rs in L if has_in(own(rs), "onboarding.completed")), "dates": install_dates(L),
              "mix": {p: sum(1 for rs in payers if p in paid(rs)) for p in PLAN_NAMES},
              "mature30": len(mature30), "money": money, "moneyPayers": moneyPayers,
-             "optIn": sum(1 for rs in L if any(has_in(rs, f"purchase.{p}.from.onboarding") for p in PLAN_NAMES))}
+             "optIn": sum(1 for rs in L if any(has_in(own(rs), f"purchase.{p}.from.onboarding") for p in PLAN_NAMES))}
         if f == "1":   # the 7-day window on 1.2 is cut short for these installs
             P["updatedEarly"] = sum(1 for rs in L if _on_newer_build_before_day_7(rs))
         if f == "2":   # the flow-1 formula on flow 2, over the same installs 7+ days old, as a cross-check
@@ -837,7 +859,9 @@ def onboarding_change(S, asof=None):
     past = [rs for rs in f2 if has_in(rs, "onboarding.shown")]
     withWalk = [rs for rs in past if has_in(rs, "onboarding.screen.walkthrough.shown")]
     skipWalk = [rs for rs in past if has_in(rs, "onboarding.autoSkip.walkthrough")]
-    f1past = [rs for rs in flows["1"] if has_in(rs, "onboarding.shown")]
+    # Flow 1 reference: the old onboarding only, so 1.2 sessions only (a returner's new flow is not it).
+    f1past = [[r for r in rs if is_app_12(r)] for rs in flows["1"]]
+    f1past = [rs for rs in f1past if has_in(rs, "onboarding.shown")]
     O["cost"] = {"past": len(past), "reached": sum(1 for rs in past if reachedPaywall(rs)),
                  "withWalk": len(withWalk), "withWalkReached": sum(1 for rs in withWalk if reachedPaywall(rs)),
                  "skipWalk": len(skipWalk), "skipWalkReached": sum(1 for rs in skipWalk if reachedPaywall(rs)),
@@ -904,12 +928,12 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
         if not P["n"]: print(f"  flow {f}: n/a (no installs yet)"); continue
         mix = "  ".join(f"{p}={n}" for p, n in P["mix"].items())
         head = rate_7(P["within7Mature"], P["mature7"])
-        print(f"  flow {f}: payers within 7 days: {head}   (all installs, also the young: {_ratio(P['within7'], P['n'])})   payers ever {P['payers']} ({mix})   reached the feed {_ratio(P['completed'], P['n'])}")
+        print(f"  flow {f}: payers within 7 days: {head}   (all installs, also the young: {_ratio(P['within7'], P['n'])})   payers ever {P['payers']} ({mix})   reached the feed {_ratio(P['completed'], P['n'])}   {P['dates']}")
         if f == "2":
             print(f"  flow 2 cross-check with the flow-1 formula (each unlock counts, days to first purchase 0-6): {rate_7(P['crossWithin7Mature'], P['mature7'])}")
         if f == "1": print(f"  flow 1 opted in on the old last screen (purchase from onboarding): {_ratio(P['optIn'], P['n'])}")
-        print(f"  flow {f}: first-payment money per 100 installs 30+ days old: {money_per_100(P)} (the first payment only, made in the first {FIRST_PAYMENT_DAYS} days after the install; "
-              f"Monthly ${LIST_PRICE['monthly']} with no renewals, Lifetime ${LIST_PRICE['lifetime']}; installs 30+ days old: {P['mature30']}, payers counted: {P['moneyPayers']}; US list price, not proceeds)")
+        print(f"  flow {f}: list-price money in the first {MONEY_DAYS} days per 100 installs: {money_per_100(P)} (installs {MONEY_DAYS}+ days old only: {P['mature30']}, payers counted: {P['moneyPayers']}; "
+              f"{money_rule()}; US list price, not proceeds)")
     print("  limits: " + limits_text(O, scope))
     W = O["paywall"]
     dn, dp = W["results"].get("dismissedNoPlans", 0), W["results"].get("dismissedPending", 0)
@@ -999,6 +1023,11 @@ def main():
     for r in S:
         r["poseCounts"] = {k: v for k, v in r["counts"].items() if "@" in k}
         r["counts"] = {k: v for k, v in r["counts"].items() if "@" not in k}
+    # The onboarding block can keep an `unknown` session that the channel filter above left out.
+    for r in onboardingS:
+        if "poseCounts" not in r:
+            r["poseCounts"] = {k: v for k, v in r["counts"].items() if "@" in k}
+            r["counts"] = {k: v for k, v in r["counts"].items() if "@" not in k}
 
     phones = {r["install"] for r in S}
     latest = {}   # The latest session per phone, for this month.

@@ -874,7 +874,7 @@ def onboarding_cut(args):
 def build_onboarding_change(M, S, OS=None, asof=None, scope=None, cut_from=None):
     """The "Onboarding change" section: payers and the feed by flow, the
     onboarding paywall funnel, the six walk-through steps, the plan mix,
-    first-payment money per 100 installs, and whether the walk-through costs
+    list-price money in the first 30 days per 100 installs, and whether the walk-through costs
     paywall views. `OS`, `scope` = onboarding_sessions() (all months pulled);
     `S` alone is one month. `cut_from` = onboarding_cut()."""
     NO_DATA = "no data yet"
@@ -913,7 +913,7 @@ def build_onboarding_change(M, S, OS=None, asof=None, scope=None, cut_from=None)
         {bar_row("Paid in 7 days (installs 7+ days old)", P1["within7Mature"], P1["mature7"], P2["within7Mature"], P2["mature7"], TOO_EARLY)}
         {bar_row("Reached the feed (all installs)", P1["completed"], P1["n"], P2["completed"], P2["n"])}
       </div>
-      <p>Flow 1 = started the onboarding on 1.2 ({n1} installs). Flow 2 = new installs that started it on the new build ({n2} installs). "Too early" = no install of that flow is 7 days old yet. Each number counts installs, over every month the page pulled (from launch on the App Store page; only this month on other pages). A big change shows at this volume; a small one does not.</p>
+      <p>Flow 1 = started the onboarding on 1.2 ({n1} installs, {esc(P1["dates"])}). Flow 2 = new installs that started it on the new build ({n2} installs, {esc(P2["dates"])}). "Too early" = no install of that flow is 7 days old yet. Each number counts installs, over every month the page pulled (from launch on the App Store page; only this month on other pages). A big change shows at this volume; a small one does not.</p>
       <p>Cross-check: the flow 1 formula on flow 2 (each unlock counts as a purchase) gives {esc(usage_report.rate_7(P2["crossWithin7Mature"], P2["mature7"]))}.</p>
       <p>In neither flow: installs that were mid-flow at the update: {O['flows']['1.5']}; installs with another flow value: {O['flows']['other']}. Returners (the install began on an older build and got the new onboarding later): {B['n']}. Paid after the return: {B['payers']}. A returner is never in flow 2. Returners that count in flow 1 because they saw the 1.2 welcome: {B['inFlow1']}.</p>
       <p>Limits: {esc(usage_report.limits_text(O, scope))}</p>
@@ -961,10 +961,10 @@ def build_onboarding_change(M, S, OS=None, asof=None, scope=None, cut_from=None)
     mix_html = f"""
     <div class="panel">
       <h3>Plan mix and money</h3>
-      <div class="tablewrap"><table><thead><tr><th>Flow</th><th>Monthly payers (ever)</th><th>Lifetime payers (ever)</th><th>Installs</th><th>First-payment money per 100 installs 30+ days old</th><th>Installs 30+ days old</th><th>Payers counted</th></tr></thead><tbody>
+      <div class="tablewrap"><table><thead><tr><th>Flow</th><th>Monthly payers (ever)</th><th>Lifetime payers (ever)</th><th>Installs</th><th>List-price money in the first {usage_report.MONEY_DAYS} days per 100 installs (installs {usage_report.MONEY_DAYS}+ days old only)</th><th>Installs 30+ days old</th><th>Payers counted</th></tr></thead><tbody>
         {mixrow("Flow 1 · old", P1)}{mixrow("Flow 2 · new", P2)}
       </tbody></table></div>
-      <p>Money counts the first payment only (Monthly ${usage_report.LIST_PRICE['monthly']} with no renewals, Lifetime ${usage_report.LIST_PRICE['lifetime']}), and only when it was made in the first {usage_report.FIRST_PAYMENT_DAYS} days after the install. "Too early" = no install of that flow is 30 days old yet. It is US list price, not what Apple pays out. The sales report has the real proceeds. "Ever" has no time limit, and flow 1 is older.</p>
+      <p>Money: {esc(usage_report.money_rule())}. "Too early" = no install of that flow is 30 days old yet. It is US list price, not what Apple pays out. The sales report has the real proceeds. "Ever" has no time limit, and flow 1 is older.</p>
     </div>"""
 
     c = O["cost"]
