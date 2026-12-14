@@ -445,6 +445,43 @@ struct WalkthroughMediaTests {
         #expect(log.count("item-start:a") == 2)
     }
 
+    @Test("Cancelling the caller stops the load, frees every player and marks nothing dead")
+    func cancelStopsAndFrees() async throws {
+        let movie = try await TestMovie.make()
+        let log = CallLog()
+        let gate = Gate()
+        let media = WalkthroughMedia(
+            source: fakeSource(candidates: threeLocal, gates: ["b": gate], movie: movie, log: log),
+            rank: identityRank
+        )
+        let loading = Task { await media.load() }
+        await log.wait { $0.contains("item-start:b") }
+        #expect(media.players[0] != nil)
+
+        loading.cancel()
+        // The cancel handler hops to the main actor; let it run.
+        var spins = 0
+        while media.players[0] != nil, spins < 10_000 {
+            await Task.yield()
+            spins += 1
+        }
+        #expect(media.players[0] == nil)
+        gate.open()
+        await loading.value
+
+        #expect(media.players.allSatisfy { $0 == nil })
+        #expect(media.ready.allSatisfy { !$0 })
+        #expect(log.count("item-start:c") == 0)
+        #expect(media.posterOnly.isEmpty)
+        #expect(media.ids == ["a", "b", "c"])
+
+        // A later load builds everything again with the same videos.
+        await media.load()
+        #expect(media.players.allSatisfy { $0 != nil })
+        #expect(log.count("candidates") == 1)
+        #expect(log.count("item-start:b") == 2)
+    }
+
     @Test("Every player is muted and its items buffer only a little")
     func playerSettings() async throws {
         let movie = try await TestMovie.make()

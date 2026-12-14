@@ -268,10 +268,20 @@ final class WalkthroughMedia: ObservableObject {
 
     /// Chooses the videos on the first call. A later call (after a
     /// restart) keeps the same videos and rebuilds the players that
-    /// `release(page:)` freed. A call while another runs waits for that
-    /// one, then runs one more pass if a slot still needs a player.
+    /// `release(page:)` or `cancel()` freed. A call while another runs
+    /// waits for that one, then runs one more pass if a slot still needs
+    /// a player. Cancelling the calling task calls `cancel()` (the view's
+    /// `stopLoading()` does this).
     func load() async {
         released.removeAll()
+        await withTaskCancellationHandler {
+            await runPasses()
+        } onCancel: { [weak self] in
+            Task { @MainActor in self?.cancel() }
+        }
+    }
+
+    private func runPasses() async {
         repeat {
             if let running = loadTask {
                 await running.value
@@ -290,6 +300,37 @@ final class WalkthroughMedia: ObservableObject {
         } while needsPass && !Task.isCancelled
     }
 
+    /// Stops the load (PhotoKit requests, posters, the Bin size) and frees
+    /// every player on the work queue. The videos stay chosen; a later
+    /// `load()` builds them again.
+    func cancel() {
+        loadTask?.cancel()
+        for task in posterTasks { task?.cancel() }
+        posterTasks = [nil, nil, nil]
+        binTask?.cancel()
+        binTask = nil
+        activePage = nil
+        for i in players.indices { freeSlot(i) }
+    }
+
+    /// Drops a slot's player on the main actor and stops it on the work
+    /// queue. The closure holds the last reference, so the player and its
+    /// looper are freed there too, as in the feed.
+    private func freeSlot(_ i: Int) {
+        let player = players[i]
+        let looper = loopers[i]
+        loopers[i] = nil
+        players[i] = nil
+        ready[i] = false
+        if activePage == i { activePage = nil }
+        guard player != nil || looper != nil else { return }
+        Self.workQueue.async {
+            player?.pause()
+            looper?.disableLooping()
+            player?.removeAllItems()
+        }
+    }
+
     /// A slot that should have a player and has none.
     private var needsPass: Bool {
         guard !ids.isEmpty else { return false }
@@ -301,10 +342,13 @@ final class WalkthroughMedia: ObservableObject {
     private func performLoad() async {
         if ids.isEmpty {
             let candidates = await source.candidates()
-            guard ids.isEmpty else { return }
+            guard ids.isEmpty, !Task.isCancelled else { return }
             pool = rank(candidates)
             ids = Array(pool.prefix(3))
             used = Set(ids)
+            refreshBinBytes()
+        } else if binTask == nil, binBytes == 0 {
+            // A cancelled load may have stopped the first read.
             refreshBinBytes()
         }
 
@@ -315,8 +359,14 @@ final class WalkthroughMedia: ObservableObject {
         // Players one after the other: one download at a time.
         for i in ids.indices {
             while players[i] == nil, !deadSlots.contains(i), !posterOnly.contains(i), !released.contains(i) {
+                if Task.isCancelled { return }
                 let id = ids[i]
                 let result = await buildPlayer(for: id)
+                if Task.isCancelled {
+                    // A cancelled request returns nil: not a dead video.
+                    if case .player(let built) = result { Self.workQueue.async { built.discard() } }
+                    return
+                }
                 guard ids.indices.contains(i), ids[i] == id else { break }
                 switch result {
                 case .player(let built):
@@ -402,8 +452,9 @@ final class WalkthroughMedia: ObservableObject {
         let videoComposition = item.videoComposition
         let required = Self.requiredTrackIDs(of: videoComposition)
         guard let silent = await Self.silentAsset(from: item.asset, requiredTrackIDs: required) else {
-            return .posterOnly
+            return Task.isCancelled ? .dead : .posterOnly
         }
+        if Task.isCancelled { return .dead }
         let template = AVPlayerItem(asset: silent)
         template.videoComposition = videoComposition
         let built = await withCheckedContinuation { (continuation: CheckedContinuation<BuiltPlayer, Never>) in
@@ -529,16 +580,7 @@ final class WalkthroughMedia: ObservableObject {
     func release(page: Int) {
         guard players.indices.contains(page) else { return }
         released.insert(page)
-        let player = players[page]
-        let looper = loopers[page]
-        loopers[page] = nil
-        players[page] = nil
-        ready[page] = false
-        if activePage == page { activePage = nil }
-        Self.workQueue.async {
-            player?.pause()
-            looper?.disableLooping()
-        }
+        freeSlot(page)
     }
 
     func pauseAll() {
