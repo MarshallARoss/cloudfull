@@ -175,6 +175,8 @@ struct PhotoPostView: View {
     @State private var liveRingCreepStartedAt: Date?
 
     @State private var likeBounceToken = 0
+    /// Bumped on every user-driven keep or unkeep, so the cloud animates only for those.
+    @State private var likeAnimationToken = 0
     /// Flips true the instant a trash tap queues this post's asset for
     /// deletion. This drives the post's layout height straight to 0
     /// (top-aligned, clipped — see the `.frame(height:)` below) in one
@@ -1509,7 +1511,8 @@ struct PhotoPostView: View {
     private var keepButton: some View {
         Button(action: toggleKeepFromRail) {
             HStack(spacing: 6) {
-                KeepCloudGlyph(isOn: isKept, width: 26, bounceToken: likeBounceToken)
+                KeepCloudGlyph(isOn: isKept, width: 26, bounceToken: likeBounceToken,
+                               animationToken: likeAnimationToken)
                     .frame(height: Self.actionGlyphBox)
                 Text("Keep")
                     .font(.system(size: 15, weight: .regular))
@@ -1931,6 +1934,7 @@ struct PhotoPostView: View {
     /// nest two gates for the same tap.
     private func toggleKeepFromRail() {
         Entitlements.shared.require(isKept ? .unkeep : .keep) {
+            likeAnimationToken += 1
             if isKept {
                 let applied = unkeepBody()
                 if applied {
@@ -1957,6 +1961,7 @@ struct PhotoPostView: View {
     }
 
     private func keepBody(source: Usage.ActionSource) {
+        likeAnimationToken += 1   // the rail tap and the double tap both end here
         let assetID = entry.assetID
         let applied = KeepStore.shared.keep(assetID: assetID)
         if applied {

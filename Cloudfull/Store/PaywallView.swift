@@ -22,6 +22,10 @@ enum PaywallMetrics {
     static let linkFont = Font.footnote.weight(.semibold)
     static let linkSpacing: CGFloat = 18
     static let bodyBreaks = "Subscribe or buy to delete, keep, share, organize\nyour media, shrink videos, and more."
+    /// Three lines for a narrow screen (375 pt): none holds 1 or 2 words.
+    static let bodyNarrowBreaks = "Subscribe or buy to delete, keep,\nshare, organize your media,\nshrink videos, and more."
+    /// The support sentence in two lines, for a narrow screen.
+    static let supportBreaks = "Questions about Cloudfull\nor pricing? Message me."
 }
 
 /// Shown as a `.fullScreenCover(item:)` from `PermissionGateView` (or
@@ -72,9 +76,6 @@ struct PaywallView: View {
     private static let privacyURL = URL(string: "https://cloudfull.app/privacy/")!
     private static let supportURL = URL(string: "mailto:fluffy@cloudfull.app")!
     private static let supportPageURL = URL(string: "https://cloudfull.app/support/")!
-
-    /// The brand sky blue, the same value as `AccentColor`.
-    static let sky = Color(red: 0x81 / 255, green: 0xD3 / 255, blue: 0xFE / 255)
 
     var body: some View {
         screen.modifier(ManageSubscriptionsSheetModifier(
@@ -253,9 +254,11 @@ struct PaywallView: View {
                     .padding(.bottom, 14)
                 // App Review 3.1.2 compares the billed price with any "free"
                 // or trial wording: the price must be at least as prominent.
-                // The card price and this title share one scaled 32 pt size
-                // (`@ScaledMetric`, so both follow Dynamic Type together), and
-                // the owner's title must not say "free".
+                // The card price and this title share one scaled size
+                // (`@ScaledMetric`, so both follow Dynamic Type together).
+                // The title is black weight and the price bold. The trial
+                // wording stays at footnote size, and the owner's title must
+                // not say "free".
                 Text(PaywallCopy.title)
                     .font(.system(size: headlineSize, weight: .black))
                     .tracking(-0.8)
@@ -264,7 +267,8 @@ struct PaywallView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.bottom, 16)
-                SkyBodyText(text: PaywallCopy.body, forcedBreaks: PaywallMetrics.bodyBreaks)
+                SkyBodyText(text: PaywallCopy.body, forcedBreaks: PaywallMetrics.bodyBreaks,
+                            narrowBreaks: PaywallMetrics.bodyNarrowBreaks)
             }
             .frame(maxWidth: .infinity)
             .reveal(revealed, order: 0, reduceMotion: reduceMotion)
@@ -422,24 +426,26 @@ struct PaywallView: View {
 
     private var paymentIssueBanner: some View {
         HStack(spacing: 12) {
-            Image(systemName: "creditcard.trianglebadge.exclamationmark")
-                .font(.system(size: 18, weight: .semibold))
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Color.orange)
             VStack(alignment: .leading, spacing: 6) {
                 Text(PaywallCopy.paymentIssue)
                     .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(OnboardingStyle.navy)
                     .accessibilityIdentifier("paywall_payment_issue")
                 Button(PaywallCopy.settingsRowManageSubscription) {
                     showManageSubscriptions = true
                     entitlements.manageSubscriptionsOpened()
                 }
                 .font(.footnote.weight(.semibold))
+                .foregroundStyle(OnboardingStyle.navy)
                 .accessibilityIdentifier("paywall_manage_subscription")
             }
         }
-        .foregroundStyle(.white)
-        .padding(14)
+        .padding(PaywallMetrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(RoundedRectangle(cornerRadius: PaywallMetrics.cardRadius, style: .continuous).fill(.white))
     }
 
     // MARK: - Message card and link row
@@ -448,11 +454,7 @@ struct PaywallView: View {
     /// no sales voice.
     private var messageCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(PaywallCopy.support)
-                .font(PaywallMetrics.messageFont)
-                .foregroundStyle(OnboardingStyle.body)
-                .lineLimit(typeSize <= .large ? 1 : nil)
-                .fixedSize(horizontal: false, vertical: true)
+            PaywallSupportText()
             Link(destination: Self.supportURL) {
                 HStack(spacing: 6) {
                     Image(systemName: "envelope.fill")
@@ -525,6 +527,33 @@ struct PaywallView: View {
     }
 }
 
+/// The support sentence. One line when it fits; at the default type sizes on
+/// a narrow screen two lines with a forced break, so no line holds only 1 or
+/// 2 words. Above `.large` type it wraps naturally. Internal for the layout tests.
+struct PaywallSupportText: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize <= .large {
+            ViewThatFits(in: .horizontal) {
+                line(PaywallCopy.support)
+                line(PaywallMetrics.supportBreaks)
+                line(PaywallCopy.support)
+            }
+        } else {
+            line(PaywallCopy.support)
+        }
+    }
+
+    private func line(_ s: String) -> some View {
+        Text(s)
+            .font(PaywallMetrics.messageFont)
+            .foregroundStyle(OnboardingStyle.body)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 // MARK: - Product card style
 
 /// A Cloudfull product card around Apple's own purchase flow. StoreKit
@@ -532,8 +561,9 @@ struct PaywallView: View {
 /// through the `.onInAppPurchase…` modifiers on `PaywallView`; this style
 /// only draws the card and calls `configuration.purchase()`.
 ///
-/// The price shares the title's scaled 32 pt size, the biggest text on the
-/// screen, which is what App Review's price-prominence rule asks for.
+/// The price shares the title's scaled size (the title is black weight, the
+/// price bold), and the trial wording stays at footnote size. That is what
+/// App Review's price-prominence rule asks for.
 private struct PaywallCardStyle: ProductViewStyle {
     let eyebrow: String
     let period: String

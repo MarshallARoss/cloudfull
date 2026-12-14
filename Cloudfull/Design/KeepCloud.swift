@@ -28,13 +28,16 @@ struct CloudShape: Shape {
         return result
     }
 
+    /// The inset-0 union, built once. `designPath` runs path unions, which cost too much to repeat.
+    private static let outerDesignPath = designPath(inset: 0)
+
     func path(in rect: CGRect) -> Path {
         let box = Self.designBox
         let scale = min(rect.width / box.width, rect.height / box.height)
         let dx = rect.midX - (box.midX * scale)
         let dy = rect.midY - (box.midY * scale)
         let transform = CGAffineTransform(translationX: dx, y: dy).scaledBy(x: scale, y: scale)
-        return Self.designPath(inset: inset).applying(transform)
+        return (inset == 0 ? Self.outerDesignPath : Self.designPath(inset: inset)).applying(transform)
     }
 }
 
@@ -56,12 +59,38 @@ struct KeepCloudGlyph: View {
     var width: CGFloat = Rail.glyph
     var offColor: Color = .white
     var bounceToken: Int = 0
+    /// A call site bumps this on EVERY change the person's own tap or double
+    /// tap makes (on and off). The fill and the drain animate only for an
+    /// `isOn` change that follows a bump. Any other change (rail state load,
+    /// page recycle, asset change) sets the fill at once.
+    var animationToken: Int = 0
 
+    /// How long a token bump stays valid, in seconds.
+    static let bumpLifetime: TimeInterval = 1.0
+
+    /// Pure decision: animate an `isOn` change only when a token bump is
+    /// pending and is not older than `bumpLifetime`.
+    static func shouldAnimate(bumpedAt: Date?, now: Date) -> Bool {
+        guard let bumpedAt else { return false }
+        let age = now.timeIntervalSince(bumpedAt)
+        return age >= 0 && age <= bumpLifetime
+    }
+
+    /// Outline thickness in design units: 56 at 30 pt width and below, 30 at
+    /// 150 pt and above, linear between. One smooth function of the width.
+    static func outlineThickness(forWidth width: CGFloat) -> CGFloat {
+        let t = min(max((width - 30) / 120, 0), 1)
+        return 56 + (30 - 56) * t
+    }
+
+    @State private var pendingBump: Date?
     @State private var fill: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(isOn: Bool, width: CGFloat = Rail.glyph, offColor: Color = .white, bounceToken: Int = 0) {
+    init(isOn: Bool, width: CGFloat = Rail.glyph, offColor: Color = .white,
+         bounceToken: Int = 0, animationToken: Int = 0) {
         self.isOn = isOn
+        self.animationToken = animationToken
         self.width = width
         self.offColor = offColor
         self.bounceToken = bounceToken
@@ -69,7 +98,7 @@ struct KeepCloudGlyph: View {
     }
 
     private var height: CGFloat { width * 544 / 834 }
-    private var thickness: CGFloat { width < 60 ? 56 : 30 }
+    private var thickness: CGFloat { Self.outlineThickness(forWidth: width) }
 
     var body: some View {
         ZStack {
@@ -97,11 +126,22 @@ struct KeepCloudGlyph: View {
                 SpringKeyframe(1.0, duration: 0.41, spring: .bouncy(duration: 0.35))
             }
         }
+        .onChange(of: animationToken) { _, _ in
+            pendingBump = Date()
+        }
         .onChange(of: isOn) { _, on in
-            let animation: Animation = reduceMotion
-                ? .easeInOut(duration: 0.25)
-                : .timingCurve(0.23, 1, 0.32, 1, duration: on ? 0.45 : 0.20)
-            withAnimation(animation) { fill = on ? 1 : 0 }
+            let animate = Self.shouldAnimate(bumpedAt: pendingBump, now: Date())
+            pendingBump = nil
+            if animate {
+                let animation: Animation = reduceMotion
+                    ? .easeInOut(duration: 0.25)
+                    : .timingCurve(0.23, 1, 0.32, 1, duration: on ? 0.45 : 0.20)
+                withAnimation(animation) { fill = on ? 1 : 0 }
+            } else {
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { fill = on ? 1 : 0 }
+            }
         }
         .accessibilityHidden(true)
     }

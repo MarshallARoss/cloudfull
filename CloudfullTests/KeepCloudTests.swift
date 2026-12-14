@@ -33,4 +33,26 @@ struct KeepCloudTests {
         #expect(abs(b.height - 528) < 2)
         #expect(abs(b.midX - 417) < 2)
     }
+
+    @Test func thicknessIsOneSmoothFunctionOfTheWidth() {
+        #expect(KeepCloudGlyph.outlineThickness(forWidth: 18) == 56)
+        #expect(KeepCloudGlyph.outlineThickness(forWidth: 30) == 56)
+        #expect(KeepCloudGlyph.outlineThickness(forWidth: 90) == 43)
+        #expect(KeepCloudGlyph.outlineThickness(forWidth: 150) == 30)
+        #expect(KeepCloudGlyph.outlineThickness(forWidth: 400) == 30)
+        var last = CGFloat.greatestFiniteMagnitude
+        for w in stride(from: CGFloat(10), through: 200, by: 1) {
+            let t = KeepCloudGlyph.outlineThickness(forWidth: w)
+            #expect(t <= last)
+            last = t
+        }
+    }
+
+    @Test func animatesOnlyForAFreshTokenBump() {
+        let now = Date()
+        #expect(!KeepCloudGlyph.shouldAnimate(bumpedAt: nil, now: now))
+        #expect(KeepCloudGlyph.shouldAnimate(bumpedAt: now, now: now))
+        #expect(KeepCloudGlyph.shouldAnimate(bumpedAt: now.addingTimeInterval(-0.9), now: now))
+        #expect(!KeepCloudGlyph.shouldAnimate(bumpedAt: now.addingTimeInterval(-1.1), now: now))
+    }
 }

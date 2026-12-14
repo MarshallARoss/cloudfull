@@ -61,6 +61,8 @@ struct SkyTitle: View {
 struct SkyBodyText: View {
     let text: String
     var forcedBreaks: String? = nil
+    /// A second forced-break version for a narrow column, tried after `forcedBreaks`.
+    var narrowBreaks: String? = nil
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -69,6 +71,7 @@ struct SkyBodyText: View {
             if let forced = forcedBreaks, typeSize <= .large {
                 ViewThatFits(in: .horizontal) {
                     line(forced)
+                    if let narrow = narrowBreaks { line(narrow) }
                     line(text)
                 }
             } else {
