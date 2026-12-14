@@ -248,6 +248,15 @@ class FeedUITestCase: XCTestCase {
         return pages
     }
 
+    /// For the first delete of a run: the card comes up a moment AFTER the delete (in the photo feed about
+    /// a second or two later), so wait for it right before the next tap that it would cover. Waits once
+    /// per test instance; a no-op afterwards.
+    func dismissReminderAskAfterFirstDelete(wait: TimeInterval = 4) {
+        guard !reminderAskChecked else { return }
+        reminderAskChecked = true
+        dismissReminderAskIfShown(wait: wait)
+    }
+
     /// Set after the first delete's wait for the reminder ask card, so later actions do not wait.
     var reminderAskChecked = false
 
