@@ -56,4 +56,45 @@ struct WalkthroughShareTests {
         #expect(Usage.shareTarget(for: "com.apple.UIKit.activity.Message", albumType: album) == .messages)
         #expect(Usage.shareTarget(for: "com.burbn.instagram.shareextension", albumType: album) == .instagram)
     }
+
+    @Test("The fallback stays armed until the sheet is really presented; it then fires and ends the active share")
+    func fallbackArmedUntilPresented() {
+        var p = WalkthroughShareProgress()
+        p.begin()
+        #expect(p.active && p.fallbackArmed)
+        // A failed presentation: no completion, so the timer fires.
+        let fired = p.fallbackFired()
+        #expect(fired)
+        #expect(!p.active, "a later background trip must pause the players")
+        let again = p.fallbackFired()
+        #expect(!again, "once")
+    }
+
+    @Test("A presented sheet disarms the fallback; the share result ends it")
+    func presentedDisarms() {
+        var p = WalkthroughShareProgress()
+        p.begin()
+        p.sheetPresented()
+        let fired = p.fallbackFired()
+        #expect(!fired)
+        #expect(p.active)
+        p.finished()
+        #expect(!p.active && !p.fallbackArmed)
+    }
+
+    @Test("A result before the timer disarms it too")
+    func resultDisarms() {
+        var p = WalkthroughShareProgress()
+        p.begin()
+        p.finished()
+        let fired = p.fallbackFired()
+        #expect(!fired)
+    }
+
+    @Test("sheetDidPresent does nothing for a feed share")
+    func feedSheetDidPresentIsNoOp() {
+        let coordinator = ShareCoordinator()
+        coordinator.sheetDidPresent()
+        #expect(coordinator.probeState == .idle)
+    }
 }

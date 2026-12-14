@@ -209,7 +209,7 @@ struct WalkthroughScreen: View {
     @StateObject private var shareCoordinator = ShareCoordinator()
     /// True from the share beat until the share ends (the sheet may open the
     /// person's other app; that is not a pause of the demo).
-    @State private var shareActive = false
+    @State private var share = WalkthroughShareProgress()
     @State private var shareFallbackTask: Task<Void, Never>?
 
     @Environment(\.scenePhase) private var scenePhase
@@ -273,7 +273,7 @@ struct WalkthroughScreen: View {
             releaseTask = nil
             shareFallbackTask?.cancel()
             shareFallbackTask = nil
-            shareActive = false
+            share.finished()
             shareCoordinator.cancelShare()
         }
     }
@@ -283,7 +283,9 @@ struct WalkthroughScreen: View {
     private var stage: some View {
         let s = scale
         return VStack(spacing: 0) {
-            WalkthroughCard(state: state, media: media, frozenTime: frozenTime)
+            WalkthroughCard(state: state, media: media, frozenTime: frozenTime,
+                            shareDownload: shareCoordinator.download?.fraction,
+                            callout: shareCoordinator.calloutMessage)
                 .id(epoch)
                 .scaleEffect(s, anchor: .top)
                 .frame(width: WalkthroughLayout.cardSize.width * s,
@@ -453,17 +455,19 @@ struct WalkthroughScreen: View {
     /// presents nothing.
     private func presentShare(firstFrame: ContinuousClock.Instant, clock: ContinuousClock, run: Int) {
         guard frozenTime == nil else { return }
-        shareActive = true
+        share.begin()
         // A slow iCloud download must not hold `Continue` back for ever.
         shareFallbackTask?.cancel()
         shareFallbackTask = Task {
             do { try await Task.sleep(for: .seconds(10)) } catch { return }
-            guard run == runID else { return }
+            guard run == runID, share.fallbackFired() else { return }
             finishWalkthrough(firstFrame: firstFrame, clock: clock)
         }
         let handlers = ShareCoordinator.WalkthroughShareHandlers(
             opened: {
+                // Called when UIKit has really presented the sheet.
                 guard run == runID else { return }
+                share.sheetPresented()
                 shareFallbackTask?.cancel()
                 shareFallbackTask = nil
                 onEvent(.shareOpened)
@@ -472,7 +476,7 @@ struct WalkthroughScreen: View {
                 guard run == runID else { return }
                 shareFallbackTask?.cancel()
                 shareFallbackTask = nil
-                shareActive = false
+                share.finished()
                 if let target { onEvent(.shareFinished(target)) }
                 finishWalkthrough(firstFrame: firstFrame, clock: clock)
             })
@@ -520,7 +524,7 @@ struct WalkthroughScreen: View {
         guard frozenTime == nil else { return }
         // The share sheet may hand the person to another app and back. The
         // demo stays at its end then: no restart, no reset.
-        if shareActive || (state.shareSheetOpen && !state.continueShown) { return }
+        if share.active || (state.shareSheetOpen && !state.continueShown) { return }
         switch phase {
         case .background where state.continueShown:
             media.pauseAll()
@@ -552,6 +556,31 @@ struct WalkthroughScreen: View {
             break
         }
     }
+}
+
+// MARK: - Share progress (pure)
+
+/// Where the walk-through's real share is. The 10 s fallback stays armed
+/// until UIKit really presents the sheet or the share ends, so a failed
+/// presentation never leaves a sighted person without `Continue`.
+struct WalkthroughShareProgress: Equatable {
+    /// True from the share beat until the share ends or the fallback fires
+    /// (the demo's players must pause again on a trip to the background).
+    private(set) var active = false
+    private(set) var fallbackArmed = false
+
+    mutating func begin() { active = true; fallbackArmed = true }
+    /// UIKit presented the sheet.
+    mutating func sheetPresented() { fallbackArmed = false }
+    /// The 10 s timer ended. True: show `Continue` now.
+    mutating func fallbackFired() -> Bool {
+        guard fallbackArmed else { return false }
+        fallbackArmed = false
+        active = false
+        return true
+    }
+    /// The share ended (shared, closed, or failed).
+    mutating func finished() { fallbackArmed = false; active = false }
 }
 
 // MARK: - Pill

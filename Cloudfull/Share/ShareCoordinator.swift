@@ -302,7 +302,6 @@ final class ShareCoordinator: ObservableObject {
                 #if DEBUG
                 self.presentedShareCount += 1
                 #endif
-                self.walkthroughHandlers?.opened()
             } catch {
                 preparingTask?.cancel()
                 self.purgePendingTemporaryURL()
@@ -333,6 +332,12 @@ final class ShareCoordinator: ObservableObject {
         guard probeState == .idle else { return }
         walkthroughHandlers = handlers
         beginShare(assetID: assetID)
+    }
+
+    /// `ActivityViewControllerHost` calls this when UIKit has really
+    /// presented the sheet. Only a walk-through share reacts.
+    func sheetDidPresent() {
+        walkthroughHandlers?.opened()
     }
 
     /// Ends a walk-through share once and clears its handlers. Does nothing

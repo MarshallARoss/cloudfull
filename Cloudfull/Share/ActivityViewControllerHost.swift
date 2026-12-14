@@ -70,7 +70,9 @@ struct ActivityViewControllerHost: UIViewControllerRepresentable {
                 popover.permittedArrowDirections = []
                 popover.delegate = context.coordinator
             }
-            uiViewController.present(controller, animated: true)
+            uiViewController.present(controller, animated: true) { [weak coordinator] in
+                coordinator?.sheetDidPresent()
+            }
         } else if uiViewController.presentedViewController is UIActivityViewController {
             uiViewController.dismiss(animated: true)
         }

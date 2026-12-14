@@ -22,6 +22,11 @@ struct WalkthroughCard: View {
     @ObservedObject var media: WalkthroughMedia
     /// The script time of a DEBUG still, or nil when live.
     var frozenTime: Double? = nil
+    /// The iCloud download of video 3 for the real share, 0 to 1; nil when
+    /// none runs. Shown as the feed shows it: a ring in the Share slot.
+    var shareDownload: Double? = nil
+    /// The share's callout (the feed's words), over the rail.
+    var callout: String? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var modeSpace
@@ -54,7 +59,9 @@ struct WalkthroughCard: View {
                            : (scrimOn ? WalkMotion.out(0.30) : WalkMotion.drawer(0.30)),
                            value: scrimOn)
             binSheet
+            calloutView
         }
+        .animation(.easeInOut(duration: 0.2), value: callout)
         .frame(width: Self.size.width, height: Self.size.height)
         .clipShape(shape)
         .background {
@@ -130,8 +137,12 @@ struct WalkthroughCard: View {
             }
             railSlot(lit: i == 2 && state.spotlight.contains(.share), target: i == 2 ? .share : nil) {
                 RailItemLayout(label: "Share") {
-                    glyph("arrowshape.turn.up.right", size: Rail.glyph)
-                        .pressed(i == 2 ? .share : nil, card: self)
+                    if let fraction = shareDownload, i == 2 {
+                        downloadRing(fraction)
+                    } else {
+                        glyph("arrowshape.turn.up.right", size: Rail.glyph)
+                            .pressed(i == 2 ? .share : nil, card: self)
+                    }
                 }
             }
             railSlot(lit: false, target: nil) {
@@ -152,6 +163,44 @@ struct WalkthroughCard: View {
             }
         }
         .allowsHitTesting(false)
+    }
+
+    /// The feed's download ring (cloud glyph and progress), same numbers.
+    private func downloadRing(_ fraction: Double) -> some View {
+        ZStack {
+            Circle().stroke(Color.white.opacity(0.3), lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: max(fraction, 0.02))
+                .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+                .animation(.linear(duration: 0.2), value: fraction)
+            Image(systemName: "icloud.and.arrow.down")
+                .font(.system(size: Rail.glyph * 0.55, weight: .medium))
+        }
+        .frame(width: Rail.hit - 6, height: Rail.hit - 6)
+        .frame(width: Rail.hit, height: Rail.hit)
+        .foregroundStyle(.white)
+    }
+
+    /// The feed's rail callout, above the rail.
+    @ViewBuilder
+    private var calloutView: some View {
+        if let callout {
+            Text(callout)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: 250)
+                .feedGlass(in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .transition(.opacity)
+                .frame(width: Self.size.width, height: Self.size.height, alignment: .topTrailing)
+                .padding(.top, 100)
+                .padding(.trailing, 12)
+                .frame(width: Self.size.width, height: Self.size.height, alignment: .topTrailing)
+                .allowsHitTesting(false)
+        }
     }
 
     /// The glyph `RailItem` draws, so the press can scale the glyph alone
