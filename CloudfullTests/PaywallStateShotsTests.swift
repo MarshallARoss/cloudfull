@@ -239,4 +239,69 @@ extension EntitlementsStoreKitTests {
         window.isHidden = true
         window.rootViewController = nil
     }
+
+    // MARK: - Empty Bin button, ground truth
+
+    @MainActor
+    private func shootBinButton<V: View>(_ name: String, @ViewBuilder _ content: () -> V) async {
+        guard Self.shotsDirectory != nil else { return }
+        let root = content()
+            .frame(width: 330)
+            .padding(20)
+            .background(Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255))
+            .frame(maxHeight: .infinity)
+            .background(Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255))
+            .ignoresSafeArea()
+            .preferredColorScheme(.dark)
+        let host = UIHostingController(rootView: root)
+        host.traitOverrides.userInterfaceStyle = .dark
+        let frame = CGRect(x: 0, y: 0, width: 370, height: 110)
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: frame)
+        window.frame = frame
+        window.rootViewController = host
+        window.isHidden = false
+        window.layoutIfNeeded()
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 3
+        let image = UIGraphicsImageRenderer(bounds: frame, format: format).image { _ in
+            window.drawHierarchy(in: frame, afterScreenUpdates: true)
+        }
+        writePNG(image, named: name)
+        window.isHidden = true
+        window.rootViewController = nil
+    }
+
+    @Test("Shot: the real Empty Bin button, enabled, disabled, and the walk-through copy")
+    func shotBinButtons() async {
+        defer { tearDown() }
+        guard Self.shotsDirectory != nil else { return }
+        // The real button, as in TrashView.emptyButton.
+        await shootBinButton("bin-button-real-enabled.png") {
+            Button(role: .destructive) {} label: {
+                Text("Empty Bin").frame(maxWidth: .infinity)
+            }
+            .emptyBinButtonChrome()
+        }
+        await shootBinButton("bin-button-real-disabled.png") {
+            Button(role: .destructive) {} label: {
+                Text("Empty Bin").frame(maxWidth: .infinity)
+            }
+            .emptyBinButtonChrome()
+            .disabled(true)
+        }
+        // The walk-through's copy (a904b4a): red label set by hand, no hit testing, inside a card that
+        // sets the dark color scheme in its environment.
+        await shootBinButton("bin-button-walkthrough.png") {
+            Button(role: .destructive) {} label: {
+                Text("Empty Bin")
+                    .foregroundStyle(Color.red)
+                    .frame(maxWidth: .infinity)
+            }
+            .emptyBinButtonChrome()
+            .allowsHitTesting(false)
+            .environment(\.colorScheme, .dark)
+        }
+    }
 }
