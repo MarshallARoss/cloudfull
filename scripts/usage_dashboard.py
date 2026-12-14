@@ -844,32 +844,42 @@ def build_paywall(M, S):
 
 # ---------------------------------------------------------------------------
 # Onboarding change -- flow 1 (the old onboarding) against flow 2 (the new one).
-# Numbers come from usage_report.onboarding_change(S), the same function the
-# text report prints from, so the page and the report cannot drift apart.
+# The installs come from usage_report.onboarding_scope() and the numbers from
+# usage_report.onboarding_change(), the same two functions the text report
+# uses, so the page and the report apply one tester rule and one set of
+# definitions. The pulls can differ: this page pulls from launch, the report
+# from its --since month. A tester whose other-channel sessions are all older
+# than the report's --since month is seen only here.
 # ---------------------------------------------------------------------------
 
 def onboarding_sessions(raw, args):
-    """The sessions the "Onboarding change" panel reads: every month the page
-    pulled (from --launch for appStore, else only --month) through the end of
-    --month, with the same tester rule (appStore) or channel filter as the page.
-    A cohort and its payments span months, so one month alone would cut them.
-    Copies with the Duo pose twins split off, so `raw` is not changed."""
-    month, channel = args.month, args.channel
-    rows = [r for r in raw if (r.get("day") or "")[:7] <= month]
-    if channel == "appStore":
-        survivors, _ = determine_surviving_installs(raw, args.launch)
-        rows = [r for r in rows if r["install"] in survivors]
-    elif channel != "all":
-        rows = [r for r in rows if r.get("effectiveChannel") == channel]
-    return [dict(r, counts={k: v for k, v in r["counts"].items() if "@" not in k}) for r in rows]
+    """The sessions the "Onboarding change" panel reads, and what the tester rule
+    left out: every month the page pulled (from --launch for appStore, else only
+    --month) through the end of --month. usage_report.onboarding_scope() picks
+    the installs (an install with a session on another channel is left out), as
+    in the text report. A cohort and its payments span months, so one month alone
+    would cut them. Copies with the Duo pose twins split off, so `raw` is not
+    changed. Returns (sessions, scope)."""
+    rows, scope = usage_report.onboarding_scope(raw, args.channel, args.launch)
+    rows = [r for r in rows if (r.get("day") or "")[:7] <= args.month]
+    return [dict(r, counts={k: v for k, v in r["counts"].items() if "@" not in k}) for r in rows], scope
 
 
-def build_onboarding_change(M, S, OS=None, asof=None):
+def onboarding_cut(args):
+    """The first day of this page's pull when that day is after flow 1 began
+    (the panel then warns), else None. The App Store page pulls from --launch."""
+    return usage_report.flow1_cut(usage_report.pull_start(args.launch if args.channel == "appStore" else None, args.month))
+
+
+def build_onboarding_change(M, S, OS=None, asof=None, scope=None, cut_from=None):
     """The "Onboarding change" section: payers and the feed by flow, the
-    onboarding paywall funnel, the six walk-through steps, the plan mix, list-price
-    money per 100 starters, and whether the walk-through costs paywall views.
-    `OS` = onboarding_sessions() (all months pulled); `S` alone is one month."""
+    onboarding paywall funnel, the six walk-through steps, the plan mix,
+    first-payment money per 100 installs, and whether the walk-through costs
+    paywall views. `OS`, `scope` = onboarding_sessions() (all months pulled);
+    `S` alone is one month. `cut_from` = onboarding_cut()."""
     NO_DATA = "no data yet"
+    NO_INSTALLS = "no installs yet"
+    TOO_EARLY = "too early"
     O = usage_report.onboarding_change(OS if OS is not None else S, asof)
     n1, n2 = O["per"]["1"]["n"], O["per"]["2"]["n"]
     if not (n1 or n2):
@@ -879,23 +889,34 @@ def build_onboarding_change(M, S, OS=None, asof=None):
     <div class="panel"><p>{NO_DATA}. The numbers start with installs that began the first-run onboarding on version 1.2 or later.</p></div>
   </section>"""
 
-    def bar_row(label, a, da, b, db):
+    def bar_row(label, a, da, b, db, empty=NO_INSTALLS):
+        """One row with a bar for each flow. A flow with an empty group shows words and
+        no bar: never 0/0, which reads as zero. The words are `empty` for a flow that
+        has installs (its group is empty for now), else "no installs yet"."""
         wa = f"{100 * a / da:.0f}" if da else "0"
         wb = f"{100 * b / db:.0f}" if db else "0"
+        ca = f"{a}/{da}" if da else (empty if n1 else NO_INSTALLS)
+        cb = f"{b}/{db}" if db else (empty if n2 else NO_INSTALLS)
         return (f'<div class="row"><div class="label">{esc(label)}</div>'
                 f'<div class="track"><div class="bar v" style="width:{wa}%"></div><div class="bar p" style="width:{wb}%"></div></div>'
-                f'<div class="num"><b class="v">{a}/{da}</b><b class="p">{b}/{db}</b></div></div>')
+                f'<div class="num"><b class="v">{esc(ca)}</b><b class="p">{esc(cb)}</b></div></div>')
 
     P1, P2 = O["per"]["1"], O["per"]["2"]
+    B = O["returners"]
+    cut_html = (f'<p><b>Warning: these numbers are wrong.</b> This page pulled from {esc(cut_from)}, but flow 1 began on {usage_report.FLOW1_START}. '
+                f'Use the App Store page, which pulls from launch.</p>') if cut_from else ""
     bars_html = f"""
     <div class="panel">
-      <h3>Payers and the feed, by flow</h3>
+      <h3>Payers and the feed, by flow</h3>{cut_html}
       <div class="legend"><span class="v">Flow 1 · old</span><span class="p">Flow 2 · new</span></div>
       <div class="bars">
-        {bar_row("Paid in 7 days (installs 7+ days old)", P1["within7Mature"], P1["mature7"], P2["within7Mature"], P2["mature7"])}
-        {bar_row("Reached the feed", P1["completed"], P1["n"], P2["completed"], P2["n"])}
+        {bar_row("Paid in 7 days (installs 7+ days old)", P1["within7Mature"], P1["mature7"], P2["within7Mature"], P2["mature7"], TOO_EARLY)}
+        {bar_row("Reached the feed (all installs)", P1["completed"], P1["n"], P2["completed"], P2["n"])}
       </div>
-      <p>Flow 1 = started the onboarding on 1.2. Flow 2 = started it on the new build. Installs that were mid-flow at the update ({O['flows']['1.5']}) are in neither. Each number counts installs, over every month the page pulled (from launch on the App Store page; only this month on other pages). A big change shows at this volume; a small one does not.</p>
+      <p>Flow 1 = started the onboarding on 1.2 ({n1} installs). Flow 2 = new installs that started it on the new build ({n2} installs). "Too early" = no install of that flow is 7 days old yet. Each number counts installs, over every month the page pulled (from launch on the App Store page; only this month on other pages). A big change shows at this volume; a small one does not.</p>
+      <p>Cross-check: the flow 1 formula on flow 2 (each unlock counts as a purchase) gives {esc(usage_report.rate_7(P2["crossWithin7Mature"], P2["mature7"]))}.</p>
+      <p>In neither flow: installs that were mid-flow at the update: {O['flows']['1.5']}; installs with another flow value: {O['flows']['other']}. Returners (the install began on an older build and got the new onboarding later): {B['n']}. Paid after the return: {B['payers']}. A returner is never in flow 2. Returners that count in flow 1 because they saw the 1.2 welcome: {B['inFlow1']}.</p>
+      <p>Limits: {esc(usage_report.limits_text(O, scope))}</p>
     </div>"""
 
     W = O["paywall"]
@@ -912,9 +933,9 @@ def build_onboarding_change(M, S, OS=None, asof=None):
       <h3>The paywall at the end of the onboarding</h3>
       <div class="funnel">
         {step(W["shown"], "Saw it", None, "", first=True)}
-        {step(dismissed, "Just closed it", W["shown"], "those who saw it")}
-        {step(W["boughtOnIt"], "Paid on it", W["shown"], "those who saw it")}
-        {step(W["reopened"], "Closed, then opened a paywall again from a rail button", W["closers"], "closers")}
+        {step(dismissed, "Just closed it", W["shown"], f"the {W['shown']} who saw it")}
+        {step(W["boughtOnIt"], "Paid on it", W["shown"], f"the {W['shown']} who saw it")}
+        {step(W["reopened"], "Closed, then opened a paywall again from a rail button", W["closers"], f"the {W['closers']} closers")}
       </div>
       <p>Closes at a dead end (no plans loaded: {W["results"].get("dismissedNoPlans", 0)}, Ask to Buy: {W["results"].get("dismissedPending", 0)}) are kept apart from real closes.</p>
     </div>"""
@@ -928,32 +949,35 @@ def build_onboarding_change(M, S, OS=None, asof=None):
     <div class="panel">
       <h3>The walk-through, step by step</h3>
       <div class="tablewrap"><table><thead><tr><th>Step</th><th>Reached (installs)</th><th>Last one reached (installs)</th><th>Left the app here (count)</th></tr></thead><tbody>{step_rows}</tbody></table></div>
-      <p>Shown to {K["n"]} installs. {K["noContinue"]} left before Continue ({esc(usage_report.pct(K["noContinue"], K["n"]))}). Planned length {usage_report.WT_PLANNED_SECONDS} s; real length on average {esc(usage_report._fmt_avg(K["secondsToEnd"]))} s.</p>
+      <p>Shown to {K["n"]} installs. {K["noContinue"]} left before Continue ({esc(usage_report.pct(K["noContinue"], K["n"]))}). Planned length {usage_report.WT_PLANNED_SECONDS} s; real length on average {esc(usage_report.avg_of(K["secondsToEnd"], " s"))}.</p>
     </div>"""
     else:
         walk_html = f'<div class="panel"><h3>The walk-through, step by step</h3><p>{NO_DATA}. Nobody has seen it yet.</p></div>'
 
-    mixrow = lambda f, P: f"<tr><td>{f}</td><td>{P['mix']['monthly']}</td><td>{P['mix']['lifetime']}</td><td>{('$' + format(P['money'] * 100 / P['mature30'], '.0f')) if P['mature30'] else NO_DATA}</td><td>{P['mature30']}</td></tr>"
+    def mixrow(f, P):
+        money = usage_report.money_per_100(P) if P["mature30"] else (TOO_EARLY if P["n"] else NO_INSTALLS)
+        return (f"<tr><td>{f}</td><td>{P['mix']['monthly']}</td><td>{P['mix']['lifetime']}</td><td>{P['n']}</td>"
+                f"<td>{esc(money)}</td><td>{P['mature30']}</td><td>{P['moneyPayers']}</td></tr>")
     mix_html = f"""
     <div class="panel">
       <h3>Plan mix and money</h3>
-      <div class="tablewrap"><table><thead><tr><th>Flow</th><th>Monthly payers</th><th>Lifetime payers</th><th>List-price money per 100 starters at day 30</th><th>Installs 30+ days old</th></tr></thead><tbody>
+      <div class="tablewrap"><table><thead><tr><th>Flow</th><th>Monthly payers (ever)</th><th>Lifetime payers (ever)</th><th>Installs</th><th>First-payment money per 100 installs 30+ days old</th><th>Installs 30+ days old</th><th>Payers counted</th></tr></thead><tbody>
         {mixrow("Flow 1 · old", P1)}{mixrow("Flow 2 · new", P2)}
       </tbody></table></div>
-      <p>Money is at US list price, not what Apple pays out. The sales report has the real proceeds.</p>
+      <p>Money counts the first payment only (Monthly ${usage_report.LIST_PRICE['monthly']} with no renewals, Lifetime ${usage_report.LIST_PRICE['lifetime']}), and only when it was made in the first {usage_report.FIRST_PAYMENT_DAYS} days after the install. "Too early" = no install of that flow is 30 days old yet. It is US list price, not what Apple pays out. The sales report has the real proceeds. "Ever" has no time limit, and flow 1 is older.</p>
     </div>"""
 
     c = O["cost"]
-    def pc(n, d): return f"{n}/{d} ({esc(usage_report.pct(n, d))})"
+    def pc(n, d): return f"{n}/{d} ({esc(usage_report.pct(n, d))})" if d else NO_DATA
     cost_html = f"""
     <div class="panel">
       <h3>Does the walk-through cost paywall views?</h3>
       <div class="tablewrap"><table><thead><tr><th>Group</th><th>Reached the paywall</th></tr></thead><tbody>
         <tr><td>Flow 2, walk-through shown</td><td>{pc(c["withWalkReached"], c["withWalk"])}</td></tr>
         <tr><td>Flow 2, walk-through skipped</td><td>{pc(c["skipWalkReached"], c["skipWalk"])}</td></tr>
-        <tr><td>Flow 1, last old screen shown</td><td>{pc(c["f1reached"], c["f1past"])}</td></tr>
+        <tr><td>Flow 1, last old screen shown or skipped as unlocked</td><td>{pc(c["f1reached"], c["f1past"])}</td></tr>
       </tbody></table></div>
-      <p>Phones with fewer than 3 videos skip the walk-through, so the two flow 2 groups are not a random split.</p>
+      <p>Phones with fewer than 3 videos skip the walk-through, so the two flow 2 groups are not a random split. A person who is unlocked already skips the last screen in both flows and counts as reached.</p>
     </div>"""
     return f"""
   <section>
@@ -1889,7 +1913,8 @@ def main():
     q2_html, q2_check = build_q2(M, S)
     reminder_html = build_reminder(M, S)
     paywall_html, pw_check = build_paywall(M, S)
-    onboarding_html = build_onboarding_change(M, S, onboarding_sessions(raw, args), usage_report.report_asof(args.month))
+    onboarding_rows, onboarding_scope = onboarding_sessions(raw, args)
+    onboarding_html = build_onboarding_change(M, S, onboarding_rows, usage_report.report_asof(args.month), onboarding_scope, onboarding_cut(args))
     apple_ads_html = build_apple_ads(args, S)
     sources_html = build_sources(args)
     health_html = build_health(M, S)

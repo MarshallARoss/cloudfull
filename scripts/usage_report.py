@@ -16,6 +16,8 @@ Usage:
   python3 scripts/usage_report.py --env production --month YYYY-MM
   python3 scripts/usage_report.py --env production --channel appStore   # App Store installs only.
   python3 scripts/usage_report.py --env production --channel appStore --since 2026-12 --month 2026-12   # Several months: from --since through --month.
+      # The "Onboarding change" block needs --since 2026-12 in every later month: flow 1 began with
+      # version 1.2 on 2026-12-07, and a pull that starts after that day cuts flow 1.
 
 fetch() has two ways to reach CloudKit:
   - By default (a Mac with Xcode), it shells out to `xcrun cktool`, as above.
@@ -451,6 +453,25 @@ WT_PLANNED_SECONDS = 26.2
 # Every paywall source (Ent `PaywallSource`). Equal to SOURCES in main() and to
 # usage_dashboard.PAYWALL_SOURCES (a test checks both).
 ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd")
+# US list price of a first payment (N10). A Monthly counts one time, with no renewals.
+LIST_PRICE = {"monthly": 2.99, "lifetime": 9.99}
+# N10 counts a first payment made on day 0 to day 29 after the install (the first 30 days).
+FIRST_PAYMENT_DAYS = 30
+# Flow 1 began on the day 1.2 went live. A pull that starts later cuts flow 1.
+FLOW1_START = "2026-12-07"
+# The App Store launch day. Equal to usage_dashboard.APP_STORE_LAUNCH (a test checks both).
+APP_STORE_LAUNCH = "2026-10-29"
+# The names the app writes (`OnboardingScreen` and the buttons the first-run flow counts on each
+# screen, `AdNetwork`, `PaywallClose` plus `leftApp`, `PaywallLink`, and the `firstEver` words),
+# for the exact checks below.
+SCREEN_BUTTONS = {"welcome": ("continue",), "whatItDoes": ("continue",), "howItWorks": ("continue",), "allowAccess": ("continue",),
+                  "walkthrough": ("continue",), "notifications": ("enableNotifications", "skip"),
+                  "subscribe": ("subscribeNow", "tryItFirst", "continue")}
+ONBOARDING_SCREENS = tuple(SCREEN_BUTTONS)
+AD_NETWORKS = ("meta", "google", "tiktok")
+PAYWALL_CLOSES = ("dismissed", "purchased", "restored", "unlockedElsewhere", "leftApp")
+PAYWALL_LINKS = ("terms", "privacy", "support", "supportPage", "restore", "close", "tryAgain")
+DAYS_TO_FIRST_FACTS = ("delete", "keep", "binEmpty", "paywall", "purchase", "paid", "paywallAfterOnboarding")
 
 def _alt(xs): return "(?:" + "|".join(re.escape(x) for x in xs) + ")"
 
@@ -459,6 +480,7 @@ def _alt(xs): return "(?:" + "|".join(re.escape(x) for x in xs) + ")"
 # unread check counts a key as read only when it matches one of these, so a
 # misspelled value (a step, a source, a reason) still shows as unread.
 _SRC, _P = _alt(ALL_SOURCES), _alt(PLAN_NAMES)
+_SCR = _alt(ONBOARDING_SCREENS)
 ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"onboarding\.walkthrough\.step\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.leftAppAt\." + _alt(WT_ORDER),
@@ -478,11 +500,47 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"firstPaid\.seededAtUpdate",
     r"ads\.paid\." + _alt(("accepted", "notFirst")),
     r"ads\.paid\.missed\." + _alt(("off", "stale", "droppedFull", "droppedAfterWait", "otherSkip")),
+    # The exact families (EXACT_FAMILIES below): every screen, button, source, network, close and
+    # link the app can write. main() reads these families by exact name only.
+    r"onboarding\.screen\." + _SCR + r"\." + _alt(("shown", "seconds", "timed", "leftApp", "returnedTo", "leftAppSeconds", "secondsAfterReturn", "timedAfterReturn")),
+    r"onboarding\.screen\.subscribe\.unlocked",
+    *(r"onboarding\.screen\." + re.escape(s) + r"\." + _alt(buttons) + r"(?:\.quick)?" for s, buttons in SCREEN_BUTTONS.items()),
+    r"paywall\.shown\." + _SRC,
+    r"purchase\." + _P + r"\.from\." + _SRC,
+    r"ads\.sent\." + _alt(AD_NETWORKS) + r"\." + _alt(("paid", "tutorialCompleted")),
+    r"paywall\." + _alt(("seconds", "timedClose")) + r"\." + _alt(PAYWALL_CLOSES) + r"(?:\.from\." + _SRC + r")?",
+    r"paywall\.seconds\.leftApp\.viaLink",
+    r"paywall\.timedClose\.viaLink",
+    r"paywall\.leftApp(?:\.from\." + _SRC + r"|\.viaLink\." + _alt(PAYWALL_LINKS) + r")?",
 )]
+# Key families that feed the onboarding numbers (screens, paywall sources, purchase sources, the
+# Paid and Complete Tutorial ad events, paywall time and leaves). The older check read them by a
+# wildcard or a prefix, so a wrong spelling passed as read and its numbers were silently lost.
+EXACT_FAMILIES = re.compile(r"onboarding\.screen\.|paywall\.shown\.|paywall\.seconds\.|paywall\.timedClose\.|paywall\.leftApp"
+                            r"|purchase\.[^.]+\.from\.|ads\.sent\..*\.(?:paid|tutorialCompleted)\Z")
 
 def is_onboarding_key(k):
-    """Pure. True when `k` is an exact key of a new onboarding family."""
+    """Pure. True when `k` is an exact key of a new onboarding family or of an exact family."""
     return any(p.match(k) for p in ONBOARDING_KEY_PATTERNS)
+
+def is_exact_family(k):
+    """Pure. True when `k` belongs to a family that is read by exact name only."""
+    return bool(EXACT_FAMILIES.match(k))
+
+def count_is_read(k, named, scanned):
+    """Pure. True when the report reads the count key `k`. A key of an exact family is read only
+    by its exact name. Any other key is read by an exact name, by a name in `named` (a `*` in it
+    is a wildcard), or by a prefix in `scanned`, as before."""
+    import fnmatch
+    if is_onboarding_key(k): return True
+    if is_exact_family(k): return False
+    return k in named or any("*" in n and fnmatch.fnmatch(k, n) for n in named) or any(k.startswith(p) for p in scanned)
+
+def fact_is_exempt(k):
+    """Pure. True for a fact family the "facts not read" check skips. `daysToFirst.` is an exact
+    list (DAYS_TO_FIRST_FACTS), so a wrong spelling shows as not read."""
+    if k.startswith("daysToFirst."): return k[len("daysToFirst."):] in DAYS_TO_FIRST_FACTS
+    return k.startswith(("firstLoadMs.", "sort.", "filters.", "types."))
 
 def month_range(since, month):
     """Pure. Every "YYYY-MM" from the month of `since` (YYYY-MM or YYYY-MM-DD)
@@ -496,6 +554,17 @@ def month_range(since, month):
         months.append(f"{y:04d}-{m:02d}")
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
     return months
+
+def pull_start(since, month):
+    """Pure. The first day ("YYYY-MM-DD") a pull covers: the `since` day, the first day of the
+    `since` month, or (no `since`, or a `since` after `month`) the first day of `month`."""
+    if since and since[:7] <= month: return since if len(since) >= 10 else since[:7] + "-01"
+    return month + "-01"
+
+def flow1_cut(start_day):
+    """Pure. `start_day` when a pull that starts there cuts flow 1 (it starts after FLOW1_START),
+    else None. Flow 1 installs before that day would be missing from the pull."""
+    return start_day if start_day > FLOW1_START else None
 
 def install_fact(rs, key):
     """The value of an install fact: the newest session of the install that carries it, else None."""
@@ -511,19 +580,53 @@ def install_fact_int(rs, key):
 def count_in(rs, key): return sum(r["counts"].get(key, 0) for r in rs)
 def has_in(rs, key): return count_in(rs, key) > 0
 
-def is_app_12(r): return (r.get("app") or "").startswith("1.2")
+_APP_VERSION = re.compile(r"\s*(\d+)\.(\d+)(?:\.(\d+))?")
+
+def app_version(r):
+    """Pure. The version of a session's `app` text ("1.2 (1)") as (major, minor, patch), or None."""
+    m = _APP_VERSION.match(r.get("app") or "")
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else None
+
+def is_app_12(r):
+    """Pure. True for a session on version 1.2 exactly ("1.2 (1)"), not 1.2.1 and not 1.20."""
+    return app_version(r) == (1, 2, 0)
+
+def valid_dsi(r):
+    """Pure. A session's `daysSinceInstall`, or None when it is missing or negative (the app
+    writes -1 when it has no value)."""
+    d = r.get("daysSinceInstall")
+    return d if isinstance(d, int) and not isinstance(d, bool) and d >= 0 else None
+
+def _by_start(rs): return sorted(rs, key=lambda r: r.get("startedAt") or "")
+
+def is_returner(rs):
+    """Pure. True for an install with flow value 2 that did not begin on the new build: its first
+    session with flow value 2 has `daysSinceInstall` above 0, or it has a session on an older app
+    version. The app gives flow value 2 to an install that stopped before the photo answer on an
+    older build and came back on the new one. Such an install is days or weeks old when it sees
+    the new onboarding, so it is not a new install and never counts in flow 2."""
+    first2 = next((r for r in _by_start(rs) if r["facts"].get("onboardingFlowVersion") == "2"), None)
+    if first2 is None: return False
+    if (valid_dsi(first2) or 0) > 0: return True
+    v2 = app_version(first2)
+    return v2 is not None and any(v is not None and v < v2 for v in map(app_version, rs))
 
 def flow_of(rs):
-    """Pure. Which first-run flow one install had (list section 2). `rs` = the
-    install's sessions. "2": onboardingFlowVersion = 2. "1.5": it was mid-flow at the
-    update (left out of both flows). "1": the welcome screen was shown in a 1.2
-    session and onboardingFlowVersion is missing or 1. None: neither (older build)."""
+    """Pure. Which first-run flow one install had (list section 2). `rs` = the install's sessions.
+    "2": flow value 2 and the install began on the new build (a true new install).
+    "1.5": it was mid-flow at the update (in neither flow).
+    "1": the welcome screen was shown in a 1.2 session, and the flow value is missing, 1, or 2 for
+         a returner (it started the old onboarding on 1.2 and came back on the new build later).
+    "returned": a returner that never saw the 1.2 welcome (in neither flow).
+    "other": a flow value the list does not have (in neither flow, counted on its own).
+    None: no flow value and no 1.2 welcome (an older build)."""
     v = install_fact(rs, "onboardingFlowVersion")
-    if v == "2": return "2"
     if v == "1.5": return "1.5"
-    if v in (None, "1") and any(is_app_12(r) and r["counts"].get("onboarding.screen.welcome.shown", 0) > 0 for r in rs):
-        return "1"
-    return None
+    back = v == "2" and is_returner(rs)
+    if v == "2" and not back: return "2"
+    if v not in (None, "1", "2"): return "other"
+    if any(is_app_12(r) and r["counts"].get("onboarding.screen.welcome.shown", 0) > 0 for r in rs): return "1"
+    return "returned" if back else None
 
 def last_walkthrough_step(rs):
     """Pure. The furthest walk-through step an install reached (WT_ORDER), or None."""
@@ -540,22 +643,38 @@ def _paid_plans_flow2(rs):
     """Flow 2: plans with the clean payer key firstPaid.<p>."""
     return {p for p in PLAN_NAMES if has_in(rs, f"firstPaid.{p}")}
 
+def _first_payment(rs, flow):
+    """Pure. (plan, days from install) of an install's FIRST payment, or (None, None).
+    Flow 1: the first 1.2 session with a purchase success, and `daysToFirst.purchase`.
+    Flow 2: the first session with a firstPaid key, and `daysToFirst.paid`.
+    One session with both plans counts as Monthly (a Lifetime after a Monthly is an upgrade)."""
+    key, dayKey = ("purchase.{}.success", "daysToFirst.purchase") if flow == "1" else ("firstPaid.{}", "daysToFirst.paid")
+    for r in _by_start(rs):
+        if flow == "1" and not is_app_12(r): continue
+        for p in PLAN_NAMES:
+            if r["counts"].get(key.format(p), 0) > 0: return p, install_fact_int(rs, dayKey)
+    return None, None
+
 def _within_7(d): return d is not None and 0 <= d <= 6
 
-def _first_session(rs):
-    return min(rs, key=lambda r: r.get("startedAt") or "")
+def _on_newer_build_before_day_7(rs):
+    """A flow-1 install that ran a build after 1.2 in its first 7 days: from then on it could
+    not pay on the 1.2 paywall, so its 7-day window on 1.2 is cut short."""
+    return any((app_version(r) or (0, 0, 0)) > (1, 2, 0) and valid_dsi(r) is not None and valid_dsi(r) <= 6 for r in rs)
 
 def install_age(rs, asof):
     """Pure. Whole days from the install day to `asof` (a datetime.date), or None.
-    Install day = the first session's `day` minus its `daysSinceInstall`, so an
-    install that never opens the app again still ages (not the newest session's
-    `daysSinceInstall`, which counts only people who came back)."""
-    r = _first_session(rs)
-    dsi = r.get("daysSinceInstall")
-    if not isinstance(dsi, int) or not r.get("day"): return None
-    try: day = datetime.date.fromisoformat(r["day"])
-    except ValueError: return None
-    return (asof - (day - datetime.timedelta(days=dsi))).days
+    Install day = a session's `day` minus its `daysSinceInstall`, from the first session
+    that has both, so an install that never opens the app again still ages (not the newest
+    session's `daysSinceInstall`, which counts only people who came back). A negative
+    `daysSinceInstall` is the app's "missing" value and is not used."""
+    for r in _by_start(rs):
+        dsi = valid_dsi(r)
+        if dsi is None or not r.get("day"): continue
+        try: day = datetime.date.fromisoformat(r["day"])
+        except ValueError: continue
+        return (asof - (day - datetime.timedelta(days=dsi))).days
+    return None
 
 def report_asof(month, today=None):
     """Pure. The day the cohort ages are measured at: today, or the last day of
@@ -565,21 +684,83 @@ def report_asof(month, today=None):
     end = datetime.date(y + (m == 12), m % 12 + 1, 1) - datetime.timedelta(days=1)
     return min(today, end)
 
+def _channel_of(r): return r.get("effectiveChannel", r["facts"].get("installChannel"))
+
+def _predates_launch(r, launch):
+    """A session that says its install is older than the App Store launch (one day of slack),
+    as usage_dashboard.tester_reason."""
+    dsi = valid_dsi(r)
+    if dsi is None or not r.get("day"): return False
+    try: elapsed = (datetime.date.fromisoformat(r["day"]) - datetime.date.fromisoformat(launch)).days
+    except ValueError: return False
+    return dsi > elapsed + 1
+
+def onboarding_scope(sessions, channel, launch=APP_STORE_LAUNCH):
+    """Pure. The sessions the "Onboarding change" block reads, and what the tester rule left
+    out. The text report and the dashboard both call this, so they apply one rule.
+    `sessions` = every pulled session of every channel, each with r["effectiveChannel"]
+    (tag_channels). `channel` = the --channel value; None or "all" = no filter.
+    An install stays only when every one of its sessions is on `channel`. Left out and counted:
+      testers = installs with a session on `channel` and a session on another channel; and, for
+                appStore, installs with a session that says the install is older than `launch`.
+      unknown = installs whose sessions are all `unknown` (the app could not read the channel;
+                such an install has no session that proves its channel).
+    Installs that are only on another known channel are not counted: they are not this block's.
+    The rule sees only the pulled sessions. The dashboard pulls from launch and the report from
+    --since, so a tester whose other-channel sessions are all older than --since is seen only
+    by the dashboard (a report with --since 2026-10 sees the same sessions as the dashboard).
+    Returns (sessions, {"channel", "testers", "unknown"})."""
+    info = {"channel": channel, "testers": 0, "unknown": 0}
+    if not channel or channel == "all": return list(sessions), info
+    by = collections.defaultdict(list)
+    for r in sessions: by[r["install"]].append(r)
+    keep = []
+    for rs in by.values():
+        chans = {_channel_of(r) for r in rs}
+        if channel not in chans:
+            if chans <= {"unknown", None} and channel != "unknown": info["unknown"] += 1
+            continue
+        if len(chans) > 1 or (channel == "appStore" and any(_predates_launch(r, launch) for r in rs)):
+            info["testers"] += 1
+            continue
+        keep.extend(rs)
+    return keep, info
+
 def _ratio(n, d): return f"{n}/{d} ({pct(n, d)})"
 
+TOO_EARLY_7 = "too early (no install is 7+ days old yet)"
+TOO_EARLY_30 = "too early (no install is 30+ days old yet)"
+
+def rate_7(n, d):
+    """Pure. The text of a 7-day rate over installs 7+ days old: "n/d (p%) of installs 7+ days
+    old", or "too early" when no install is that old. Never 0/0 and never 0% for an empty group."""
+    return f"{_ratio(n, d)} of installs 7+ days old" if d else TOO_EARLY_7
+
+def money_per_100(P):
+    """Pure. The N10 text of one flow: "$N", or "too early" when no install is 30+ days old."""
+    return f"${P['money'] * 100 / P['mature30']:.0f}" if P["mature30"] else TOO_EARLY_30
+
 def onboarding_change(S, asof=None):
-    """Pure. The numbers of the "Onboarding change" block, from the (channel-
-    filtered) session list S. Per INSTALL over all its sessions. `asof` (a
-    datetime.date, default today) is the day the "N+ days old" groups are aged at."""
+    """Pure. The numbers of the "Onboarding change" block, from the session list S (after
+    onboarding_scope). Per INSTALL over all its sessions. `asof` (a datetime.date, default
+    today) is the day the "N+ days old" groups are aged at."""
     asof = asof or datetime.date.today()
-    def aged(rs, n): return (install_age(rs, asof) or 0) >= n
+    def aged(rs, n):
+        a = install_age(rs, asof)
+        return a is not None and a >= n
     by = collections.defaultdict(list)
     for r in S: by[r["install"]].append(r)
-    flows = {"1": [], "2": [], "1.5": []}
+    flows = {"1": [], "2": [], "1.5": [], "returned": [], "other": []}
+    flowOf, returners = {}, []
     for rs in by.values():
         f = flow_of(rs)
+        flowOf[id(rs)] = f
         if f: flows[f].append(rs)
-    O = {"installs": len(by), "flows": {k: len(v) for k, v in flows.items()}, "per": {}}
+        if install_fact(rs, "onboardingFlowVersion") == "2" and is_returner(rs): returners.append(rs)
+    O = {"installs": len(by), "flows": {k: len(flows[k]) for k in ("1", "2", "1.5", "other")}, "per": {}}
+    # Returners: flow value 2, but the install began on an older build. Never in flow 2.
+    O["returners"] = {"n": len(returners), "inFlow1": sum(1 for rs in returners if flowOf[id(rs)] == "1"),
+                      "payers": sum(1 for rs in returners if _paid_plans_flow2(rs))}
     for f in ("1", "2"):
         L = flows[f]
         paid = (_paid_plans_flow1 if f == "1" else _paid_plans_flow2)
@@ -588,28 +769,28 @@ def onboarding_change(S, asof=None):
         within7 = [rs for rs in payers if _within_7(install_fact_int(rs, daysKey))]
         mature7 = [rs for rs in L if aged(rs, 7)]
         mature30 = [rs for rs in L if aged(rs, 30)]
-        money = 0.0
+        # N10, the same rule in both flows: the FIRST payment only, at list price, and only when
+        # it was made in the first 30 days after the install. No renewals, no second plan.
+        money, moneyPayers = 0.0, 0
         for rs in mature30:
-            if f == "1":   # only a payment in a 1.2 session (the 1.2 paywall), as for the payers
-                r12 = [r for r in rs if is_app_12(r)]
-                if has_in(r12, "purchase.lifetime.999.success"): money += 9.99
-                if has_in(r12, "purchase.monthly.299.success"): money += 2.99 * (1 + count_in(rs, "renewal.monthly.299"))
-            else:
-                if has_in(rs, "firstPaid.lifetime"): money += 9.99
-                if has_in(rs, "firstPaid.monthly"): money += 2.99 * (1 + count_in(rs, "renewal.monthly.299"))
+            plan, day = _first_payment(rs, f)
+            if plan and day is not None and 0 <= day < FIRST_PAYMENT_DAYS:
+                money += LIST_PRICE[plan]; moneyPayers += 1
         mature7ids = {id(rs) for rs in mature7}
         P = {"n": len(L), "payers": len(payers), "within7": len(within7),
              "mature7": len(mature7), "within7Mature": sum(1 for rs in within7 if id(rs) in mature7ids),
              "completed": sum(1 for rs in L if has_in(rs, "onboarding.completed")),
              "mix": {p: sum(1 for rs in payers if p in paid(rs)) for p in PLAN_NAMES},
-             "mature30": len(mature30), "money": money,
+             "mature30": len(mature30), "money": money, "moneyPayers": moneyPayers,
              "optIn": sum(1 for rs in L if any(has_in(rs, f"purchase.{p}.from.onboarding") for p in PLAN_NAMES))}
-        if f == "2":   # the flow-1 formula on flow 2, as a cross-check
-            P["crossWithin7"] = sum(1 for rs in L if any(has_in(rs, f"purchase.{p}.success") for p in PLAN_NAMES)
-                                    and _within_7(install_fact_int(rs, "daysToFirst.purchase")))
+        if f == "1":   # the 7-day window on 1.2 is cut short for these installs
+            P["updatedEarly"] = sum(1 for rs in L if _on_newer_build_before_day_7(rs))
+        if f == "2":   # the flow-1 formula on flow 2, over the same installs 7+ days old, as a cross-check
+            P["crossWithin7Mature"] = sum(1 for rs in mature7 if any(has_in(rs, f"purchase.{p}.success") for p in PLAN_NAMES)
+                                          and _within_7(install_fact_int(rs, "daysToFirst.purchase")))
         O["per"][f] = P
-    # Onboarding paywall (V4, F4). Installs with F3 = 1.5 are left out.
-    inScope = [rs for k in ("1", "2") for rs in flows[k]] + [rs for rs in by.values() if flow_of(rs) is None]
+    # Onboarding paywall (V4, F4). Installs with F3 = 1.5 are left out. Returners stay: they saw it.
+    inScope = [rs for rs in by.values() if flowOf[id(rs)] != "1.5"]
     shownEnd = [rs for rs in inScope if has_in(rs, "paywall.shown.onboardingEnd")]
     results = collections.Counter(install_fact(rs, "onboardingPaywallResult") or "none" for rs in shownEnd)
     closers = [rs for rs in inScope if install_fact(rs, "onboardingPaywallResult") == "dismissed"]
@@ -631,7 +812,7 @@ def onboarding_change(S, asof=None):
     secs = [v for v in (install_fact_int(rs, "walkthrough.secondsToEnd") for rs in wt) if v is not None]
     startMs = [v for v in (install_fact_int(rs, "walkthrough.startMs") for rs in wt) if v is not None]
     def rm(rs):   # session fact "1"/"0" (Usage.swift), read from the walk-through session itself
-        r = next((r for r in sorted(rs, key=lambda r: r.get("startedAt") or "") if r["counts"].get("onboarding.screen.walkthrough.shown", 0) > 0), None)
+        r = next((r for r in _by_start(rs) if r["counts"].get("onboarding.screen.walkthrough.shown", 0) > 0), None)
         return r is not None and r["facts"].get("reduceMotion") in ("1", "true")
     O["walk"] = {
         "n": len(wt), "noContinue": sum(1 for rs in wt if not has_in(rs, "onboarding.screen.walkthrough.continue")),
@@ -648,8 +829,10 @@ def onboarding_change(S, asof=None):
         "continueSeconds": count_in([r for rs in wt for r in rs], "onboarding.walkthrough.secondsToContinue"),
         "continueTimed": count_in([r for rs in wt for r in rs], "onboarding.walkthrough.timedContinue"),
     }
-    # Does the walk-through cost paywall views? (N11)
+    # Does the walk-through cost paywall views? (N11) An unlocked person skips the last screen in
+    # both flows (`onboarding.autoSkip.subscribe`), so both flows count that skip as reached.
     def reachedPaywall(rs): return has_in(rs, "paywall.shown.onboardingEnd") or has_in(rs, "onboarding.autoSkip.subscribe")
+    def reachedLastScreen(rs): return has_in(rs, "onboarding.screen.subscribe.shown") or has_in(rs, "onboarding.autoSkip.subscribe")
     f2 = flows["2"]
     past = [rs for rs in f2 if has_in(rs, "onboarding.shown")]
     withWalk = [rs for rs in past if has_in(rs, "onboarding.screen.walkthrough.shown")]
@@ -658,18 +841,19 @@ def onboarding_change(S, asof=None):
     O["cost"] = {"past": len(past), "reached": sum(1 for rs in past if reachedPaywall(rs)),
                  "withWalk": len(withWalk), "withWalkReached": sum(1 for rs in withWalk if reachedPaywall(rs)),
                  "skipWalk": len(skipWalk), "skipWalkReached": sum(1 for rs in skipWalk if reachedPaywall(rs)),
-                 "f1past": len(f1past), "f1reached": sum(1 for rs in f1past if has_in(rs, "onboarding.screen.subscribe.shown"))}
-    # Did it teach? (N12): first-session use, existing keys only.
-    def first_use(rs, keys):
-        r = _first_session(rs)
-        return any(r["counts"].get(k, 0) > 0 for k in keys)
+                 "f1past": len(f1past), "f1reached": sum(1 for rs in f1past if reachedLastScreen(rs))}
+    # Did it teach? (N12): use on day 0 (every session with daysSinceInstall 0), existing keys only.
+    # Not the first session alone: a person who leaves the app in the onboarding and comes back
+    # a minute later has the use in a second session of the same day.
+    def day0(rs): return [r for r in rs if valid_dsi(r) == 0]
+    def day0_use(rs, keys): return any(r["counts"].get(k, 0) > 0 for r in day0(rs) for k in keys)
     use = (("bin opens", ("bin.open",)), ("empty-bin taps", ("bin.emptyTapped",)), ("switch to photos", ("modeSwitchTo.photos",)),
            ("settings opens", ("settingsOpened",)), ("share sheets", ("shareSheetOpened.videos", "shareSheetOpened.photos")),
            ("shrink sheets", ("shrink.sheet",)), ("keeps", ("action.videos.keep", "action.photos.keep")))
     groups = {"flow 1": flows["1"], "flow 2": f2,
               "flow 2 walk-through shown": [rs for rs in f2 if has_in(rs, "onboarding.screen.walkthrough.shown")],
               "flow 2 walk-through skipped": [rs for rs in f2 if has_in(rs, "onboarding.autoSkip.walkthrough")]}
-    O["teach"] = {g: {"n": len(L), **{label: sum(1 for rs in L if first_use(rs, keys)) for label, keys in use}} for g, L in groups.items()}
+    O["teach"] = {g: {"n": sum(1 for rs in L if day0(rs)), **{label: sum(1 for rs in L if day0_use(rs, keys)) for label, keys in use}} for g, L in groups.items()}
     O["teachLabels"] = [label for label, _ in use]
     # Payers and ad events (G1, K24, V5, K28, K29).
     allS = list(S)
@@ -686,34 +870,53 @@ def onboarding_change(S, asof=None):
     }
     return O
 
-def _fmt_avg(xs): return f"{sum(xs)/len(xs):.1f}" if xs else "n/a"
+def avg_of(xs, unit=""):
+    """Pure. An average with its group size beside it: "27.0 s (of 12)", or "n/a"."""
+    return f"{sum(xs)/len(xs):.1f}{unit} (of {len(xs)})" if xs else "n/a"
 
-def print_onboarding_change(S, asof=None, one_month=None):
+def limits_text(O, scope=None):
+    """Pure. The one "limits" sentence set below the flow lines: what the flow numbers cannot
+    show, with the three counts. `scope` = the dict from onboarding_scope() (None = no filter)."""
+    left = (f"Left out of this block: installs with channel unknown: {scope['unknown']}; tester installs "
+            f"(a session on another channel, or an install older than the App Store launch): {scope['testers']}."
+            if scope and scope.get("channel") not in (None, "all") else "Left out of this block: none (no channel filter).")
+    return (f"flow 1 counts a payment only in a 1.2 session, and it counts each unlock that reached the app (also Family Sharing or another phone); "
+            f"flow-1 installs on a newer build before day 7: {O['per']['1'].get('updatedEarly', 0)}. "
+            f"\"payers ever\" has no time limit, and flow 1 is older. {left}")
+
+def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None):
     """The "Onboarding change" block: flow 1 (old onboarding) against flow 2 (new).
-    Over S, so --channel applies. Lines never start with a bare videos/photos word.
-    `one_month` ("YYYY-MM") = the run had no --since: the first line warns."""
+    Over S (the sessions from onboarding_scope). Lines never start with a bare videos/photos word.
+    `cut_from` ("YYYY-MM-DD") = the pull starts there, after flow 1 began: the first line warns.
+    `scope` = what onboarding_scope() left out. `month` = --month, for the example command."""
     O = onboarding_change(S, asof)
-    if one_month:
-        print(f"WARNING: the onboarding change numbers below cover {one_month} only. Payments and sessions in other months are missing, "
-              f"so the flow groups and payers are wrong. Run with --since YYYY-MM (the release month), for example: "
-              f"python3 scripts/usage_report.py --env production --channel appStore --since YYYY-MM --month {one_month}")
-    print("Onboarding change (flow 1 = started onboarding on 1.2, flow 2 = started on the new build; installs with flow value 1.5 left out)")
-    print(f"  installs per flow: flow 1 = {O['flows']['1']}   flow 2 = {O['flows']['2']}   mid-flow at update (1.5) = {O['flows']['1.5']}")
+    if cut_from:
+        print(f"WARNING: the onboarding change numbers below are wrong. This pull starts on {cut_from}, but flow 1 began on {FLOW1_START} "
+              f"(the day 1.2 went live): flow 1 installs and payments before {cut_from} are missing. Run with --since 2026-12, for example: "
+              f"python3 scripts/usage_report.py --env production --channel appStore --since 2026-12 --month {month or 'YYYY-MM'}")
+    print("Onboarding change (flow 1 = started onboarding on 1.2, flow 2 = new installs that started on the new build; installs with flow value 1.5 left out)")
+    print(f"  installs per flow: flow 1 = {O['flows']['1']}   flow 2 = {O['flows']['2']}   mid-flow at update (1.5) = {O['flows']['1.5']}   other flow value: {O['flows']['other']}")
+    B = O["returners"]
+    print(f"  returners (flow value 2, but the install began on an older build; never in flow 2): {B['n']}   paid after the return: {B['payers']}   "
+          f"counted in flow 1 because they saw the 1.2 welcome: {B['inFlow1']}")
     for f in ("1", "2"):
         P = O["per"][f]
         if not P["n"]: print(f"  flow {f}: n/a (no installs yet)"); continue
         mix = "  ".join(f"{p}={n}" for p, n in P["mix"].items())
-        print(f"  flow {f}: payers within 7 days {_ratio(P['within7Mature'], P['mature7'])} of installs 7+ days old   (all installs, also the young: {_ratio(P['within7'], P['n'])})   payers ever {P['payers']} ({mix})   reached the feed {_ratio(P['completed'], P['n'])}")
-        if f == "2": print(f"  flow 2 cross-check with the flow-1 formula (purchase success, days to first purchase 0-6): {P['crossWithin7']}")
+        head = rate_7(P["within7Mature"], P["mature7"])
+        print(f"  flow {f}: payers within 7 days: {head}   (all installs, also the young: {_ratio(P['within7'], P['n'])})   payers ever {P['payers']} ({mix})   reached the feed {_ratio(P['completed'], P['n'])}")
+        if f == "2":
+            print(f"  flow 2 cross-check with the flow-1 formula (each unlock counts, days to first purchase 0-6): {rate_7(P['crossWithin7Mature'], P['mature7'])}")
         if f == "1": print(f"  flow 1 opted in on the old last screen (purchase from onboarding): {_ratio(P['optIn'], P['n'])}")
-        per100 = f"${P['money'] * 100 / P['mature30']:.0f}" if P["mature30"] else "n/a"
-        print(f"  flow {f}: list-price money per 100 starters at day 30: {per100} (installs 30+ days old: {P['mature30']}; US list price, not proceeds)")
+        print(f"  flow {f}: first-payment money per 100 installs 30+ days old: {money_per_100(P)} (the first payment only, made in the first {FIRST_PAYMENT_DAYS} days after the install; "
+              f"Monthly ${LIST_PRICE['monthly']} with no renewals, Lifetime ${LIST_PRICE['lifetime']}; installs 30+ days old: {P['mature30']}, payers counted: {P['moneyPayers']}; US list price, not proceeds)")
+    print("  limits: " + limits_text(O, scope))
     W = O["paywall"]
     dn, dp = W["results"].get("dismissedNoPlans", 0), W["results"].get("dismissedPending", 0)
     print(f"  onboarding paywall: saw it {W['shown']}   just closed it {_ratio(W['results'].get('dismissed', 0), W['shown'])} (closed with no plans loaded {dn}, closed after Ask to Buy {dp})   "
           f"paid on it {_ratio(W['boughtOnIt'], W['shown'])}   results: " + "  ".join(f"{k}={n}" for k, n in sorted(W['results'].items())))
     rb = "  ".join(f"{s}={n}" for s, n in W["reopenedBy"].items() if s != "settings" and n)
-    print(f"  closers: {W['closers']}   opened a paywall again from a rail button {_ratio(W['reopened'], W['closers'])}   by button (installs): {rb or 'none'}   settings (own line) {W['reopenedBy'].get('settings', 0)}   avg days to reopen {_fmt_avg(W['reopenDays'])}")
+    print(f"  closers: {W['closers']}   opened a paywall again from a rail button {_ratio(W['reopened'], W['closers'])}   by button (installs): {rb or 'none'}   settings (own line) {W['reopenedBy'].get('settings', 0)}   avg days to reopen {avg_of(W['reopenDays'])}")
     print(f"  closers who paid later: {len(W['paidLater'])}   " + ("  ".join(f"[{'+'.join(c['plans'])} day {c['days']} from {','.join(c['from']) or 'n/a'}]" for c in W["paidLater"]) or "none yet"))
     C = collections.Counter()
     for r in S: C.update(r["counts"])
@@ -727,7 +930,7 @@ def print_onboarding_change(S, asof=None, one_month=None):
         if rows: print(f"    {label} (plan.{fam}source): " + "  ".join(f"{s.replace(fam, '')}={n}" for s, n in sorted(rows.items(), key=lambda kv: -kv[1])))
     seconds = {k[len("paywall.seconds."):]: n for k, n in C.items() if k.startswith("paywall.seconds.") and ".from." in k}
     timed = {k[len("paywall.timedClose."):]: n for k, n in C.items() if k.startswith("paywall.timedClose.") and ".from." in k}
-    if timed: print("    average seconds by outcome and source: " + "  ".join(f"{k}={seconds.get(k, 0) / n:.1f}" for k, n in sorted(timed.items()) if n))
+    if timed: print("    average seconds by outcome and source (of N timed visits): " + "  ".join(f"{k}={seconds.get(k, 0) / n:.1f} (of {n})" for k, n in sorted(timed.items()) if n))
     for fam, label in (("paywall.deadEnd.", "dead ends"), ("paywall.cardUnavailable.", "plan card unavailable"), ("restore.", "restore by outcome and source"), ("purchaseError.", "purchase errors")):
         rows = {k[len(fam):]: n for k, n in C.items() if k.startswith(fam) and (fam != "restore." or ".from." in k)}
         if rows: print(f"    {label}: " + "  ".join(f"{s}={n}" for s, n in sorted(rows.items(), key=lambda kv: -kv[1])))
@@ -736,31 +939,31 @@ def print_onboarding_change(S, asof=None, one_month=None):
     if not K["n"]:
         print("  walk-through: n/a (no installs have seen it yet)")
     else:
-        print(f"  walk-through: shown to {K['n']} installs   left before Continue {_ratio(K['noContinue'], K['n'])}   media failed {K['mediaFailed']}   avg start {_fmt_avg(K['startMs'])} ms")
+        print(f"  walk-through: shown to {K['n']} installs   left before Continue {_ratio(K['noContinue'], K['n'])}   media failed (count) {K['mediaFailed']}   avg start {avg_of(K['startMs'], ' ms')}")
         print("  walk-through reached (installs): " + "  ".join(f"{s}={K['reached'][s]}" for s in WT_ORDER))
         print("  walk-through last step reached (installs): " + "  ".join(f"{s}={K['last'].get(s, 0)}" for s in WT_ORDER + ("none",)))
         print("  walk-through left the app at (counts): " + "  ".join(f"{s}={K['leftAt'][s]}" for s in WT_ORDER))
         print("  walk-through taps while it plays (counts): " + "  ".join(f"{s}={K['taps'][s]}" for s in WT_STEPS))
         ct = K["continueTimed"]
-        print(f"  walk-through real length: avg {_fmt_avg(K['secondsToEnd'])} s (planned {WT_PLANNED_SECONDS})   wait before Continue tap: " + (f"avg {K['continueSeconds'] / ct:.1f} s (of {ct} timed)" if ct else "n/a"))
+        print(f"  walk-through real length: avg {avg_of(K['secondsToEnd'], ' s')}, planned {WT_PLANNED_SECONDS} s   wait before Continue tap: " + (f"avg {K['continueSeconds'] / ct:.1f} s (of {ct} timed)" if ct else "n/a"))
         R = K["reduceMotion"]
-        print(f"  walk-through with Reduce Motion on: {R['n']} installs   left before Continue {_ratio(R['noContinue'], R['n'])}   avg length {_fmt_avg(R['secondsToEnd'])} s")
+        print(f"  walk-through with Reduce Motion on: {R['n']} installs   left before Continue {_ratio(R['noContinue'], R['n'])}   avg length {avg_of(R['secondsToEnd'], ' s')}")
     vf = O["walk"]["videosFound"]
     print("  walk-through videos found per phone: " + ("  ".join(f"{k}={vf.get(k, 0)}" for k in ("0", "1", "2", "3plus")) if vf else "n/a"))
     c = O["cost"]
-    print(f"  paywall views, flow 2: reached the onboarding paywall {_ratio(c['reached'], c['past'])}   with the walk-through {_ratio(c['withWalkReached'], c['withWalk'])}   walk-through skipped {_ratio(c['skipWalkReached'], c['skipWalk'])}   flow 1 reference (last screen shown) {_ratio(c['f1reached'], c['f1past'])}")
+    print(f"  paywall views, flow 2: reached the onboarding paywall {_ratio(c['reached'], c['past'])}   with the walk-through {_ratio(c['withWalkReached'], c['withWalk'])}   walk-through skipped {_ratio(c['skipWalkReached'], c['skipWalk'])}   flow 1 reference (last old screen shown, or skipped as unlocked) {_ratio(c['f1reached'], c['f1past'])}")
     T = O["teach"]
     for g, row in T.items():
         if not row["n"]: continue
-        print(f"  first-session use, {g} ({row['n']} installs): " + "  ".join(f"{lab}={_ratio(row[lab], row['n'])}" for lab in O["teachLabels"]))
+        print(f"  day-0 use, {g} ({row['n']} installs with a day-0 session): " + "  ".join(f"{lab}={_ratio(row[lab], row['n'])}" for lab in O["teachLabels"]))
     Y = O["pay"]
     print(f"  clean payers (firstPaid) in installs: " + "  ".join(f"{p}={n}" for p, n in Y["firstPaidInstalls"].items())
           + "   purchase success in installs: " + "  ".join(f"{p}={n}" for p, n in Y["successInstalls"].items()) + f"   paid before the update (seeded) {Y['seeded']}")
     print("  clean payers by plan and price tier (installs): " + ("  ".join(f"{k}={n}" for k, n in sorted(Y["firstPaidTiers"].items())) or "none yet"))
-    print("  unlocks that reached the app through Apple, by owner: " + "  ".join(f"{o}={n}" for o, n in Y["elsewhere"].items()))
-    print(f"  Paid ad event: handed to Meta {Y['metaPaid']}   accepted {Y['accepted']}   not first payment {Y['notFirst']}   missed: " + "  ".join(f"{o}={n}" for o, n in Y["missed"].items()))
-    nets = {n: C.get(f"ads.sent.{n}.paid", 0) for n in ("meta", "google", "tiktok")}
-    print("  Paid and Complete Tutorial handed to each network: " + "  ".join(f"{n} paid={v} tutorial={C.get(f'ads.sent.{n}.tutorialCompleted', 0)}" for n, v in nets.items()))
+    print("  unlocks that reached the app through Apple, by owner (counts): " + "  ".join(f"{o}={n}" for o, n in Y["elsewhere"].items()))
+    print(f"  Paid ad event (counts): handed to Meta {Y['metaPaid']}   accepted {Y['accepted']}   not first payment {Y['notFirst']}   missed: " + "  ".join(f"{o}={n}" for o, n in Y["missed"].items()))
+    nets = {n: C.get(f"ads.sent.{n}.paid", 0) for n in AD_NETWORKS}
+    print("  Paid and Complete Tutorial handed to each network (counts): " + "  ".join(f"{n} paid={v} tutorial={C.get(f'ads.sent.{n}.tutorialCompleted', 0)}" for n, v in nets.items()))
     print()
 
 def main():
@@ -770,7 +973,8 @@ def main():
     ap.add_argument("--channel", choices=["appStore", "testFlight", "unknown"],
                     help="Only sessions whose installChannel fact has this value.")
     ap.add_argument("--since", help="YYYY-MM (or YYYY-MM-DD). Read every month from here through --month, keep sessions from this day on. "
-                                    "Without it, only --month is read, as before.")
+                                    "Without it, only --month is read, as before. The onboarding change block needs --since 2026-12 "
+                                    "(flow 1 began with 1.2 on 2026-12-07).")
     a = ap.parse_args()
     if a.since:
         raw = [r for m in month_range(a.since, a.month) for r in fetch(a.env, m)]
@@ -780,6 +984,10 @@ def main():
         S = [r for r in fetch(a.env, a.month) if r["day"].startswith(a.month)]
         period = a.month
     tag_channels(S)
+    # The onboarding block's installs, picked before the channel filter: the tester rule needs
+    # each install's sessions on every channel. The same session dicts as S (the pose split
+    # below also applies to them).
+    onboardingS, onboardingScope = onboarding_scope(S, a.channel)
     if a.channel: S = [r for r in S if r["effectiveChannel"] == a.channel]
     reassigned = sum(1 for r in S if r["facts"].get("installChannel") not in KNOWN_CHANNELS and r["effectiveChannel"] != "unknown")
     if a.channel and reassigned:
@@ -1253,27 +1461,28 @@ def main():
     import re as _re
     src = open(__file__).read()
     for lit in _re.findall(r"""C\.get\(f?['"]([^'"]+)['"]""", src): named.add(_re.sub(r"\{[^}]*\}", "*", lit))
-    import fnmatch as _fn
     # Facts stored for lookups and not tabled. Their names appear in this file, so the
     # "facts not read" check below counts them as read.
     stored_only_facts = ("appleAds.adGroupId", "appleAds.claimType", "appleAds.conversionType", "appleAds.supplyPlacement")
     # Key families the script matches with `startswith`, instead of naming each key.
     scanned = ["setting.", "filterOn.", "filterOff.", "sortChanged.", "shareTarget", "shareTargetRaw.", "shareKind.", "shrink.originalKept.", "notificationTap.", "deleted.videos.res.", "deleted.photos.res.", "video.served.", "daysToFirst.", "settingsLink.", "tip.tapped.", "tip.outcome.", "tip.unavailable.", "bin.restore.",
-               "secondsInPose.", "poseChange.", "afterDeleteByButton.", "video.rotatedToFullscreenIn.", "laptopPager.", "duoGrid.", "foldPlayback.", "foldResumeSeconds.", "paywall.seconds.", "paywall.leftApp", "paywall.timedClose."]
-    # The new onboarding families: exact names only (ONBOARDING_KEY_PATTERNS), never a prefix.
-    named.update(k for k in C if is_onboarding_key(k))
-    unread = sorted(k for k in C if k not in named and not any(_fn.fnmatch(k, n) for n in named if "*" in n) and not any(k.startswith(p) for p in scanned))
+               "secondsInPose.", "poseChange.", "afterDeleteByButton.", "video.rotatedToFullscreenIn.", "laptopPager.", "duoGrid.", "foldPlayback.", "foldResumeSeconds."]
+    # `paywall.seconds.`, `paywall.timedClose.` and `paywall.leftApp` were prefixes here. They are
+    # exact families now (EXACT_FAMILIES), with every name the app writes in ONBOARDING_KEY_PATTERNS.
+    # The new onboarding families and the exact families (EXACT_FAMILIES): exact names only
+    # (ONBOARDING_KEY_PATTERNS), never a wildcard or a prefix. See count_is_read().
+    unread = sorted(k for k in C if not count_is_read(k, named, scanned))
     if unread: print("  counts not read by this script: " + "  ".join(f"{k}={C[k]}" for k in unread))
     # Lists the facts whose names do not appear in this file. A name
     # anywhere in the file counts as read.
     mentioned = set(_re.findall(r"""['"]([A-Za-z][A-Za-z0-9._]*)['"]""", src))
     mentioned.update(stored_only_facts)
-    unreadFacts = sorted(k for k in F if k not in mentioned
-                         and not any(k.startswith(p) for p in ("daysToFirst.", "firstLoadMs.", "sort.", "filters.", "types.")))
+    unreadFacts = sorted(k for k in F if not fact_is_exempt(k)
+                         and (k not in mentioned or k.startswith("daysToFirst.")))
     if unreadFacts: print("  facts not read by this script: " + "  ".join(unreadFacts))
     # The onboarding change block (analytics list section 7), an addition after every older line.
     print()
-    print_onboarding_change(S, report_asof(a.month), None if a.since else a.month)
+    print_onboarding_change(onboardingS, report_asof(a.month), flow1_cut(pull_start(a.since, a.month)), onboardingScope, a.month)
 
 if __name__ == "__main__":
     main()

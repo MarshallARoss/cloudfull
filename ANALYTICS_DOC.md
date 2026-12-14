@@ -277,7 +277,7 @@ on a change of shape/mode or at the end of a session.
 | `onboarding.screen.<screen>.secondsAfterReturn` / `onboarding.screen.<screen>.timedAfterReturn` | Seconds from a return to the button that left the screen, and the number of such visits (the divisor). A second clock: `onboarding.screen.<screen>.seconds` keeps its old meaning. New after 1.2 (item K9). | Exact integer, seconds, running total. |
 | `onboarding.screen.<screen>.<button>.quick` | A button was tapped less than 2 seconds after the slide into the screen ended (a mis-tap after the swap of the two notification buttons, for example). New after 1.2 (item K10). | Exact integer, running total. |
 | `onboarding.resumedAt.<stage>` | A launch continued an unfinished first-run flow, by the stage it restarted at. `onboarding.resumed` stays the total. New after 1.2 (item K11). | Exact integer, running total. |
-| `onboardingFlowVersion` | Which first-run flow this install had: `2` = the flow started on the new build; `1.5` = the flow was at `notifications` or `subscribe` at the update; `1` = the flow was done earlier. An install fact (see Install facts below). New after 1.2 (item F3). | One of `2`, `1.5`, `1`. |
+| `onboardingFlowVersion` | Which first-run flow this install had: `2` = the flow started on the new build; `1.5` = the flow was at `notifications` or `subscribe` at the update; `1` = the flow was done earlier. An install that stopped before the photo answer on an older build and comes back on the new build also gets `2`. The report does not count such a returner in flow 2: flow 2 is an install whose first `2` session has `daysSinceInstall` `0` and that has no session on an older version. An install fact (see Install facts below). New after 1.2 (item F3). | One of `2`, `1.5`, `1`. |
 | `loadingTaps.<mode>` | A tap on the loading state, by feed. After 1.1, the loading state is hidden behind the onboarding on a first run. | Exact integer, running total. |
 | `photoLoadFailedCount` / `videoLoadFailedCount` | A photo or video failed to load. | Exact integer, running total. |
 | `slowDownloadCount` | An iCloud download was slow to arrive. | Exact integer, running total. |
@@ -486,6 +486,8 @@ When you add a field:
 4. Select record type **UsageSession**, then **Query Records**.
 
 For totals, use `scripts/usage_report.py`. It needs `CLOUDFULL_TEAM_ID` set to your Apple Developer Team ID.
+
+The "Onboarding change" block at the end of the report compares the old onboarding (flow 1) with the new one (flow 2). Flow 1 began with version 1.2 on 2026-12-07, so run the report with `--since 2026-12` in every later month (`--env production --channel appStore --since 2026-12 --month YYYY-MM`). The block prints a warning when the pull starts after that day. With `--channel`, the block leaves out an install that has a session on another channel (a tester), as the dashboard does, and prints the count.
 
 After you run the report, update the [usage dashboard](https://claude.ai/artifact/TME9cPtKC82fhePavDVhTJ) with the new numbers. The dashboard is a private page; only the maintainer can open it. The script prints this reminder at the end of each report. Set `CLOUDFULL_DASHBOARD_URL` to use a different page.
 
