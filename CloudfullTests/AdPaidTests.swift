@@ -206,7 +206,7 @@ struct AdPaidTests {
         FirstPayment(defaults: defaults, record: FirstPayment.Record(
             count: { log.counts.append($0) },
             installFact: { log.facts[$0] = $1 },
-            day: { 8 },
+            day: { _ in 8 },
             isFirstPaidAfterTrial: { events.isFirstPaidAfterTrial($0) }))
     }
 
@@ -245,7 +245,7 @@ struct AdPaidTests {
         #expect(paidCounts(log).isEmpty)
     }
 
-    @Test("A trial this install started, then its first paid renewal delivered twice: marker, K25, K26, F5 once; Subscribe then Paid once")
+    @Test("A trial this install started, then its first paid renewal delivered twice: marker, K25, K26 (the trial source), F5 once; Subscribe then Paid once")
     func trialRenewalSendsPaidOnce() {
         let defaults = makeSuite()
         defaults.set("2", forKey: FirstPayment.flowVersionKey)
@@ -261,7 +261,7 @@ struct AdPaidTests {
         deliver(renewal, payment, events)
         #expect(defaults.string(forKey: FirstPayment.markerKey) == "2")
         #expect(log.counts.filter { $0.hasPrefix("firstPaid.") }
-                == ["firstPaid.monthly", "firstPaid.monthly.t299", "firstPaid.monthly.from.none"])
+                == ["firstPaid.monthly", "firstPaid.monthly.t299", "firstPaid.monthly.from.onboardingEnd"])
         #expect(log.facts["daysToFirst.paid"] == "8")
         #expect(sink.events.map(\.usageName) == ["trialStarted", "subscribed", "paid"])
         #expect(paidCounts(log) == ["ads.paid.accepted"])

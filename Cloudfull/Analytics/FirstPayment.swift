@@ -30,12 +30,17 @@ final class FirstPayment {
     /// onboarding store; read here to tell an install from before the update from a new one.
     static let flowVersionKey = "onboarding.flowVersion"
     static let preUpdate = "preUpdate"
+    /// [String] of `<originalID>=<paywall source>`: where a local Monthly purchase started a free trial,
+    /// so the trial's first paid renewal credits that source (K26). Newest last, at most
+    /// `AdEvents.trialIDsCap` entries, like the facade's trial id list.
+    static let trialSourcesKey = "usage.firstPaymentTrialSources"
 
     /// Where the counts and the install fact go. Tests pass a recorder; the app uses `Usage`.
     struct Record {
         var count: @MainActor (String) -> Void
         var installFact: @MainActor (String, String) -> Void
-        var day: @MainActor () -> Int
+        /// Whole days from install to the given date (the payment's purchase date), never below 0.
+        var day: @MainActor (Date) -> Int
         /// The ad facade's own rule for "the first paid renewal after a free trial this install started"
         /// (`AdEvents.isFirstPaidAfterTrial`). The marker asks the same function, so the marker and the
         /// `Paid` send can never disagree about a renewal.
@@ -44,7 +49,7 @@ final class FirstPayment {
         @MainActor static let live = Record(
             count: { Usage.shared.firstPaymentCount($0) },
             installFact: { Usage.shared.setInstallFact($0, $1) },
-            day: { Usage.shared.daysSinceInstallNow() },
+            day: { Usage.shared.daysSinceInstall(to: $0) },
             isFirstPaidAfterTrial: { AdEvents.shared.isFirstPaidAfterTrial($0) }
         )
     }
@@ -73,6 +78,10 @@ final class FirstPayment {
     func note<T: AdTransactionFacts>(_ transaction: T, kind: Usage.PurchaseProduct, tier: String?,
                                      source: Entitlements.PaywallSource?, localPurchase: Bool,
                                      installToken: UUID?) {
+        if transaction.offerIsFreeTrial {
+            if localPurchase, kind == .monthly, let source { saveTrialSource(source, for: transaction.originalID) }
+            return
+        }
         guard marker == nil,
               transaction.revocationDate == nil,
               transaction.ownershipType == .purchased,
@@ -88,14 +97,32 @@ final class FirstPayment {
         } else if transaction.reason != .purchase {
             return
         }
-        let day = record.day()
+        // The day of the payment itself, not the day the app sees it: a renewal charged while the app
+        // was closed arrives later.
+        let day = record.day(transaction.purchaseDate)
         defaults.set(String(transaction.id), forKey: Self.markerKey)
         defaults.set(day, forKey: Self.dayKey)
         let product = kind.rawValue
+        // A trial's first paid renewal has no paywall up: credit the paywall where the trial started.
+        let credited = source?.rawValue ?? trialSource(for: transaction.originalID)
         record.count("firstPaid.\(product)")
         if let tier { record.count("firstPaid.\(product).\(tier)") }
-        record.count("firstPaid.\(product).from.\(source?.rawValue ?? "none")")
+        record.count("firstPaid.\(product).from.\(credited ?? "none")")
         record.installFact("daysToFirst.paid", String(day))
+    }
+
+    private func saveTrialSource(_ source: Entitlements.PaywallSource, for originalID: UInt64) {
+        let prefix = "\(originalID)="
+        var entries = (defaults.stringArray(forKey: Self.trialSourcesKey) ?? []).filter { !$0.hasPrefix(prefix) }
+        entries.append(prefix + source.rawValue)
+        if entries.count > AdEvents.trialIDsCap { entries.removeFirst(entries.count - AdEvents.trialIDsCap) }
+        defaults.set(entries, forKey: Self.trialSourcesKey)
+    }
+
+    private func trialSource(for originalID: UInt64) -> String? {
+        let prefix = "\(originalID)="
+        return (defaults.stringArray(forKey: Self.trialSourcesKey) ?? [])
+            .last { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
     }
 
     /// Call when access changes. Runs once, at the first settled access of this build, and only for an
@@ -123,6 +150,6 @@ final class FirstPayment {
     /// DEBUG launch argument `-cloudfull-reset-first-paid`: forget the marker, its day, the seed check
     /// and the facade's note of which `Paid` outcomes were already counted for the marker.
     static func debugReset(defaults: UserDefaults) {
-        for key in [markerKey, dayKey, seedCheckedKey, AdEvents.paidNotedKey] { defaults.removeObject(forKey: key) }
+        for key in [markerKey, dayKey, seedCheckedKey, trialSourcesKey, AdEvents.paidNotedKey] { defaults.removeObject(forKey: key) }
     }
 }

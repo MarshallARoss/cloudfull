@@ -103,7 +103,7 @@ extension EntitlementsStoreKitTests {
                                   hasFirebaseConfig: false))
         let marks = AdUsageLog()
         let payment = FirstPayment(defaults: defaults, record: FirstPayment.Record(
-            count: { marks.counts.append($0) }, installFact: { marks.facts[$0] = $1 }, day: { 7 },
+            count: { marks.counts.append($0) }, installFact: { marks.facts[$0] = $1 }, day: { _ in 7 },
             isFirstPaidAfterTrial: { events.isFirstPaidAfterTrial($0) }))
         payment.seedIfNeeded(access: .monthly(expiresAt: nil, isTrial: true, willAutoRenew: true, inGracePeriod: false))
 
@@ -115,7 +115,7 @@ extension EntitlementsStoreKitTests {
             events.considerFirstPaid(AdPurchaseFact(renewal, kind: .monthly, installToken: token))
         }
         #expect(defaults.string(forKey: FirstPayment.markerKey) == String(renewal.id))
-        #expect(marks.counts == ["firstPaid.monthly", "firstPaid.monthly.from.none"])
+        #expect(marks.counts == ["firstPaid.monthly", "firstPaid.monthly.from.onboardingEnd"])
         #expect(marks.facts["daysToFirst.paid"] == "7")
         #expect(sink.events.map(\.usageName) == ["trialStarted", "subscribed", "paid"])
         #expect(log.counts.filter { $0.hasPrefix("ads.paid.") } == ["ads.paid.accepted"])

@@ -691,6 +691,14 @@ final class Usage {
     }
     /// Whole days from install to now, the same count `daysToFirst.*` uses.
     func daysSinceInstallNow() -> Int { Self.daysSinceInstall(defaults: defaults) }
+    /// Whole days from install to `date` (for example a transaction's purchase date), never below 0.
+    func daysSinceInstall(to date: Date) -> Int {
+        Self.wholeDays(from: defaults.object(forKey: Self.installedAtKey) as? Date ?? Date(), to: date)
+    }
+    /// Pure: whole days from `install` to `date`, never below 0.
+    static func wholeDays(from install: Date, to date: Date) -> Int {
+        max(0, Calendar.current.dateComponents([.day], from: install, to: date).day ?? 0)
+    }
     /// The sources that are a rail button (a locked action), for F6.
     static let railPaywallSources: Set<Entitlements.PaywallSource> = [.keep, .unkeep, .delete, .share, .album, .shrink, .emptyBin]
     /// `Entitlements.access`'s bucket, recorded whenever it changes, plus
