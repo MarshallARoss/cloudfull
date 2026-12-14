@@ -192,12 +192,13 @@ extension EntitlementsStoreKitTests {
     private final class FillProbeModel: ObservableObject {
         @Published var isOn = false
         @Published var token = 0
+        @Published var bounce = 0
     }
 
     private struct FillProbe: View {
         @ObservedObject var model: FillProbeModel
         var body: some View {
-            KeepCloudGlyph(isOn: model.isOn, width: 150, offColor: .white, animationToken: model.token)
+            KeepCloudGlyph(isOn: model.isOn, width: 150, offColor: .white, bounceToken: model.bounce, animationToken: model.token)
                 .padding(20)
                 .background(Color(red: 0.08, green: 0.09, blue: 0.12))
         }
@@ -302,6 +303,41 @@ extension EntitlementsStoreKitTests {
             .emptyBinButtonChrome()
             .allowsHitTesting(false)
             .environment(\.colorScheme, .dark)
+        }
+    }
+
+    @Test("Shot: the Keep fill alone, and fill with the bounce, at 0.1 and 0.2 s")
+    func shotKeepFillAlongsideBounce() async {
+        defer { tearDown() }
+        guard Self.shotsDirectory != nil else { return }
+        for withBounce in [false, true] {
+            let model = FillProbeModel()
+            let host = UIHostingController(rootView: FillProbe(model: model))
+            let frame = CGRect(x: 0, y: 0, width: 190, height: 160)
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: frame)
+            window.frame = frame
+            window.rootViewController = host
+            window.isHidden = false
+            window.layoutIfNeeded()
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            model.token += 1
+            if withBounce { model.bounce += 1 }
+            model.isOn = true
+            let start = Date()
+            for mark in [0.1, 0.2] {
+                let wait = mark - Date().timeIntervalSince(start)
+                if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+                let format = UIGraphicsImageRendererFormat()
+                format.scale = 2
+                let image = UIGraphicsImageRenderer(bounds: frame, format: format).image { _ in
+                    window.drawHierarchy(in: frame, afterScreenUpdates: true)
+                }
+                writePNG(image, named: "cloud-\(withBounce ? "fillbounce" : "fillonly")-\(mark).png")
+            }
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            window.isHidden = true
+            window.rootViewController = nil
         }
     }
 }
