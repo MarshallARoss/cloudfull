@@ -100,4 +100,93 @@ struct WalkthroughLayoutTests {
         #expect(WalkthroughScript.lastBeatTime(.press(.delete), atOrBefore: 1.0) == nil)
         #expect(WalkthroughScript.lastBeatTime(.ring(.keep), atOrBefore: 30) == 24.40)
     }
+    // MARK: Press stops and ripples (MOTION section 3)
+
+    private static func pressTimeline(_ target: WalkTarget, reduceMotion: Bool = false) -> KeyframeTimeline<CGFloat> {
+        let stops = RingKeyframes.pressStops(for: target)
+        return KeyframeTimeline(initialValue: CGFloat(1)) {
+            RingKeyframes.press(down: stops.down, over: stops.over, reduceMotion: reduceMotion)
+        }
+    }
+
+    @Test func pressOvershootStopsPerControl() {
+        let plan: [(WalkTarget, CGFloat, CGFloat)] = [
+            (.delete, 0.85, 1.12), (.shrink, 0.85, 1.12), (.share, 0.85, 1.12), (.keep, 0.85, 1.12),
+            (.bin, 0.92, 1.06), (.emptyBin, 0.97, 1.02),
+        ]
+        for (target, down, over) in plan {
+            let t = Self.pressTimeline(target)
+            // Down at t0 + 0.10, overshoot at t0 + 0.24, settled by t0 + 0.65.
+            #expect(abs(t.value(time: 0.10) - down) < 0.001, "\(target) down")
+            #expect(abs(t.value(time: 0.24) - over) < 0.001, "\(target) overshoot")
+            #expect(abs(t.value(time: 0.65) - 1) < 0.01, "\(target) settle")
+            #expect(abs(t.duration - 0.65) < 0.001, "\(target) length")
+        }
+    }
+
+    @Test func reducedMotionHasNoPress() {
+        for target in [WalkTarget.delete, .bin, .emptyBin] {
+            let t = Self.pressTimeline(target, reduceMotion: true)
+            for time in stride(from: 0.0, through: 0.7, by: 0.05) {
+                #expect(t.value(time: time) == 1)
+            }
+        }
+    }
+
+    @Test func rippleEndValues() {
+        // Circle: 1.32 -> 1.75, opacity 0.7 -> 0, ending 0.50 after release.
+        let circle = RingSpec(target: .delete, reduceMotion: false).timeline
+        let start = circle.value(time: 0.60)
+        #expect(start.rippleOpacity == 0)
+        #expect(abs(start.rippleX - 1.32) < 0.001 && abs(start.rippleY - 1.32) < 0.001)
+        let end = circle.value(time: 0.65 + 0.50)
+        #expect(abs(end.rippleX - 1.75) < 0.001 && abs(end.rippleY - 1.75) < 0.001)
+        #expect(end.rippleOpacity < 0.001)
+        // Empty Bin capsule: (1.06, 1.27) -> (1.11, 1.5).
+        let capsule = RingSpec(target: .emptyBin, reduceMotion: false).timeline
+        let c0 = capsule.value(time: 0.60)
+        #expect(abs(c0.rippleX - 1.06) < 0.001 && abs(c0.rippleY - 1.27) < 0.001)
+        let c1 = capsule.value(time: 1.15)
+        #expect(abs(c1.rippleX - 1.11) < 0.001 && abs(c1.rippleY - 1.5) < 0.001)
+        // No ripple on the mode button and on Photos and Settings.
+        for target in [WalkTarget.mode, .photosSettings] {
+            let t = RingSpec(target: target, reduceMotion: false).timeline
+            for time in stride(from: 0.0, through: 2.5, by: 0.05) {
+                #expect(t.value(time: time).rippleOpacity == 0, "\(target)")
+            }
+        }
+    }
+
+    @Test func ringLeavesAtTheBeatSheetTimes() {
+        // Script time of the leave start = ring beat + leaveStart.
+        let plan: [(WalkTarget, Double)] = [
+            (.delete, 2.50), (.shrink, 5.90), (.bin, 9.45), (.emptyBin, 12.30),
+            (.mode, 15.80), (.photosSettings, 18.60), (.share, 21.20), (.keep, 25.65),
+        ]
+        for (target, leave) in plan {
+            let spec = RingSpec(target: target, reduceMotion: false)
+            guard let at = WalkthroughScript.lastBeatTime(.ring(target), atOrBefore: 30) else {
+                Issue.record("no ring beat for \(target)"); continue
+            }
+            #expect(abs(at + spec.leaveStart - leave) < 0.0001, "\(target)")
+            let t = spec.timeline
+            #expect(abs(t.value(time: spec.leaveStart).opacity - 1) < 0.001, "\(target) still in at leave start")
+            #expect(t.value(time: spec.leaveStart + 0.20).opacity < 0.001, "\(target) gone after the leave")
+            #expect(abs(t.value(time: spec.leaveStart + 0.20).scale - spec.leaveTo) < 0.001, "\(target) leave scale")
+        }
+    }
+
+    @Test func reducedMotionRingFadesForEveryTarget() {
+        for target in TapRingLayer.targets {
+            let spec = RingSpec(target: target, reduceMotion: true)
+            #expect(!spec.hasRipple)
+            let t = spec.timeline
+            #expect(t.value(time: 0).opacity == 0)
+            #expect(abs(t.value(time: 0.25).opacity - 1) < 0.001, "\(target) in after 0.25")
+            #expect(t.value(time: spec.duration).opacity < 0.001, "\(target) out")
+            for time in stride(from: 0.0, through: spec.duration, by: 0.05) {
+                #expect(t.value(time: time).scale == 1, "\(target) scale")
+            }
+        }
+    }
 }

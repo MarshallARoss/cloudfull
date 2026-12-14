@@ -47,8 +47,13 @@ struct WalkthroughCard: View {
             }
             binCapsule
             modeControl
+            // The scrim has its own curve: OUT 0.30 in, DRAWER 0.30 out
+            // (MOTION 4.4 / 4.6), not the sheet's spring.
             Color.black
-                .opacity(state.binSheetOpen || state.shareSheetOpen ? 0.35 : 0)
+                .opacity(scrimOn ? 0.35 : 0)
+                .animation(reduceMotion ? WalkMotion.reduced
+                           : (scrimOn ? WalkMotion.out(0.30) : WalkMotion.drawer(0.30)),
+                           value: scrimOn)
             binSheet
             shareSheet
         }
@@ -67,6 +72,8 @@ struct WalkthroughCard: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Your videos, a demo of Cloudfull")
     }
+
+    private var scrimOn: Bool { state.binSheetOpen || state.shareSheetOpen }
 
     // MARK: Pages
 
@@ -166,8 +173,9 @@ struct WalkthroughCard: View {
             .walkTarget(target)
     }
 
-    fileprivate func press(_ target: WalkTarget, down: CGFloat = 0.85, over: CGFloat = 1.12) -> PressBounce {
-        PressBounce(trigger: state.pressTokens[target] ?? 0, down: down, over: over,
+    fileprivate func press(_ target: WalkTarget) -> PressBounce {
+        let stops = RingKeyframes.pressStops(for: target)
+        return PressBounce(trigger: state.pressTokens[target] ?? 0, down: stops.down, over: stops.over,
                     frozenLocalTime: frozenTime.map { t in
                         WalkthroughScript.lastBeatTime(.press(target), atOrBefore: t).map { t - $0 } ?? -1
                     },
@@ -203,7 +211,7 @@ struct WalkthroughCard: View {
     private var binCapsule: some View {
         BinCapsuleButton(count: state.binCount, sizeText: nil) {}
             .allowsHitTesting(false)
-            .modifier(press(.bin, down: 0.92, over: 1.06))
+            .modifier(press(.bin))
             .walkTarget(.bin)
             .padding(.top, 12)
             .padding(.trailing, 14)
@@ -354,7 +362,7 @@ struct WalkthroughCard: View {
             }
             .emptyBinButtonChrome()
             .allowsHitTesting(false)
-            .modifier(press(.emptyBin, down: 0.97, over: 1.02))
+            .modifier(press(.emptyBin))
             .walkTarget(.emptyBin)
             .padding(.horizontal, 20)
             .padding(.bottom, 22)

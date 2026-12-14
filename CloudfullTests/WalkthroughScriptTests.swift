@@ -154,7 +154,7 @@ struct WalkthroughScriptTests {
             (.binSheet(open: false), Self.drawer(0.30)),
             (.binItemsCleared, Self.out(0.25)),
             (.modeExpand(true), .snappy(duration: 0.35)),
-            (.modeExpand(false), Self.drawer(0.40)),
+            (.modeExpand(false), Self.drawer(0.40).delay(0.05)),
             (.shareSheet(open: true), .smooth(duration: 0.45)),
             (.shareSheet(open: false), Self.drawer(0.30)),
             (.keepFill, Self.out(0.45)),

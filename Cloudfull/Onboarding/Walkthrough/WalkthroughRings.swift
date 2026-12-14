@@ -208,6 +208,18 @@ enum RingKeyframes {
         }
     }
 
+    /// The press stops of each control (MOTION section 3, "Control
+    /// feedback"): rail glyphs 0.85 / 1.12, the Bin 0.92 / 1.06, `Empty Bin`
+    /// 0.97 / 1.02. The mode button has no scale (its glyph dims instead).
+    static func pressStops(for target: WalkTarget) -> (down: CGFloat, over: CGFloat) {
+        switch target {
+        case .bin: (0.92, 1.06)
+        case .emptyBin: (0.97, 1.02)
+        case .mode, .photosSettings: (1, 1)
+        case .delete, .shrink, .share, .keep: (0.85, 1.12)
+        }
+    }
+
     /// Control press, relative to the press beat t0: down 0.10 OUT, overshoot
     /// 0.14 OUT, settle 0.41 POP (MOTION section 3, "Control feedback").
     @KeyframesBuilder<CGFloat>

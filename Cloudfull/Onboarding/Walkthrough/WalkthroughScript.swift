@@ -179,7 +179,9 @@ enum WalkthroughScript {
         case .binSheet(let open), .shareSheet(let open):
             return open ? .smooth(duration: 0.45) : drawer(0.30)
         case .binItemsCleared: return out(0.25)
-        case .modeExpand(let on): return on ? .snappy(duration: 0.35) : drawer(0.40)
+        // Collapse: the tabs clear first (18.90-19.05, in the view), the glass
+        // follows 0.05 s later (MOTION 4.5: 18.95-19.35).
+        case .modeExpand(let on): return on ? .snappy(duration: 0.35) : drawer(0.40).delay(0.05)
         case .keepFill: return out(0.45)
         case .continueShown: return out(0.40)
         case .ring, .press: return nil
