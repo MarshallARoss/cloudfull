@@ -376,7 +376,9 @@ struct WalkthroughScreen: View {
         let clock = ContinuousClock()
         let appeared = clock.now
         let deadline = appeared + .seconds(3)
-        while !media.ready[0], clock.now < deadline {
+        // A poster-only slot never gets a video: do not wait for one.
+        while !media.ready[0], clock.now < deadline,
+              !(media.posterOnly.contains(0) && media.posters[0] != nil) {
             do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
         }
         if Task.isCancelled || run != runID { return }
@@ -385,8 +387,8 @@ struct WalkthroughScreen: View {
             onEvent(.started(firstFrameMs: Int(ms.seconds * 1000 + ms.attoseconds / 1_000_000_000_000_000)))
         } else if media.posters[0] == nil {
             // No frame and no poster: a demo over empty tiles would look
-            // broken. The flow skips the walk-through (and counts K5).
-            stopLoading()
+            // broken. The flow skips the walk-through (and counts K5). The
+            // load stops on disappear, once the flow has left this screen.
             onEvent(.unplayable)
             return
         } else {
