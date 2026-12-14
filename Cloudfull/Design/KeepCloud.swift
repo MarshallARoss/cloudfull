@@ -59,7 +59,12 @@ struct CloudOutline: Shape {
         cacheLock.lock()
         defer { cacheLock.unlock() }
         if let cached = cache[thickness] { return cached }
-        let ring = CloudShape.outerDesignPath.subtracting(CloudShape.designPath(inset: thickness))
+        // The inner stroke of the outer shape: the band of the outer shape that lies within `thickness`
+        // of its edge. The inner edge runs at one even distance, with round turns at the joints. (A union
+        // of shrunk circles is not a true inset: near a joint it leaves a notch and a thicker rim.)
+        let outer = CloudShape.outerDesignPath
+        let band = outer.strokedPath(StrokeStyle(lineWidth: thickness * 2, lineCap: .round, lineJoin: .round))
+        let ring = outer.intersection(band)
         cache[thickness] = ring
         return ring
     }
@@ -212,11 +217,18 @@ struct KeepCloudGlyph: View {
                 let animation: Animation = kind == .crossfade
                     ? .easeInOut(duration: 0.25)
                     : .timingCurve(0.23, 1, 0.32, 1, duration: on ? 0.45 : 0.20)
+                // Two steps, on purpose. First `animating = true`: the masked (or crossfade) layers are
+                // inserted with the OLD fill. Only on the next main-queue turn does the fill change, so the
+                // layers exist and SwiftUI has a value to animate from. Done in one update, the newly
+                // inserted layers would simply appear at the end value, with no rise.
                 animating = true
-                withAnimation(animation, completionCriteria: .logicallyComplete) {
-                    fill = on ? 1 : 0
-                } completion: {
-                    if generation == mine { animating = false }
+                DispatchQueue.main.async {
+                    guard generation == mine else { return }
+                    withAnimation(animation, completionCriteria: .logicallyComplete) {
+                        fill = on ? 1 : 0
+                    } completion: {
+                        if generation == mine { animating = false }
+                    }
                 }
             }
         }

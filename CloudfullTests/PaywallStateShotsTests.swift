@@ -151,4 +151,92 @@ extension EntitlementsStoreKitTests {
         #expect(entitlements.subscriptionStatus?.state == .inBillingRetryPeriod)
         await shoot("paymentIssue", entitlements: entitlements)
     }
+
+    // MARK: - Keep cloud pictures
+
+    private func writePNG(_ image: UIImage?, named name: String) {
+        guard let directory = Self.shotsDirectory, let data = image?.pngData() else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: directory.appendingPathComponent(name))
+    }
+
+    @Test("Shot: the Keep cloud, off and on, on dark and white, at several widths")
+    func shotKeepCloudOutlines() {
+        defer { tearDown() }
+        guard Self.shotsDirectory != nil else { return }
+        let backgrounds: [(name: String, color: Color, off: Color)] = [
+            ("dark", Color(red: 0.08, green: 0.09, blue: 0.12), .white),
+            ("white", .white, OnboardingStyle.navy)
+        ]
+        for background in backgrounds {
+            for width in [18.0, 30, 60, 150] {
+                let view = KeepCloudGlyph(isOn: false, width: width, offColor: background.off)
+                    .padding(10)
+                    .background(background.color)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 3
+                writePNG(renderer.uiImage, named: "cloud-off-\(background.name)-\(Int(width)).png")
+            }
+            for width in [30.0, 150] {
+                let view = KeepCloudGlyph(isOn: true, width: width, offColor: background.off)
+                    .padding(10)
+                    .background(background.color)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 3
+                writePNG(renderer.uiImage, named: "cloud-on-\(background.name)-\(Int(width)).png")
+            }
+        }
+    }
+
+    @MainActor
+    private final class FillProbeModel: ObservableObject {
+        @Published var isOn = false
+        @Published var token = 0
+    }
+
+    private struct FillProbe: View {
+        @ObservedObject var model: FillProbeModel
+        var body: some View {
+            KeepCloudGlyph(isOn: model.isOn, width: 150, offColor: .white, animationToken: model.token)
+                .padding(20)
+                .background(Color(red: 0.08, green: 0.09, blue: 0.12))
+        }
+    }
+
+    @Test("Shot: the Keep fill rises after a tap (frames at 0.1, 0.2 and 0.3 s)")
+    func shotKeepFillFrames() async {
+        defer { tearDown() }
+        guard Self.shotsDirectory != nil else { return }
+        let model = FillProbeModel()
+        let host = UIHostingController(rootView: FillProbe(model: model))
+        let frame = CGRect(x: 0, y: 0, width: 190, height: 160)
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: frame)
+        window.frame = frame
+        window.rootViewController = host
+        window.isHidden = false
+        window.layoutIfNeeded()
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        func frameImage() -> UIImage {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 2
+            return UIGraphicsImageRenderer(bounds: frame, format: format).image { _ in
+                window.drawHierarchy(in: frame, afterScreenUpdates: true)
+            }
+        }
+        writePNG(frameImage(), named: "cloud-fill-0.0.png")
+        // The tap: the token and `isOn` change in the same update.
+        model.token += 1
+        model.isOn = true
+        let start = Date()
+        for mark in [0.1, 0.2, 0.3] {
+            let wait = mark - Date().timeIntervalSince(start)
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            writePNG(frameImage(), named: "cloud-fill-\(mark).png")
+        }
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        writePNG(frameImage(), named: "cloud-fill-end.png")
+        window.isHidden = true
+        window.rootViewController = nil
+    }
 }

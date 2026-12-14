@@ -75,4 +75,25 @@ struct KeepCloudTests {
         #expect(KeepCloudGlyph.fillTransition(animate: true, reduceMotion: false) == .rise)
         #expect(KeepCloudGlyph.fillTransition(animate: true, reduceMotion: true) == .crossfade)
     }
+
+    @Test func ringIsTheInnerStrokeOfTheOuterShape() {
+        let t: CGFloat = 30
+        let outer = CloudShape().path(in: rect)
+        let ring = CloudOutline(thickness: t).path(in: rect)
+        var inRing = 0
+        for x in stride(from: CGFloat(0), through: rect.width, by: 6) {
+            for y in stride(from: CGFloat(0), through: rect.height, by: 6) {
+                let point = CGPoint(x: x, y: y)
+                if ring.contains(point) {
+                    inRing += 1
+                    #expect(outer.contains(point))   // the ring never leaves the cloud
+                }
+            }
+        }
+        #expect(inRing > 100)
+        // The centre of the cloud is further than the thickness from the edge, so it is empty.
+        #expect(!ring.contains(CGPoint(x: rect.midX, y: rect.midY)))
+        // A point just inside the left edge of the left circle (the rim) is inside the ring.
+        #expect(ring.contains(CGPoint(x: 15, y: 372)))
+    }
 }
