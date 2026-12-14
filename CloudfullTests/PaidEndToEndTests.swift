@@ -65,7 +65,7 @@ struct PaidEndToEndTests {
         let payment = FirstPayment(defaults: defaults, record: FirstPayment.Record(
             count: { log.counts.append($0) },
             installFact: { log.facts[$0] = $1 },
-            day: { 2 },
+            day: { _ in 2 },
             isFirstPaidAfterTrial: { events.isFirstPaidAfterTrial($0) }))
         return Rig(defaults: defaults, sink: sink, log: log, events: events, payment: payment)
     }
