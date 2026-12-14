@@ -348,7 +348,7 @@ struct AdPaidTests {
     private let paidPurchase = AdPurchase(kind: .lifetime, price: Decimal(string: "9.99"), currencyCode: "USD",
                                           storeKitTransaction: nil)
 
-    @Test("TikTok: Paid carries value and currency; tutorial complete carries none")
+    @Test("TikTok: Paid and tutorial complete carry no value and no currency; Subscribe keeps its value")
     func tiktokPaidProperties() {
         let hooks = AdEventsTests.TikTokHookLog()
         let log = AdUsageLog()
@@ -356,11 +356,24 @@ struct AdPaidTests {
         sink.start(keys: allKeys)
         sink.send(.paid(paidPurchase))
         sink.send(.tutorialCompleted)
-        #expect(hooks.tracked.map(\.0) == ["Paid", "CompleteTutorial"])
-        #expect(hooks.tracked[0].1["value"] as? String == "9.99")
-        #expect(hooks.tracked[0].1["currency"] as? String == "USD")
+        sink.send(.lifetimePurchased(paidPurchase))
+        #expect(hooks.tracked.map(\.0).prefix(2) == ["Paid", "CompleteTutorial"])
+        #expect(hooks.tracked[0].1.isEmpty)
         #expect(hooks.tracked[1].1.isEmpty)
-        #expect(log.counts == ["ads.sent.tiktok.paid", "ads.sent.tiktok.tutorialCompleted"])
+        #expect(hooks.tracked[2].1["value"] as? String == "9.99")
+        #expect(hooks.tracked[2].1["currency"] as? String == "USD")
+        #expect(log.counts.prefix(2) == ["ads.sent.tiktok.paid", "ads.sent.tiktok.tutorialCompleted"])
+    }
+
+    @Test("Paid adds no step to the conversion value: after Subscribe or Purchase the value stays 40 or 50")
+    func paidKeepsConversionValue() {
+        let monthly = AdPurchase(kind: .monthly, price: Decimal(string: "2.99"), currencyCode: "USD", storeKitTransaction: nil)
+        let subscribed = AdConversionSchema.fact(for: .subscribed(monthly))
+        let bought = AdConversionSchema.fact(for: .lifetimePurchased(paidPurchase))
+        #expect(subscribed.union(AdConversionSchema.fact(for: .paid(monthly))) == subscribed)
+        #expect(bought.union(AdConversionSchema.fact(for: .paid(paidPurchase))) == bought)
+        #expect(AdConversionSchema.value(for: subscribed.union(AdConversionSchema.fact(for: .paid(monthly))))
+                == AdConversionSchema.value(for: subscribed))
     }
 
     @Test("The event maps: Meta custom Paid, Firebase custom paid, and the tutorial standard events")

@@ -1120,9 +1120,11 @@ private final class MetaAdSink: AdSink {
             } else {
                 AppEvents.shared.logEvent(.purchased)
             }
-        case (.paid, .paid(let p)):
-            // A custom event: Meta's standard `Add Payment Info` is not used. Value and currency as `Subscribe`.
-            log(AppEvents.Name("Paid"), p)
+        case (.paid, .paid):
+            // A custom event: Meta's standard `Add Payment Info` is not used. No value and no currency:
+            // the paired `Subscribe` or `Purchase` already carries the money, so a value here would count
+            // the sale twice.
+            AppEvents.shared.logEvent(AppEvents.Name("Paid"))
         case (.completedTutorial, _):
             AppEvents.shared.logEvent(.completedTutorial)
         default:
@@ -1404,8 +1406,9 @@ final class TikTokAdSink: AdSink {
         guard isActive else { return }
         let purchase: AdPurchase?
         switch event {
-        case .paywallShown, .tutorialCompleted: purchase = nil
-        case .checkoutStarted(let p), .trialStarted(let p), .subscribed(let p), .lifetimePurchased(let p), .paid(let p): purchase = p
+        // `Paid` carries no value and no currency: the paired `Subscribe` or `Purchase` carries the money.
+        case .paywallShown, .tutorialCompleted, .paid: purchase = nil
+        case .checkoutStarted(let p), .trialStarted(let p), .subscribed(let p), .lifetimePurchased(let p): purchase = p
         }
         hooks.track(AdEventMap.tiktok(event), Self.properties(purchase))
         usage.sent(.tiktok, event)

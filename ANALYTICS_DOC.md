@@ -390,10 +390,11 @@ events above. `Usage` only counts what it handed over (`ads.sent.<network>.paid`
 - `Paid`: one time for each install, at the first real payment (Monthly or
   Lifetime). It is sent right after the paired `Subscribe` or `Purchase` event
   and never for a free trial. Installs that paid before the update never send
-  it (`firstPaid.seededAtUpdate`). Meta gets a custom event `Paid` with the
-  price and the currency, as `Subscribe` does. TikTok gets a custom event `Paid`
-  with the value and the currency. Google (Firebase) gets a custom event `paid`
-  with no value, because its transaction log already carries the money.
+  it (`firstPaid.seededAtUpdate`). No value on any network: Meta gets a custom
+  event `Paid`, TikTok a custom event `Paid`, and Google (Firebase) a custom
+  event `paid`, each with no value and no currency. The paired `Subscribe` or
+  `Purchase` (and Google's transaction log) already carries the money, so a
+  value on `Paid` would count the sale twice.
 - `Complete Tutorial`: one time for each install, first run only, when the
   walk-through ends. Meta gets its standard `completedTutorial` event, Google
   `tutorial_complete`, TikTok its complete-tutorial event. A replay from
