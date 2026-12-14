@@ -165,6 +165,7 @@ extension EntitlementsStoreKitTests {
     @Test("F4: a paywall from a rail button leaves the onboarding result alone")
     func railPaywallLeavesResultAlone() async {
         defer { tearDown() }
+        UserDefaults.standard.removeObject(forKey: "usage.installFacts")
         let entitlements = await sourceLockedEntitlements()
         entitlements.presentPaywall(from: .keep)
         entitlements.dismissPaywall()

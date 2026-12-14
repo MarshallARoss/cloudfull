@@ -428,8 +428,8 @@ struct PaywallView: View {
 
     private var paymentIssueBanner: some View {
         HStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 20, weight: .semibold))
+            Image(systemName: "creditcard.trianglebadge.exclamationmark")
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(Color(red: 0.80, green: 0.40, blue: 0.0))   // 3:1 or better on white
             VStack(alignment: .leading, spacing: 6) {
                 Text(PaywallCopy.paymentIssue)
@@ -442,9 +442,7 @@ struct PaywallView: View {
                 }
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(OnboardingStyle.navy)
-                .frame(minHeight: 44, alignment: .leading)   // a 44 pt tap target,
-                .contentShape(Rectangle())
-                .padding(.vertical, -13)                      // with the same layout height as before
+                .contentShape(Rectangle().inset(by: -13))   // a 44 pt tap target, no layout change
                 .accessibilityIdentifier("paywall_manage_subscription")
             }
         }
@@ -465,7 +463,7 @@ struct PaywallView: View {
                     Image(systemName: "envelope.fill")
                     Text(PaywallCopy.supportLinkLabel)
                 }
-                .font(.system(size: 15, weight: .semibold))
+                .font(.subheadline.weight(.semibold))
                 .foregroundStyle(OnboardingStyle.navy)
             }
             .accessibilityIdentifier("paywall_support")
@@ -588,7 +586,7 @@ private struct PaywallCardStyle: ProductViewStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(eyebrow.uppercased())
-                .font(.system(size: 12, weight: .bold))
+                .font(.caption.weight(.bold))
                 .tracking(1.2)
                 .foregroundStyle(OnboardingStyle.body)
 
