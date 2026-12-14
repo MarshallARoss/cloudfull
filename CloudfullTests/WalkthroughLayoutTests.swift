@@ -7,18 +7,26 @@ struct WalkthroughLayoutTests {
 
     // MARK: Card scale
 
+    // The view calls `cardScale(regionHeight:regionWidth:)` with its measured
+    // region; these give it the region the column leaves on each phone.
+
     @Test func cardIsFullSizeOnTheMockUpPhone() {
         // 402 x 874, iPhone 17 Pro: safe area 62 top, 34 bottom.
-        let available = WalkthroughLayout.cardAvailableHeight(screenHeight: 874, safeTop: 62, safeBottom: 34)
-        #expect(available >= WalkthroughLayout.cardSize.height)
-        #expect(WalkthroughLayout.cardScale(available: available, width: 402) == 1)
+        let region = WalkthroughLayout.regionHeight(screenHeight: 874, safeTop: 62, safeBottom: 34)
+        #expect(region - WalkthroughLayout.regionChrome >= WalkthroughLayout.cardSize.height)
+        #expect(WalkthroughLayout.cardScale(regionHeight: region, regionWidth: 402) == 1)
     }
 
     @Test func cardShrinksToAboutThreeQuartersOnAShortPhone() {
         // 375 x 667: safe area 20 top, 0 bottom.
-        let available = WalkthroughLayout.cardAvailableHeight(screenHeight: 667, safeTop: 20, safeBottom: 0)
-        let s = WalkthroughLayout.cardScale(available: available, width: 375)
+        let region = WalkthroughLayout.regionHeight(screenHeight: 667, safeTop: 20, safeBottom: 0)
+        let s = WalkthroughLayout.cardScale(regionHeight: region, regionWidth: 375)
         #expect(abs(s - 0.75) <= 0.03)
+    }
+
+    @Test func cardDrawsFullSizeBeforeTheFirstMeasure() {
+        #expect(WalkthroughLayout.cardScale(regionHeight: 0, regionWidth: 0) == 1)
+        #expect(WalkthroughLayout.cardScale(regionHeight: 500, regionWidth: 0) == 1)
     }
 
     @Test func cardScaleNeverGrowsAndIsPure() {
@@ -188,5 +196,38 @@ struct WalkthroughLayoutTests {
                 #expect(t.value(time: time).scale == 1, "\(target) scale")
             }
         }
+    }
+    // MARK: Pill on one line
+
+    @Test func everyPillFitsOnOneLineAtEveryTextSize() {
+        // Column = screen width minus the 28 pt insets; 320 is Display Zoom.
+        for screen in [CGFloat(320), 375, 402] {
+            let column = screen - 2 * OnboardingStyle.columnInset
+            let limit = WalkthroughLayout.pillTypeLimit(columnWidth: column)
+            for size in DynamicTypeSize.allCases {
+                let used = min(size, limit)
+                for step in WalkthroughLayout.pillSteps {
+                    let width = WalkthroughLayout.pillWidth(step, size: used)
+                    #expect(width <= column, "\(step) at \(size) on \(screen) pt: \(width) > \(column)")
+                }
+            }
+        }
+    }
+
+    @Test func pillLimitNeverPassesXXXLarge() {
+        for column in stride(from: CGFloat(200), through: 600, by: 20) {
+            #expect(WalkthroughLayout.pillTypeLimit(columnWidth: column) <= .xxxLarge)
+        }
+        // A regular phone keeps at least the default size.
+        #expect(WalkthroughLayout.pillTypeLimit(columnWidth: 375 - 56) >= .large)
+        // A wide column gets the full cap.
+        #expect(WalkthroughLayout.pillTypeLimit(columnWidth: 600) == .xxxLarge)
+    }
+
+    @Test func widestPillIsPhotosAndSettings() {
+        let widths = WalkthroughLayout.pillSteps.map { WalkthroughLayout.pillWidth($0, size: .large) }
+        #expect(widths.max() == WalkthroughLayout.pillWidth(.photosSettings, size: .large))
+        // The mock-up measured 256.5 pt for this pill at the default size.
+        #expect(abs(WalkthroughLayout.pillWidth(.photosSettings, size: .large) - 256.5) < 16)
     }
 }

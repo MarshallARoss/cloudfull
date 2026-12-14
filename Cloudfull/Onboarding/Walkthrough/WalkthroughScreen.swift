@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import UIKit
 
 // MARK: - Layout (pure)
 
@@ -74,13 +75,65 @@ enum WalkthroughLayout {
         max(0.3, min(1, available / cardSize.height, width / cardSize.width))
     }
 
-    /// The height left for the card on a screen, by the same column the view
-    /// builds (used by the tests; the view measures its own region).
-    static func cardAvailableHeight(screenHeight: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> CGFloat {
+    /// The card's scale from the measured region under the pill (card, dots
+    /// and gaps). The view calls exactly this. Before the first measure
+    /// (zero size) the card draws at full size.
+    static func cardScale(regionHeight: CGFloat, regionWidth: CGFloat) -> CGFloat {
+        guard regionHeight > 0, regionWidth > 0 else { return 1 }
+        return cardScale(available: regionHeight - regionChrome, width: regionWidth - 32)
+    }
+
+    /// The region height the view's column leaves on a screen at the
+    /// default text size: the input the tests give `cardScale(regionHeight:regionWidth:)`.
+    static func regionHeight(screenHeight: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> CGFloat {
         let continueInset = OnboardingStyle.buttonHeight + 16
         let content = screenHeight - safeTop - safeBottom - continueInset
-        let region = content - mascotTop - mascotHeight - pillTop - pillHeight
-        return region - regionChrome
+        return content - mascotTop - mascotHeight - pillTop - pillHeight
+    }
+
+    // MARK: Pill text-size limit
+
+    /// The text sizes the pill may use, smallest first. Never above
+    /// xxxLarge; on a narrow column, lower (see `pillTypeLimit`).
+    static let pillTypeSizes: [DynamicTypeSize] = [.xSmall, .small, .medium, .large, .xLarge, .xxLarge, .xxxLarge]
+    static let pillSteps: [WalkthroughStep] = [.delete, .shrink, .emptyBin, .photosSettings, .share, .keep]
+    /// `featurePillChrome` puts 18 pt on each side.
+    static let pillChromeInset: CGFloat = 36
+    static let pillIconBase: CGFloat = 20
+    static let pillGap: CGFloat = 8
+
+    /// The width of one pill (chrome included) at a text size, from the same
+    /// fonts and symbols the pill draws: `.headline` words, icons of a
+    /// headline-scaled 20 pt, the Keep cloud 1.2 times that, 8 pt gaps.
+    static func pillWidth(_ step: WalkthroughStep, size: DynamicTypeSize) -> CGFloat {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
+        let font = UIFont.preferredFont(forTextStyle: .headline, compatibleWith: traits)
+        let words = (step.pillWords as NSString).size(withAttributes: [.font: font]).width
+        let icon = UIFontMetrics(forTextStyle: .headline).scaledValue(for: pillIconBase, compatibleWith: traits)
+        var icons: [CGFloat] = []
+        if step.usesCloudIcon {
+            icons = [icon * 1.2]
+        } else {
+            let config = UIImage.SymbolConfiguration(pointSize: icon)
+            icons = step.pillIcons.map { UIImage(systemName: $0, withConfiguration: config)?.size.width ?? icon }
+        }
+        let gaps = CGFloat(icons.count) * pillGap
+        return ceil(words) + icons.reduce(0, +) + gaps + pillChromeInset
+    }
+
+    /// The largest text size (at most xxxLarge) at which every pill fits on
+    /// one line in `columnWidth`, unscaled and untruncated. On a very narrow
+    /// column (320 pt Display Zoom) this can be below the person's size;
+    /// the smallest size is the floor, and the words' minimum scale factor
+    /// stays as the last guard.
+    static func pillTypeLimit(columnWidth: CGFloat) -> DynamicTypeSize {
+        guard columnWidth > 0 else { return .xxxLarge }
+        var best: DynamicTypeSize = pillTypeSizes[0]
+        for size in pillTypeSizes {
+            let widest = pillSteps.map { pillWidth($0, size: size) }.max() ?? 0
+            if widest <= columnWidth { best = size } else { break }
+        }
+        return best
     }
 }
 
@@ -111,8 +164,9 @@ struct WalkthroughScreen: View {
     let isBusy: Bool
     let onButton: (OnboardingButton) -> Void
     let onEvent: (WalkthroughReport) -> Void
+    #if DEBUG
     /// A fixed script time for previews; the DEBUG launch argument does the
-    /// same in the app.
+    /// same in the app. Neither exists in Release.
     let previewTime: Double?
 
     init(isBusy: Bool,
@@ -124,6 +178,15 @@ struct WalkthroughScreen: View {
         self.onEvent = onEvent
         self.previewTime = previewTime
     }
+    #else
+    init(isBusy: Bool,
+         onButton: @escaping (OnboardingButton) -> Void,
+         onEvent: @escaping (WalkthroughReport) -> Void) {
+        self.isBusy = isBusy
+        self.onButton = onButton
+        self.onEvent = onEvent
+    }
+    #endif
 
     @StateObject private var media = WalkthroughMedia()
     @State private var state = WalkState()
@@ -139,19 +202,30 @@ struct WalkthroughScreen: View {
     @State private var reportedMissing: Set<Int> = []
     /// The app left after the end: on return, keep the end and play on.
     @State private var resumeAfterEnd = false
+    /// The pending release of the page that scrolled away.
+    @State private var releaseTask: Task<Void, Never>?
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @AccessibilityFocusState private var continueFocused: Bool
 
-    private var frozenTime: Double? { previewTime ?? WalkthroughLaunch.frozenTime }
+    private var frozenTime: Double? {
+        #if DEBUG
+        return previewTime ?? WalkthroughLaunch.frozenTime
+        #else
+        return nil
+        #endif
+    }
 
     private var scale: CGFloat {
-        // Before the first measure, draw at full size (no zero scale).
-        guard regionHeight > 0, regionWidth > 0 else { return 1 }
-        return WalkthroughLayout.cardScale(available: regionHeight - WalkthroughLayout.regionChrome,
-                                           width: regionWidth - 32)
+        WalkthroughLayout.cardScale(regionHeight: regionHeight, regionWidth: regionWidth)
+    }
+
+    /// The pill's text-size cap for the column it sits in. Applied where the
+    /// pill is created, so its scaled icons obey it too.
+    private var pillLimit: DynamicTypeSize {
+        WalkthroughLayout.pillTypeLimit(columnWidth: regionWidth - 2 * OnboardingStyle.columnInset)
     }
 
     var body: some View {
@@ -159,6 +233,7 @@ struct WalkthroughScreen: View {
             CloudMascot(width: WalkthroughLayout.mascotWidth, floats: false)
                 .padding(.top, WalkthroughLayout.mascotTop)
             WalkthroughPill(step: state.pill)
+                .dynamicTypeSize(...pillLimit)
                 .padding(.top, WalkthroughLayout.pillTop)
                 .padding(.horizontal, OnboardingStyle.columnInset)
             Color.clear
@@ -178,6 +253,8 @@ struct WalkthroughScreen: View {
         .onDisappear {
             media.pauseAll()
             stopLoading()
+            releaseTask?.cancel()
+            releaseTask = nil
         }
     }
 
@@ -245,6 +322,10 @@ struct WalkthroughScreen: View {
                     .disabled(isBusy)
                     .accessibilityIdentifier("onboarding_walkthrough_continue")
                     .accessibilityFocused($continueFocused)
+                    .onAppear { focusContinueIfEnded() }
+                    .onChange(of: state.continueShown) { _, shown in
+                        if shown { focusContinueIfEnded() }
+                    }
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 16)))
             }
         }
@@ -254,9 +335,18 @@ struct WalkthroughScreen: View {
         .padding(.bottom, 16)
     }
 
+    /// Moves VoiceOver to `Continue` at the end, on the next main-queue turn
+    /// (as `SkyTitle` does), never in the pass that inserts the button.
+    private func focusContinueIfEnded() {
+        DispatchQueue.main.async {
+            if state.continueShown { continueFocused = true }
+        }
+    }
+
     // MARK: Clock
 
     private func run() async {
+        #if DEBUG
         if let frozenTime {
             var t = Transaction()
             t.disablesAnimations = true
@@ -266,23 +356,30 @@ struct WalkthroughScreen: View {
             media.play(page: state.page)
             return
         }
+        #endif
         guard !paused else { return }
+        let run = runID
+        // Every run starts from the first frame of the script.
+        if state != WalkState() {
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { state = WalkState() }
+            epoch += 1
+        }
         if voiceOver { onEvent(.continueAvailable) }
         startLoading()
 
         // Start on video 1's first frame, or after 3 s with its poster.
+        // `play(page:)` before the player exists is fine: the loader starts
+        // a player for the active page when it arrives (also after 3 s).
+        media.play(page: 0)
         let clock = ContinuousClock()
         let appeared = clock.now
         let deadline = appeared + .seconds(3)
-        var playing = false
         while !media.ready[0], clock.now < deadline {
-            if !playing, media.players[0] != nil {
-                media.play(page: 0)
-                playing = true
-            }
             do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
         }
-        if Task.isCancelled { return }
+        if Task.isCancelled || run != runID { return }
         if media.ready[0] {
             let ms = (clock.now - appeared).components
             onEvent(.started(firstFrameMs: Int(ms.seconds * 1000 + ms.attoseconds / 1_000_000_000_000_000)))
@@ -298,19 +395,28 @@ struct WalkthroughScreen: View {
         }
         media.play(page: 0)
 
-        let start = clock.now
+        // One clock for the rings, the presses and the effects: if the main
+        // thread stalls at a beat, every later beat moves by the same amount,
+        // so a ring and its press keep their spacing.
+        let firstFrame = clock.now
+        var start = firstFrame
         for entry in WalkthroughScript.beats {
+            let due = start + .seconds(entry.at)
             do {
-                try await Task.sleep(until: start + .seconds(entry.at), clock: clock)
+                try await Task.sleep(until: due, clock: clock)
             } catch { return }
+            if Task.isCancelled || run != runID { return }
+            let late = clock.now - due
+            if late > .milliseconds(50) { start += late }
             withAnimation(WalkthroughScript.animation(for: entry.beat, reduceMotion: reduceMotion)) {
                 WalkthroughScript.apply(entry.beat, to: &state)
             }
-            sideEffects(of: entry.beat, start: start, clock: clock)
+            sideEffects(of: entry.beat, firstFrame: firstFrame, clock: clock, run: run)
         }
     }
 
-    private func sideEffects(of beat: WalkBeat, start: ContinuousClock.Instant, clock: ContinuousClock) {
+    private func sideEffects(of beat: WalkBeat, firstFrame: ContinuousClock.Instant,
+                             clock: ContinuousClock, run: Int) {
         switch beat {
         case .step(let step):
             onEvent(.stepReached(step))
@@ -320,9 +426,13 @@ struct WalkthroughScreen: View {
         case .page(let n):
             media.play(page: n)
             if n > 0 {
-                // Free the page that left, once its scroll has finished.
-                Task {
-                    try? await Task.sleep(for: .milliseconds(500))
+                // Free the page that left after its scroll (0.45 s) AND the
+                // pill change that follows it (0.35 s later, 0.50 long), so
+                // the player teardown never lands inside either.
+                releaseTask?.cancel()
+                releaseTask = Task {
+                    do { try await Task.sleep(for: .milliseconds(950)) } catch { return }
+                    guard run == runID else { return }
                     media.release(page: n - 1)
                 }
             }
@@ -334,9 +444,9 @@ struct WalkthroughScreen: View {
             // The real feed pauses the video under the Bin.
             if open { media.pauseAll() } else { media.play(page: state.page) }
         case .continueShown:
-            let seconds = (clock.now - start).components.seconds
+            // The real time since the first frame, stalls included (F7).
+            let seconds = (clock.now - firstFrame).components.seconds
             onEvent(.ended(secondsFromFirstFrame: Int(seconds)))
-            DispatchQueue.main.async { continueFocused = true }
         default:
             break
         }
@@ -372,6 +482,8 @@ struct WalkthroughScreen: View {
             paused = true
             leftApp = true
             runID += 1
+            releaseTask?.cancel()
+            releaseTask = nil
             media.pauseAll()
             var t = Transaction()
             t.disablesAnimations = true
@@ -401,13 +513,13 @@ struct WalkthroughPill: View {
 
     @State private var widths: [WalkthroughStep: CGFloat] = [:]
     @State private var columnWidth: CGFloat = 0
-    @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 20
+    /// Reads the text size the creator caps (`WalkthroughScreen.pillLimit`).
+    @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = WalkthroughLayout.pillIconBase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AccessibilityFocusState private var focused: Bool
 
-    private static let steps: [WalkthroughStep] = [.delete, .shrink, .emptyBin, .photosSettings, .share, .keep]
-    /// `featurePillChrome` puts 18 pt on each side.
-    private static let chromeInset: CGFloat = 36
+    private static let steps = WalkthroughLayout.pillSteps
+    private static let chromeInset = WalkthroughLayout.pillChromeInset
 
     private var contentWidth: CGFloat? {
         guard let natural = widths[step] else { return nil }
@@ -441,7 +553,6 @@ struct WalkthroughPill: View {
         .accessibilityFocused($focused)
         .frame(maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { columnWidth = $0 }
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         .onAppear { DispatchQueue.main.async { focused = true } }
     }
 
