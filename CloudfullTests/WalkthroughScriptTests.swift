@@ -103,7 +103,7 @@ struct WalkthroughScriptTests {
     func pillWords() {
         #expect(WalkthroughStep.delete.pillWords == "to add to trash")
         #expect(WalkthroughStep.shrink.pillWords == "to shrink")
-        #expect(WalkthroughStep.emptyBin.pillWords == "empty trash")
+        #expect(WalkthroughStep.emptyBin.pillWords == "Empty trash to clear storage")
         #expect(WalkthroughStep.photosSettings.pillWords == "Photos and Settings")
         #expect(WalkthroughStep.share.pillWords == "to share")
         #expect(WalkthroughStep.keep.pillWords == "to keep")

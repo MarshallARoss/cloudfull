@@ -19,7 +19,7 @@ enum WalkthroughStep: String, CaseIterable, Sendable {
         switch self {
         case .delete: return "to add to trash"
         case .shrink: return "to shrink"
-        case .emptyBin: return "empty trash"
+        case .emptyBin: return "Empty trash to clear storage"
         case .photosSettings: return "Photos and Settings"
         case .keep: return "to keep"
         case .share, .end: return "to share"
