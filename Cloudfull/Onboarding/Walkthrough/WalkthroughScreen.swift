@@ -253,6 +253,9 @@ struct WalkthroughScreen: View {
         .onDisappear {
             media.pauseAll()
             stopLoading()
+            // Stop the media object's own requests too (only here: a
+            // Continue tap the flow drops must not stop a running demo).
+            media.cancelAndRelease()
             releaseTask?.cancel()
             releaseTask = nil
         }
@@ -314,10 +317,7 @@ struct WalkthroughScreen: View {
                 .accessibilityHidden(true)
             // VoiceOver: Continue from the start; the demo still plays.
             if state.continueShown || voiceOver {
-                Button("Continue") {
-                    stopLoading()
-                    onButton(.continue)
-                }
+                Button("Continue") { onButton(.continue) }
                     .buttonStyle(SkyPrimaryButtonStyle())
                     .disabled(isBusy)
                     .accessibilityIdentifier("onboarding_walkthrough_continue")

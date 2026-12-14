@@ -335,6 +335,7 @@ struct WalkthroughCard: View {
             ZStack {
                 Text("Bin")
                     .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
                 Text("Done")
                     .font(.system(size: 17))
                     .foregroundStyle(Self.doneBlue)
@@ -357,8 +358,14 @@ struct WalkthroughCard: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 0)
-            Button {} label: {
-                Text("Empty Bin").frame(maxWidth: .infinity)
+            // Like the real Bin: red words on the glass capsule. Inside this
+            // card the chrome's `.tint(.red)` did not reach the label (it drew
+            // white on grey in the simulator), so the label sets the same
+            // system red itself; the glass, size and shape stay the real chrome.
+            Button(role: .destructive) {} label: {
+                Text("Empty Bin")
+                    .foregroundStyle(Color.red)
+                    .frame(maxWidth: .infinity)
             }
             .emptyBinButtonChrome()
             .allowsHitTesting(false)
@@ -367,7 +374,6 @@ struct WalkthroughCard: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 22)
         }
-        .foregroundStyle(.white)
         .frame(width: Self.size.width, height: height)
         .background(UnevenRoundedRectangle(topLeadingRadius: 20, topTrailingRadius: 20, style: .continuous)
             .fill(Self.sheetFill))
