@@ -1461,6 +1461,22 @@ struct OnboardingFlowTests {
         #expect(replayCounter.calls == 1)
     }
 
+    @Test("Under the UI-test shortcut a launch counts nothing, but a replay still counts")
+    func shortcutReplayCounts() async {
+        let counter = SlowCounter()
+        counter.value = 3
+        let store = OnboardingFlowStore(
+            defaults: throwawayDefaults(), analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: true, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            videoCounter: { await counter.count() }, presentPaywall: { _ in }, adTutorial: {})
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(counter.calls == 0)
+        store.startReplay()
+        #expect(await pollUntil { store.state.videosFound == 3 })
+        #expect(counter.calls == 1)
+    }
+
     @Test("A count that never answers times out to 0: the walk-through is skipped, the late answer is ignored")
     func videoCountTimeout() async {
         let slow = SlowCounter()

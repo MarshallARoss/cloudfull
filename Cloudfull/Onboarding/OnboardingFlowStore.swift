@@ -295,8 +295,11 @@ final class OnboardingFlowStore: ObservableObject {
     /// access) or in a replay, and only once: a finished person's launch,
     /// a paywall close or a known count start nothing.
     private func requestVideoCountIfNeeded() {
-        guard !state.testShortcut, state.videosFound == nil, !countInFlight else { return }
-        guard state.isReplay || (state.stage == .walkthrough && state.photos == .full) else { return }
+        guard state.videosFound == nil, !countInFlight else { return }
+        // A replay always needs the count (also under the UI-test shortcut:
+        // without it the replay would wait on the sky).
+        guard state.isReplay
+                || (!state.testShortcut && state.stage == .walkthrough && state.photos == .full) else { return }
         requestVideoCount()
     }
 
