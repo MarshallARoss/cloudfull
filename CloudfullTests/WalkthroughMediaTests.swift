@@ -419,6 +419,30 @@ struct WalkthroughMediaTests {
         #expect(log.count("item-start:c") == 1)
     }
 
+    @Test("A restart's reset() clears the released set: load() rebuilds slot 1 while slot 3 still loads")
+    func resetClearsReleased() async throws {
+        let movie = try await TestMovie.make()
+        let log = CallLog()
+        let gate = Gate()
+        let media = WalkthroughMedia(
+            source: fakeSource(candidates: threeLocal, gates: ["c": gate], movie: movie, log: log),
+            rank: identityRank
+        )
+        let first = Task { await media.load() }
+        await log.wait { $0.contains("item-start:c") }
+        media.release(page: 0)
+        #expect(media.players[0] == nil)
+
+        media.reset()
+        let second = Task { await media.load() }
+        gate.open()
+        await first.value
+        await second.value
+
+        #expect(media.players[0] != nil, "the released slot is rebuilt")
+        #expect(log.count("item-start:a") == 2)
+    }
+
     @Test("A player that arrives after its page was released is dropped")
     func releaseDuringBuild() async throws {
         let movie = try await TestMovie.make()

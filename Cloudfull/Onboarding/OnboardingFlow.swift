@@ -384,6 +384,9 @@ private struct Machine {
         case .replayRequested:
             guard !s.isPresented(photos: s.photos) else { return }
             s.isReplay = true
+            // A count from earlier in this process (a 0 from the timeout, an old 2)
+            // must not decide this replay: the store counts again.
+            s.videosFound = nil
             s.screen = .welcome
             s.isTransitioning = false   // the overlay is built with this screen: no slide runs
         case .videosCounted(let n):

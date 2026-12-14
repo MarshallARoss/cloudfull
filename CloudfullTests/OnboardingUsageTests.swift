@@ -196,7 +196,7 @@ struct OnboardingUsageTests {
     }
 
     @Test("The store and the sink: resumed, auto-skip, and replay")
-    func storeResumeSkipReplay() {
+    func storeResumeSkipReplay() async {
         let usage = makeUsage()
         let defaults = throwawayDefaults()
         defaults.set("notifications", forKey: OnboardingFlowStore.stageKey)
@@ -215,6 +215,10 @@ struct OnboardingUsageTests {
         // Replay from the same store: all six screens, one replay key, no screen keys.
         let before = usage.current.counts
         resumed.startReplay()
+        for _ in 0..<100 where resumed.state.videosFound == nil {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(resumed.state.videosFound != nil, "the replay counts again")
         for _ in 0..<4 {
             guard let screen = resumed.state.screen else { Issue.record("no screen"); return }
             resumed.send(.tapped(.continue, on: screen))
@@ -492,6 +496,34 @@ struct OnboardingUsageTests {
         usage.track(.closedByUnlock(.subscribe))
         #expect(usage.installFact("onboardingPaywallResult") == "autoSkipped")
         #expect(usage.current.counts["onboarding.screen.subscribe.unlocked"] == 1)
+    }
+
+    @Test("A finished person's context says do-not-count: no leftApp keys at Allow access")
+    func finishedPersonContextIsNotCounted() {
+        let defaults = throwawayDefaults()
+        defaults.set("done", forKey: OnboardingFlowStore.stageKey)
+        let sink = RecordingContexts()
+        let store = OnboardingFlowStore(
+            defaults: defaults, analytics: sink,
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil, videosFound: 0),
+            hold: FeedHold())
+        store.send(.photosChanged(.notDetermined))
+        #expect(store.state.screen == .allowAccess)
+        #expect(sink.contexts.last?.screen == .allowAccess)
+        #expect(sink.contexts.last?.isReplay == true, "stage done: not counted")
+        let usage = makeUsage()
+        usage.beginSession(cold: true)
+        usage.onboardingScreenShown(.allowAccess, at: t0)
+        usage.contextChanged(sink.contexts.last!)
+        usage.onboardingLeftApp(at: t0.addingTimeInterval(5))
+        #expect(usage.current.counts["onboarding.screen.allowAccess.leftApp"] == nil)
+    }
+
+    private final class RecordingContexts: OnboardingAnalyticsSink {
+        private(set) var contexts: [OnboardingUsageContext] = []
+        func track(_ event: OnboardingAnalyticsEvent) {}
+        func contextChanged(_ context: OnboardingUsageContext) { contexts.append(context) }
+        func flowVersionDecided(_ version: String) {}
     }
 
     /// Records F3 only.

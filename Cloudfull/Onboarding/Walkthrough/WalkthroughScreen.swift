@@ -200,6 +200,8 @@ struct WalkthroughScreen: View {
     @State private var regionWidth: CGFloat = 0
     @State private var loadTask: Task<Void, Never>?
     @State private var reportedMissing: Set<Int> = []
+    @State private var loadToken = 0
+    @State private var reloadOnRun = false
     /// The app left after the end: on return, keep the end and play on.
     @State private var resumeAfterEnd = false
     /// The pending release of the page that scrolled away.
@@ -367,7 +369,10 @@ struct WalkthroughScreen: View {
             epoch += 1
         }
         if voiceOver { onEvent(.continueAvailable) }
-        startLoading()
+        // A restart ALWAYS calls `media.load()`: it waits for a pass that
+        // still runs, then rebuilds the players that were released.
+        startLoading(force: reloadOnRun)
+        reloadOnRun = false
 
         // Start on video 1's first frame, or after 3 s with its poster.
         // `play(page:)` before the player exists is fine: the loader starts
@@ -391,8 +396,7 @@ struct WalkthroughScreen: View {
             // load stops on disappear, once the flow has left this screen.
             onEvent(.unplayable)
             return
-        } else {
-            reportedMissing.insert(0)
+        } else if reportedMissing.insert(0).inserted {
             onEvent(.mediaFailed)
         }
         media.play(page: 0)
@@ -461,11 +465,15 @@ struct WalkthroughScreen: View {
         loadTask = nil
     }
 
-    private func startLoading() {
-        guard loadTask == nil else { return }
+    private func startLoading(force: Bool = false) {
+        guard loadTask == nil || force else { return }
+        loadToken += 1
+        let token = loadToken
+        // A forced call does not cancel the old task: `media.load()` waits for
+        // the running pass and then runs another one.
         loadTask = Task {
             await media.load()
-            loadTask = nil
+            if loadToken == token { loadTask = nil }
         }
     }
 
@@ -495,8 +503,9 @@ struct WalkthroughScreen: View {
             guard leftApp else { return }
             leftApp = false
             paused = false
-            reportedMissing = []
+            // `reportedMissing` stays: a page counted once is not counted again.
             media.reset()
+            reloadOnRun = true
             onEvent(.restarted)
             runID += 1
         default:

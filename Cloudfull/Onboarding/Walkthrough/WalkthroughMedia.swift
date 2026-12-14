@@ -209,7 +209,9 @@ final class WalkthroughMedia: ObservableObject {
     @Published private(set) var binBytes: Int64 = 0
     /// Slots that show only their poster: the video has no silent copy (an
     /// iCloud stream, for example), so it gets no player and `ready` stays
-    /// false. This is not a media failure when the poster is there.
+    /// false. The view still counts such a page as K5 `mediaFailed` (once per
+    /// page in the screen's lifetime), because the person sees a poster
+    /// where a video should play.
     @Published private(set) var posterOnly: Set<Int> = []
 
     /// The card's size in pixels (306 x 513 points at 3x). Posters are
@@ -607,6 +609,8 @@ final class WalkthroughMedia: ObservableObject {
 
     /// Seeks every player to the start.
     func reset() {
+        // A restart rebuilds the players that `release(page:)` freed.
+        released.removeAll()
         let snapshot = players
         Self.workQueue.async {
             for player in snapshot { player?.seek(to: .zero) }

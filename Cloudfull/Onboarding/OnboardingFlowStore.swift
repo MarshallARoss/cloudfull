@@ -171,6 +171,12 @@ final class OnboardingFlowStore: ObservableObject {
             stageOverride: OnboardingFlowLaunch.stageOverride)
         if let override = facts.stageOverride, !facts.testShortcut {
             defaults.set(override.rawValue, forKey: Self.stageKey)
+            #if DEBUG
+            // A manual re-test on a used phone must count the walk-through again.
+            defaults.removeObject(forKey: Self.countedStepsKey)
+            defaults.removeObject(forKey: Self.countedStartKey)
+            defaults.removeObject(forKey: Self.countedEndKey)
+            #endif
         }
         self.defaults = defaults
         self.analytics = analytics ?? Usage.shared
@@ -280,7 +286,9 @@ final class OnboardingFlowStore: ObservableObject {
     private func pushContext() {
         let context = OnboardingUsageContext(
             screen: state.screen,
-            isReplay: state.isReplay,
+            // A finished person (stage done) who resets Photos privacy sees only
+            // Allow access: that is not "left the app during onboarding".
+            isReplay: state.isReplay || state.stage == .done,
             busy: state.busy,
             slideEndedAt: slideEnded.flatMap { $0.screen == state.screen ? $0.at : nil },
             walkthroughStep: state.walkthroughStep)

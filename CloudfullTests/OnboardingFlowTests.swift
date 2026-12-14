@@ -25,6 +25,9 @@ struct OnboardingFlowTests {
         var s: OnboardingFlowState
         var all: [OnboardingEffect] = []
         var last: [OnboardingEffect] = []
+        /// The count the store would hand back after a replay asks again.
+        /// Nil: the test answers it by hand.
+        var replayCount: Int?
 
         init(stage: OnboardingStage?, photos: PhotosAccess,
              notifications: NotificationAnswer? = .undecided,
@@ -32,6 +35,7 @@ struct OnboardingFlowTests {
              shortcut: Bool = false, launch: Bool = true, videos: Int? = 0) {
             s = OnboardingFlowState(stage: stage, photos: photos, notifications: notifications,
                                     unlock: unlock, testShortcut: shortcut, videosFound: videos)
+            replayCount = videos
             if launch { send(.launched) }
         }
 
@@ -39,6 +43,12 @@ struct OnboardingFlowTests {
         mutating func send(_ e: OnboardingEvent) -> [OnboardingEffect] {
             last = OnboardingFlow.reduce(&s, e)
             all += last
+            if e == .replayRequested, let n = replayCount {
+                // A replay clears the count; the store asks again and answers.
+                let counted = OnboardingFlow.reduce(&s, .videosCounted(n))
+                all += counted
+                last += counted
+            }
             return last
         }
 
@@ -438,6 +448,15 @@ struct OnboardingFlowTests {
         #expect(replay.last.contains(.finished(replay: true)))
         #expect(replay.s.isReplay == false)
         #expect(replay.s.busy == nil)
+    }
+
+    @Test("A replay asks for a fresh video count: an old 0 does not skip the walk-through")
+    func replayClearsVideoCount() {
+        var replay = Sim(stage: .done, photos: .full, unlock: .locked, videos: 0)
+        replay.replayCount = nil   // answered by hand
+        #expect(replay.s.videosFound == 0)
+        replay.send(.replayRequested)
+        #expect(replay.s.videosFound == nil)
     }
 
     @Test("10a: in a replay and on other screens an unlock does not re-route")
@@ -1278,9 +1297,10 @@ struct OnboardingFlowTests {
         #expect(paywalls.count == 1)
         store.send(.paywallClosed)
         #expect(store.state.stage == .done)
-        // A replay uses the known count, plays the walk-through to its end, and
+        // A replay counts again, plays the walk-through to its end, and
         // never sends the ad event.
         store.startReplay()
+        #expect(await pollUntil { store.state.videosFound == 3 }, "a replay counts again")
         for screen in [OnboardingScreen.welcome, .whatItDoes, .howItWorks, .allowAccess] {
             store.send(.slideFinished(screen))
             store.send(.tapped(.continue, on: screen))
@@ -1291,7 +1311,7 @@ struct OnboardingFlowTests {
         store.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
         #expect(store.state.walkthroughEnded)
         #expect(tutorials == 1, "the replay's end sends no ad event")
-        #expect(counter.calls == 1, "the count is known: no second count")
+        #expect(counter.calls == 2, "a replay counts again")
     }
 
     @Test("Store: a test store with no counter counts 0 and skips the walk-through")
@@ -1433,7 +1453,7 @@ struct OnboardingFlowTests {
         finished.send(.paywallClosed)
         finished.send(.photosChanged(.limited))
         finished.send(.photosChanged(.full))
-        try? await Task.sleep(for: .milliseconds(150))
+        try? await Task.sleep(for: Self.settle)
         #expect(done.calls == 0)
         // A fresh install that grants full access: one count.
         let fresh = SlowCounter()
@@ -1444,21 +1464,40 @@ struct OnboardingFlowTests {
         #expect(await pollUntil { new.state.screen == .walkthrough })
         new.send(.photosChanged(.limited))
         new.send(.photosChanged(.full))
-        try? await Task.sleep(for: .milliseconds(150))
+        try? await Task.sleep(for: Self.settle)
         #expect(fresh.calls == 1)
         // Access granted outside the app: one count at launch.
         let outside = SlowCounter()
         _ = countingStore(stage: "photos", photos: .full, counter: outside)
-        try? await Task.sleep(for: .milliseconds(150))
-        #expect(outside.calls == 1)
+        #expect(await pollUntil { outside.calls == 1 })
         // A replay of a finished person: one count.
         let replayCounter = SlowCounter()
         let replay = countingStore(stage: "done", photos: .full, counter: replayCounter)
         replay.startReplay()
         #expect(await pollUntil { replay.state.videosFound != nil })
         replay.send(.tapped(.continue, on: .welcome))
-        try? await Task.sleep(for: .milliseconds(150))
+        try? await Task.sleep(for: Self.settle)
         #expect(replayCounter.calls == 1)
+    }
+
+    /// The wait that proves something does NOT happen: short, so it cannot
+    /// race a slow machine into a false pass for an event that is "never".
+    private static let settle: Duration = .milliseconds(40)
+
+    @Test("A replay counts the videos again, also after an earlier 0")
+    func replayCountsAgain() async {
+        let counter = SlowCounter()
+        counter.value = 3
+        let defaults = throwawayDefaults()
+        defaults.set("done", forKey: OnboardingFlowStore.stageKey)
+        let store = OnboardingFlowStore(
+            defaults: defaults, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil, videosFound: 0),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            videoCounter: { await counter.count() }, presentPaywall: { _ in }, adTutorial: {})
+        store.startReplay()
+        #expect(await pollUntil { store.state.videosFound == 3 })
+        #expect(counter.calls == 1)
     }
 
     @Test("Under the UI-test shortcut a launch counts nothing, but a replay still counts")
@@ -1470,7 +1509,7 @@ struct OnboardingFlowTests {
             inputs: .init(photos: .full, unlock: .locked, testShortcut: true, stageOverride: nil),
             hold: FeedHold(), holdReleaseDelay: .zero,
             videoCounter: { await counter.count() }, presentPaywall: { _ in }, adTutorial: {})
-        try? await Task.sleep(for: .milliseconds(100))
+        try? await Task.sleep(for: Self.settle)
         #expect(counter.calls == 0)
         store.startReplay()
         #expect(await pollUntil { store.state.videosFound == 3 })
