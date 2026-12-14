@@ -77,6 +77,11 @@ struct OnboardingFlowState: Equatable {
     var walkthroughStep: WalkthroughStep?
     /// True once the walk-through ended and shows its Continue.
     var walkthroughEnded = false
+    /// True when the walk-through shows its Continue before the end
+    /// (VoiceOver). Continue works; nothing counts as an end.
+    var walkthroughContinueEarly = false
+    /// True when the walk-through's Continue may be tapped.
+    var walkthroughCanContinue: Bool { walkthroughEnded || walkthroughContinueEarly }
 
     init(stage: OnboardingStage?, photos: PhotosAccess, notifications: NotificationAnswer? = nil,
          unlock: UnlockKnowledge = .locked, testShortcut: Bool, videosFound: Int? = nil) {
@@ -231,10 +236,7 @@ private struct Machine {
             }
             track(.walkthroughVideosFound(VideosFound(count: count)))
             if count >= 3 {
-                if s.screen != .walkthrough {
-                    s.walkthroughEnded = false
-                    s.walkthroughStep = nil
-                }
+                if s.screen != .walkthrough { resetWalkthrough() }
                 show(.walkthrough)
             } else {
                 track(.autoSkipped(.walkthrough))
@@ -281,14 +283,25 @@ private struct Machine {
 
     /// The screen after Allow access in a replay: the walk-through when the
     /// library holds 3 or more videos, else Notifications.
+    /// An unknown count waits on the sky, as the first run does; the count
+    /// (`videosCounted`) then decides.
     mutating func showAfterAccessInReplay() {
-        if (s.videosFound ?? 0) >= 3 {
-            s.walkthroughEnded = false
-            s.walkthroughStep = nil
+        guard let count = s.videosFound else {
+            clearScreen()
+            return
+        }
+        if count >= 3 {
+            resetWalkthrough()
             show(.walkthrough)
         } else {
             show(.notifications)
         }
+    }
+
+    mutating func resetWalkthrough() {
+        s.walkthroughEnded = false
+        s.walkthroughContinueEarly = false
+        s.walkthroughStep = nil
     }
 
     /// Ends a replay. `completed` is true only when a replay button ends it
@@ -352,7 +365,10 @@ private struct Machine {
             s.isTransitioning = false   // the overlay is built with this screen: no slide runs
         case .videosCounted(let n):
             s.videosFound = n
-            if s.stage == .walkthrough, s.screen == nil, !s.isReplay, s.isPresented(photos: s.photos) {
+            if s.isReplay {
+                // A replay that waits on the sky after Allow access.
+                if s.screen == nil, s.busy == nil { showAfterAccessInReplay() }
+            } else if s.stage == .walkthrough, s.screen == nil, s.isPresented(photos: s.photos) {
                 routePostPhotos()
             }
         case .walkthrough(let r):
@@ -388,8 +404,23 @@ private struct Machine {
                 fx.append(.tutorialCompleted)
             }
         case .restarted:
-            s.walkthroughEnded = false
-            s.walkthroughStep = nil
+            // After the end the view keeps Continue up and never restarts.
+            guard !s.walkthroughEnded else { return }
+            resetWalkthrough()
+        case .continueAvailable:
+            s.walkthroughContinueEarly = true
+        case .unplayable:
+            guard !s.walkthroughEnded else { return }
+            if counts { track(.walkthroughMediaFailed) }
+            resetWalkthrough()
+            if s.isReplay {
+                show(.notifications)
+            } else {
+                // Skipped, as with fewer than 3 videos.
+                track(.autoSkipped(.walkthrough))
+                setStage(.notifications)
+                routePostPhotos()
+            }
         }
     }
 
@@ -498,8 +529,9 @@ private struct Machine {
             setStage(.subscribe)
             routeSubscribe()
         case (.continue, .walkthrough):
-            // Continue exists only once the walk-through ended.
-            guard s.walkthroughEnded else { return }
+            // Continue exists only once the walk-through ended (or from the
+            // start under VoiceOver).
+            guard s.walkthroughCanContinue else { return }
             leave(on, b)
             setStage(.notifications)
             routePostPhotos()
@@ -526,7 +558,7 @@ private struct Machine {
                 showAfterAccessInReplay()
             }
         case (.continue, .walkthrough):
-            guard s.walkthroughEnded else { return }
+            guard s.walkthroughCanContinue else { return }
             show(.notifications)
         case (.enableNotifications, .notifications):
             if s.notifications == .undecided {

@@ -50,7 +50,14 @@ enum WalkthroughReport: Equatable, Sendable {
     case tapDuringPlay(WalkthroughStep)
     case mediaFailed
     case ended(secondsFromFirstFrame: Int)
+    /// The demo started again at video 1 after the app came back.
     case restarted
+    /// At the 3 s deadline video 1 has no frame and no poster (an
+    /// iCloud-only library with no network): the flow skips the walk-through.
+    case unplayable
+    /// VoiceOver is running: `Continue` shows from the start. Not an end:
+    /// no K1 `end`, no F7, no ad event.
+    case continueAvailable
 }
 
 /// How many videos the library holds, in the buckets the analytics use.

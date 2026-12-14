@@ -997,12 +997,12 @@ struct OnboardingFlowTests {
         #expect(!sim.s.walkthroughEnded)
     }
 
-    @Test("restarted clears ended: Continue is blocked again until the next end")
+    @Test("restarted during the demo clears its state; after the end it is ignored")
     func walkthroughRestart() {
         var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
         sim.send(.slideFinished(.walkthrough))
         sim.send(.walkthrough(.stepReached(.share)))
-        sim.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
+        // A leave DURING the demo restarts it at video 1.
         sim.send(.walkthrough(.restarted))
         #expect(sim.s.walkthroughEnded == false)
         #expect(sim.s.walkthroughStep == nil)
@@ -1010,9 +1010,88 @@ struct OnboardingFlowTests {
         sim.tap(.continue)
         #expect(sim.last.isEmpty)
         sim.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
-        #expect(sim.last.contains(.tutorialCompleted), "a new end after a restart is a new end")
+        #expect(sim.last.contains(.tutorialCompleted))
+        // After the end a restart report is ignored: the end and Continue stay.
+        sim.send(.walkthrough(.restarted))
+        #expect(sim.last.isEmpty)
+        #expect(sim.s.walkthroughEnded)
+        #expect(sim.s.walkthroughStep == .end)
         sim.tap(.continue)
         #expect(sim.s.screen == .notifications)
+        #expect(sim.all.filter { $0 == .tutorialCompleted }.count == 1)
+    }
+
+    @Test("Unplayable video 1: K5, the walk-through is skipped like fewer than 3 videos, no ad event")
+    func walkthroughUnplayableSkips() {
+        var sim = Sim(stage: .walkthrough, photos: .full, videos: 5)
+        sim.send(.slideFinished(.walkthrough))
+        sim.send(.walkthrough(.unplayable))
+        #expect(sim.lastTracks == [.walkthroughMediaFailed, .autoSkipped(.walkthrough), .screenShown(.notifications)])
+        #expect(sim.last.contains(.persist(.notifications)))
+        #expect(!sim.all.contains(.tutorialCompleted))
+        #expect(sim.s.stage == .notifications)
+        #expect(sim.s.screen == .notifications)
+        // Notifications already answered: the route goes on to 6.
+        var answered = Sim(stage: .walkthrough, photos: .full, notifications: .answered, videos: 5)
+        answered.send(.walkthrough(.unplayable))
+        #expect(answered.s.screen == .subscribe)
+        // A replay just shows Notifications and counts nothing.
+        var replay = Sim(stage: .done, photos: .full, videos: 3)
+        replay.send(.replayRequested)
+        for _ in 0..<4 { replay.tapAndSettle(.continue) }
+        #expect(replay.s.screen == .walkthrough)
+        replay.send(.walkthrough(.unplayable))
+        #expect(replay.s.screen == .notifications)
+        #expect(replay.lastTracks.isEmpty)
+        #expect(replay.persists.isEmpty)
+    }
+
+    @Test("VoiceOver: Continue works from the start; no K1 end, no F7, no K3 clock, no ad event")
+    func walkthroughVoiceOverContinue() {
+        var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        sim.send(.slideFinished(.walkthrough))
+        sim.send(.walkthrough(.continueAvailable))
+        #expect(sim.last.isEmpty, "the early Continue counts nothing")
+        #expect(sim.s.walkthroughCanContinue)
+        #expect(!sim.s.walkthroughEnded)
+        sim.send(.walkthrough(.stepReached(.shrink)))
+        sim.tap(.continue)
+        #expect(sim.lastTracks.first == .screenLeft(.walkthrough, via: .continue))
+        #expect(sim.s.screen == .notifications)
+        #expect(!sim.tracks.contains(.walkthroughStep(.end)))
+        #expect(!sim.tracks.contains { if case .walkthroughSecondsToEnd = $0 { true } else { false } })
+        #expect(!sim.all.contains(.tutorialCompleted))
+        // A restart clears the early Continue; the view sends it again.
+        var again = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        again.send(.walkthrough(.continueAvailable))
+        again.send(.walkthrough(.restarted))
+        #expect(!again.s.walkthroughCanContinue)
+        // A real end under VoiceOver still sends the ad event once.
+        again.send(.walkthrough(.continueAvailable))
+        again.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
+        #expect(again.last.contains(.tutorialCompleted))
+    }
+
+    @Test("Replay with an unknown count waits on the sky, then the count decides")
+    func replayWaitsForCount() {
+        for (count, expected) in [(4, OnboardingScreen.walkthrough), (1, .notifications)] {
+            var sim = Sim(stage: .done, photos: .full, videos: nil)
+            sim.send(.replayRequested)
+            for _ in 0..<3 { sim.tapAndSettle(.continue) }
+            #expect(sim.s.screen == .allowAccess)
+            sim.tap(.continue)
+            #expect(sim.s.screen == nil, "sky until the count arrives")
+            #expect(sim.s.isReplay)
+            #expect(sim.s.isPresented(photos: .full))
+            sim.send(.videosCounted(count))
+            #expect(sim.s.screen == expected, "\(count)")
+            #expect(sim.tracks.isEmpty, "a replay counts nothing")
+        }
+        // A count that arrives while a replay screen shows changes nothing.
+        var shown = Sim(stage: .done, photos: .full, videos: nil)
+        shown.send(.replayRequested)
+        shown.send(.videosCounted(5))
+        #expect(shown.s.screen == .welcome)
     }
 
     @Test("Replay plays the walk-through with 3+ videos and counts nothing")

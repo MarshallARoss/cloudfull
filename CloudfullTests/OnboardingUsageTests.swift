@@ -200,9 +200,10 @@ struct OnboardingUsageTests {
         let usage = makeUsage()
         let defaults = throwawayDefaults()
         defaults.set("notifications", forKey: OnboardingFlowStore.stageKey)
+        // The count is known: a replay waits on the sky while it is not.
         let resumed = OnboardingFlowStore(
             defaults: defaults, analytics: usage,
-            inputs: .init(photos: .full, unlock: .unlocked, testShortcut: false, stageOverride: nil),
+            inputs: .init(photos: .full, unlock: .unlocked, testShortcut: false, stageOverride: nil, videosFound: 0),
             hold: FeedHold())
         resumed.send(.notificationsKnown(.answered))
         #expect(usage.current.counts["onboarding.resumed"] == 1)

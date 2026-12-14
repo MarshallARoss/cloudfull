@@ -137,9 +137,12 @@ struct WalkthroughScreen: View {
     @State private var regionWidth: CGFloat = 0
     @State private var loadTask: Task<Void, Never>?
     @State private var reportedMissing: Set<Int> = []
+    /// The app left after the end: on return, keep the end and play on.
+    @State private var resumeAfterEnd = false
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @AccessibilityFocusState private var continueFocused: Bool
 
     private var frozenTime: Double? { previewTime ?? WalkthroughLaunch.frozenTime }
@@ -169,7 +172,13 @@ struct WalkthroughScreen: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { continueArea }
         .task(id: runID) { await run() }
         .onChange(of: scenePhase) { _, phase in handle(phase) }
-        .onDisappear { media.pauseAll() }
+        .onChange(of: voiceOver) { _, on in
+            if on, frozenTime == nil { onEvent(.continueAvailable) }
+        }
+        .onDisappear {
+            media.pauseAll()
+            stopLoading()
+        }
     }
 
     // MARK: Stage
@@ -226,8 +235,12 @@ struct WalkthroughScreen: View {
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .hidden()
                 .accessibilityHidden(true)
-            if state.continueShown {
-                Button("Continue") { onButton(.continue) }
+            // VoiceOver: Continue from the start; the demo still plays.
+            if state.continueShown || voiceOver {
+                Button("Continue") {
+                    stopLoading()
+                    onButton(.continue)
+                }
                     .buttonStyle(SkyPrimaryButtonStyle())
                     .disabled(isBusy)
                     .accessibilityIdentifier("onboarding_walkthrough_continue")
@@ -254,6 +267,7 @@ struct WalkthroughScreen: View {
             return
         }
         guard !paused else { return }
+        if voiceOver { onEvent(.continueAvailable) }
         startLoading()
 
         // Start on video 1's first frame, or after 3 s with its poster.
@@ -272,6 +286,12 @@ struct WalkthroughScreen: View {
         if media.ready[0] {
             let ms = (clock.now - appeared).components
             onEvent(.started(firstFrameMs: Int(ms.seconds * 1000 + ms.attoseconds / 1_000_000_000_000_000)))
+        } else if media.posters[0] == nil {
+            // No frame and no poster: a demo over empty tiles would look
+            // broken. The flow skips the walk-through (and counts K5).
+            stopLoading()
+            onEvent(.unplayable)
+            return
         } else {
             reportedMissing.insert(0)
             onEvent(.mediaFailed)
@@ -322,6 +342,13 @@ struct WalkthroughScreen: View {
         }
     }
 
+    /// Stops this view's own load, so a slow PhotoKit request does not
+    /// compete with the feed's first video.
+    private func stopLoading() {
+        loadTask?.cancel()
+        loadTask = nil
+    }
+
     private func startLoading() {
         guard loadTask == nil else { return }
         loadTask = Task {
@@ -331,9 +358,16 @@ struct WalkthroughScreen: View {
     }
 
     /// Leaving the app stops the demo; coming back starts it again at video 1.
+    /// After the end, the end stays (Continue up) and nothing restarts.
     private func handle(_ phase: ScenePhase) {
         guard frozenTime == nil else { return }
         switch phase {
+        case .background where state.continueShown:
+            media.pauseAll()
+            resumeAfterEnd = true
+        case .active where resumeAfterEnd:
+            resumeAfterEnd = false
+            media.play(page: state.page)
         case .background:
             paused = true
             leftApp = true
