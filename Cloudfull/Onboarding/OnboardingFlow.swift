@@ -16,8 +16,11 @@ import Foundation
 /// How far a flow that started on this build got. Persisted as the raw
 /// value. A missing value means no flow ever started on this build, and a
 /// person with a missing value never sees a screen once Photos is answered.
+/// `walkthrough` sits between `photos` and `notifications`; no older raw
+/// value changed, so a stage saved by an earlier build still resumes on a
+/// valid screen.
 enum OnboardingStage: String {
-    case photos, notifications, subscribe, done
+    case photos, walkthrough, notifications, subscribe, done
 }
 
 /// Photos authorization, reduced to what the flow needs.
@@ -38,8 +41,10 @@ enum UnlockKnowledge: Equatable {
 }
 
 /// Where the paywall is raised from.
+/// `onboardingEnd` is the Continue on "Keep the best" (every new person);
+/// `settings` is the same button in a Settings replay.
 enum OnboardingPaywallEntry: Equatable {
-    case onboarding, settings
+    case onboardingEnd, settings
 }
 
 /// What the flow waits for. Taps are ignored while this is set.
@@ -65,14 +70,22 @@ struct OnboardingFlowState: Equatable {
     var busy: OnboardingBusy?
     /// True from a screen change until the view reports the slide is done.
     var isTransitioning = false
+    /// How many videos the library holds. Nil: not counted yet. Stage
+    /// `walkthrough` shows the sky alone until the count arrives.
+    var videosFound: Int?
+    /// The walk-through step the view reached last. Not persisted.
+    var walkthroughStep: WalkthroughStep?
+    /// True once the walk-through ended and shows its Continue.
+    var walkthroughEnded = false
 
     init(stage: OnboardingStage?, photos: PhotosAccess, notifications: NotificationAnswer? = nil,
-         unlock: UnlockKnowledge = .locked, testShortcut: Bool) {
+         unlock: UnlockKnowledge = .locked, testShortcut: Bool, videosFound: Int? = nil) {
         self.stage = stage
         self.photos = photos
         self.notifications = notifications
         self.unlock = unlock
         self.testShortcut = testShortcut
+        self.videosFound = videosFound
     }
 
     /// True while the onboarding overlay must be on screen, given the live
@@ -83,7 +96,7 @@ struct OnboardingFlowState: Equatable {
         case .notDetermined: return true
         case .full:
             switch stage {
-            case .photos?, .notifications?, .subscribe?: return true
+            case .photos?, .walkthrough?, .notifications?, .subscribe?: return true
             case .done?, nil: return false
             }
         case .limited, .denied: return false
@@ -94,7 +107,7 @@ struct OnboardingFlowState: Equatable {
     var holdsFeed: Bool {
         if isReplay { return true }
         switch stage {
-        case .photos?, .notifications?, .subscribe?: return true
+        case .photos?, .walkthrough?, .notifications?, .subscribe?: return true
         case .done?, nil: return false
         }
     }
@@ -115,6 +128,10 @@ enum OnboardingEvent: Equatable {
     case notificationRequestFinished
     case paywallClosed
     case replayRequested
+    /// The store counted the videos in the library.
+    case videosCounted(Int)
+    /// A report from the walk-through view.
+    case walkthrough(WalkthroughReport)
 }
 
 enum OnboardingAnalyticsEvent: Equatable {
@@ -130,6 +147,20 @@ enum OnboardingAnalyticsEvent: Equatable {
     case resumed
     case completed
     case replayFinished
+    /// F1: the walk-through route decided (shown or skipped).
+    case walkthroughVideosFound(VideosFound)
+    /// K1: a walk-through step's window started (`end` = Continue shows).
+    case walkthroughStep(WalkthroughStep)
+    /// K2: a tap during that step, before Continue shows.
+    case walkthroughTap(WalkthroughStep)
+    /// K5: a chosen video did not load in time.
+    case walkthroughMediaFailed
+    /// F2: ms from the screen showing to the first frame playing.
+    case walkthroughStartMs(Int)
+    /// F7: whole seconds from the first frame to `end`.
+    case walkthroughSecondsToEnd(Int)
+    /// K11: the stage a launch resumed at.
+    case resumedAt(OnboardingStage)
 }
 
 enum OnboardingEffect: Equatable {
@@ -139,6 +170,8 @@ enum OnboardingEffect: Equatable {
     case presentPaywall(OnboardingPaywallEntry)
     case finished(replay: Bool)
     case track(OnboardingAnalyticsEvent)
+    /// The walk-through ended on a first run: the ad "tutorial complete".
+    case tutorialCompleted
 }
 
 enum OnboardingFlow {
@@ -191,6 +224,23 @@ private struct Machine {
 
     mutating func routePostPhotos() {
         switch s.stage {
+        case .walkthrough?:
+            guard let count = s.videosFound else {
+                clearScreen()   // sky only, until the videos are counted
+                return
+            }
+            track(.walkthroughVideosFound(VideosFound(count: count)))
+            if count >= 3 {
+                if s.screen != .walkthrough {
+                    s.walkthroughEnded = false
+                    s.walkthroughStep = nil
+                }
+                show(.walkthrough)
+            } else {
+                track(.autoSkipped(.walkthrough))
+                setStage(.notifications)
+                routePostPhotos()
+            }
         case .notifications?:
             switch s.notifications {
             case .none:
@@ -229,6 +279,18 @@ private struct Machine {
         fx.append(.finished(replay: false))
     }
 
+    /// The screen after Allow access in a replay: the walk-through when the
+    /// library holds 3 or more videos, else Notifications.
+    mutating func showAfterAccessInReplay() {
+        if (s.videosFound ?? 0) >= 3 {
+            s.walkthroughEnded = false
+            s.walkthroughStep = nil
+            show(.walkthrough)
+        } else {
+            show(.notifications)
+        }
+    }
+
     /// Ends a replay. `completed` is true only when a replay button ends it
     /// (counted as `onboardingReplay.finished`); a Photos drop is not a finish.
     mutating func endReplay(completed: Bool = true) {
@@ -263,7 +325,7 @@ private struct Machine {
             if s.busy == .photos {
                 s.busy = nil
                 // A replay never waits for a Photos change event.
-                if s.isReplay, s.screen == .allowAccess { show(.notifications) }
+                if s.isReplay, s.screen == .allowAccess { showAfterAccessInReplay() }
             }
         case .notificationRequestFinished:
             guard s.busy == .notifications else { return }
@@ -288,6 +350,46 @@ private struct Machine {
             s.isReplay = true
             s.screen = .welcome
             s.isTransitioning = false   // the overlay is built with this screen: no slide runs
+        case .videosCounted(let n):
+            s.videosFound = n
+            if s.stage == .walkthrough, s.screen == nil, !s.isReplay, s.isPresented(photos: s.photos) {
+                routePostPhotos()
+            }
+        case .walkthrough(let r):
+            walkthrough(r)
+        }
+    }
+
+    /// Walk-through reports. A Settings replay updates the state but counts
+    /// nothing and sends no ad event.
+    mutating func walkthrough(_ r: WalkthroughReport) {
+        guard s.screen == .walkthrough else { return }
+        let counts = !s.isReplay
+        switch r {
+        case .started(let ms):
+            if counts { track(.walkthroughStartMs(ms)) }
+        case .stepReached(let x):
+            // `end` comes only from `.ended`, so it is counted once.
+            guard !s.walkthroughEnded, x != .end else { return }
+            s.walkthroughStep = x
+            if counts { track(.walkthroughStep(x)) }
+        case .tapDuringPlay(let x):
+            guard !s.walkthroughEnded else { return }
+            if counts { track(.walkthroughTap(x)) }
+        case .mediaFailed:
+            if counts { track(.walkthroughMediaFailed) }
+        case .ended(let seconds):
+            guard !s.walkthroughEnded else { return }
+            s.walkthroughEnded = true
+            s.walkthroughStep = .end
+            if counts {
+                track(.walkthroughStep(.end))
+                track(.walkthroughSecondsToEnd(seconds))
+                fx.append(.tutorialCompleted)
+            }
+        case .restarted:
+            s.walkthroughEnded = false
+            s.walkthroughStep = nil
         }
     }
 
@@ -322,11 +424,12 @@ private struct Machine {
             track(.screenShown(.welcome))
         case (.full, .photos?):
             // Access was granted outside the app.
-            setStage(.notifications)
+            setStage(.walkthrough)
             track(.postPhotosStarted)
             routePostPhotos()
-        case (.full, .notifications?), (.full, .subscribe?):
+        case (.full, .walkthrough?), (.full, .notifications?), (.full, .subscribe?):
             track(.resumed)
+            if let stage = s.stage { track(.resumedAt(stage)) }
             routePostPhotos()
         default:
             s.screen = nil
@@ -360,10 +463,10 @@ private struct Machine {
             switch s.stage {
             case .photos?:
                 s.busy = nil
-                setStage(.notifications)
+                setStage(.walkthrough)
                 track(.postPhotosStarted)
                 routePostPhotos()
-            case .notifications?, .subscribe?:
+            case .walkthrough?, .notifications?, .subscribe?:
                 routePostPhotos()
             case .done?, nil:
                 clearScreen()
@@ -394,13 +497,18 @@ private struct Machine {
             leave(on, b)
             setStage(.subscribe)
             routeSubscribe()
-        case (.subscribeNow, .subscribe):
+        case (.continue, .walkthrough):
+            // Continue exists only once the walk-through ended.
+            guard s.walkthroughEnded else { return }
+            leave(on, b)
+            setStage(.notifications)
+            routePostPhotos()
+        case (.continue, .subscribe):
+            // Every new person sees the paywall. Its close or a purchase
+            // ends the flow (`paywallClosed`).
             leave(on, b)
             s.busy = .paywall
-            fx.append(.presentPaywall(.onboarding))
-        case (.tryItFirst, .subscribe):
-            leave(on, b)
-            finish()
+            fx.append(.presentPaywall(.onboardingEnd))
         default:
             break
         }
@@ -415,8 +523,11 @@ private struct Machine {
                 s.busy = .photos
                 fx.append(.requestPhotoAccess)
             } else {
-                show(.notifications)
+                showAfterAccessInReplay()
             }
+        case (.continue, .walkthrough):
+            guard s.walkthroughEnded else { return }
+            show(.notifications)
         case (.enableNotifications, .notifications):
             if s.notifications == .undecided {
                 s.busy = .notifications
@@ -426,15 +537,13 @@ private struct Machine {
             }
         case (.skip, .notifications):
             show(.subscribe)
-        case (.subscribeNow, .subscribe):
+        case (.continue, .subscribe):
             if s.isUnlocked {
                 endReplay()
             } else {
                 s.busy = .paywall
                 fx.append(.presentPaywall(.settings))
             }
-        case (.tryItFirst, .subscribe):
-            endReplay()
         default:
             break
         }

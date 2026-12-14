@@ -59,7 +59,8 @@ final class OnboardingFlowUITests: FeedUITestCase {
     private func waitForScreen(_ titleID: String, timeout: TimeInterval = 10, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element(titleID).waitForExistence(timeout: timeout), "\(titleID) did not appear", file: file, line: line)
         let others = ["onboarding_title_welcome", "onboarding_title_whatItDoes", "onboarding_title",
-                      "onboarding_title_allowAccess", "onboarding_title_notifications", "onboarding_title_subscribe"]
+                      "onboarding_title_allowAccess", "onboarding_title_walkthrough",
+                      "onboarding_title_notifications", "onboarding_title_subscribe"]
             .filter { $0 != titleID }
         XCTAssertTrue(waitFor(timeout: 5) { others.allSatisfy { !self.snapshotExists($0) } },
                       "the old screen did not leave after the slide to \(titleID)", file: file, line: line)
@@ -73,13 +74,40 @@ final class OnboardingFlowUITests: FeedUITestCase {
         button.tap()
     }
 
+    /// The walk-through, when it shows: waits for its own Continue (about
+    /// 26 s in), then taps it. Returns false when the walk-through did not
+    /// show (fewer than 3 videos in the library).
+    @discardableResult
+    private func playWalkthroughIfShown(shotName: String? = nil, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+        let walk = element("onboarding_title_walkthrough")
+        let five = element("onboarding_title_notifications")
+        _ = waitFor(timeout: 15) { walk.exists || five.exists }
+        guard walk.exists else {
+            note("walkthrough", "not shown: fewer than 3 videos, or skipped")
+            return false
+        }
+        waitForScreen("onboarding_title_walkthrough", file: file, line: line)
+        if let shotName { shot(shotName) }
+        let next = app.buttons["onboarding_walkthrough_continue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 45), "the walk-through Continue did not appear", file: file, line: line)
+        next.tap()
+        return true
+    }
+
+    /// Continue on "Keep the best": the paywall shows for a locked person.
+    private func tapSubscribeContinue(file: StaticString = #filePath, line: UInt = #line) {
+        let next = app.buttons["onboarding_subscribe_continue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5), "onboarding_subscribe_continue not found", file: file, line: line)
+        next.tap()
+    }
+
     private func titles() -> [String] {
         elementSnapshots(withPrefix: "onboarding_title").map(\.identifier)
     }
 
     // MARK: A: the whole first run on fresh permissions
 
-    func testA_FullSixScreenFlowOnFreshPermissions() throws {
+    func testA_FullFlowOnFreshPermissions() throws {
         // Fresh Photos state. `-cloudfull-reset-deck-state` is NOT passed: it takes the test shortcut.
         app.resetAuthorizationStatus(for: .photos)
         app.launchArguments = ["-cloudfull-access=none"]
@@ -130,6 +158,9 @@ final class OnboardingFlowUITests: FeedUITestCase {
         let confirm = springboard.buttons["Allow Full Access"]
         if confirm.waitForExistence(timeout: 3) { confirm.tap() }
 
+        // The walk-through (3 or more videos), then screen 5.
+        playWalkthroughIfShown(shotName: "4c-walkthrough")
+
         // Screen 5. If screen 6 shows instead, iOS already has a notification answer.
         let five = element("onboarding_title_notifications")
         if !five.waitForExistence(timeout: 15) {
@@ -148,9 +179,14 @@ final class OnboardingFlowUITests: FeedUITestCase {
 
         waitForScreen("onboarding_title_subscribe")
         shot("6-subscribe-or-try")
-        let tryFirst = app.buttons["onboarding_try_it_first"]
-        XCTAssertTrue(tryFirst.waitForExistence(timeout: 5))
-        tryFirst.tap()
+        tapSubscribeContinue()
+        // Every new person sees the paywall; its close opens the feed.
+        XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 10), "The paywall did not open after Continue")
+        Thread.sleep(forTimeInterval: 1.0)
+        shot("6a-paywall-after-continue")
+        let close = element("paywall_close")
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        close.tap()
 
         // The feed, already loaded (spec 3.6). The feed is accessibility-hidden
         // while the screens are up, so the check starts at the tap: the
@@ -164,16 +200,16 @@ final class OnboardingFlowUITests: FeedUITestCase {
             if snapshotExists("videos_loading") { loadingSeen = true }
             Thread.sleep(forTimeInterval: 0.1)
         } while Date() < pollUntil
-        XCTAssertFalse(loadingSeen, "The loading pill showed after Try it first: the feed was not ready at the reveal")
-        XCTAssertNotNil(centeredPage(timeout: 3), "No page_ element within 3 s after Try it first")
+        XCTAssertFalse(loadingSeen, "The loading pill showed after the paywall close: the feed was not ready at the reveal")
+        XCTAssertNotNil(centeredPage(timeout: 3), "No page_ element within 3 s after the paywall close")
         XCTAssertTrue(waitFor(timeout: 10) { self.snapshotExists("feed_hold_0") }, "feed_hold_0 did not appear: the hold did not lift")
         XCTAssertTrue(titles().isEmpty, "An onboarding title is still on screen: \(titles())")
         shot("7-feed")
     }
 
-    // MARK: B: Subscribe now hands over to the loaded feed
+    // MARK: B: Continue on "Keep the best" hands over to the loaded feed
 
-    func testB_SubscribeNowHandsOverToLoadedFeed() throws {
+    func testB_SubscribeContinueHandsOverToLoadedFeed() throws {
         app.launchArguments = ["-cloudfull-onboarding-stage=subscribe", "-cloudfull-access=none"]
         app.launch()
         if element("onboarding_title_welcome").waitForExistence(timeout: 3) {
@@ -181,9 +217,9 @@ final class OnboardingFlowUITests: FeedUITestCase {
         }
         waitForScreen("onboarding_title_subscribe", timeout: 15)
         XCTAssertTrue(waitFor(timeout: 10) { self.snapshotExists("feed_hold_1") }, "feed_hold_1 not seen while screen 6 shows")
-        let subscribe = app.buttons["onboarding_subscribe_now"]
-        XCTAssertTrue(subscribe.waitForExistence(timeout: 5))
-        subscribe.tap()
+        XCTAssertFalse(app.buttons["onboarding_subscribe_now"].exists, "the old Subscribe now button is still there")
+        XCTAssertFalse(app.buttons["onboarding_try_it_first"].exists, "the old Try it first button is still there")
+        tapSubscribeContinue()
         XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 10), "The paywall did not open from screen 6")
         Thread.sleep(forTimeInterval: 1.0)
         shot("6b-paywall-from-onboarding")
@@ -205,9 +241,9 @@ final class OnboardingFlowUITests: FeedUITestCase {
         XCTAssertTrue(titles().isEmpty, "An onboarding title is still on screen: \(titles())")
     }
 
-    // MARK: C: the Settings replay shows all six screens
+    // MARK: C: the Settings replay shows all the screens
 
-    func testC_SettingsReplayShowsAllSixScreens() throws {
+    func testC_SettingsReplayShowsAllScreens() throws {
         launch(resettingState: true)
         XCTAssertNotNil(centeredPage(timeout: 30), "No feed before opening Settings")
         // Chin nav to Settings, as M11Tests.testSettingsOpensFromChinNav does.
@@ -238,10 +274,23 @@ final class OnboardingFlowUITests: FeedUITestCase {
         tapContinue()
         waitForScreen("onboarding_title_allowAccess")
         tapContinue()   // Photos is full: just goes on, no iOS alert
+        let walked = playWalkthroughIfShown()
+        note("replay-walkthrough", walked ? "played" : "not shown")
         waitForScreen("onboarding_title_notifications")
-        app.buttons["onboarding_skip"].tap()
+        // Skip sits above Enable notifications.
+        let skip = app.buttons["onboarding_skip"]
+        let enable = app.buttons["onboarding_enable_notifications"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5) && enable.exists)
+        XCTAssertLessThan(skip.frame.minY, enable.frame.minY, "Skip must sit above Enable notifications")
+        skip.tap()
         waitForScreen("onboarding_title_subscribe")
-        app.buttons["onboarding_try_it_first"].tap()
+        tapSubscribeContinue()
+        // Unlocked: the replay ends. Locked: the Settings paywall shows first.
+        if element("paywall_root").waitForExistence(timeout: 3) {
+            let close = element("paywall_close")
+            XCTAssertTrue(close.waitForExistence(timeout: 5))
+            close.tap()
+        }
 
         XCTAssertTrue(element("settings_root").waitForExistence(timeout: 10), "Settings did not come back after the replay")
         XCTAssertTrue(waitFor(timeout: 10) { self.snapshotExists("mode_settings") })
@@ -256,7 +305,7 @@ final class OnboardingFlowUITests: FeedUITestCase {
         app.resetAuthorizationStatus(for: .photos)
         app.launchArguments = ["-cloudfull-reset-deck-state"]
         app.launch()
-        // Screen 4 is the first frame; screens 1-3 and 5-6 never show on this path.
+        // Screen 4 is the first frame; screens 1-3, the walk-through and 5-6 never show on this path.
         XCTAssertTrue(element("onboarding_title_allowAccess").waitForExistence(timeout: 15), "screen 4 is not the first screen under the test shortcut")
         XCTAssertFalse(element("onboarding_title_welcome").exists)
         grantPhotoAccessIfAsked()
@@ -266,6 +315,7 @@ final class OnboardingFlowUITests: FeedUITestCase {
             note("D-state", "app.state=\(app.state.rawValue)\n\(app.debugDescription.prefix(3000))")
         }
         XCTAssertNotNil(page, "No feed after Continue and Allow Full Access under the shortcut")
+        XCTAssertFalse(element("onboarding_title_walkthrough").exists, "the walk-through showed under the shortcut")
         XCTAssertFalse(element("onboarding_title_notifications").exists, "screen 5 showed under the shortcut")
         XCTAssertFalse(element("onboarding_title_subscribe").exists, "screen 6 showed under the shortcut")
     }

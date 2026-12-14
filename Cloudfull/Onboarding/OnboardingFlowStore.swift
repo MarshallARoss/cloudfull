@@ -62,7 +62,7 @@ extension PhotosAccess {
 /// DEBUG launch arguments that change the flow. Always inert in Release.
 enum OnboardingFlowLaunch {
     #if DEBUG
-    /// `-cloudfull-onboarding-stage=<photos|notifications|subscribe|done>`
+    /// `-cloudfull-onboarding-stage=<photos|walkthrough|notifications|subscribe|done>`
     /// overwrites the persisted stage before the flow starts.
     static let stageArgument = "-cloudfull-onboarding-stage="
     #endif
@@ -101,6 +101,8 @@ final class OnboardingFlowStore: ObservableObject {
         var unlock: UnlockKnowledge
         var testShortcut: Bool
         var stageOverride: OnboardingStage?
+        /// The video count the flow starts with. Nil: counted later.
+        var videosFound: Int? = nil
     }
 
     @Published private(set) var state: OnboardingFlowState
@@ -116,6 +118,13 @@ final class OnboardingFlowStore: ObservableObject {
     private let slideFallbackDelay: Duration
     private var holdToken = 0
     private var slideToken = 0
+    private var countToken = 0
+    /// Counts the videos in the library (off the main thread when live).
+    private let videoCounter: () async -> Int
+    /// Raises the paywall for an entry. Tests record it.
+    private let presentPaywall: (OnboardingPaywallEntry) -> Void
+    /// Sends the ad "tutorial complete". Tests record it.
+    private let adTutorial: () -> Void
     /// Set by `PermissionGateView`: was the feed under the onboarding already
     /// dealt? Read once, when the first-run flow ends. nil = no feed to read.
     var feedReadiness: (() -> (mode: Usage.Mode, ready: Bool)?)?
@@ -126,7 +135,10 @@ final class OnboardingFlowStore: ObservableObject {
          reminder: OnboardingReminder? = nil,
          hold: FeedHold? = nil,
          holdReleaseDelay: Duration = .milliseconds(300),
-         slideFallbackDelay: Duration = .milliseconds(800)) {
+         slideFallbackDelay: Duration = .milliseconds(800),
+         videoCounter: (() async -> Int)? = nil,
+         presentPaywall: ((OnboardingPaywallEntry) -> Void)? = nil,
+         adTutorial: (() -> Void)? = nil) {
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
             unlock: Entitlements.shared.access.unlockKnowledge,
@@ -141,16 +153,29 @@ final class OnboardingFlowStore: ObservableObject {
         self.hold = hold ?? FeedHold.shared
         self.holdReleaseDelay = holdReleaseDelay
         self.slideFallbackDelay = slideFallbackDelay
+        // A test store never reads the real library; it counts 0 unless the
+        // test passes a counter.
+        self.videoCounter = videoCounter
+            ?? (inputs != nil ? { 0 } : { await WalkthroughLibrary.videoCount() })
+        self.presentPaywall = presentPaywall ?? { entry in
+            switch entry {
+            case .onboardingEnd: Entitlements.shared.presentOnboardingPaywall()
+            case .settings: Entitlements.shared.presentPaywall(from: .settings)
+            }
+        }
+        self.adTutorial = adTutorial ?? { AdEvents.shared.tutorialCompleted() }
         var initial = OnboardingFlowState(
             stage: defaults.string(forKey: Self.stageKey).flatMap(OnboardingStage.init(rawValue:)),
             photos: facts.photos,
             unlock: facts.unlock,
-            testShortcut: facts.testShortcut)
+            testShortcut: facts.testShortcut,
+            videosFound: facts.videosFound)
         let effects = OnboardingFlow.reduce(&initial, .launched)
         self.state = initial
         run(effects)
         self.hold.set(initial.holdsFeed)
         if inputs == nil { refreshNotificationStatus() }
+        if facts.photos == .full, !facts.testShortcut { requestVideoCount() }
     }
 
     // MARK: Events
@@ -166,6 +191,25 @@ final class OnboardingFlowStore: ObservableObject {
         // One step can leave the same screen with a new slide (welcome -> nil -> welcome):
         // the view sees no change then, so the fallback must arm.
         if next.isTransitioning, next.screen != oldScreen || !wasTransitioning { armSlideFallback() }
+        switch event {
+        case .photosChanged(.full) where !next.testShortcut, .replayRequested:
+            requestVideoCount()
+        default:
+            break
+        }
+    }
+
+    /// Counts the library's videos off the main thread, then tells the flow.
+    /// Only the newest count is sent.
+    private func requestVideoCount() {
+        countToken += 1
+        let token = countToken
+        let counter = videoCounter
+        Task { [weak self] in
+            let n = await counter()
+            guard let self, token == self.countToken else { return }
+            self.send(.videosCounted(n))
+        }
     }
 
     /// Settings: replay the whole onboarding, then come back to Settings.
@@ -239,10 +283,9 @@ final class OnboardingFlowStore: ObservableObject {
                     send(.notificationRequestFinished)
                 }
             case .presentPaywall(let entry):
-                switch entry {
-                case .onboarding: Entitlements.shared.presentOnboardingPaywall()
-                case .settings: Entitlements.shared.presentPaywall(from: .settings)
-                }
+                presentPaywall(entry)
+            case .tutorialCompleted:
+                adTutorial()
             case .finished(let replay):
                 // The overlay leaves and the feed hold lifts through `state`.
                 // A first run also records whether the feed was ready.

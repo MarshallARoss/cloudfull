@@ -225,14 +225,15 @@ struct DailyCleanUpScreen: View {
     }
 
     static func buttons(isBusy: Bool, onButton: @escaping (OnboardingButton) -> Void) -> some View {
+        // Skip sits above Enable (owner, 2026-12-13); each keeps its own style.
         VStack(spacing: 8) {
-            Button("Enable notifications") { onButton(.enableNotifications) }
-                .buttonStyle(SkyPrimaryButtonStyle())
-                .accessibilityIdentifier("onboarding_enable_notifications")
-                .disabled(isBusy)
             Button("Skip") { onButton(.skip) }
                 .buttonStyle(SkySecondaryButtonStyle())
                 .accessibilityIdentifier("onboarding_skip")
+                .disabled(isBusy)
+            Button("Enable notifications") { onButton(.enableNotifications) }
+                .buttonStyle(SkyPrimaryButtonStyle())
+                .accessibilityIdentifier("onboarding_enable_notifications")
                 .disabled(isBusy)
         }
     }
@@ -271,16 +272,11 @@ struct SubscribeOrTryScreen: View {
     }
 
     static func buttons(isBusy: Bool, onButton: @escaping (OnboardingButton) -> Void) -> some View {
-        VStack(spacing: 8) {
-            Button("Subscribe now") { onButton(.subscribeNow) }
-                .buttonStyle(SkyPrimaryButtonStyle())
-                .accessibilityIdentifier("onboarding_subscribe_now")
-                .disabled(isBusy)
-            Button("Try it first") { onButton(.tryItFirst) }
-                .buttonStyle(SkySecondaryButtonStyle())
-                .accessibilityIdentifier("onboarding_try_it_first")
-                .disabled(isBusy)
-        }
+        // One Continue: the paywall follows for every new person.
+        Button("Continue") { onButton(.continue) }
+            .buttonStyle(SkyPrimaryButtonStyle())
+            .accessibilityIdentifier("onboarding_subscribe_continue")
+            .disabled(isBusy)
     }
 }
 

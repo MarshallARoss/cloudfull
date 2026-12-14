@@ -41,6 +41,8 @@ struct OnboardingUsageTests {
         usage.onboardingScreenLeft(.subscribe, via: .subscribeNow, at: t0.addingTimeInterval(41))
         usage.onboardingScreenShown(.subscribe, at: t0.addingTimeInterval(50))
         usage.onboardingScreenLeft(.subscribe, via: .tryItFirst, at: t0.addingTimeInterval(59.9))
+        usage.onboardingScreenShown(.subscribe, at: t0.addingTimeInterval(60))
+        usage.onboardingScreenLeft(.subscribe, via: .continue, at: t0.addingTimeInterval(63.5))
         let c = usage.current.counts
         #expect(c["onboarding.screen.welcome.shown"] == 1)
         #expect(c["onboarding.screen.welcome.continue"] == 1)
@@ -52,7 +54,8 @@ struct OnboardingUsageTests {
         #expect(c["onboarding.screen.notifications.seconds"] == 3 + 2)
         #expect(c["onboarding.screen.subscribe.subscribeNow"] == 1)
         #expect(c["onboarding.screen.subscribe.tryItFirst"] == 1)
-        #expect(c["onboarding.screen.subscribe.seconds"] == 1 + 9)
+        #expect(c["onboarding.screen.subscribe.continue"] == 1, "V3")
+        #expect(c["onboarding.screen.subscribe.seconds"] == 1 + 9 + 3)
     }
 
     @Test("A tap for a screen that was not the shown one adds the button but no seconds")
@@ -127,10 +130,14 @@ struct OnboardingUsageTests {
     @Test("The store and the Usage sink: every analytics event lands on the right key")
     func storeAndSink() {
         let usage = makeUsage()
+        var paywalls: [OnboardingPaywallEntry] = []
+        var tutorials = 0
         let store = OnboardingFlowStore(
             defaults: throwawayDefaults(), analytics: usage,
-            inputs: .init(photos: .notDetermined, unlock: .locked, testShortcut: false, stageOverride: nil),
-            hold: FeedHold())
+            inputs: .init(photos: .notDetermined, unlock: .locked, testShortcut: false, stageOverride: nil,
+                          videosFound: 7),
+            hold: FeedHold(),
+            presentPaywall: { paywalls.append($0) }, adTutorial: { tutorials += 1 })
         store.send(.notificationsKnown(.undecided))
         for _ in 0..<3 {
             guard let screen = store.state.screen else { Issue.record("no screen"); return }
@@ -141,11 +148,40 @@ struct OnboardingUsageTests {
         // The real Continue on 4 would ask Photos, so the answer is injected.
         store.send(.photosChanged(.full))
         store.send(.slideFinished(store.state.screen))
+        #expect(store.state.screen == .walkthrough)
+        store.send(.walkthrough(.started(firstFrameMs: 350)))
+        for step in WalkthroughStep.allCases where step != .end {
+            store.send(.walkthrough(.stepReached(step)))
+        }
+        store.send(.walkthrough(.tapDuringPlay(.emptyBin)))
+        store.send(.walkthrough(.tapDuringPlay(.emptyBin)))
+        store.send(.walkthrough(.mediaFailed))
+        store.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
+        #expect(tutorials == 1)
+        store.send(.tapped(.continue, on: .walkthrough))
+        store.send(.slideFinished(store.state.screen))
         #expect(store.state.screen == .notifications)
         store.send(.tapped(.skip, on: .notifications))
         store.send(.slideFinished(store.state.screen))
-        store.send(.tapped(.tryItFirst, on: .subscribe))
+        store.send(.tapped(.continue, on: .subscribe))
+        #expect(paywalls == [.onboardingEnd])
+        store.send(.paywallClosed)
         let c = usage.current.counts
+        let f = usage.current.facts
+        #expect(f["walkthrough.videosFound"] == "3plus", "F1")
+        #expect(f["walkthrough.startMs"] == "350", "F2")
+        #expect(f["walkthrough.secondsToEnd"] == "26", "F7")
+        #expect(c["onboarding.screen.walkthrough.shown"] == 1, "V1")
+        #expect(c["onboarding.screen.walkthrough.continue"] == 1, "V1")
+        #expect(c["onboarding.screen.walkthrough.timed"] == 1, "V1")
+        for step in WalkthroughStep.allCases {
+            #expect(c["onboarding.walkthrough.step.\(step.rawValue)"] == 1, "K1 \(step)")
+        }
+        #expect(c["onboarding.walkthrough.tapDuringPlay.emptyBin"] == 2, "K2")
+        #expect(c["onboarding.walkthrough.mediaFailed"] == 1, "K5")
+        #expect(c["onboarding.walkthrough.timedContinue"] == 1, "K3")
+        #expect(c["onboarding.walkthrough.secondsToContinue"] != nil, "K3")
+        #expect(c["onboarding.screen.subscribe.continue"] == 1, "V3")
         #expect(c["onboarding.screen.welcome.shown"] == 1)
         #expect(c["onboarding.screen.welcome.continue"] == 1)
         #expect(c["onboarding.screen.whatItDoes.shown"] == 1)
@@ -153,7 +189,7 @@ struct OnboardingUsageTests {
         #expect(c["onboarding.screen.allowAccess.shown"] == 1)
         #expect(c["onboarding.shown"] == 1)
         #expect(c["onboarding.screen.notifications.skip"] == 1)
-        #expect(c["onboarding.screen.subscribe.tryItFirst"] == 1)
+        #expect(c["onboarding.screen.subscribe.tryItFirst"] == nil)
         #expect(c["onboarding.completed"] == 1)
         #expect(c["onboarding.resumed"] == nil)
         #expect(c["onboardingReplay.finished"] == nil)
@@ -170,6 +206,7 @@ struct OnboardingUsageTests {
             hold: FeedHold())
         resumed.send(.notificationsKnown(.answered))
         #expect(usage.current.counts["onboarding.resumed"] == 1)
+        #expect(usage.current.counts["onboarding.resumedAt.notifications"] == 1, "K11")
         #expect(usage.current.counts["onboarding.autoSkip.notifications"] == 1)
         #expect(usage.current.counts["onboarding.autoSkip.subscribe"] == 1)
         #expect(usage.current.counts["onboarding.completed"] == 1)
@@ -185,7 +222,7 @@ struct OnboardingUsageTests {
         #expect(resumed.state.screen == .notifications)
         resumed.send(.tapped(.skip, on: .notifications))
         resumed.send(.slideFinished(resumed.state.screen))
-        resumed.send(.tapped(.tryItFirst, on: .subscribe))
+        resumed.send(.tapped(.continue, on: .subscribe))   // unlocked: the replay ends
         #expect(usage.current.counts["onboardingReplay.finished"] == 1)
         let after = usage.current.counts
         let screenKeys = Set(before.keys).union(after.keys).filter { $0.hasPrefix("onboarding.screen.") }
@@ -193,5 +230,38 @@ struct OnboardingUsageTests {
         for key in ["onboarding.shown", "onboarding.completed", "onboarding.resumed"] {
             #expect(after[key] == before[key], "a replay changed \(key)")
         }
+        for key in Set(before.keys).union(after.keys) where key.hasPrefix("onboarding.walkthrough.") {
+            #expect(after[key] == before[key], "a replay changed \(key)")
+        }
+    }
+
+    @Test("K3: seconds from Continue showing to its tap, same session only; V2, K11")
+    func walkthroughContinueClock() {
+        let usage = makeUsage()
+        usage.onboardingScreenShown(.walkthrough, at: t0)
+        usage.onboardingWalkthroughStep(.end, at: t0.addingTimeInterval(26))
+        usage.onboardingScreenLeft(.walkthrough, via: .continue, at: t0.addingTimeInterval(30.7))
+        var c = usage.current.counts
+        #expect(c["onboarding.walkthrough.step.end"] == 1)
+        #expect(c["onboarding.walkthrough.secondsToContinue"] == 4)
+        #expect(c["onboarding.walkthrough.timedContinue"] == 1)
+        #expect(c["onboarding.screen.walkthrough.seconds"] == 30)
+        // A second Continue with no new end adds no K3.
+        usage.onboardingScreenLeft(.walkthrough, via: .continue, at: t0.addingTimeInterval(40))
+        c = usage.current.counts
+        #expect(c["onboarding.walkthrough.timedContinue"] == 1)
+        // A new session clears the K3 clock.
+        usage.onboardingWalkthroughStep(.end, at: t0.addingTimeInterval(50))
+        usage.beginSession(cold: false)
+        usage.onboardingScreenLeft(.walkthrough, via: .continue, at: t0.addingTimeInterval(55))
+        c = usage.current.counts
+        #expect(c["onboarding.walkthrough.timedContinue"] == nil)
+        usage.track(.autoSkipped(.walkthrough))
+        usage.track(.resumedAt(.walkthrough))
+        usage.track(.walkthroughVideosFound(.two))
+        c = usage.current.counts
+        #expect(c["onboarding.autoSkip.walkthrough"] == 1, "V2")
+        #expect(c["onboarding.resumedAt.walkthrough"] == 1, "K11")
+        #expect(usage.current.facts["walkthrough.videosFound"] == "2", "F1")
     }
 }
