@@ -66,7 +66,7 @@ struct PaidEndToEndTests {
             count: { log.counts.append($0) },
             installFact: { log.facts[$0] = $1 },
             day: { _ in 2 },
-            isFirstPaidAfterTrial: { events.isFirstPaidAfterTrial($0) }))
+            now: { now }))
         return Rig(defaults: defaults, sink: sink, log: log, events: events, payment: payment)
     }
 

@@ -453,8 +453,7 @@ struct OnboardingUsageTests {
         let defaults = throwawayDefaults()
         var counts: [String] = []
         let payment = FirstPayment(defaults: defaults, record: FirstPayment.Record(
-            count: { counts.append($0) }, installFact: { _, _ in }, day: { _ in 0 },
-            isFirstPaidAfterTrial: { _ in false }))
+            count: { counts.append($0) }, installFact: { _, _ in }, day: { _ in 0 }))
         payment.seedIfNeeded(access: .lifetime)   // an access update before the store ran
         #expect(payment.marker == nil)
         #expect(defaults.bool(forKey: FirstPayment.seedCheckedKey) == false, "the check is not used up")
