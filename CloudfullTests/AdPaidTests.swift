@@ -482,7 +482,7 @@ struct AdPaidTests {
         let sink = FakeAdSink()
         let log = AdUsageLog()
         let events = sending(defaults, sink: sink, log: log)
-        let payment = marker(defaults, events, log, history: { _ in true })
+        let payment = marker(defaults, events, log, history: { _ in [5] })
         payment.seedIfNeeded(access: .locked)
         #expect(!defaults.bool(forKey: FirstPayment.seedCheckedKey))   // waits for the history read
         await payment.historyRead?.value
@@ -502,7 +502,7 @@ struct AdPaidTests {
         let sink = FakeAdSink()
         let log = AdUsageLog()
         let events = sending(defaults, sink: sink, log: log)
-        let payment = marker(defaults, events, log, history: { _ in false })
+        let payment = marker(defaults, events, log, history: { _ in [] })
         payment.seedIfNeeded(access: .locked)
         await payment.historyRead?.value
         #expect(defaults.bool(forKey: FirstPayment.seedCheckedKey))
@@ -521,9 +521,9 @@ struct AdPaidTests {
             let sink = FakeAdSink()
             let log = AdUsageLog()
             let events = sending(defaults, sink: sink, log: log)
-            let payment = marker(defaults, events, log, history: { _ in paidBefore })
+            let payment = marker(defaults, events, log, history: { _ in paidBefore ? [5, 32] : [32] })
             payment.seedIfNeeded(access: .locked)              // the read starts
-            buyNow(32, .lifetime, payment, events)             // bought before it ends
+            buyNow(32, .lifetime, payment, events)             // bought before it ends (the history holds it too)
             #expect(defaults.string(forKey: FirstPayment.markerKey) == nil)
             #expect(sink.events.map(\.usageName) == ["lifetimePurchased"])   // Purchase as on main
             #expect(paidCounts(log).isEmpty)
@@ -544,6 +544,32 @@ struct AdPaidTests {
             events.purchased(AdPurchaseFact(StandIn(id: 32, originalID: 32, purchaseDate: fixedNow.addingTimeInterval(-60),
                                                     reason: .purchase), kind: .lifetime, localPurchase: true))
             #expect(sink.events.map(\.usageName) == ["lifetimePurchased"])   // a replay is a duplicate
+        }
+    }
+
+    @Test("A purchase held before the first refresh (Ask to Buy, offer code) is in the history too: alone it is not paid history; with an older payment it is")
+    func heldPurchaseIsNotPaidHistory() async {
+        for older in [false, true] {
+            let defaults = makeSuite()
+            defaults.set("1", forKey: FirstPayment.flowVersionKey)
+            let sink = FakeAdSink()
+            let log = AdUsageLog()
+            let events = sending(defaults, sink: sink, log: log)
+            let payment = marker(defaults, events, log, history: { _ in older ? [4, 40] : [40] })
+            buyNow(40, .monthly, payment, events)              // the listener, before the first refresh
+            payment.seedIfNeeded(access: paidMonthly)
+            await payment.historyRead?.value
+            let firstPaid = log.counts.filter { $0.hasPrefix("firstPaid.") }
+            if older {
+                #expect(defaults.string(forKey: FirstPayment.markerKey) == FirstPayment.preUpdate)
+                #expect(firstPaid == ["firstPaid.seededAtUpdate"])
+                #expect(paidCounts(log).isEmpty)
+            } else {
+                #expect(defaults.string(forKey: FirstPayment.markerKey) == "40")
+                #expect(firstPaid == ["firstPaid.monthly", "firstPaid.monthly.from.settings"])
+                #expect(paidCounts(log) == ["ads.paid.missed.otherSkip"])
+            }
+            #expect(sink.events.map(\.usageName) == ["subscribed"])
         }
     }
 

@@ -59,15 +59,15 @@ final class FirstPayment {
         )
     }
 
-    /// Reads the StoreKit history: true when it holds a paid unlock bought before the given date.
-    typealias PaidHistory = @MainActor (Date) async -> Bool
+    /// Reads the StoreKit history: the ids of the paid unlock transactions bought before the given date.
+    typealias PaidHistory = @MainActor (Date) async -> [UInt64]
 
     private let defaults: UserDefaults
     private let record: Record
     /// nil (tests): the seed takes "no paid history" at once, with no read.
     private let history: PaidHistory?
     /// The history's answer for this process, once read.
-    private var paidHistory: Bool?
+    private var paidHistory: [UInt64]?
     /// The one history read of this process; tests await it.
     private(set) var historyRead: Task<Void, Never>?
     /// The latest settled access, for the seed that runs when the history read ends.
@@ -200,40 +200,44 @@ final class FirstPayment {
     ///
     /// The live app first reads the StoreKit history once (`Transaction.all`, async, read-only; never on a
     /// flow `2` install, never blocking a caller). Until it ends the seed stays "not checked": renewals
-    /// wait and a purchase is held (`pendingKey`). Then `seed(access:paidBefore:)` decides.
+    /// wait and a purchase is held (`pendingKey`). Then `seed(access:paidIDs:)` decides.
     func seedIfNeeded(access: Access) {
         if case .unknown = access {} else { latestAccess = access }
         guard let history, paidHistory == nil, !defaults.bool(forKey: Self.seedCheckedKey),
               access != .unknown, isOldInstall, marker == nil else {
-            seed(access: access, paidBefore: paidHistory ?? false)
+            seed(access: access, paidIDs: paidHistory ?? [])
             return
         }
         guard historyRead == nil else { return }
         let cutoff = Date()
         historyRead = Task { @MainActor [weak self] in
-            let paid = await history(cutoff)
+            let ids = await history(cutoff)
             guard let self else { return }
-            self.paidHistory = paid
-            self.seed(access: self.latestAccess, paidBefore: paid)
+            self.paidHistory = ids
+            self.seed(access: self.latestAccess, paidIDs: ids)
         }
     }
 
     /// The seed rule. A person who already paid gets `preUpdate` and K27 once, so `Paid` never fires for
-    /// them: a paid unlock in the StoreKit history before the read began (`paidBefore`, also a lapsed
-    /// Monthly), the early paid-app buyer (`legacy`), or a current Lifetime or paid Monthly (unless that
+    /// them: a paid unlock in the StoreKit history (`paidIDs`, also a lapsed Monthly) other than the
+    /// purchase held in `pendingKey`, the early paid-app buyer (`legacy`), or a current Lifetime or paid Monthly (unless that
     /// access comes from the purchase held in `pendingKey`). Otherwise a held purchase becomes the
     /// marker; its `Subscribe` or `Purchase` already went out without `Paid`, so `Paid` counts as missed.
     /// It also copies the trials the ad facade saved on the old build into the marker's own list
     /// (read-only on the facade's keys).
-    func seed(access: Access, paidBefore: Bool) {
+    func seed(access: Access, paidIDs: [UInt64]) {
         guard !defaults.bool(forKey: Self.seedCheckedKey) else { return }
         if case .unknown = access { return }
         guard defaults.string(forKey: Self.flowVersionKey) != nil else { return }   // not decided yet
         defer { defaults.set(true, forKey: Self.seedCheckedKey) }
         guard isOldInstall else { return }
         copyFacadeTrials()
+        // Read when the history read has ENDED: a purchase can be held while it runs. The held purchase
+        // is in the history too (the listener can see it before the first refresh), so it is excluded
+        // by id, not by date.
         let pending = defaults.string(forKey: Self.pendingKey)?.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
         defaults.removeObject(forKey: Self.pendingKey)
+        let paidBefore = paidIDs.contains { String($0) != pending?.first }
         guard marker == nil else { return }
         let accessPaid: Bool
         switch access {
@@ -269,15 +273,17 @@ final class FirstPayment {
     }
 
     /// The live history read: a verified, not revoked, bought (not Family Sharing), not free-trial
-    /// transaction of an unlock product (any price tier, also the old tier-less ids), bought before `cutoff`.
+    /// transaction of an unlock product (any price tier, also the old tier-less ids). The date is only a
+    /// second guard (bought before the read began); the seed excludes the held purchase by id.
     static let livePaidHistory: PaidHistory = { cutoff in
+        var ids: [UInt64] = []
         for await result in Transaction.all {
             guard case .verified(let t) = result, t.productID.hasPrefix("com.cloudfull.app.unlock."),
                   t.revocationDate == nil, t.ownershipType == .purchased, !t.offerIsFreeTrial,
                   t.purchaseDate < cutoff else { continue }
-            return true
+            ids.append(t.id)
         }
-        return false
+        return ids
     }
 
     /// DEBUG launch argument `-cloudfull-reset-first-paid`: forget the marker, its day, the seed check

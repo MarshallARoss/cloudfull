@@ -528,6 +528,7 @@ class Cohorts(unittest.TestCase):
         for f, per100 in (("1", "$1597"), ("2", "$598")):
             self.assertIn(f"  flow {f}: list-price money in the first 30 days per 100 installs: {per100} (installs 30+ days old only: 1, payers counted: 1; "
                           "Lifetime $9.99 one time, Monthly $2.99 one time plus each renewal, each only when it happened on day 0 to 30 after the install; "
+                          "flow 2 counts the first plan paid only; "
                           "US list price, not proceeds)", out)
         self.assertNotIn("first-payment", out)
 
@@ -867,7 +868,7 @@ class Dashboard(unittest.TestCase):
         self.assertIn("<td>Flow 1 · old</td><td>1</td><td>0</td><td>1</td><td>$1196</td><td>1</td><td>1</td>", page)
         self.assertIn("<td>Flow 2 · new</td><td>1</td><td>0</td><td>1</td><td>too early</td><td>0</td><td>0</td>", page)
         self.assertIn("List-price money in the first 30 days per 100 installs (installs 30+ days old only)", page)
-        self.assertIn("Money: Lifetime $9.99 one time, Monthly $2.99 one time plus each renewal, each only when it happened on day 0 to 30 after the install.", page)
+        self.assertIn("Money: Lifetime $9.99 one time, Monthly $2.99 one time plus each renewal, each only when it happened on day 0 to 30 after the install; flow 2 counts the first plan paid only.", page)
         self.assertNotIn("first payment only", page)
         self.assertIn("real length on average n/a", build(None, S + [sess("w", app=NEW, facts=F2, counts={"onboarding.screen.walkthrough.shown": 1})], None, datetime.date(2027, 1, 10)))
 

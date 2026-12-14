@@ -645,7 +645,8 @@ def _paid_plans_flow2(rs):
 
 def _money_30(rs, flow):
     """Pure. N10 for one install: list-price money in its first 30 days (analytics list, N10).
-    Only sessions with `daysSinceInstall` 0 to MONEY_DAYS count. Capped at one purchase per plan:
+    Only sessions with `daysSinceInstall` 0 to MONEY_DAYS count. Capped at one purchase per plan
+    (flow 2: the first plan paid only, see below):
     Lifetime $9.99 if bought; Monthly $2.99 x (1 + `renewal.monthly.299` in those sessions) if bought.
     Flow 1: a purchase counts only in a 1.2 session (`purchase.lifetime.999.success`,
     `purchase.monthly.299.success`). Flow 2: `firstPaid.<p>` only (N10): a listener success from
@@ -765,7 +766,7 @@ def money_per_100(P):
 def money_rule():
     """Pure. The N10 rule in plain words, for the report and the dashboard."""
     return (f"Lifetime ${LIST_PRICE['lifetime']} one time, Monthly ${LIST_PRICE['monthly']} one time plus each renewal, "
-            f"each only when it happened on day 0 to {MONEY_DAYS} after the install")
+            f"each only when it happened on day 0 to {MONEY_DAYS} after the install; flow 2 counts the first plan paid only")
 
 def onboarding_change(S, asof=None):
     """Pure. The numbers of the "Onboarding change" block, from the session list S (after
