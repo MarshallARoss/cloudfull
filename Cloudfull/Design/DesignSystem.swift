@@ -86,11 +86,11 @@ enum Rail {
     // one point size. Each below gets its own optical correction.
     //
     // Measured off a 3x screenshot of the rail. SF Symbols draw to their
-    // own ink, not to a shared box. So `heart`, `share`, `album`, and
+    // own ink, not to a shared box. So the old heart, `share`, `album`, and
     // `shrink` render at different heights at the same point size.
-    // `heart` is the reference.
+    // The old heart glyph is the reference.
     //
-    // Each constant makes the glyph ink the same height as the heart.
+    // Each constant makes the glyph ink the same height as the old heart.
     // `album` uses a smaller value than an exact height match. A boxy
     // glyph carries more ink than an open curve, so it reads as heavier
     // at the same height. Its smaller mark also made the gap to its

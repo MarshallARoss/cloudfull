@@ -4488,7 +4488,7 @@ private struct FeedPageContent: View {
             // and drags its label off their baseline.
             //
             // The size override is needed because a rectangle runs along
-            // all four edges of its box. A heart, an arrow, and a trash
+            // all four edges of its box. A cloud, an arrow, and a trash
             // can only touch theirs at a few points. At an equal point
             // size, the rectangle looks larger.
             RailItem(systemName: "plus.rectangle.on.rectangle", label: "Album", glyphSize: Rail.album)
@@ -4503,7 +4503,7 @@ private struct FeedPageContent: View {
     private func likeButton(_ rail: RailState) -> some View {
         Button(action: toggleLike) {
             RailItemLayout(label: "Keep") {
-                KeepCloudGlyph(isOn: rail.liked, width: 30, bounceToken: likeBounceToken,
+                KeepCloudGlyph(isOn: rail.liked, width: Rail.glyph, bounceToken: likeBounceToken,
                                animationToken: likeAnimationToken)
             }
         }

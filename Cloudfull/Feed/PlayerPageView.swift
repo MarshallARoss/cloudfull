@@ -72,8 +72,8 @@ struct PlayerPageView: View {
     let duoLayout: DuoLayout
     /// Fires on a double tap anywhere on the stage.
     /// `FeedView` routes it to this page's own `FeedPageContent`, which owns
-    /// the keep logic and the rail heart. The rail heart's bounce is the
-    /// only visual feedback; the screen shows no large heart at its centre.
+    /// the keep logic and the rail Keep cloud. The cloud's bounce is the
+    /// only visual feedback; the screen shows no large cloud at its centre.
     let onDoubleTap: () -> Void
     /// True while a sheet with its own video (bin, shrink preview) is up
     /// over the feed. See `PlayerHolder.setSuspended`.

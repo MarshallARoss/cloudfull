@@ -117,7 +117,10 @@ struct WalkthroughCard: View {
             railSlot(lit: i == 2 && state.spotlight.contains(.keep), target: i == 2 ? .keep : nil) {
                 RailItemLayout(label: "Keep") {
                     KeepCloudGlyph(isOn: state.keepFilled && i == 2, width: Rail.glyph,
-                                   bounceToken: i == 2 ? (state.pressTokens[.keep] ?? 0) : 0)
+                                   bounceToken: i == 2 ? (state.pressTokens[.keep] ?? 0) : 0,
+                                   // The pretend tap is the keep press token, so the fill rises (0.45 s).
+                                   // A frozen still never animates: the cloud is simply full.
+                                   animationToken: (i == 2 && frozenTime == nil) ? (state.pressTokens[.keep] ?? 0) : 0)
                 }
             }
             railSlot(lit: i == 2 && state.spotlight.contains(.share), target: i == 2 ? .share : nil) {
