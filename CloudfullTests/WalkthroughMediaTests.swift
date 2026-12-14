@@ -279,7 +279,6 @@ struct WalkthroughMediaTests {
         #expect(media.binBytes == 2_000_000)
         #expect(media.posters.allSatisfy { $0 != nil })
         #expect(media.players.allSatisfy { $0 != nil })
-        #expect(media.posterOnly.isEmpty)
     }
 
     @Test("Player items load one after the other")
@@ -371,8 +370,8 @@ struct WalkthroughMediaTests {
         #expect(log.count("item-start:dead2") == 1)
     }
 
-    @Test("A stream gets no player: the slot stays poster-only, is not replaced and not retried")
-    func streamIsPosterOnly() async throws {
+    @Test("A stream gets a (muted) player like any video: the slot is not replaced and not rebuilt")
+    func streamGetsAPlayer() async throws {
         let movie = try await TestMovie.make()
         let log = CallLog()
         let candidates = threeLocal + [.init(id: "spare", isLocal: true)]
@@ -381,17 +380,14 @@ struct WalkthroughMediaTests {
             rank: identityRank
         )
         await media.load()
-        #expect(media.players[1] == nil)
-        #expect(media.players[0] != nil && media.players[2] != nil)
-        #expect(media.posterOnly == [1])
-        #expect(media.posters[1] != nil)
-        #expect(media.ready[1] == false)
+        #expect(media.players.allSatisfy { $0 != nil })
+        #expect(media.players[1]?.isMuted == true)
         #expect(media.ids == ["a", "b", "c"])
         #expect(log.count("item-start:spare") == 0)
 
         await media.load()
         #expect(log.count("item-start:b") == 1)
-        #expect(media.players[1] == nil)
+        #expect(media.players[1] != nil)
     }
 
     @Test("A restart while slot 3 loads rebuilds the slot that was released")
@@ -496,7 +492,6 @@ struct WalkthroughMediaTests {
         #expect(media.players.allSatisfy { $0 == nil })
         #expect(media.ready.allSatisfy { !$0 })
         #expect(log.count("item-start:c") == 0)
-        #expect(media.posterOnly.isEmpty)
         #expect(media.ids == ["a", "b", "c"])
 
         // A later load builds everything again with the same videos.
@@ -538,7 +533,6 @@ struct WalkthroughMediaTests {
 
         #expect(media.players.allSatisfy { $0 == nil })
         #expect(media.ready.allSatisfy { !$0 })
-        #expect(media.posterOnly.isEmpty)
         #expect(log.count("item-start:c") == 1)
         #expect(first == nil, "player 1 still alive")
         #expect(second == nil, "player 2 still alive")

@@ -52,16 +52,14 @@ enum WalkBeat: Equatable, Sendable {
     case binSheet(open: Bool)
     case binItemsCleared
     case modeExpand(Bool)
-    case shareSheet(open: Bool)
+    /// The app's real share sheet appears (the view presents it).
+    case presentShare
     case keepFill
-    case continueShown
 }
 
 /// The walk-through timeline: a beat table, a pure reducer and the
 /// animation for each beat. The view owns the clock.
 enum WalkthroughScript {
-
-    static let continueAt = 26.2
 
     static func variant(for target: WalkTarget) -> RingVariant {
         switch target {
@@ -108,21 +106,20 @@ enum WalkthroughScript {
         (15.84, .modeExpand(true)),
         (16.65, .ring(.photosSettings)),
         (18.90, .modeExpand(false)),
-        // Share
-        (19.45, .step(.share)),
-        (20.35, .ring(.share)),
-        (20.35, .spotlight(.share, on: true)),
-        (20.90, .press(.share)),
-        (21.20, .spotlight(.share, on: false)),
-        (21.25, .shareSheet(open: true)),
-        (23.00, .shareSheet(open: false)),
         // Keep
-        (23.50, .step(.keep)),
-        (24.40, .ring(.keep)),
-        (24.40, .spotlight(.keep, on: true)),
-        (24.95, .press(.keep)),
-        (25.05, .keepFill),
-        (26.20, .continueShown),
+        (19.45, .step(.keep)),
+        (20.35, .ring(.keep)),
+        (20.35, .spotlight(.keep, on: true)),
+        (20.90, .press(.keep)),
+        (21.00, .keepFill),
+        // Share: the last beat. The real share sheet shows here and the
+        // timeline stops; the view reports the end when it closes.
+        (22.20, .step(.share)),
+        (23.10, .ring(.share)),
+        (23.10, .spotlight(.share, on: true)),
+        (23.65, .press(.share)),
+        (23.95, .spotlight(.share, on: false)),
+        (24.00, .presentShare),
     ]
 
     /// Applies one beat. Ring and press beats bump a token; the view's
@@ -141,9 +138,8 @@ enum WalkthroughScript {
         case .binSheet(let open): s.binSheetOpen = open
         case .binItemsCleared: s.binItemsShown = false
         case .modeExpand(let on): s.modeExpanded = on
-        case .shareSheet(let open): s.shareSheetOpen = open
+        case .presentShare: s.shareSheetOpen = true
         case .keepFill: s.keepFilled = true
-        case .continueShown: s.continueShown = true
         }
     }
 
@@ -176,16 +172,21 @@ enum WalkthroughScript {
         case .binCount: return .snappy(duration: 0.35)
         case .page: return .timingCurve(0.77, 0, 0.175, 1, duration: 0.45)
         case .chip(let on): return out(on ? 0.30 : 0.20)
-        case .binSheet(let open), .shareSheet(let open):
+        case .binSheet(let open):
             return open ? .smooth(duration: 0.45) : drawer(0.30)
+        case .presentShare: return out(0.30)
         case .binItemsCleared: return out(0.25)
         // Collapse: the tabs clear first (18.90-19.05, in the view), the glass
         // follows 0.05 s later (MOTION 4.5: 18.95-19.35).
         case .modeExpand(let on): return on ? .snappy(duration: 0.35) : drawer(0.40).delay(0.05)
         case .keepFill: return out(0.45)
-        case .continueShown: return out(0.40)
         case .ring, .press: return nil
         }
+    }
+
+    /// The animation for `Continue` appearing, once the share ends.
+    static func continueAnimation(reduceMotion: Bool) -> Animation {
+        reduceMotion ? .easeInOut(duration: 0.25) : out(0.40)
     }
 
     /// The state after every beat with `at <= t`.

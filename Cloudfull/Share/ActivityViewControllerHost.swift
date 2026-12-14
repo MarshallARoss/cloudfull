@@ -31,7 +31,7 @@ struct ActivityViewControllerHost: UIViewControllerRepresentable {
         if let share = coordinator.presentedShare {
             guard uiViewController.presentedViewController == nil else { return }
             let activity = AddToAlbumActivity()
-            let controller = UIActivityViewController(activityItems: share.activityItems, applicationActivities: [activity])
+            let controller = UIActivityViewController(activityItems: share.activityItems, applicationActivities: share.isWalkthrough ? [] : [activity])
             controller.excludedActivityTypes = [
                 .assignToContact, .addToReadingList, .print, .openInIBooks,
                 .markupAsPDF, .saveToCameraRoll

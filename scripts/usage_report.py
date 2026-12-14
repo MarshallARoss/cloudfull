@@ -445,11 +445,18 @@ def tag_channels(sessions):
 # print_onboarding_change() (text). usage_dashboard.py reuses the numbers.
 # ---------------------------------------------------------------------------
 
-WT_STEPS = ("delete", "shrink", "emptyBin", "photosSettings", "share", "keep")
+WT_STEPS = ("delete", "shrink", "emptyBin", "photosSettings", "keep", "share")
 WT_ORDER = WT_STEPS + ("end",)
 RAIL_SOURCES = ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin")
 PLAN_NAMES = ("monthly", "lifetime")
-WT_PLANNED_SECONDS = 26.2
+# Planned seconds to the real share sheet (its beat); the real end adds the time the person
+# spends in the sheet before sharing or closing it.
+WT_PLANNED_SECONDS = 24.0
+# Usage.ShareTarget raw values: the families of onboarding.walkthrough.share.<target>.
+WT_SHARE_TARGETS = ("messages", "mail", "save", "airDrop", "copy", "album", "cancelled",
+                    "instagram", "whatsapp", "telegram", "signal", "facebook", "messenger", "snapchat", "tiktok",
+                    "x", "threads", "discord", "slack", "reddit", "pinterest",
+                    "notes", "files", "print", "reminders", "shortcuts", "markup", "other")
 # Every paywall source (Ent `PaywallSource`). Equal to SOURCES in main() and to
 # usage_dashboard.PAYWALL_SOURCES (a test checks both).
 ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd")
@@ -485,7 +492,8 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"onboarding\.walkthrough\.step\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.leftAppAt\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.tapDuringPlay\." + _alt(WT_STEPS),
-    r"onboarding\.walkthrough\." + _alt(("secondsToContinue", "timedContinue", "mediaFailed")),
+    r"onboarding\.walkthrough\." + _alt(("secondsToContinue", "timedContinue", "mediaFailed", "shareOpened")),
+    r"onboarding\.walkthrough\.share\." + _alt(WT_SHARE_TARGETS),
     r"onboarding\.resumedAt\." + _alt(("photos", "walkthrough", "notifications", "subscribe")),
     r"paywall\." + _alt(("dismissed", "quickDismiss", "returnedTo", "scrolled")) + r"\.from\." + _SRC,
     r"paywall\.deadEnd\." + _alt(("productsFailed", "paymentsOff", "askToBuyPending")) + r"\.from\." + _SRC,
@@ -848,6 +856,8 @@ def onboarding_change(S, asof=None):
         "taps": {s: count_in([r for rs in wt for r in rs], f"onboarding.walkthrough.tapDuringPlay.{s}") for s in WT_STEPS},
         "secondsToEnd": secs, "startMs": startMs,
         "mediaFailed": count_in([r for rs in wt for r in rs], "onboarding.walkthrough.mediaFailed"),
+        "shareOpened": count_in([r for rs in wt for r in rs], "onboarding.walkthrough.shareOpened"),
+        "share": {t: count_in([r for rs in wt for r in rs], f"onboarding.walkthrough.share.{t}") for t in WT_SHARE_TARGETS},
         "videosFound": collections.Counter(v for v in (install_fact(rs, "walkthrough.videosFound") for rs in by.values()) if v is not None),
         "reduceMotion": {"n": sum(1 for rs in wt if rm(rs)),
                          "noContinue": sum(1 for rs in wt if rm(rs) and not has_in(rs, "onboarding.screen.walkthrough.continue")),
@@ -972,8 +982,10 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
         print("  walk-through last step reached (installs): " + "  ".join(f"{s}={K['last'].get(s, 0)}" for s in WT_ORDER + ("none",)))
         print("  walk-through left the app at (counts): " + "  ".join(f"{s}={K['leftAt'][s]}" for s in WT_ORDER))
         print("  walk-through taps while it plays (counts): " + "  ".join(f"{s}={K['taps'][s]}" for s in WT_STEPS))
+        shares = {t: n for t, n in K["share"].items() if n}
+        print(f"  walk-through real share sheet: opened {K['shareOpened']}   went to: " + ("  ".join(f"{t}={n}" for t, n in sorted(shares.items(), key=lambda kv: -kv[1])) if shares else "n/a"))
         ct = K["continueTimed"]
-        print(f"  walk-through real length: avg {avg_of(K['secondsToEnd'], ' s')}, planned {WT_PLANNED_SECONDS} s   wait before Continue tap: " + (f"avg {K['continueSeconds'] / ct:.1f} s (of {ct} timed)" if ct else "n/a"))
+        print(f"  walk-through real length: avg {avg_of(K['secondsToEnd'], ' s')}, planned {WT_PLANNED_SECONDS} s to the share sheet   wait before Continue tap: " + (f"avg {K['continueSeconds'] / ct:.1f} s (of {ct} timed)" if ct else "n/a"))
         R = K["reduceMotion"]
         print(f"  walk-through with Reduce Motion on: {R['n']} installs   left before Continue {_ratio(R['noContinue'], R['n'])}   avg length {avg_of(R['secondsToEnd'], ' s')}")
     vf = O["walk"]["videosFound"]

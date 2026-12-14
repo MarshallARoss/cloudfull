@@ -247,18 +247,24 @@ final class OnboardingFlowStore: ObservableObject {
     nonisolated static let countedStepsKey = "onboarding.walkthrough.countedSteps"
     nonisolated static let countedStartKey = "onboarding.walkthrough.startWritten"
     nonisolated static let countedEndKey = "onboarding.walkthrough.endWritten"
+    nonisolated static let countedShareOpenedKey = "onboarding.walkthrough.shareOpenedWritten"
+    nonisolated static let countedShareKey = "onboarding.walkthrough.shareWritten"
 
     static func loadWalkthroughCounted(_ defaults: UserDefaults) -> WalkthroughCounted {
         let raw = defaults.stringArray(forKey: countedStepsKey) ?? []
         return WalkthroughCounted(steps: Set(raw.compactMap(WalkthroughStep.init(rawValue:))),
                                   startWritten: defaults.bool(forKey: countedStartKey),
-                                  endWritten: defaults.bool(forKey: countedEndKey))
+                                  endWritten: defaults.bool(forKey: countedEndKey),
+                                  shareOpenedWritten: defaults.bool(forKey: countedShareOpenedKey),
+                                  shareWritten: defaults.bool(forKey: countedShareKey))
     }
 
     static func saveWalkthroughCounted(_ c: WalkthroughCounted, _ defaults: UserDefaults) {
         defaults.set(c.steps.map(\.rawValue).sorted(), forKey: countedStepsKey)
         defaults.set(c.startWritten, forKey: countedStartKey)
         defaults.set(c.endWritten, forKey: countedEndKey)
+        defaults.set(c.shareOpenedWritten, forKey: countedShareOpenedKey)
+        defaults.set(c.shareWritten, forKey: countedShareKey)
     }
 
     /// The flow cohort of an install, from what this build finds at its

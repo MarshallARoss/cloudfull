@@ -1073,6 +1073,30 @@ struct OnboardingFlowTests {
         #expect(sim.all.filter { $0 == .tutorialCompleted }.count == 1)
     }
 
+    @Test("The real share: K30 and K31 count once on a first run; the end follows the share result; Continue is blocked before it")
+    func walkthroughShareReports() {
+        var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        sim.send(.slideFinished(.walkthrough))
+        sim.send(.walkthrough(.started(firstFrameMs: 400)))
+        sim.tap(.continue)
+        #expect(sim.s.screen == .walkthrough, "blocked before the share result")
+        sim.send(.walkthrough(.shareOpened))
+        #expect(sim.lastTracks == [.walkthroughShareOpened])
+        sim.send(.walkthrough(.shareOpened))
+        #expect(sim.last.isEmpty, "once per install")
+        sim.tap(.continue)
+        #expect(sim.s.screen == .walkthrough, "the open sheet is not the end")
+        sim.send(.walkthrough(.shareFinished(.cancelled)))
+        #expect(sim.lastTracks == [.walkthroughShare(.cancelled)])
+        sim.send(.walkthrough(.ended(secondsFromFirstFrame: 25)))
+        #expect(sim.last == [.track(.walkthroughStep(.end)), .tutorialCompleted, .track(.walkthroughSecondsToEnd(25))])
+        sim.send(.walkthrough(.shareFinished(.messages)))
+        #expect(sim.last.isEmpty, "a second result is not counted")
+        #expect(sim.s.walkthroughCounted.shareOpenedWritten && sim.s.walkthroughCounted.shareWritten)
+        sim.tap(.continue)
+        #expect(sim.s.screen == .notifications)
+    }
+
     @Test("Walk-through reports from another screen are ignored")
     func walkthroughReportsOffScreen() {
         var sim = Sim(stage: .notifications, photos: .full)
@@ -1203,7 +1227,8 @@ struct OnboardingFlowTests {
         sim.tap(.continue)
         #expect(sim.s.screen == .walkthrough, "blocked before the end")
         for r: WalkthroughReport in [.started(firstFrameMs: 300), .stepReached(.delete), .tapDuringPlay(.delete),
-                                     .mediaFailed, .ended(secondsFromFirstFrame: 26)] {
+                                     .mediaFailed, .shareOpened, .shareFinished(.messages),
+                                     .ended(secondsFromFirstFrame: 26)] {
             sim.send(.walkthrough(r))
             #expect(sim.last.isEmpty, "\(r)")
         }

@@ -17,11 +17,13 @@ struct WalkthroughLayoutTests {
         #expect(WalkthroughLayout.cardScale(regionHeight: region, regionWidth: 402) == 1)
     }
 
-    @Test func cardShrinksToAboutThreeQuartersOnAShortPhone() {
-        // 375 x 667: safe area 20 top, 0 bottom.
+    @Test func cardShrinksOnAShortPhone() {
+        // 375 x 667: safe area 20 top, 0 bottom. With no dots under the card
+        // only the 12 pt above it and a 16 pt gap below it are kept.
         let region = WalkthroughLayout.regionHeight(screenHeight: 667, safeTop: 20, safeBottom: 0)
         let s = WalkthroughLayout.cardScale(regionHeight: region, regionWidth: 375)
-        #expect(abs(s - 0.75) <= 0.03)
+        #expect(abs(s - (region - WalkthroughLayout.regionChrome) / WalkthroughLayout.cardSize.height) < 0.001)
+        #expect(s > 0.7 && s < 0.9)
     }
 
     @Test func cardDrawsFullSizeBeforeTheFirstMeasure() {
@@ -106,7 +108,7 @@ struct WalkthroughLayoutTests {
     @Test func lastBeatTimeFindsThePressForStills() {
         #expect(WalkthroughScript.lastBeatTime(.press(.delete), atOrBefore: 2.0) == 1.85)
         #expect(WalkthroughScript.lastBeatTime(.press(.delete), atOrBefore: 1.0) == nil)
-        #expect(WalkthroughScript.lastBeatTime(.ring(.keep), atOrBefore: 30) == 24.40)
+        #expect(WalkthroughScript.lastBeatTime(.ring(.keep), atOrBefore: 30) == 20.35)
     }
     // MARK: Press stops and ripples (MOTION section 3)
 
@@ -169,7 +171,7 @@ struct WalkthroughLayoutTests {
         // Script time of the leave start = ring beat + leaveStart.
         let plan: [(WalkTarget, Double)] = [
             (.delete, 2.50), (.shrink, 5.90), (.bin, 9.45), (.emptyBin, 12.30),
-            (.mode, 15.80), (.photosSettings, 18.60), (.share, 21.20), (.keep, 25.65),
+            (.mode, 15.80), (.photosSettings, 18.60), (.keep, 21.60), (.share, 23.95),
         ]
         for (target, leave) in plan {
             let spec = RingSpec(target: target, reduceMotion: false)

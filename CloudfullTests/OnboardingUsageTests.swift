@@ -240,6 +240,25 @@ struct OnboardingUsageTests {
         }
     }
 
+    @Test("K30 and K31: the walk-through share counts its own keys and none of the feed's share keys")
+    func walkthroughShareKeys() {
+        let usage = makeUsage()
+        usage.track(.walkthroughShareOpened)
+        usage.track(.walkthroughShare(.cancelled))
+        usage.track(.walkthroughShare(.instagram))
+        let c = usage.current.counts
+        #expect(c["onboarding.walkthrough.shareOpened"] == 1, "K30")
+        #expect(c["onboarding.walkthrough.share.cancelled"] == 1, "K31")
+        #expect(c["onboarding.walkthrough.share.instagram"] == 1, "K31")
+        for key in c.keys {
+            #expect(!key.hasPrefix("shareSheetOpened"), "\(key)")
+            #expect(!key.hasPrefix("shareTarget"), "\(key)")
+            #expect(!key.hasPrefix("shareKind"), "\(key)")
+            #expect(!key.hasSuffix(".share") || key.hasPrefix("onboarding."), "\(key)")
+        }
+        #expect(c["onboarding.walkthrough.step.share"] == nil)
+    }
+
     @Test("K3: seconds from Continue showing to its tap, same session only; V2, K11")
     func walkthroughContinueClock() {
         let usage = makeUsage()

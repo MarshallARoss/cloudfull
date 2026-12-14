@@ -20,21 +20,40 @@ struct WalkthroughScriptTests {
         #expect(times == times.sorted())
     }
 
-    @Test("Step starts are exactly the six planned times")
+    @Test("Step starts are the six planned times, in the order Delete, Shrink, Empty Bin, Photos and Settings, Keep, Share")
     func stepStarts() {
         let starts = WalkthroughScript.beats.compactMap { entry -> Double? in
             if case .step = entry.beat { return entry.at }
             return nil
         }
-        #expect(starts == [0, 3.75, 7.70, 14.25, 19.45, 23.50])
+        #expect(starts == [0, 3.75, 7.70, 14.25, 19.45, 22.20])
+        let steps = WalkthroughScript.beats.compactMap { entry -> WalkthroughStep? in
+            if case .step(let step) = entry.beat { return step }
+            return nil
+        }
+        #expect(steps == [.delete, .shrink, .emptyBin, .photosSettings, .keep, .share])
     }
 
-    @Test("continueShown is at 26.2 and is the last beat")
-    func continueLast() {
+    @Test("The real share sheet beat is at 24.0 and is the last beat; no beat shows Continue")
+    func shareLast() {
         let last = WalkthroughScript.beats.last
-        #expect(last?.beat == .continueShown)
-        #expect(last?.at == 26.2)
-        #expect(WalkthroughScript.continueAt == 26.2)
+        #expect(last?.beat == .presentShare)
+        #expect(last?.at == 24.00)
+        #expect(!WalkthroughScript.state(at: 60).continueShown)
+    }
+
+    @Test("Keep starts at 19.45 with Share's spacing intact: step, ring 0.90 s later, press 0.55 s after")
+    func keepAndShareSpacing() {
+        let beats = WalkthroughScript.beats
+        func at(_ b: WalkBeat) -> Double { beats.first { $0.beat == b }!.at }
+        #expect(at(.step(.keep)) == 19.45)
+        #expect(abs(at(.ring(.keep)) - at(.step(.keep)) - 0.90) < 0.001)
+        #expect(abs(at(.press(.keep)) - at(.ring(.keep)) - 0.55) < 0.001)
+        #expect(abs(at(.ring(.share)) - at(.step(.share)) - 0.90) < 0.001)
+        #expect(abs(at(.press(.share)) - at(.ring(.share)) - 0.55) < 0.001)
+        #expect(at(.step(.share)) > at(.keepFill))
+        // Photos and Settings still ends at 19.45.
+        #expect(at(.modeExpand(false)) == 18.90)
     }
 
     @Test("Each press follows its ring by 0.55 s; Photos and Settings has no press")
@@ -58,10 +77,11 @@ struct WalkthroughScriptTests {
         #expect(s.page == 2)
         #expect(s.binCount == 0)
         #expect(s.keepFilled)
-        #expect(s.continueShown)
+        #expect(!s.continueShown)
         #expect(!s.binSheetOpen)
-        #expect(!s.shareSheetOpen)
+        #expect(s.shareSheetOpen)
         #expect(!s.modeExpanded)
+        #expect(s.pill == .share)
         #expect(s.spotlight == [.delete, .keep])
     }
 
@@ -117,8 +137,8 @@ struct WalkthroughScriptTests {
         .deleteQueued, .binCount(1), .page(1), .chip(true), .chip(false),
         .binSheet(open: true), .binSheet(open: false), .binItemsCleared,
         .modeExpand(true), .modeExpand(false),
-        .shareSheet(open: true), .shareSheet(open: false),
-        .keepFill, .continueShown,
+        .presentShare,
+        .keepFill,
     ]
 
     private static func out(_ d: Double) -> Animation { .timingCurve(0.23, 1, 0.32, 1, duration: d) }
@@ -155,10 +175,8 @@ struct WalkthroughScriptTests {
             (.binItemsCleared, Self.out(0.25)),
             (.modeExpand(true), .snappy(duration: 0.35)),
             (.modeExpand(false), Self.drawer(0.40).delay(0.05)),
-            (.shareSheet(open: true), .smooth(duration: 0.45)),
-            (.shareSheet(open: false), Self.drawer(0.30)),
+            (.presentShare, Self.out(0.30)),
             (.keepFill, Self.out(0.45)),
-            (.continueShown, Self.out(0.40)),
         ]
         #expect(expected.count == Self.everyBeat.count)
         for (beat, animation) in expected {
@@ -174,8 +192,8 @@ struct WalkthroughScriptTests {
         let plan: [(WalkTarget, Double, Double?)] = [
             (.delete, 1.30, nil),
             (.shrink, 4.65, 5.90),
-            (.share, 20.35, 21.20),
-            (.keep, 24.40, nil),
+            (.keep, 20.35, nil),
+            (.share, 23.10, 23.95),
         ]
         for (target, on, off) in plan {
             #expect(!WalkthroughScript.state(at: on - 0.01).spotlight.contains(target), "\(target) before on")
@@ -240,25 +258,36 @@ struct WalkthroughScriptTests {
         #expect(s.ringTokens[.mode] == nil)
     }
 
-    @Test("State at 19.45: the Share step, mode control collapsed again")
-    func boundaryShare() {
+    @Test("State at 19.45: the Keep step, mode control collapsed again")
+    func boundaryKeep() {
         #expect(WalkthroughScript.state(at: 19.44).pill == .photosSettings)
         let s = WalkthroughScript.state(at: 19.45)
-        #expect(s.pill == .share)
+        #expect(s.pill == .keep)
         #expect(!s.modeExpanded)
         #expect(s.ringTokens[.mode] == 1)
         #expect(s.ringTokens[.photosSettings] == 1)
+        #expect(!s.keepFilled)
         #expect(!s.shareSheetOpen)
     }
 
-    @Test("State at 23.50: the Keep step, share sheet closed, not yet filled")
-    func boundaryKeep() {
-        #expect(WalkthroughScript.state(at: 23.49).pill == .share)
-        let s = WalkthroughScript.state(at: 23.50)
-        #expect(s.pill == .keep)
+    @Test("State at 22.20: the Share step, Keep filled, no sheet yet; at 24.00 the real sheet is up")
+    func boundaryShare() {
+        #expect(WalkthroughScript.state(at: 22.19).pill == .keep)
+        let s = WalkthroughScript.state(at: 22.20)
+        #expect(s.pill == .share)
+        #expect(s.keepFilled)
         #expect(!s.shareSheetOpen)
-        #expect(!s.keepFilled)
         #expect(!s.continueShown)
-        #expect(s.spotlight == [.delete])
+        #expect(s.spotlight == [.delete, .keep])
+        #expect(!WalkthroughScript.state(at: 23.99).shareSheetOpen)
+        #expect(WalkthroughScript.state(at: 24.00).shareSheetOpen)
+    }
+
+    @Test("The last pill is Share: the end marker shows the same words and icon")
+    func endPill() {
+        #expect(WalkthroughStep.end.pillWords == "to share")
+        #expect(WalkthroughStep.end.pillIcons == ["arrowshape.turn.up.right"])
+        #expect(!WalkthroughStep.end.usesCloudIcon)
+        #expect(WalkthroughStep.allCases.map(\.rawValue) == ["delete", "shrink", "emptyBin", "photosSettings", "keep", "share", "end"])
     }
 }

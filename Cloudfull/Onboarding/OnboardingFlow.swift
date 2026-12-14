@@ -29,6 +29,9 @@ struct WalkthroughCounted: Equatable {
     var steps: Set<WalkthroughStep> = []
     var startWritten = false
     var endWritten = false
+    /// K30 and K31 (the walk-through's real share): at most once per install.
+    var shareOpenedWritten = false
+    var shareWritten = false
 }
 
 /// Photos authorization, reduced to what the flow needs.
@@ -176,6 +179,10 @@ enum OnboardingAnalyticsEvent: Equatable {
     case walkthroughTap(WalkthroughStep)
     /// K5: a chosen video did not load in time.
     case walkthroughMediaFailed
+    /// K30: the walk-through's real share sheet appeared.
+    case walkthroughShareOpened
+    /// K31: where the walk-through's share went (`cancelled` included).
+    case walkthroughShare(Usage.ShareTarget)
     /// F2: ms from the screen showing to the first frame playing.
     case walkthroughStartMs(Int)
     /// F7: whole seconds from the first frame to `end`.
@@ -429,6 +436,16 @@ private struct Machine {
             if counts { track(.walkthroughTap(x)) }
         case .mediaFailed:
             if counts { track(.walkthroughMediaFailed) }
+        case .shareOpened:
+            if counts, !s.walkthroughCounted.shareOpenedWritten {
+                s.walkthroughCounted.shareOpenedWritten = true
+                track(.walkthroughShareOpened)
+            }
+        case .shareFinished(let target):
+            if counts, !s.walkthroughCounted.shareWritten {
+                s.walkthroughCounted.shareWritten = true
+                track(.walkthroughShare(target))
+            }
         case .ended(let seconds):
             guard !s.walkthroughEnded else { return }
             s.walkthroughEnded = true

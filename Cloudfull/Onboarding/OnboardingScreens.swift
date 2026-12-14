@@ -272,8 +272,8 @@ struct SubscribeOrTryScreen: View {
     }
 
     static func buttons(isBusy: Bool, onButton: @escaping (OnboardingButton) -> Void) -> some View {
-        // One Continue: the paywall follows for every new person.
-        Button("Continue") { onButton(.continue) }
+        // One button: the paywall follows for every new person.
+        Button("Get started") { onButton(.continue) }
             .buttonStyle(SkyPrimaryButtonStyle())
             .accessibilityIdentifier("onboarding_subscribe_continue")
             .disabled(isBusy)

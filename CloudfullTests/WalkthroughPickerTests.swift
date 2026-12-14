@@ -28,14 +28,53 @@ struct WalkthroughPickerTests {
 
     private typealias C = WalkthroughPicker.Candidate
 
-    @Test("Prefers local videos")
+    @Test("Prefers local videos for videos 1 and 2")
     func prefersLocal() {
         let c = [C(id: "r1", isLocal: false), C(id: "l1", isLocal: true), C(id: "r2", isLocal: false),
                  C(id: "l2", isLocal: true), C(id: "l3", isLocal: true), C(id: "l4", isLocal: true)]
         var rng = SplitMix64(seed: 1)
         let chosen = WalkthroughPicker.choose(c, using: &rng)
         #expect(chosen.count == 3)
-        #expect(chosen.allSatisfy { $0.hasPrefix("l") })
+        #expect(chosen.prefix(2).allSatisfy { $0.hasPrefix("l") })
+    }
+
+    private static func date(_ day: Int) -> Date { Date(timeIntervalSince1970: Double(day) * 86_400) }
+
+    @Test("Video 3 is a favorite video (the newest favorite), wherever it sits")
+    func thirdIsFavorite() {
+        let c = [C(id: "a", isLocal: true, created: Self.date(9)),
+                 C(id: "fav-old", isLocal: false, isFavorite: true, created: Self.date(2)),
+                 C(id: "b", isLocal: true, created: Self.date(8)),
+                 C(id: "fav-new", isLocal: false, isFavorite: true, created: Self.date(5)),
+                 C(id: "c", isLocal: true, created: Self.date(7))]
+        for seed in 1...20 {
+            var rng = SplitMix64(seed: UInt64(seed))
+            let chosen = WalkthroughPicker.choose(c, count: c.count, using: &rng)
+            #expect(chosen[2] == "fav-new")
+            #expect(Set(chosen).count == c.count)
+            #expect(Set(chosen.prefix(2)).isSubset(of: ["a", "b", "c"]))
+        }
+    }
+
+    @Test("No favorite video: video 3 is the newest video")
+    func thirdIsNewest() {
+        let c = [C(id: "a", isLocal: true, created: Self.date(3)),
+                 C(id: "new", isLocal: false, created: Self.date(30)),
+                 C(id: "b", isLocal: true, created: Self.date(4)),
+                 C(id: "c", isLocal: true, created: nil)]
+        var rng = SplitMix64(seed: 5)
+        let chosen = WalkthroughPicker.choose(c, using: &rng)
+        #expect(chosen.count == 3)
+        #expect(chosen[2] == "new")
+        #expect(WalkthroughPicker.featured(c)?.id == "new")
+        #expect(WalkthroughPicker.featured([]) == nil)
+    }
+
+    @Test("A favorite with no date still wins over a newer video that is not a favorite")
+    func favoriteBeatsNewer() {
+        let c = [C(id: "newer", isLocal: true, created: Self.date(50)),
+                 C(id: "fav", isLocal: true, isFavorite: true, created: nil)]
+        #expect(WalkthroughPicker.featured(c)?.id == "fav")
     }
 
     @Test("Fills with non-local videos")
@@ -44,7 +83,7 @@ struct WalkthroughPickerTests {
         var rng = SplitMix64(seed: 2)
         let chosen = WalkthroughPicker.choose(c, using: &rng)
         #expect(chosen.count == 3)
-        #expect(chosen.first == "l1")
+        #expect(chosen.contains("l1"))
         #expect(Set(chosen).count == 3)
     }
 

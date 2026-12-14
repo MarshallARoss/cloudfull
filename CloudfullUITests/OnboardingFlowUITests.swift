@@ -74,8 +74,37 @@ final class OnboardingFlowUITests: FeedUITestCase {
         button.tap()
     }
 
-    /// The walk-through, when it shows: waits for its own Continue (about
-    /// 26 s in), then taps it. Returns false when the walk-through did not
+    /// True while the app's real share sheet (the walk-through's last beat)
+    /// is up.
+    private var shareSheetIsUp: Bool {
+        app.otherElements["ActivityListView"].exists || app.collectionViews["ActivityListView"].exists
+            || app.otherElements["share_sheet"].exists
+    }
+
+    /// The walk-through ends with the REAL share sheet (about 24 s in). Waits
+    /// up to 40 s for it after `Continue` is not there yet, closes it, and
+    /// waits for the walk-through's own Continue.
+    private func closeWalkthroughShareSheet(file: StaticString = #filePath, line: UInt = #line) {
+        let next = app.buttons["onboarding_walkthrough_continue"]
+        XCTAssertTrue(waitFor(timeout: 70) { self.shareSheetIsUp || next.exists },
+                      "the real share sheet did not appear", file: file, line: line)
+        XCTAssertFalse(next.exists, "Continue showed before the share sheet closed", file: file, line: line)
+        for attempt in 0..<4 where !next.exists {
+            let close = app.buttons["Close"]
+            if close.exists && close.isHittable {
+                close.tap()
+            } else if attempt % 2 == 0 {
+                // The dimmed backdrop above the page sheet.
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
+            } else {
+                app.swipeDown()
+            }
+            if next.waitForExistence(timeout: 6) { break }
+        }
+    }
+
+    /// The walk-through, when it shows: waits for the real share sheet (about
+    /// 24 s in), closes it, then taps its own Continue. Returns false when the walk-through did not
     /// show (fewer than 3 videos in the library).
     @discardableResult
     private func playWalkthroughIfShown(shotName: String? = nil, file: StaticString = #filePath, line: UInt = #line) -> Bool {
@@ -88,8 +117,9 @@ final class OnboardingFlowUITests: FeedUITestCase {
         }
         waitForScreen("onboarding_title_walkthrough", file: file, line: line)
         if let shotName { shot(shotName) }
+        closeWalkthroughShareSheet(file: file, line: line)
         let next = app.buttons["onboarding_walkthrough_continue"]
-        XCTAssertTrue(next.waitForExistence(timeout: 45), "the walk-through Continue did not appear", file: file, line: line)
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "the walk-through Continue did not appear", file: file, line: line)
         next.tap()
         return true
     }

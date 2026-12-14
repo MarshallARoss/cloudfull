@@ -25,14 +25,12 @@ enum WalkthroughLayout {
     static let pillTop: CGFloat = 16
     static let pillHeight: CGFloat = 44
     static let cardTop: CGFloat = 12
-    static let dotsTop: CGFloat = 22
-    static let dotSize: CGFloat = 8
-    /// The least space kept between the dots and `Continue`.
-    static let dotsBottomGap: CGFloat = 16
+    /// The least space kept between the card and `Continue`.
+    static let cardBottomGap: CGFloat = 16
 
     /// Space under the region top that is not the card: the gap above it and
-    /// the dots below it.
-    static let regionChrome: CGFloat = cardTop + dotsTop + dotSize + dotsBottomGap
+    /// the gap below it.
+    static let regionChrome: CGFloat = cardTop + cardBottomGap
 
     // Rail inside the card.
     static let railCentre = CGPoint(x: 270, y: 309)
@@ -96,7 +94,7 @@ enum WalkthroughLayout {
     /// The text sizes the pill may use, smallest first. Never above
     /// xxxLarge; on a narrow column, lower (see `pillTypeLimit`).
     static let pillTypeSizes: [DynamicTypeSize] = [.xSmall, .small, .medium, .large, .xLarge, .xxLarge, .xxxLarge]
-    static let pillSteps: [WalkthroughStep] = [.delete, .shrink, .emptyBin, .photosSettings, .share, .keep]
+    static let pillSteps: [WalkthroughStep] = [.delete, .shrink, .emptyBin, .photosSettings, .keep, .share]
     /// `featurePillChrome` puts 18 pt on each side.
     static let pillChromeInset: CGFloat = 36
     static let pillIconBase: CGFloat = 20
@@ -158,8 +156,9 @@ enum WalkthroughLaunch {
 // MARK: - Screen
 
 /// Onboarding step 5: a watch-only demo with the person's own videos. It
-/// plays once (about 26 s), then shows `Continue` and waits. It does not
-/// loop. The sky is drawn by the flow, not here.
+/// plays once (about 24 s) and ends with the app's real share sheet for
+/// video 3. When the person shares or closes the sheet, `Continue` shows.
+/// It does not loop. The sky is drawn by the flow, not here.
 struct WalkthroughScreen: View {
     let isBusy: Bool
     let onButton: (OnboardingButton) -> Void
@@ -206,6 +205,12 @@ struct WalkthroughScreen: View {
     @State private var resumeAfterEnd = false
     /// The pending release of the page that scrolled away.
     @State private var releaseTask: Task<Void, Never>?
+    /// The share path of the app, used once at the last beat.
+    @StateObject private var shareCoordinator = ShareCoordinator()
+    /// True from the share beat until the share ends (the sheet may open the
+    /// person's other app; that is not a pause of the demo).
+    @State private var shareActive = false
+    @State private var shareFallbackTask: Task<Void, Never>?
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -247,6 +252,12 @@ struct WalkthroughScreen: View {
                 .overlay(alignment: .top) { stage }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { continueArea }
+        .background {
+            // Zero-size: presents the system share sheet from the coordinator.
+            ActivityViewControllerHost(coordinator: shareCoordinator)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+        }
         .task(id: runID) { await run() }
         .onChange(of: scenePhase) { _, phase in handle(phase) }
         .onChange(of: voiceOver) { _, on in
@@ -260,6 +271,10 @@ struct WalkthroughScreen: View {
             media.cancelAndRelease()
             releaseTask?.cancel()
             releaseTask = nil
+            shareFallbackTask?.cancel()
+            shareFallbackTask = nil
+            shareActive = false
+            shareCoordinator.cancelShare()
         }
     }
 
@@ -274,8 +289,6 @@ struct WalkthroughScreen: View {
                 .frame(width: WalkthroughLayout.cardSize.width * s,
                        height: WalkthroughLayout.cardSize.height * s,
                        alignment: .top)
-            dots
-                .padding(.top, WalkthroughLayout.dotsTop)
         }
         .padding(.top, WalkthroughLayout.cardTop)
         .contentShape(Rectangle())
@@ -283,27 +296,6 @@ struct WalkthroughScreen: View {
             // Watch-only: a tap does nothing but is counted (K2).
             if !state.continueShown { onEvent(.tapDuringPlay(state.pill)) }
         }
-    }
-
-    /// Three dots for the three videos; one navy dot slides with the page.
-    private var dots: some View {
-        let size = WalkthroughLayout.dotSize
-        return ZStack(alignment: .leading) {
-            HStack(spacing: 8) {
-                ForEach(0..<3, id: \.self) { i in
-                    Circle()
-                        .fill(reduceMotion && i == state.page ? OnboardingStyle.navy : Color.white.opacity(0.7))
-                        .frame(width: size, height: size)
-                }
-            }
-            if !reduceMotion {
-                Circle()
-                    .fill(OnboardingStyle.navy)
-                    .frame(width: size, height: size)
-                    .offset(x: CGFloat(state.page) * (size + 8))
-            }
-        }
-        .accessibilityHidden(true)
     }
 
     // MARK: Continue
@@ -374,16 +366,15 @@ struct WalkthroughScreen: View {
         startLoading(force: reloadOnRun)
         reloadOnRun = false
 
-        // Start on video 1's first frame, or after 3 s with its poster.
+        // Start on video 1's first frame, or after 3 s with its poster (the
+        // video keeps loading: a stream may need that long).
         // `play(page:)` before the player exists is fine: the loader starts
         // a player for the active page when it arrives (also after 3 s).
         media.play(page: 0)
         let clock = ContinuousClock()
         let appeared = clock.now
         let deadline = appeared + .seconds(3)
-        // A poster-only slot never gets a video: do not wait for one.
-        while !media.ready[0], clock.now < deadline,
-              !(media.posterOnly.contains(0) && media.posters[0] != nil) {
+        while !media.ready[0], clock.now < deadline {
             do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
         }
         if Task.isCancelled || run != runID { return }
@@ -449,13 +440,59 @@ struct WalkthroughScreen: View {
         case .binSheet(let open):
             // The real feed pauses the video under the Bin.
             if open { media.pauseAll() } else { media.play(page: state.page) }
-        case .continueShown:
-            // The real time since the first frame, stalls included (F7).
-            let seconds = (clock.now - firstFrame).components.seconds
-            onEvent(.ended(secondsFromFirstFrame: Int(seconds)))
+        case .presentShare:
+            presentShare(firstFrame: firstFrame, clock: clock, run: run)
         default:
             break
         }
+    }
+
+    /// The last beat: the app's real share sheet for video 3, with the
+    /// signature line, no paywall gate and none of the feed's usage keys.
+    /// The person's share or close ends the walk-through. A frozen still
+    /// presents nothing.
+    private func presentShare(firstFrame: ContinuousClock.Instant, clock: ContinuousClock, run: Int) {
+        guard frozenTime == nil else { return }
+        shareActive = true
+        // A slow iCloud download must not hold `Continue` back for ever.
+        shareFallbackTask?.cancel()
+        shareFallbackTask = Task {
+            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+            guard run == runID else { return }
+            finishWalkthrough(firstFrame: firstFrame, clock: clock)
+        }
+        let handlers = ShareCoordinator.WalkthroughShareHandlers(
+            opened: {
+                guard run == runID else { return }
+                shareFallbackTask?.cancel()
+                shareFallbackTask = nil
+                onEvent(.shareOpened)
+            },
+            finished: { target in
+                guard run == runID else { return }
+                shareFallbackTask?.cancel()
+                shareFallbackTask = nil
+                shareActive = false
+                if let target { onEvent(.shareFinished(target)) }
+                finishWalkthrough(firstFrame: firstFrame, clock: clock)
+            })
+        guard media.ids.indices.contains(2) else {
+            handlers.finished(nil)
+            return
+        }
+        shareCoordinator.beginWalkthroughShare(assetID: media.ids[2], handlers: handlers)
+    }
+
+    /// Shows `Continue` and reports the end once (the flow ignores a second).
+    private func finishWalkthrough(firstFrame: ContinuousClock.Instant, clock: ContinuousClock) {
+        guard !state.continueShown else { return }
+        withAnimation(WalkthroughScript.continueAnimation(reduceMotion: reduceMotion)) {
+            state.continueShown = true
+            state.shareSheetOpen = false
+        }
+        // The real time since the first frame, stalls included (F7).
+        let seconds = (clock.now - firstFrame).components.seconds
+        onEvent(.ended(secondsFromFirstFrame: Int(seconds)))
     }
 
     /// Stops this view's own load, so a slow PhotoKit request does not
@@ -481,6 +518,9 @@ struct WalkthroughScreen: View {
     /// After the end, the end stays (Continue up) and nothing restarts.
     private func handle(_ phase: ScenePhase) {
         guard frozenTime == nil else { return }
+        // The share sheet may hand the person to another app and back. The
+        // demo stays at its end then: no restart, no reset.
+        if shareActive || (state.shareSheetOpen && !state.continueShown) { return }
         switch phase {
         case .background where state.continueShown:
             media.pauseAll()

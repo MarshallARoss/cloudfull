@@ -213,7 +213,8 @@ class Returners(unittest.TestCase):
 
 class WalkthroughStep(unittest.TestCase):
     def test_order_is_the_six_steps_then_end(self):
-        self.assertEqual(U.WT_ORDER, ("delete", "shrink", "emptyBin", "photosSettings", "share", "keep", "end"))
+        self.assertEqual(U.WT_ORDER, ("delete", "shrink", "emptyBin", "photosSettings", "keep", "share", "end"))
+        self.assertEqual(U.WT_STEPS, ("delete", "shrink", "emptyBin", "photosSettings", "keep", "share"))
 
     def test_last_step_is_the_furthest_not_the_newest(self):
         rs = [sess("a", counts={"onboarding.walkthrough.step.photosSettings": 1}),
@@ -279,7 +280,7 @@ def fake_sessions():
     mid = sess("p3", counts={"onboarding.screen.welcome.shown": 1}, facts={"onboardingFlowVersion": "1.5", "entitlement": "none"})
     wt_counts = {"onboarding.shown": 1, "onboarding.screen.walkthrough.shown": 1, "onboarding.screen.walkthrough.continue": 1,
                  "onboarding.walkthrough.step.delete": 1, "onboarding.walkthrough.step.shrink": 1, "onboarding.walkthrough.step.end": 1,
-                 "onboarding.walkthrough.tapDuringPlay.delete": 2, "onboarding.walkthrough.secondsToContinue": 3, "onboarding.walkthrough.timedContinue": 1,
+                 "onboarding.walkthrough.tapDuringPlay.delete": 2, "onboarding.walkthrough.shareOpened": 1, "onboarding.walkthrough.share.messages": 1, "onboarding.walkthrough.secondsToContinue": 3, "onboarding.walkthrough.timedContinue": 1,
                  "paywall.shown.onboardingEnd": 1, "purchase.monthly.from.onboardingEnd": 1, "purchase.monthly.startFrom.onboardingEnd": 1,
                  "firstPaid.monthly": 1, "firstPaid.monthly.299": 1, "firstPaid.monthly.from.onboardingEnd": 1, "onboarding.completed": 1,
                  "ads.sent.meta.paid": 1, "ads.paid.accepted": 1, "onboarding.screen.notifications.skip.quick": 1,
@@ -381,8 +382,9 @@ class Numbers(unittest.TestCase):
         self.assertEqual(U.avg_of([]), "n/a")
         out = printed(fake_sessions())
         self.assertIn("avg start 300.0 ms (of 1)", line(out, "  walk-through: shown to"))
-        self.assertIn("avg 27.0 s (of 1), planned 26.2 s", line(out, "  walk-through real length:"))
+        self.assertIn("avg 27.0 s (of 1), planned 24.0 s to the share sheet", line(out, "  walk-through real length:"))
         self.assertIn("avg length 27.0 s (of 1)", line(out, "  walk-through with Reduce Motion on:"))
+        self.assertIn("opened 1   went to: messages=1", line(out, "  walk-through real share sheet:"))
         self.assertIn("purchased.from.onboardingEnd=8.0 (of 1)", line(out, "    average seconds by outcome and source"))
 
 
@@ -740,9 +742,10 @@ class UnreadCheck(unittest.TestCase):
                    "paywall.shown.onboardingEnds", "purchase.monthly.from.onboardingEnds", "purchase.yearly.from.keep", "ads.sent.firebase.paid",
                    "ads.sent.facebook.tutorialCompleted", "paywall.seconds.dismissed.from.onboardingEnds", "paywall.timedClose.dismised.from.keep",
                    "paywall.leftApp.from.onboardingEnds", "paywall.leftAppp.from.keep", "paywall.leftApp.viaLink.terrms")
-    MISSPELLED = WRONG_EXACT + ("onboarding.walkthrough.step.photosAndSettings", "paywall.dismissed.from.onboardingEnds", "firstPaid.monthly.from.nowhere",
+    MISSPELLED = WRONG_EXACT + ("onboarding.walkthrough.step.photosAndSettings", "onboarding.walkthrough.share.cancel", "onboarding.walkthrough.shareOpen", "onboarding.walkthrough.share.tiktoks", "paywall.dismissed.from.onboardingEnds", "firstPaid.monthly.from.nowhere",
                                 "restore.restored", "onboarding.autoSkip.walkthru", "ads.sent.meta.tutorialComplete", "purchaseError.timeout", "ads.paid.missed.late")
-    EXACT = ("onboarding.walkthrough.step.photosSettings", "firstPaid.lifetime.999", "restore.restored.from.onboardingEnd",
+    EXACT = ("onboarding.walkthrough.step.photosSettings", "onboarding.walkthrough.shareOpened", "onboarding.walkthrough.share.cancelled",
+             "onboarding.walkthrough.share.instagram", "onboarding.walkthrough.share.airDrop", "firstPaid.lifetime.999", "restore.restored.from.onboardingEnd",
              "purchase.monthly.cancelFrom.keep", "ads.paid.missed.stale", "onboarding.resumedAt.walkthrough",
              "onboarding.screen.walkthrough.shown", "onboarding.screen.walkthrough.continue", "onboarding.screen.walkthrough.continue.quick",
              "onboarding.screen.subscribe.continue", "onboarding.screen.subscribe.unlocked", "onboarding.screen.notifications.leftAppSeconds",

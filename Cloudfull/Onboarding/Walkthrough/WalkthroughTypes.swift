@@ -8,20 +8,21 @@
 
 import Foundation
 
-/// The six steps of the onboarding walk-through, plus the end marker.
+/// The six steps of the onboarding walk-through (Keep, then Share), plus the
+/// end marker.
 enum WalkthroughStep: String, CaseIterable, Sendable {
-    case delete, shrink, emptyBin, photosSettings, share, keep, end
+    case delete, shrink, emptyBin, photosSettings, keep, share, end
 
     /// The pill words, exactly as the owner wrote them. `end` shows the
-    /// last pill again, so it returns the same words as `keep`.
+    /// last pill again, so it returns the same words as `share`.
     var pillWords: String {
         switch self {
         case .delete: return "to delete"
         case .shrink: return "to shrink"
         case .emptyBin: return "empty bin"
         case .photosSettings: return "Photos and Settings"
-        case .share: return "to share"
-        case .keep, .end: return "to keep"
+        case .keep: return "to keep"
+        case .share, .end: return "to share"
         }
     }
 
@@ -34,13 +35,13 @@ enum WalkthroughStep: String, CaseIterable, Sendable {
         case .shrink: return ["arrow.down.right.and.arrow.up.left"]
         case .emptyBin: return ["archivebox.fill"]
         case .photosSettings: return ["photo.on.rectangle", "gearshape"]
-        case .share: return ["arrowshape.turn.up.right"]
-        case .keep, .end: return []
+        case .share, .end: return ["arrowshape.turn.up.right"]
+        case .keep: return []
         }
     }
 
     /// True when the pill icon is the Keep cloud, not an SF Symbol.
-    var usesCloudIcon: Bool { self == .keep || self == .end }
+    var usesCloudIcon: Bool { self == .keep }
 }
 
 /// What the walk-through view tells the onboarding flow.
@@ -48,6 +49,10 @@ enum WalkthroughReport: Equatable, Sendable {
     case started(firstFrameMs: Int)
     case stepReached(WalkthroughStep)
     case tapDuringPlay(WalkthroughStep)
+    /// The real share sheet appeared (K30).
+    case shareOpened
+    /// The real share sheet closed or finished on a target (K31).
+    case shareFinished(Usage.ShareTarget)
     case mediaFailed
     case ended(secondsFromFirstFrame: Int)
     /// The demo started again at video 1 after the app came back.

@@ -22,7 +22,9 @@ enum WalkthroughLibrary {
     }
 
     /// A random sample of up to `sample` distinct videos, each marked
-    /// local or not.
+    /// local or not, plus the favorite videos (newest first, at most 5) and
+    /// the newest video, so the picker can choose video 3 from the whole
+    /// library, not only from the sample.
     nonisolated static func candidates(sample: Int = 24) async -> [WalkthroughPicker.Candidate] {
         await Task.detached(priority: .userInitiated) {
             let result = PHAsset.fetchAssets(with: .video, options: nil)
@@ -33,11 +35,30 @@ enum WalkthroughLibrary {
             while indexes.count < wanted {
                 indexes.insert(Int.random(in: 0..<total))
             }
-            return indexes.sorted().map { index in
+            var assets: [String: PHAsset] = [:]
+            for index in indexes.sorted() {
                 let asset = result.object(at: index)
-                return WalkthroughPicker.Candidate(
+                assets[asset.localIdentifier] = asset
+            }
+            let newestFirst = PHFetchOptions()
+            newestFirst.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+            newestFirst.fetchLimit = 1
+            if let newest = PHAsset.fetchAssets(with: .video, options: newestFirst).firstObject {
+                assets[newest.localIdentifier] = newest
+            }
+            let favorites = PHFetchOptions()
+            favorites.predicate = NSPredicate(format: "favorite == YES")
+            favorites.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+            favorites.fetchLimit = 5
+            PHAsset.fetchAssets(with: .video, options: favorites).enumerateObjects { asset, _, _ in
+                assets[asset.localIdentifier] = asset
+            }
+            return assets.values.map { asset in
+                WalkthroughPicker.Candidate(
                     id: asset.localIdentifier,
-                    isLocal: PhotoLibraryService.isOriginalLocallyAvailable(asset: asset)
+                    isLocal: PhotoLibraryService.isOriginalLocallyAvailable(asset: asset),
+                    isFavorite: asset.isFavorite,
+                    created: asset.creationDate
                 )
             }
         }.value
@@ -49,14 +70,37 @@ enum WalkthroughPicker {
     struct Candidate: Equatable, Sendable {
         let id: String
         let isLocal: Bool
+        var isFavorite = false
+        var created: Date? = nil
     }
 
-    /// Local videos first (shuffled), then non-local ones (shuffled), up to
-    /// `count`. Fewer candidates than `count` returns all of them.
+    /// Video 3 (the Keep and Share videos): a favorite video (the newest
+    /// favorite), else the newest video. Nil for no candidates. A candidate
+    /// with no date counts as the oldest; the first one in the list wins a tie.
+    static func featured(_ c: [Candidate]) -> Candidate? {
+        func newest(_ list: [Candidate]) -> Candidate? {
+            var best: Candidate?
+            for item in list {
+                guard let current = best else { best = item; continue }
+                if (item.created ?? .distantPast) > (current.created ?? .distantPast) { best = item }
+            }
+            return best
+        }
+        return newest(c.filter(\.isFavorite)) ?? newest(c)
+    }
+
+    /// The order of the videos: videos 1 and 2 are local videos first
+    /// (shuffled), then non-local ones (shuffled); video 3 is `featured`.
+    /// The rest follow as spares, in the same order. Up to `count`; fewer
+    /// candidates than `count` returns all of them.
     static func choose<R: RandomNumberGenerator>(_ c: [Candidate], count: Int = 3, using rng: inout R) -> [String] {
-        let locals = c.filter { $0.isLocal }.shuffled(using: &rng)
-        let remote = c.filter { !$0.isLocal }.shuffled(using: &rng)
-        return Array((locals + remote).prefix(count).map(\.id))
+        let third = featured(c)
+        let others = c.filter { $0.id != third?.id }
+        let locals = others.filter { $0.isLocal }.shuffled(using: &rng)
+        let remote = others.filter { !$0.isLocal }.shuffled(using: &rng)
+        var ordered = (locals + remote).map(\.id)
+        if let third { ordered.insert(third.id, at: min(2, ordered.count)) }
+        return Array(ordered.prefix(count))
     }
 }
 
@@ -186,10 +230,11 @@ private final class PosterRequestBox: @unchecked Sendable {
 }
 
 /// The three videos of the walk-through: players, posters and the Bin
-/// size. Every player is silent (no audio track at all, see
-/// `silentAsset(from:requiredTrackIDs:)`), muted, and loops. A video with
-/// no silent copy gets no player: its slot shows the poster for the whole
-/// demo (`posterOnly`).
+/// size. Every player is muted and loops. A local video plays a copy with
+/// no audio track (`silentAsset(from:requiredTrackIDs:)`). An iCloud video
+/// streams its normal item, muted (the person's music may stop: the owner
+/// accepts that). A video that cannot load at all is replaced once, and
+/// then the slot stays empty.
 ///
 /// Load order (`load()`): choose the videos; start the Bin size and the
 /// three posters at once (small and fast, so the 3.0 s fallback and the
@@ -207,12 +252,6 @@ final class WalkthroughMedia: ObservableObject {
     @Published private(set) var ready: [Bool] = [false, false, false]
     @Published private(set) var posters: [UIImage?] = [nil, nil, nil]
     @Published private(set) var binBytes: Int64 = 0
-    /// Slots that show only their poster: the video has no silent copy (an
-    /// iCloud stream, for example), so it gets no player and `ready` stays
-    /// false. The view still counts such a page as K5 `mediaFailed` (once per
-    /// page in the screen's lifetime), because the person sees a poster
-    /// where a video should play.
-    @Published private(set) var posterOnly: Set<Int> = []
 
     /// The card's size in pixels (306 x 513 points at 3x). Posters are
     /// requested at this size and then cut down to it.
@@ -350,7 +389,7 @@ final class WalkthroughMedia: ObservableObject {
     private var needsPass: Bool {
         guard !ids.isEmpty else { return false }
         return ids.indices.contains { i in
-            players[i] == nil && !deadSlots.contains(i) && !posterOnly.contains(i) && !released.contains(i)
+            players[i] == nil && !deadSlots.contains(i) && !released.contains(i)
         }
     }
 
@@ -374,7 +413,7 @@ final class WalkthroughMedia: ObservableObject {
 
         // Players one after the other: one download at a time.
         for i in ids.indices {
-            while players[i] == nil, !deadSlots.contains(i), !posterOnly.contains(i), !released.contains(i) {
+            while players[i] == nil, !deadSlots.contains(i), !released.contains(i) {
                 if Task.isCancelled { return }
                 let id = ids[i]
                 let result = await buildPlayer(for: id)
@@ -387,8 +426,6 @@ final class WalkthroughMedia: ObservableObject {
                 switch result {
                 case .player(let built):
                     publish(built, slot: i)
-                case .posterOnly:
-                    posterOnly.insert(i)
                 case .dead:
                     guard !replaced.contains(i), let next = pool.first(where: { !used.contains($0) }) else {
                         deadSlots.insert(i)
@@ -452,26 +489,25 @@ final class WalkthroughMedia: ObservableObject {
 
     private enum BuildResult {
         case player(BuiltPlayer)
-        /// The video loads but has no silent copy: no player at all.
-        case posterOnly
         /// The video cannot load.
         case dead
     }
 
-    /// Builds one silent looping player. The PhotoKit request and the
+    /// Builds one muted looping player. The PhotoKit request and the
     /// composition build run off the main actor; only the item's `asset`
     /// and `videoComposition` reads and the new item's init (main-actor
-    /// API in the SDK) run here. The PhotoKit item itself never reaches a
-    /// player: its audio track could start the audio session.
+    /// API in the SDK) run here. A local video plays its silent copy; the
+    /// PhotoKit item itself never reaches a player then (its audio track
+    /// could start the audio session). A stream plays its own asset, muted.
     private func buildPlayer(for id: String) async -> BuildResult {
         guard let item = await source.playerItem(id) else { return .dead }
         let videoComposition = item.videoComposition
         let required = Self.requiredTrackIDs(of: videoComposition)
-        guard let silent = await Self.silentAsset(from: item.asset, requiredTrackIDs: required) else {
-            return Task.isCancelled ? .dead : .posterOnly
-        }
+        // A local file plays its silent copy. A stream (iCloud) has none:
+        // it plays the item's own asset, muted.
+        let silent = await Self.silentAsset(from: item.asset, requiredTrackIDs: required)
         if Task.isCancelled { return .dead }
-        let template = AVPlayerItem(asset: silent)
+        let template = AVPlayerItem(asset: silent ?? item.asset)
         template.videoComposition = videoComposition
         let built = await withCheckedContinuation { (continuation: CheckedContinuation<BuiltPlayer, Never>) in
             Self.workQueue.async {
@@ -535,7 +571,8 @@ final class WalkthroughMedia: ObservableObject {
     ///   copied too, with its enabled state from the source. The format
     ///   descriptions stay, so HDR stays.
     /// - Anything else (a stream, a load error, a required track that
-    ///   cannot be copied) returns nil. The caller then makes no player.
+    ///   cannot be copied) returns nil. The caller then plays the item's
+    ///   own asset, muted.
     nonisolated static func silentAsset(from asset: AVAsset, requiredTrackIDs: Set<CMPersistentTrackID> = []) async -> AVAsset? {
         do {
             let composition: AVMutableComposition

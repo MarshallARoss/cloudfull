@@ -10,11 +10,12 @@ import SwiftUI
 
 /// The video card of the walk-through: the person's own three videos with
 /// the REAL rail, Bin capsule and mode control in a "do nothing" state, plus
-/// look-alikes of the Bin sheet and the share sheet.
+/// a look-alike of the Bin sheet. The share step uses the app's real
+/// share sheet, which the screen presents; the scrim dims the card then.
 ///
 /// Built in design units (306 x 513, MOTION coordinates); the screen scales
 /// it as one piece. Z-order (MOTION 5.5): pages (video, rail, chip) ->
-/// fixed chrome (Bin, mode control) -> scrim -> Bin sheet -> share sheet ->
+/// fixed chrome (Bin, mode control) -> scrim -> Bin sheet ->
 /// ring overlay (after the clip, so it is never cut).
 struct WalkthroughCard: View {
     let state: WalkState
@@ -34,8 +35,6 @@ struct WalkthroughCard: View {
     ]
     static let sheetFill = Color(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255)
     private static let doneBlue = Color(red: 0x0A / 255, green: 0x84 / 255, blue: 0xFF / 255)
-    private static let shareCircle = Color(red: 0x3A / 255, green: 0x3A / 255, blue: 0x3C / 255)
-    private static let shareBar = Color(red: 0x48 / 255, green: 0x48 / 255, blue: 0x4A / 255)
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: WalkthroughLayout.cardRadius, style: .continuous)
@@ -55,7 +54,6 @@ struct WalkthroughCard: View {
                            : (scrimOn ? WalkMotion.out(0.30) : WalkMotion.drawer(0.30)),
                            value: scrimOn)
             binSheet
-            shareSheet
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .clipShape(shape)
@@ -407,40 +405,6 @@ struct WalkthroughCard: View {
         .scaleEffect(state.binItemsShown || reduceMotion ? 1 : 0.92)
         .animation(reduceMotion ? WalkMotion.reduced : WalkMotion.out(0.25).delay(delay),
                    value: state.binItemsShown)
-    }
-
-    // MARK: Share sheet look-alike
-
-    private var shareSheet: some View {
-        let height = (Self.size.height * 0.38).rounded()
-        let open = state.shareSheetOpen
-        return VStack(spacing: 16) {
-            Capsule().fill(Color.white.opacity(0.3))
-                .frame(width: 36, height: 5)
-            HStack(spacing: 18) {
-                ForEach(0..<4, id: \.self) { i in
-                    VStack(spacing: 8) {
-                        Circle().fill(Self.shareCircle).frame(width: 44, height: 44)
-                        Capsule().fill(Self.shareBar).frame(width: 34, height: 6)
-                    }
-                    .opacity(open ? 1 : 0)
-                    .offset(y: open || reduceMotion ? 0 : 8)
-                    // In after the surface (0.15 + 0.04 per item); out with it.
-                    .animation(reduceMotion ? WalkMotion.reduced
-                               : (open ? WalkMotion.out(0.30).delay(0.15 + 0.04 * Double(i))
-                                  : .linear(duration: 0.01).delay(0.30)),
-                               value: open)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.top, 8)
-        .frame(width: Self.size.width, height: height)
-        .background(UnevenRoundedRectangle(topLeadingRadius: 18, topTrailingRadius: 18, style: .continuous)
-            .fill(Self.sheetFill))
-        .modifier(SheetPlacement(open: open, height: height, reduceMotion: reduceMotion))
-        .frame(width: Self.size.width, height: Self.size.height, alignment: .bottom)
-        .allowsHitTesting(false)
     }
 }
 
