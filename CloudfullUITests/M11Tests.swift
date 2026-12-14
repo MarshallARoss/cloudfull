@@ -386,6 +386,7 @@ final class M11Tests: FeedUITestCase {
         guard let first = centeredPhotoPage(timeout: 15) else { XCTFail("no centered photo page"); return }
         guard let rowsBefore = trashRows(timeout: 10) else { XCTFail("no trash_rows_ probe"); return }
         element("photo_rail_trash").tap()
+        dismissReminderAskIfShown()
         XCTAssertTrue(waitFor(timeout: 15) { self.trashRows(timeout: 2)?.trash == rowsBefore.trash + 1 }, "first photo delete did not queue")
 
         element("bin_open").tap()
@@ -433,6 +434,7 @@ final class M11Tests: FeedUITestCase {
         let spaceBefore = spaceCounterLabel()
 
         element("photo_rail_trash").tap()
+        dismissReminderAskIfShown()
 
         XCTAssertTrue(
             waitFor(timeout: 15) { self.trashRows(timeout: 2)?.trash == rowsBefore.trash + 1 },
