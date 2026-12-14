@@ -137,8 +137,8 @@ struct PaywallView: View {
         .preferredColorScheme(.light)
         .onAppear {
             revealed = true
-            // K22: the plans are not loaded yet, so the cards use the slower fallback.
-            if entitlements.products.isEmpty { Usage.shared.paywallCardsNotReady() }
+            // K22: the plans are not loaded yet, so the cards use the slower fallback (not when a dead end shows instead).
+            if entitlements.products.isEmpty, deadEnd == nil { Usage.shared.paywallCardsNotReady() }
         }
         // K20: a plain message in place of the plan cards, once per visit and reason.
         .onChange(of: deadEnd, initial: true) { _, reason in

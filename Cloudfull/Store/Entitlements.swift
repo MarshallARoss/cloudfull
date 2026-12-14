@@ -90,7 +90,7 @@ final class Entitlements: ObservableObject {
                 let close = pendingPaywallClose ?? currentCloseOutcome()
                 // F4: the end of the onboarding paywall visit, the last one wins.
                 if oldValue == .onboardingEnd {
-                    Usage.shared.setInstallFact("onboardingPaywallResult", Self.onboardingPaywallResult(close, deadEnds: deadEndsThisVisit))
+                    Usage.shared.setInstallFact("onboardingPaywallResult", Self.onboardingPaywallResult(close, deadEnds: deadEndsAtClose))
                 }
                 Usage.shared.paywallClosed(close)
                 deadEndsThisVisit = []
@@ -104,6 +104,15 @@ final class Entitlements: ObservableObject {
     private var pendingPaywallClose: Usage.PaywallClose?
     /// The dead ends the paywall showed in this visit (K20, F4). Cleared when a visit starts and ends.
     private var deadEndsThisVisit: Set<Usage.PaywallDeadEnd> = []
+
+    /// F4: the dead ends that are still true at the close. Ask to Buy is sticky for the visit; the other two
+    /// count only if they still hold now, so a plan load that worked after Try again is a real close.
+    private var deadEndsAtClose: Set<Usage.PaywallDeadEnd> {
+        var result: Set<Usage.PaywallDeadEnd> = deadEndsThisVisit.contains(.askToBuyPending) ? [.askToBuyPending] : []
+        if productsLoadFailed { result.insert(.productsFailed) }
+        if !canMakePayments { result.insert(.paymentsOff) }
+        return result
+    }
 
     /// A dead end the open paywall shows. The first time per reason and visit it is counted.
     /// Nothing happens with no paywall up (a late call while the cover goes away).

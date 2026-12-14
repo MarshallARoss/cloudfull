@@ -229,6 +229,10 @@ struct PaywallTimingTests {
         // The source is gone after the close: an untimed visit adds nothing.
         usage.paywallClosed(.dismissed, at: t0.addingTimeInterval(20))
         #expect(usage.current.counts["paywall.timedClose.dismissed.from.onboardingEnd"] == 1)
+        // The source is gone after the close: leaving and returning does not count a return from it.
+        usage.paywallLeftApp(at: t0.addingTimeInterval(30))
+        usage.beginSession(cold: false)
+        #expect(usage.current.counts["paywall.returnedTo.from.onboardingEnd"] == nil)
     }
 
     @Test("K15: a close under 3 s counts quickDismiss; 3 s, a purchase and an untimed visit do not")

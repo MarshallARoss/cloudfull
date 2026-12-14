@@ -69,6 +69,7 @@ struct EntitlementsStoreKitTests {
         session.clearTransactions()
         UserDefaults.standard.removeObject(forKey: Entitlements.cacheKey)
         AccessOverride.shared.value = .auto
+        UserDefaults.standard.removeObject(forKey: "usage.installFacts")   // F4/F6 facts of one test must not reach the next
     }
 
     /// Polls `condition` on the main actor until it is true or `timeout`

@@ -97,13 +97,23 @@ extension EntitlementsStoreKitTests {
         #expect(Usage.shared.installFact("onboardingPaywallResult") == "dismissed")
         #expect(sourceCount("paywall.dismissed.from.onboardingEnd") - dismissedBefore == 1)
         #expect(sourceCount("paywall.timedClose.dismissed.from.onboardingEnd") - secondsBefore == 1)
-        UserDefaults.standard.removeObject(forKey: "usage.installFacts")
     }
 
-    @Test("F4 and K20: a close after a failed plan load stores dismissedNoPlans; the dead end counts once per visit")
+    /// A locked `Entitlements` whose plan load fails (an empty catalog) and an open `Usage.shared` session.
+    private func sourceFailedPlansEntitlements() async -> (Entitlements, FakeStoreFactsSource) {
+        let fake = FakeStoreFactsSource()
+        fake.productsOverride = { [] }
+        let entitlements = Entitlements(source: fake)
+        await entitlements.refresh()
+        Usage.shared.beginSession(cold: false)
+        return (entitlements, fake)
+    }
+
+    @Test("F4 and K20: a close while the plan load is still failed stores dismissedNoPlans; the dead end counts once per visit")
     func onboardingPaywallNoPlansFact() async {
         defer { tearDown() }
-        let entitlements = await sourceLockedEntitlements()
+        let (entitlements, fake) = await sourceFailedPlansEntitlements()
+        #expect(entitlements.productsLoadFailed)
         let deadEndBefore = sourceCount("paywall.deadEnd.productsFailed.from.onboardingEnd")
         entitlements.paywallDeadEndShown(.productsFailed)   // no paywall up: counts nothing
         #expect(sourceCount("paywall.deadEnd.productsFailed.from.onboardingEnd") == deadEndBefore)
@@ -113,18 +123,33 @@ extension EntitlementsStoreKitTests {
         #expect(sourceCount("paywall.deadEnd.productsFailed.from.onboardingEnd") - deadEndBefore == 1)
         entitlements.dismissPaywall()
         #expect(Usage.shared.installFact("onboardingPaywallResult") == "dismissedNoPlans")
-        // The next visit starts clean: a plain close is a plain dismissed.
+        // The next visit starts clean, and the plans load now: a plain close is a plain dismissed.
+        fake.productsOverride = nil
+        await entitlements.refresh()
         entitlements.presentPaywall(from: .onboardingEnd)
         entitlements.dismissPaywall()
         #expect(Usage.shared.installFact("onboardingPaywallResult") == "dismissed")
-        UserDefaults.standard.removeObject(forKey: "usage.installFacts")
+    }
+
+    @Test("F4: Try again worked before the close, so the close is a plain dismissed (K20 still counted)")
+    func onboardingPaywallRecoveredFact() async {
+        defer { tearDown() }
+        let (entitlements, fake) = await sourceFailedPlansEntitlements()
+        let deadEndBefore = sourceCount("paywall.deadEnd.productsFailed.from.onboardingEnd")
+        entitlements.presentPaywall(from: .onboardingEnd)
+        entitlements.paywallDeadEndShown(.productsFailed)
+        fake.productsOverride = nil   // Try again works
+        await entitlements.refresh()
+        #expect(!entitlements.productsLoadFailed)
+        entitlements.dismissPaywall()
+        #expect(Usage.shared.installFact("onboardingPaywallResult") == "dismissed")
+        #expect(sourceCount("paywall.deadEnd.productsFailed.from.onboardingEnd") - deadEndBefore == 1)
     }
 
     @Test("F4: a paywall from a rail button leaves the onboarding result alone")
     func railPaywallLeavesResultAlone() async {
         defer { tearDown() }
         let entitlements = await sourceLockedEntitlements()
-        UserDefaults.standard.removeObject(forKey: "usage.installFacts")
         entitlements.presentPaywall(from: .keep)
         entitlements.dismissPaywall()
         #expect(Usage.shared.installFact("onboardingPaywallResult") == nil)
