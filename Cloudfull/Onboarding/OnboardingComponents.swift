@@ -171,12 +171,20 @@ struct FeaturePill: View {
             Text(text)
                 .font(.headline)
         }
-        .foregroundStyle(OnboardingStyle.navy)
-        .padding(.horizontal, 18)
-        .frame(minHeight: 44)
-        .background(Capsule().fill(Color.white))
-        .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 3)
+        .featurePillChrome()
         .accessibilityElement(children: .combine)
+    }
+}
+
+extension View {
+    /// The white capsule of a `FeaturePill`: padding, height, shadow and
+    /// navy foreground. Shared with the walk-through pill.
+    func featurePillChrome() -> some View {
+        foregroundStyle(OnboardingStyle.navy)
+            .padding(.horizontal, 18)
+            .frame(minHeight: 44)
+            .background(Capsule().fill(Color.white))
+            .shadow(color: .black.opacity(0.08), radius: 8, x: 0, y: 3)
     }
 }
 

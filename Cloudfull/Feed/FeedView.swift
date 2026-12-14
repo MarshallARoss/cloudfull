@@ -2309,37 +2309,10 @@ struct FeedView: View {
     /// side, with `.minimumScaleFactor` to shrink rather than clip a
     /// wide byte figure ("1.2 GB") that does not fit at full size.
     private func chromeColumnBinCapsule() -> some View {
-        let capsuleWidth: CGFloat = 32
-        return Button { Usage.shared.binOpened(); showTrash = true } label: {
-            VStack(spacing: 2) {
-                Image(systemName: "archivebox.fill")
-                    .font(.system(size: 15, weight: .medium))
-                if trashService.count > 0 {
-                    Text("\(trashService.count)")
-                        .font(.system(size: 13, weight: .semibold))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(maxWidth: capsuleWidth - 4)
-                    if let binSizeText {
-                        Text(binSizeText)
-                            .font(.system(size: 9, weight: .medium))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                            .frame(maxWidth: capsuleWidth - 4)
-                    }
-                }
-            }
-            .foregroundStyle(.white)
-            .frame(width: capsuleWidth)
-            .padding(.vertical, trashService.count > 0 ? 6 : 0)
+        BinCapsuleButton(count: trashService.count, sizeText: binSizeText) {
+            Usage.shared.binOpened()
+            showTrash = true
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-        .tint(.white)
         .binShake(count: trashService.count)
         // Same padding/contentShape/negated-padding tap-target trick
         // as `binButton`/`muteButton` — see either one's own comment.

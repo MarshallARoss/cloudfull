@@ -3165,7 +3165,7 @@ private final class PlayerHolder: ObservableObject {
 /// A thin `UIViewRepresentable` around an `AVPlayerLayer`-backed view,
 /// aspect-fit on black by default, with no default AVKit controls to
 /// interfere with the app's own tap-to-mute gesture.
-private struct PlayerLayerView: UIViewRepresentable {
+struct PlayerLayerView: UIViewRepresentable {
     let player: AVPlayer
     /// Forwards the layer's own `isReadyForDisplay` up to
     /// `PlayerPageView`, which fades its poster image out the instant
@@ -3229,7 +3229,7 @@ private struct PlayerLayerView: UIViewRepresentable {
     }
 }
 
-private final class PlayerLayerContainerView: UIView {
+final class PlayerLayerContainerView: UIView {
     /// The player last assigned to `playerLayer`. See
     /// `PlayerLayerView.hookUp`.
     weak var assignedPlayer: AVPlayer?

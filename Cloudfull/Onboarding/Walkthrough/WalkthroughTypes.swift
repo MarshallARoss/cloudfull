@@ -1,0 +1,71 @@
+//
+//  WalkthroughTypes.swift
+//  Cloudfull
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import Foundation
+
+/// The six steps of the onboarding walk-through, plus the end marker.
+enum WalkthroughStep: String, CaseIterable, Sendable {
+    case delete, shrink, emptyBin, photosSettings, share, keep, end
+
+    /// The pill words, exactly as the owner wrote them. `end` shows the
+    /// last pill again, so it returns the same words as `keep`.
+    var pillWords: String {
+        switch self {
+        case .delete: return "to delete"
+        case .shrink: return "to shrink"
+        case .emptyBin: return "empty bin"
+        case .photosSettings: return "Photos and Settings"
+        case .share: return "to share"
+        case .keep, .end: return "to keep"
+        }
+    }
+
+    /// SF Symbol names for the pill icons. The keep step has no SF Symbol:
+    /// it returns an empty list and `usesCloudIcon` is true (the view draws
+    /// `KeepCloudGlyph`).
+    var pillIcons: [String] {
+        switch self {
+        case .delete: return ["trash"]
+        case .shrink: return ["arrow.down.right.and.arrow.up.left"]
+        case .emptyBin: return ["archivebox.fill"]
+        case .photosSettings: return ["photo.on.rectangle", "gearshape"]
+        case .share: return ["arrowshape.turn.up.right"]
+        case .keep, .end: return []
+        }
+    }
+
+    /// True when the pill icon is the Keep cloud, not an SF Symbol.
+    var usesCloudIcon: Bool { self == .keep || self == .end }
+}
+
+/// What the walk-through view tells the onboarding flow.
+enum WalkthroughReport: Equatable, Sendable {
+    case started(firstFrameMs: Int)
+    case stepReached(WalkthroughStep)
+    case tapDuringPlay(WalkthroughStep)
+    case mediaFailed
+    case ended(secondsFromFirstFrame: Int)
+    case restarted
+}
+
+/// How many videos the library holds, in the buckets the analytics use.
+enum VideosFound: String, Sendable {
+    case zero = "0"
+    case one = "1"
+    case two = "2"
+    case threePlus = "3plus"
+
+    init(count: Int) {
+        switch count {
+        case ..<1: self = .zero
+        case 1: self = .one
+        case 2: self = .two
+        default: self = .threePlus
+        }
+    }
+}
