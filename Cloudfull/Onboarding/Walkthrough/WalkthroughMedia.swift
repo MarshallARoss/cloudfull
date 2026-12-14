@@ -244,6 +244,8 @@ final class WalkthroughMedia: ObservableObject {
     private var released: Set<Int> = []
     private var loadTask: Task<Void, Never>?
     private var loadGeneration = 0
+    /// Bumped by `cancelAndRelease()`.
+    private var cancelEpoch = 0
     private var posterTasks: [Task<Void, Never>?] = [nil, nil, nil]
     private var binTask: Task<Void, Never>?
     /// The page `play(page:)` asked for, so a player that arrives late
@@ -268,20 +270,23 @@ final class WalkthroughMedia: ObservableObject {
 
     /// Chooses the videos on the first call. A later call (after a
     /// restart) keeps the same videos and rebuilds the players that
-    /// `release(page:)` or `cancel()` freed. A call while another runs
+    /// `release(page:)` or `cancelAndRelease()` freed. A call while another runs
     /// waits for that one, then runs one more pass if a slot still needs
-    /// a player. Cancelling the calling task calls `cancel()` (the view's
+    /// a player. Cancelling the calling task calls `cancelAndRelease()` (the view's
     /// `stopLoading()` does this).
     func load() async {
         released.removeAll()
         await withTaskCancellationHandler {
             await runPasses()
         } onCancel: { [weak self] in
-            Task { @MainActor in self?.cancel() }
+            Task { @MainActor in self?.cancelAndRelease() }
         }
     }
 
     private func runPasses() async {
+        // A `cancelAndRelease()` after this call began ends this call too,
+        // so a caller still waiting does not build players again.
+        let epoch = cancelEpoch
         repeat {
             if let running = loadTask {
                 await running.value
@@ -291,20 +296,28 @@ final class WalkthroughMedia: ObservableObject {
                 let task = Task<Void, Never> { [weak self] in
                     await self?.performLoad()
                     // Cleared here, not by the caller, so a waiting caller
-                    // never sees a finished task as still running.
+                    // never sees a finished task as still running. Only
+                    // its own generation: an old, cancelled task that ends
+                    // late must not clear a newer one.
                     if let self, self.loadGeneration == generation { self.loadTask = nil }
                 }
                 loadTask = task
                 await task.value
             }
-        } while needsPass && !Task.isCancelled
+        } while needsPass && !Task.isCancelled && epoch == cancelEpoch
     }
 
     /// Stops the load (PhotoKit requests, posters, the Bin size) and frees
-    /// every player on the work queue. The videos stay chosen; a later
-    /// `load()` builds them again.
-    func cancel() {
+    /// every player on the work queue (pause, `disableLooping`, the last
+    /// reference dropped there). The stored load task is cleared, so a
+    /// later `load()` (a restart, or a replay from Settings) starts fresh
+    /// and builds every player again. The videos stay chosen. The view
+    /// calls this from `onDisappear`.
+    func cancelAndRelease() {
+        cancelEpoch += 1
         loadTask?.cancel()
+        loadTask = nil
+        loadGeneration += 1
         for task in posterTasks { task?.cancel() }
         posterTasks = [nil, nil, nil]
         binTask?.cancel()
@@ -352,6 +365,7 @@ final class WalkthroughMedia: ObservableObject {
             refreshBinBytes()
         }
 
+        if Task.isCancelled { return }
         for i in ids.indices where posters[i] == nil {
             startPoster(slot: i)
         }

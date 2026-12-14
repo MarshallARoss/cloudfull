@@ -445,7 +445,7 @@ struct WalkthroughMediaTests {
         #expect(log.count("item-start:a") == 2)
     }
 
-    @Test("Cancelling the caller stops the load, frees every player and marks nothing dead")
+    @Test("Cancelling the caller calls cancelAndRelease: the load stops, every player is freed, nothing is marked dead")
     func cancelStopsAndFrees() async throws {
         let movie = try await TestMovie.make()
         let log = CallLog()
@@ -480,6 +480,97 @@ struct WalkthroughMediaTests {
         #expect(media.players.allSatisfy { $0 != nil })
         #expect(log.count("candidates") == 1)
         #expect(log.count("item-start:b") == 2)
+    }
+
+    /// Returns after every block queued on the work queue before it ran.
+    private func drainWorkQueue() async {
+        for _ in 0..<2 {
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                WalkthroughMedia.workQueue.async { continuation.resume() }
+            }
+        }
+    }
+
+    @Test("cancelAndRelease while slot 3 waits: no further player, no player left alive")
+    func cancelAndReleaseDuringSlotThree() async throws {
+        let movie = try await TestMovie.make()
+        let log = CallLog()
+        let gate = Gate()
+        let media = WalkthroughMedia(
+            source: fakeSource(candidates: threeLocal, gates: ["c": gate], movie: movie, log: log),
+            rank: identityRank
+        )
+        let loading = Task { await media.load() }
+        await log.wait { $0.contains("item-start:c") }
+        weak let first = media.players[0]
+        weak let second = media.players[1]
+        #expect(first != nil && second != nil)
+
+        media.cancelAndRelease()
+        #expect(media.players.allSatisfy { $0 == nil })
+        gate.open()
+        await loading.value
+        await drainWorkQueue()
+
+        #expect(media.players.allSatisfy { $0 == nil })
+        #expect(media.ready.allSatisfy { !$0 })
+        #expect(media.posterOnly.isEmpty)
+        #expect(log.count("item-start:c") == 1)
+        #expect(first == nil, "player 1 still alive")
+        #expect(second == nil, "player 2 still alive")
+    }
+
+    @Test("load() after cancelAndRelease builds everything again")
+    func loadAfterCancelAndRelease() async throws {
+        let movie = try await TestMovie.make()
+        let log = CallLog()
+        let media = WalkthroughMedia(source: fakeSource(candidates: threeLocal, movie: movie, log: log), rank: identityRank)
+        await media.load()
+        media.cancelAndRelease()
+        #expect(media.players.allSatisfy { $0 == nil })
+
+        await media.load()
+        #expect(media.players.allSatisfy { $0 != nil })
+        #expect(media.ids == ["a", "b", "c"])
+        #expect(log.count("candidates") == 1)
+        for id in ["a", "b", "c"] { #expect(log.count("item-start:" + id) == 2) }
+    }
+
+    @Test("An old cancelled load that ends late does not clear the newer load")
+    func oldTaskKeepsNewerTask() async throws {
+        let movie = try await TestMovie.make()
+        let log = CallLog()
+        let gateB = Gate()
+        let gateC = Gate()
+        let media = WalkthroughMedia(
+            source: fakeSource(candidates: threeLocal, gates: ["b": gateB, "c": gateC], movie: movie, log: log),
+            rank: identityRank
+        )
+        // Old load: waits in item b.
+        let old = Task { await media.load() }
+        await log.wait { $0.contains("item-start:b") }
+        media.cancelAndRelease()
+
+        // New load: rebuilds a, then also waits in item b.
+        let newer = Task { await media.load() }
+        await log.wait { $0.filter { $0 == "item-start:b" }.count == 2 }
+
+        // Both b requests return; the old task ends while the new one
+        // goes on to wait in item c.
+        gateB.open()
+        await old.value
+        await log.wait { $0.contains("item-start:c") }
+
+        // A third call must join the new load, not start a second pass.
+        let third = Task { await media.load() }
+        await Task.yield()
+        gateC.open()
+        await newer.value
+        await third.value
+
+        #expect(log.count("item-start:c") == 1)
+        #expect(log.count("item-start:a") == 2)
+        #expect(media.players.allSatisfy { $0 != nil })
     }
 
     @Test("Every player is muted and its items buffer only a little")
