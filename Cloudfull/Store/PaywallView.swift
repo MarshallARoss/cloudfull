@@ -47,7 +47,7 @@ struct PaywallView: View {
     /// same for every source (owner, 2026-11-03).
     let source: Entitlements.PaywallSource
 
-    @ObservedObject private var entitlements = Entitlements.shared
+    @ObservedObject private var entitlements: Entitlements
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -69,6 +69,13 @@ struct PaywallView: View {
     /// One size for the title and the card prices, scaled with Dynamic
     /// Type so the price stays as big as the title at every text size.
     @ScaledMetric(relativeTo: .largeTitle) private var headlineSize: CGFloat = 32
+    /// `entitlements` and `askToBuyPending` are seams for the picture tests; production keeps the defaults.
+    init(source: Entitlements.PaywallSource, entitlements: Entitlements = .shared, askToBuyPending: Bool = false) {
+        self.source = source
+        _entitlements = ObservedObject(wrappedValue: entitlements)
+        _showAskToBuyPendingDeadEnd = State(initialValue: askToBuyPending)
+    }
+
     /// Duo book pose: the column stops short of spanning the hinge.
     private static let maxColumnWidth: CGFloat = 440
 
