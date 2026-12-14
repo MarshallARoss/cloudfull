@@ -34,6 +34,11 @@ final class FirstPayment {
     /// so the trial's first paid renewal credits that source (K26). Newest last, at most
     /// `AdEvents.trialIDsCap` entries, like the facade's trial id list.
     static let trialSourcesKey = "usage.firstPaymentTrialSources"
+    /// [String] of `<originalID>=<trial end, seconds since 1970>`: the free trials this install started,
+    /// whatever the ad gate said. The marker's own list: the ad facade's trial lists are never read or
+    /// written here, so the existing ad events stay as they were. Newest last, at most
+    /// `AdEvents.trialIDsCap` entries.
+    static let trialEndsKey = "usage.firstPaymentTrialEnds"
 
     /// Where the counts and the install fact go. Tests pass a recorder; the app uses `Usage`.
     struct Record {
@@ -41,16 +46,13 @@ final class FirstPayment {
         var installFact: @MainActor (String, String) -> Void
         /// Whole days from install to the given date (the payment's purchase date), never below 0.
         var day: @MainActor (Date) -> Int
-        /// The ad facade's own rule for "the first paid renewal after a free trial this install started"
-        /// (`AdEvents.isFirstPaidAfterOwnTrial`). It is the facade's send rule plus the trials saved while
-        /// the ad gate was closed; where the two differ, the facade counts the `Paid` as missed.
-        var isFirstPaidAfterTrial: @MainActor (AdPurchaseFact) -> Bool
+        /// The clock for the 35-day rule of a trial's first paid renewal.
+        var now: @MainActor () -> Date = { Date() }
 
         @MainActor static let live = Record(
             count: { Usage.shared.firstPaymentCount($0) },
             installFact: { Usage.shared.setInstallFact($0, $1) },
-            day: { Usage.shared.daysSinceInstall(to: $0) },
-            isFirstPaidAfterTrial: { AdEvents.shared.isFirstPaidAfterOwnTrial($0) }
+            day: { Usage.shared.daysSinceInstall(to: $0) }
         )
     }
 
@@ -69,8 +71,9 @@ final class FirstPayment {
     /// first seen. Sets the marker only when ALL hold: the marker is empty; the transaction is not
     /// revoked; the person bought it (not Family Sharing); it was not replaced by an upgrade; it is not
     /// a free trial; it came from this install (a direct purchase, or its `appAccountToken` is this
-    /// install's token); and either the reason is a purchase, or it is a renewal that is the first paid
-    /// renewal after a free trial this install started and recorded (`Record.isFirstPaidAfterTrial`).
+    /// install's token); and either the reason is a purchase, or it is a monthly renewal of a free trial
+    /// this install started (`trialEndsKey`), seen no later than 35 days after that trial ended. The
+    /// empty marker makes it the first paid renewal. This rule reads none of the ad facade's lists.
     ///
     /// A renewal also waits for the seed: until `seedIfNeeded` has run (or the install is a new one,
     /// flow `2`), a renewal never sets the marker. An install from before this build may carry a
@@ -79,7 +82,12 @@ final class FirstPayment {
                                      source: Entitlements.PaywallSource?, localPurchase: Bool,
                                      installToken: UUID?) {
         if transaction.offerIsFreeTrial {
-            if localPurchase, kind == .monthly, let source { saveTrialSource(source, for: transaction.originalID) }
+            if kind == .monthly, transaction.reason == .purchase, transaction.revocationDate == nil,
+               transaction.ownershipType == .purchased,
+               localPurchase || (installToken != nil && transaction.appAccountToken == installToken) {
+                saveTrialEnd(transaction)
+                if localPurchase, let source { saveTrialSource(source, for: transaction.originalID) }
+            }
             return
         }
         guard marker == nil,
@@ -90,9 +98,9 @@ final class FirstPayment {
               localPurchase || (installToken != nil && transaction.appAccountToken == installToken)
         else { return }
         if transaction.reason == .renewal {
-            guard !Self.renewalWaitsForSeed(defaults: defaults),
-                  record.isFirstPaidAfterTrial(AdPurchaseFact(transaction, kind: kind, localPurchase: localPurchase,
-                                                              installToken: installToken))
+            guard !Self.renewalWaitsForSeed(defaults: defaults), kind == .monthly,
+                  let end = trialEnd(of: transaction.originalID),
+                  record.now() <= end.addingTimeInterval(AdEvents.firstPaidFreshness)
             else { return }
         } else if transaction.reason != .purchase {
             return
@@ -111,10 +119,28 @@ final class FirstPayment {
         record.installFact("daysToFirst.paid", String(day))
     }
 
-    /// True while a renewal must wait: the seed has not run yet and the install is not a new one
-    /// (flow `2`). Shared by `note` and `AdEvents.considerFirstPaid`, so both wait together.
+    /// True while a renewal must wait for the marker: the seed has not run yet and the install is not a
+    /// new one (flow `2`). The ad facade reads it only to leave `ads.paid.*` uncounted until then; its
+    /// existing events never wait.
     static func renewalWaitsForSeed(defaults: UserDefaults) -> Bool {
         !defaults.bool(forKey: seedCheckedKey) && defaults.string(forKey: flowVersionKey) != "2"
+    }
+
+    private func saveTrialEnd<T: AdTransactionFacts>(_ trial: T) {
+        let prefix = "\(trial.originalID)="
+        let end = trial.expirationDate ?? trial.purchaseDate.addingTimeInterval(AdEvents.trialLengthFallback)
+        var entries = (defaults.stringArray(forKey: Self.trialEndsKey) ?? []).filter { !$0.hasPrefix(prefix) }
+        entries.append(prefix + String(end.timeIntervalSince1970))
+        if entries.count > AdEvents.trialIDsCap { entries.removeFirst(entries.count - AdEvents.trialIDsCap) }
+        defaults.set(entries, forKey: Self.trialEndsKey)
+    }
+
+    private func trialEnd(of originalID: UInt64) -> Date? {
+        let prefix = "\(originalID)="
+        return (defaults.stringArray(forKey: Self.trialEndsKey) ?? [])
+            .last { $0.hasPrefix(prefix) }
+            .flatMap { Double($0.dropFirst(prefix.count)) }
+            .map { Date(timeIntervalSince1970: $0) }
     }
 
     private func saveTrialSource(_ source: Entitlements.PaywallSource, for originalID: UInt64) {
@@ -156,6 +182,6 @@ final class FirstPayment {
     /// DEBUG launch argument `-cloudfull-reset-first-paid`: forget the marker, its day, the seed check
     /// and the facade's note of which `Paid` outcomes were already counted for the marker.
     static func debugReset(defaults: UserDefaults) {
-        for key in [markerKey, dayKey, seedCheckedKey, trialSourcesKey, AdEvents.paidNotedKey] { defaults.removeObject(forKey: key) }
+        for key in [markerKey, dayKey, seedCheckedKey, trialSourcesKey, trialEndsKey, AdEvents.paidNotedKey] { defaults.removeObject(forKey: key) }
     }
 }

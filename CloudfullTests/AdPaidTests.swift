@@ -201,13 +201,15 @@ struct AdPaidTests {
     private let paidMonthly = Access.monthly(expiresAt: nil, isTrial: false, willAutoRenew: true, inGracePeriod: false)
     private let trialMonthly = Access.monthly(expiresAt: nil, isTrial: true, willAutoRenew: true, inGracePeriod: false)
 
-    /// A marker that asks `events` for the trial rule, as the live app asks `AdEvents.shared`.
+    /// The first-payment marker on the same defaults. `events` is the facade it runs next to (the marker
+    /// never asks it anything).
     private func marker(_ defaults: UserDefaults, _ events: AdEvents, _ log: AdUsageLog) -> FirstPayment {
-        FirstPayment(defaults: defaults, record: FirstPayment.Record(
+        let clock = fixedNow
+        return FirstPayment(defaults: defaults, record: FirstPayment.Record(
             count: { log.counts.append($0) },
             installFact: { log.facts[$0] = $1 },
             day: { _ in 8 },
-            isFirstPaidAfterTrial: { events.isFirstPaidAfterOwnTrial($0) }))
+            now: { clock }))
     }
 
     /// One delivery of a monthly renewal, in the order of the app's call sites.
@@ -308,9 +310,9 @@ struct AdPaidTests {
         let convertedBefore = log.counts.filter { $0 == "trial.converted" }.count
         for _ in 0..<3 { closed.considerFirstPaid(AdPurchaseFact(renewal, kind: .monthly, installToken: mine)) }
         #expect(paidCounts(log) == ["ads.paid.missed.off"])
-        // The miss marks the trial as used (storage only): trial.converted does not count.
+        // As on main: a miss does not mark the trial converted.
         #expect(log.counts.filter { $0 == "trial.converted" }.count == convertedBefore)
-        #expect(defaults.stringArray(forKey: AdEvents.trialConvertedIDsKey) == ["1"])
+        #expect(defaults.stringArray(forKey: AdEvents.trialConvertedIDsKey) == nil)
         // Much later the facade no longer takes the renewal: the miss is already counted.
         let late = fixedNow.addingTimeInterval(60 * 86_400)
         let after = AdEvents(defaults: defaults, now: { late }, makeSinks: { _ in [] }, usage: log.usage)
@@ -329,7 +331,9 @@ struct AdPaidTests {
         let payment = marker(defaults, closed, log)
         payment.seedIfNeeded(access: trialMonthly)
         startTrial(payment, closed, at: fixedNow.addingTimeInterval(-3_600))
-        #expect(defaults.stringArray(forKey: AdEvents.trialOriginalIDsKey) == ["1"])
+        // The marker keeps the trial in its own list; the facade's list stays as on main (empty).
+        #expect(defaults.stringArray(forKey: FirstPayment.trialEndsKey)?.count == 1)
+        #expect(defaults.stringArray(forKey: AdEvents.trialOriginalIDsKey) == nil)
         let renewal = StandIn(id: 2, originalID: 1, purchaseDate: fixedNow.addingTimeInterval(-60), appAccountToken: mine)
         deliver(renewal, payment, closed)
         deliver(renewal, payment, closed)
@@ -347,26 +351,109 @@ struct AdPaidTests {
         #expect(!log.counts.contains("trial.started") && !log.counts.contains("trial.converted"))
     }
 
-    @Test("A renewal held back by the seed rule is not used up: after the seed the next refresh sends Subscribe and Paid")
-    func seedWaitKeepsRenewal() {
+    @Test("Parity (b): with the seed unchecked, Subscribe goes out at once as on main; the marker is set at the next refresh after the seed; no Paid, missed.otherSkip once")
+    func seedUncheckedSendsSubscribeAtOnce() {
         let defaults = makeSuite()
-        defaults.set("1", forKey: FirstPayment.flowVersionKey)   // an old install, in a live trial at the update
         let sink = FakeAdSink()
         let log = AdUsageLog()
         let events = sending(defaults, sink: sink, log: log)
         let payment = marker(defaults, events, log)
         startTrial(payment, events, at: fixedNow.addingTimeInterval(-3_600))
         let renewal = StandIn(id: 2, originalID: 1, purchaseDate: fixedNow.addingTimeInterval(-60), appAccountToken: mine)
-        deliver(renewal, payment, events)   // the first refresh: the seed has not run yet
+        deliver(renewal, payment, events)   // the seed is not checked yet: only the marker waits
         #expect(defaults.string(forKey: FirstPayment.markerKey) == nil)
-        #expect(sink.events.map(\.usageName) == ["trialStarted"])
-        #expect(defaults.stringArray(forKey: AdEvents.trialConvertedIDsKey) == nil)
-        #expect(!(defaults.stringArray(forKey: AdEvents.sentTransactionIDsKey) ?? []).contains("2"))
-        payment.seedIfNeeded(access: trialMonthly)   // apply() at the end of that refresh
-        deliver(renewal, payment, events)            // the next refresh decides
+        #expect(sink.events.map(\.usageName) == ["trialStarted", "subscribed"])
+        #expect(log.counts.filter { $0 == "trial.converted" }.count == 1)
+        #expect(log.counts.filter { $0 == "ads.purchase.sent" }.count == 2)
+        #expect(paidCounts(log).isEmpty)
+        defaults.set("2", forKey: FirstPayment.flowVersionKey)
+        payment.seedIfNeeded(access: trialMonthly)
+        deliver(renewal, payment, events)   // the next refresh
+        deliver(renewal, payment, events)
         #expect(defaults.string(forKey: FirstPayment.markerKey) == "2")
-        #expect(sink.events.map(\.usageName) == ["trialStarted", "subscribed", "paid"])
-        #expect(paidCounts(log) == ["ads.paid.accepted"])
+        #expect(log.counts.filter { $0 == "firstPaid.monthly" }.count == 1)
+        #expect(sink.events.map(\.usageName) == ["trialStarted", "subscribed"])
+        #expect(log.counts.filter { $0 == "trial.converted" }.count == 1)
+        #expect(log.counts.filter { $0 == "ads.purchase.sent" }.count == 2)
+        #expect(paidCounts(log) == ["ads.paid.missed.otherSkip"])
+    }
+
+    @Test("Parity (a): gate closed at the first paid renewal, open at the next scan within 35 days: Subscribe once as on main, no Paid, missed.off once")
+    func closedThenOpenSendsSubscribeOnly() {
+        let defaults = makeSuite()
+        defaults.set("2", forKey: FirstPayment.flowVersionKey)
+        let log = AdUsageLog()
+        let first = sending(defaults, sink: FakeAdSink(), log: log)
+        let payment = marker(defaults, first, log)
+        startTrial(payment, first, at: fixedNow.addingTimeInterval(-3_600))
+        let renewal = StandIn(id: 2, originalID: 1, purchaseDate: fixedNow.addingTimeInterval(-60), appAccountToken: mine)
+        let closed = makeEvents(defaults, sink: FakeAdSink(), log: log)
+        closed.apply(AdGateResult(sdksMayStart: false, appleAdsMayRun: false), keys: allKeys)
+        deliver(renewal, payment, closed)
+        deliver(renewal, payment, closed)
+        #expect(defaults.string(forKey: FirstPayment.markerKey) == "2")
+        let converted = log.counts.filter { $0 == "trial.converted" }.count
+        let sent = log.counts.filter { $0 == "ads.purchase.sent" }.count
+        let sink = FakeAdSink()
+        let open = sending(defaults, sink: sink, log: log)
+        deliver(renewal, payment, open)
+        deliver(renewal, payment, open)
+        #expect(sink.events.map(\.usageName) == ["subscribed"])
+        #expect(log.counts.filter { $0 == "trial.converted" }.count == converted + 1)
+        #expect(log.counts.filter { $0 == "ads.purchase.sent" }.count == sent + 1)
+        #expect(paidCounts(log) == ["ads.paid.missed.off"])
+    }
+
+    /// One run of the parity list through a fresh facade; returns the non-`Paid` events and the
+    /// existing usage keys (`ads.purchase.*`, `ads.sent.*`, `trial.*`).
+    private func parityRun(_ setUp: (UserDefaults) -> Void) -> ([String], [String]) {
+        let defaults = makeSuite()
+        setUp(defaults)
+        let sink = FakeAdSink()
+        let log = AdUsageLog()
+        let events = sending(defaults, sink: sink, log: log)
+        let payment = marker(defaults, events, log)
+        // 1. An open-gate trial start.
+        startTrial(payment, events, at: fixedNow.addingTimeInterval(-3_600))
+        // 2. Its first paid renewal (the launch scan).
+        deliver(StandIn(id: 2, originalID: 1, purchaseDate: fixedNow.addingTimeInterval(-60), appAccountToken: mine),
+                payment, events)
+        // 3. A Monthly purchase with no trial.
+        let monthly = StandIn(id: 10, originalID: 10, purchaseDate: fixedNow.addingTimeInterval(-60), reason: .purchase,
+                              appAccountToken: mine)
+        payment.note(monthly, kind: .monthly, tier: "t299", source: .keep, localPurchase: true, installToken: nil)
+        events.purchased(AdPurchaseFact(monthly, kind: .monthly, localPurchase: true))
+        // 4. A Lifetime purchase, 5. delivered again, 6. a stale Lifetime transaction.
+        let lifetime = fact(.lifetime, id: 20)
+        events.purchased(lifetime)
+        events.purchased(lifetime)
+        events.purchased(fact(.lifetime, id: 21, age: AdEvents.freshness + 60))
+        let existing = log.counts.filter { $0.hasPrefix("ads.purchase.") || $0.hasPrefix("ads.sent.") || $0.hasPrefix("trial.") }
+        return (sink.events.map(\.usageName).filter { $0 != "paid" }, existing)
+    }
+
+    @Test("Parity table: the existing events and keys are the same as on main for every marker state")
+    func parityWithMain() {
+        // Written by hand from main's `purchased` / `considerFirstPaid` (a11af0d).
+        let mainEvents = ["trialStarted", "subscribed", "subscribed", "lifetimePurchased"]
+        let mainCounts = ["trial.started", "ads.purchase.sent",      // 1
+                          "trial.converted", "ads.purchase.sent",    // 2
+                          "ads.purchase.sent",                       // 3
+                          "ads.purchase.sent",                       // 4
+                          "ads.purchase.duplicate",                  // 5
+                          "ads.purchase.stale"]                      // 6
+        let states: [(String, (UserDefaults) -> Void)] = [
+            ("new install", { $0.set("2", forKey: FirstPayment.flowVersionKey) }),
+            ("seed not checked", { _ in }),
+            ("old payer", { $0.set(FirstPayment.preUpdate, forKey: FirstPayment.markerKey) }),
+            ("marker on the renewal", { $0.set("2", forKey: FirstPayment.markerKey) }),
+            ("marker on the stale one", { $0.set("21", forKey: FirstPayment.markerKey) }),
+        ]
+        for (name, setUp) in states {
+            let (events, counts) = parityRun(setUp)
+            #expect(events == mainEvents, "\(name)")
+            #expect(counts == mainCounts, "\(name)")
+        }
     }
 
     @Test("A Lifetime first payment with the gate closed counts missed.off once over three deliveries")

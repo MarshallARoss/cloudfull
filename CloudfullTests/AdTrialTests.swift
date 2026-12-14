@@ -52,8 +52,6 @@ struct AdTrialTests {
 
     private func makeRig(defaults existing: UserDefaults? = nil) -> Rig {
         let defaults = existing ?? UserDefaults(suiteName: "AdTrialTests.\(UUID().uuidString)")!
-        // A new install: the first-payment seed rule never holds a renewal back.
-        if defaults.string(forKey: FirstPayment.flowVersionKey) == nil { defaults.set("2", forKey: FirstPayment.flowVersionKey) }
         let sink = FakeAdSink()
         let updater = FakeConversionUpdater()
         let log = AdUsageLog()
@@ -127,7 +125,7 @@ struct AdTrialTests {
         #expect(rig.defaults.stringArray(forKey: AdEvents.trialOriginalIDsKey) == nil)
     }
 
-    @Test("A trial start is remembered in an off region and while the storefront is unknown; a closed gate keeps it unreported, with no count and no ad fact")
+    @Test("A trial start is remembered also in an off region and while the storefront is unknown; a closed gate stores nothing")
     func trialStoredEverywhereThatCounts() {
         let off = makeRig()
         off.events.apply(regionOff, keys: allKeys)
@@ -150,18 +148,8 @@ struct AdTrialTests {
         shut.events.apply(closed, keys: allKeys)
         shut.events.purchased(trial())
         #expect(shut.sink.events.isEmpty)
-        // Kept for the first-payment marker only: marked unreported, and no existing key counts.
-        #expect(shut.defaults.stringArray(forKey: AdEvents.trialOriginalIDsKey) == ["100"])
-        #expect(shut.defaults.stringArray(forKey: AdEvents.trialUnreportedIDsKey) == ["100"])
-        #expect(!shut.log.counts.contains("trial.started"))
-        #expect(shut.log.counts.filter { $0.hasPrefix("trial.") }.isEmpty)
+        #expect(shut.defaults.stringArray(forKey: AdEvents.trialOriginalIDsKey) == nil)
         #expect(shut.defaults.object(forKey: AdConversionWriter.factsKey) == nil)
-        // A later launch with an open gate that sees the same trial reports it as before: trial.started once.
-        let reopened = makeRig(defaults: shut.defaults)
-        reopened.events.apply(on, keys: allKeys)
-        reopened.events.purchased(trial())
-        #expect(reopened.log.counts.filter { $0 == "trial.started" }.count == 1)
-        #expect(reopened.defaults.stringArray(forKey: AdEvents.trialUnreportedIDsKey) == [])
     }
 
     // MARK: - The first payment

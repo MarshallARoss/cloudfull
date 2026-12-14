@@ -110,8 +110,7 @@ extension EntitlementsStoreKitTests {
                                   hasFirebaseConfig: false))
         let marks = AdUsageLog()
         let payment = FirstPayment(defaults: defaults, record: FirstPayment.Record(
-            count: { marks.counts.append($0) }, installFact: { marks.facts[$0] = $1 }, day: { _ in 7 },
-            isFirstPaidAfterTrial: { events.isFirstPaidAfterOwnTrial($0) }))
+            count: { marks.counts.append($0) }, installFact: { marks.facts[$0] = $1 }, day: { _ in 7 }))
         payment.seedIfNeeded(access: .monthly(expiresAt: nil, isTrial: true, willAutoRenew: true, inGracePeriod: false))
 
         payment.note(start, kind: .monthly, tier: nil, source: .onboardingEnd, localPurchase: true, installToken: nil)
@@ -147,9 +146,17 @@ extension EntitlementsStoreKitTests {
         let fromSource = counts("firstPaid.lifetime.from.onboardingEnd")
         entitlements.presentPaywall(from: .onboardingEnd)
         entitlements.purchaseStarted(lifetime)
-        _ = try await session.buyProduct(identifier: StoreProducts.lifetime)
-        guard let verification = await Transaction.latest(for: StoreProducts.lifetime),
-              case .verified(let transaction) = verification else {
+        let bought = try await session.buyProduct(identifier: StoreProducts.lifetime)
+        // The simulated store can lag a moment behind the purchase: wait for this transaction.
+        var found: VerificationResult<Transaction>?
+        for _ in 0..<50 {
+            if let latest = await Transaction.latest(for: StoreProducts.lifetime), case .verified(let t) = latest, t.id == bought.id {
+                found = latest
+                break
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard let verification = found, case .verified(let transaction) = verification else {
             Issue.record("No verified lifetime transaction found")
             return
         }

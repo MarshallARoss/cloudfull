@@ -379,10 +379,6 @@ final class AdEvents {
     /// UserDefaults [originalID: seconds since 1970]: when each remembered trial ends. A first payment
     /// counts only until 35 days after that. Pruned together with the id list.
     static let trialEndDatesKey = "ads.trialEndDates"
-    /// UserDefaults [String] of `originalID`s of free trials saved while the ad path did not run (closed
-    /// gate): kept for the first-payment marker only, never counted under `trial.*`, never sent. A later
-    /// report of the same trial (an open gate) removes the id here and counts as on the earlier builds.
-    static let trialUnreportedIDsKey = "ads.trialUnreportedIDs"
     /// A trial transaction that carries no expiration date is taken to end this long after its
     /// purchase date (an upper bound for the longest trial offered).
     static let trialLengthFallback: TimeInterval = 31 * 24 * 60 * 60
@@ -541,7 +537,7 @@ final class AdEvents {
             gateClosedAtLaunch = true
             // Count only: purchases held before this point get their final outcome. What the
             // facade does with them is unchanged.
-            for fact in pendingFacts { usage.purchase(.off); keepUnreportedTrial(fact); noteMissed(fact, "off") }
+            for fact in pendingFacts { usage.purchase(.off); noteMissed(fact, "off") }
             usage.fact("ads.state", AdState.offGate.rawValue)
             usage.fact("ads.sinks", "none")
             return
@@ -643,7 +639,7 @@ final class AdEvents {
         if isActive {
             for fact in held { purchased(fact) }
         } else {
-            for fact in held { usage.purchase(.off); keepUnreportedTrial(fact); noteMissed(fact, "off") }
+            for fact in held { usage.purchase(.off); noteMissed(fact, "off") }
         }
     }
 
@@ -780,11 +776,9 @@ final class AdEvents {
                 let held = pendingFacts.count < Self.pendingCap
                 if held { pendingFacts.append(fact) }
                 usage.purchase(gateClosedAtLaunch ? .off : (held ? .heldEarly : .droppedFull))
-                if gateClosedAtLaunch || !held { keepUnreportedTrial(fact) }
                 if gateClosedAtLaunch { noteMissed(fact, "off") } else if !held { noteMissed(fact, "droppedFull") }
             } else {
                 usage.purchase(.off)
-                keepUnreportedTrial(fact)
                 noteMissed(fact, "off")
             }
             return
@@ -811,7 +805,7 @@ final class AdEvents {
         // purchase marks it, so it is marked whenever the ad path is active, also in an off region (no sink
         // exists there, so nothing reaches a network). A closed gate marks nothing.
         else if fact.kind == .monthly, !fact.isFreeTrial, fact.isPurchaseReason,
-                isReportedTrial(fact.originalID),
+                trialIDs(Self.trialOriginalIDsKey).contains(String(fact.originalID)),
                 !trialIDs(Self.trialConvertedIDsKey).contains(String(fact.originalID)) {
             noteTrialConverted(fact)
         }
@@ -828,9 +822,16 @@ final class AdEvents {
         switch event {
         case .subscribed(let purchase), .lifetimePurchased(let purchase):
             if isFirstPayment(fact) {
-                send(.paid(purchase))
-                usage.count("ads.paid.accepted")
-                notePaidOutcome(fact, "accepted")
+                // A miss already counted for this payment (the gate was closed at an earlier scan) is its
+                // one outcome: `Subscribe` goes out as on the earlier builds, `Paid` does not follow late.
+                if !hasPaidOutcome(fact) {
+                    send(.paid(purchase))
+                    usage.count("ads.paid.accepted")
+                    notePaidOutcome(fact, "accepted")
+                }
+            } else if fact.isRenewalReason, defaults.string(forKey: FirstPayment.markerKey) == nil,
+                      FirstPayment.renewalWaitsForSeed(defaults: defaults) {
+                // The marker decides this renewal after the seed (`considerFirstPaid` counts it then).
             } else {
                 usage.count("ads.paid.notFirst")
             }
@@ -851,9 +852,6 @@ final class AdEvents {
     private func noteMissed(_ fact: AdPurchaseFact, _ outcome: String) {
         guard isFirstPayment(fact), notePaidOutcome(fact, outcome) else { return }
         usage.count("ads.paid.missed.\(outcome)")
-        // One outcome per payment: a missed first payment after a trial is marked as used (storage only,
-        // no `trial.converted`), so a later launch scan with an open gate cannot send it after all.
-        if isFirstPaidAfterOwnTrial(fact) { appendTrialID(fact.originalID, key: Self.trialConvertedIDsKey) }
     }
 
     /// Stores `<id>.<outcome>` for the marker's fact. False when it was stored before.
@@ -925,9 +923,6 @@ final class AdEvents {
             ends = ends.filter { ids.contains($0.key) }
             defaults.set(ends, forKey: Self.trialEndDatesKey)
         }
-        if key == Self.trialOriginalIDsKey, let unreported = defaults.stringArray(forKey: Self.trialUnreportedIDsKey) {
-            defaults.set(unreported.filter { ids.contains($0) }, forKey: Self.trialUnreportedIDsKey)
-        }
     }
 
     /// When the remembered trial ends, or nil when this install does not know the trial.
@@ -938,17 +933,7 @@ final class AdEvents {
 
     /// True for a monthly renewal (not a free trial itself) whose `originalID` is a trial this install
     /// started and whose first payment was not reported yet. Reads two bounded `UserDefaults` lists.
-    /// A trial saved while the gate was closed is not "reported": the ad path treats its renewal as on the
-    /// earlier builds (not a first payment it can send), so every existing `ads.*` and `trial.*` count
-    /// stays as it was.
     func isFirstPaidAfterTrial(_ fact: AdPurchaseFact) -> Bool {
-        isFirstPaidAfterOwnTrial(fact) && isReportedTrial(fact.originalID)
-    }
-
-    /// The first-payment marker's rule (`FirstPayment.Record.live`): like `isFirstPaidAfterTrial`, but also
-    /// for a trial this install saved while the gate was closed. When the two differ, the marker is set
-    /// and `Paid` is counted as missed (`considerFirstPaid`).
-    func isFirstPaidAfterOwnTrial(_ fact: AdPurchaseFact) -> Bool {
         guard fact.isRenewalReason, !fact.isFreeTrial, fact.kind == .monthly else { return false }
         let id = String(fact.originalID)
         guard trialIDs(Self.trialOriginalIDsKey).contains(id), !trialIDs(Self.trialConvertedIDsKey).contains(id),
@@ -960,45 +945,13 @@ final class AdEvents {
 
     /// Remembers the trial once (and counts `trial.started` once) for each `originalID`.
     private func noteTrialStart(_ fact: AdPurchaseFact) {
-        let id = String(fact.originalID)
-        if var unreported = defaults.stringArray(forKey: Self.trialUnreportedIDsKey), unreported.contains(id) {
-            // Saved earlier with the gate closed: this is its first report, counted as before.
-            unreported.removeAll { $0 == id }
-            defaults.set(unreported, forKey: Self.trialUnreportedIDsKey)
-            usage.count("trial.started")
-            return
-        }
-        guard storeTrialStart(fact) else { return }
-        usage.count("trial.started")
-    }
-
-    /// Storage only: saves the trial id and its end date. False when the id was saved before.
-    @discardableResult
-    private func storeTrialStart(_ fact: AdPurchaseFact) -> Bool {
-        guard !trialIDs(Self.trialOriginalIDsKey).contains(String(fact.originalID)) else { return false }
+        guard !trialIDs(Self.trialOriginalIDsKey).contains(String(fact.originalID)) else { return }
         let end = fact.expirationDate ?? fact.purchaseDate.addingTimeInterval(Self.trialLengthFallback)
         var ends = (defaults.dictionary(forKey: Self.trialEndDatesKey) as? [String: Double]) ?? [:]
         ends[String(fact.originalID)] = end.timeIntervalSince1970
         defaults.set(ends, forKey: Self.trialEndDatesKey)
         appendTrialID(fact.originalID, key: Self.trialOriginalIDsKey)
-        return true
-    }
-
-    /// A trial start the ad path drops (closed gate, full hold list): saved for the first-payment marker
-    /// only. No `trial.*` count, no send, no sent-list entry.
-    private func keepUnreportedTrial(_ fact: AdPurchaseFact) {
-        guard fact.isFreeTrial, Self.skipOutcome(fact, now: now(), alreadySent: [], isFirstPaid: false) == nil,
-              storeTrialStart(fact) else { return }
-        var unreported = defaults.stringArray(forKey: Self.trialUnreportedIDsKey) ?? []
-        unreported.append(String(fact.originalID))
-        if unreported.count > Self.trialIDsCap { unreported.removeFirst(unreported.count - Self.trialIDsCap) }
-        defaults.set(unreported, forKey: Self.trialUnreportedIDsKey)
-    }
-
-    private func isReportedTrial(_ originalID: UInt64) -> Bool {
-        let id = String(originalID)
-        return trialIDs(Self.trialOriginalIDsKey).contains(id)
-            && !(defaults.stringArray(forKey: Self.trialUnreportedIDsKey) ?? []).contains(id)
+        usage.count("trial.started")
     }
 
     private func noteTrialConverted(_ fact: AdPurchaseFact) {
@@ -1013,17 +966,16 @@ final class AdEvents {
     /// Not a candidate: no pending list and none of the purchase outcomes are touched. `countOthers`
     /// (the renewal listener) counts `ads.purchase.notFirstPaid`, and only where the ad path is active.
     func considerFirstPaid(_ fact: AdPurchaseFact, countOthers: Bool = false) {
-        // The first-payment marker refuses a renewal until the seed has decided (`FirstPayment`). Write
-        // nothing until then, so a later refresh can still decide this renewal.
-        if FirstPayment.renewalWaitsForSeed(defaults: defaults), isFirstPaidAfterTrial(fact) { return }
         guard isFirstPaidAfterTrial(fact) else {
             if countOthers, isActive, !waitingForRegion { usage.purchase(.notFirstPaid) }
             // The marker holds this renewal, but the facade no longer takes it as the first payment
             // after a trial (the trial left the size-limited list, or the app opened more than 35 days
             // after the trial ended): `Paid` can never be sent. Counted once, and only when no other
             // outcome (the send itself, or an earlier miss) was counted for it.
-            // A trial saved with the gate closed is never sent: `off` while the gate is closed. Before the
-            // launch decision and during the region wait nothing is counted yet; a later call decides.
+            // Also a renewal whose marker was set after its `Subscribe` (the seed was not checked yet), or
+            // whose trial the facade never saw (closed gate): `off` while the gate is closed, `otherSkip`
+            // where the ad path runs; before the launch decision and during the region wait, a later call
+            // decides.
             if isFirstPayment(fact), !hasPaidOutcome(fact) {
                 if gateClosedAtLaunch || (launchDecided && !isActive) {
                     noteMissed(fact, "off")
