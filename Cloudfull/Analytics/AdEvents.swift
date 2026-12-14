@@ -241,6 +241,8 @@ extension AdEvent {
         case .trialStarted: return "trialStarted"
         case .subscribed: return "subscribed"
         case .lifetimePurchased: return "lifetimePurchased"
+        case .paid: return "paid"
+        case .tutorialCompleted: return "tutorialCompleted"
         }
     }
 }
@@ -256,6 +258,12 @@ enum AdEvent: Equatable, Sendable {
     /// free trial this install started.
     case subscribed(AdPurchase)          // monthly
     case lifetimePurchased(AdPurchase)   // lifetime
+    /// The first real payment of this install (Monthly or Lifetime), sent right after the paired
+    /// `subscribed` or `lifetimePurchased`. Never for a trial start, never for a person who paid
+    /// before this event existed (`FirstPayment`).
+    case paid(AdPurchase)
+    /// The first-run walk-through ended. Once per install (`AdEvents.tutorialCompleted()`).
+    case tutorialCompleted
 }
 
 struct AdPurchase: Equatable, Sendable {
@@ -374,7 +382,12 @@ final class AdEvents {
     /// A trial transaction that carries no expiration date is taken to end this long after its
     /// purchase date (an upper bound for the longest trial offered).
     static let trialLengthFallback: TimeInterval = 31 * 24 * 60 * 60
+    /// UserDefaults Bool: the "tutorial complete" ad event was sent (or tried) for this install.
+    static let tutorialSentKey = "ads.tutorialSent"
     #if DEBUG
+    /// Debug builds only. Clears the first-payment marker and its day and seed keys at launch, so a
+    /// second sandbox test can send `Paid` again (`FirstPayment.debugReset`).
+    static let resetFirstPaidArgument = "-cloudfull-reset-first-paid"
     /// Debug builds only. Waives "Release" and the AppTransaction check so a phone build can be
     /// tested with real keys. It never waives the official bundle id, the simulator, XCTest,
     /// keys or the region rule. Compiled out of Release.
@@ -520,7 +533,7 @@ final class AdEvents {
             gateClosedAtLaunch = true
             // Count only: purchases held before this point get their final outcome. What the
             // facade does with them is unchanged.
-            for _ in pendingFacts { usage.purchase(.off) }
+            for fact in pendingFacts { usage.purchase(.off); noteMissed(fact, "off") }
             usage.fact("ads.state", AdState.offGate.rawValue)
             usage.fact("ads.sinks", "none")
             return
@@ -622,7 +635,7 @@ final class AdEvents {
         if isActive {
             for fact in held { purchased(fact) }
         } else {
-            for _ in held { usage.purchase(.off) }
+            for fact in held { usage.purchase(.off); noteMissed(fact, "off") }
         }
     }
 
@@ -652,7 +665,7 @@ final class AdEvents {
             for event in heldEvents { send(event) }
             for fact in held { purchased(fact) }
         } else {
-            for _ in held { usage.purchase(.droppedAfterWait) }
+            for fact in held { usage.purchase(.droppedAfterWait); noteMissed(fact, "droppedAfterWait") }
         }
     }
 
@@ -706,6 +719,14 @@ final class AdEvents {
         sendOrHold(.paywallShown)
     }
 
+    /// The first-run walk-through ended. Sent once per install; a replay from Settings never calls this.
+    /// The flag is set first, so a second call (or a held send that is lost) never sends twice.
+    func tutorialCompleted() {
+        guard !defaults.bool(forKey: Self.tutorialSentKey) else { return }
+        defaults.set(true, forKey: Self.tutorialSentKey)
+        sendOrHold(.tutorialCompleted)
+    }
+
     func checkoutStarted(_ kind: Usage.PurchaseProduct, price: Decimal, currencyCode: String) {
         sendOrHold(.checkoutStarted(AdPurchase(kind: kind, price: price, currencyCode: currencyCode, storeKitTransaction: nil)))
     }
@@ -739,6 +760,7 @@ final class AdEvents {
                 usage.purchase(.held)
             } else {
                 usage.purchase(.droppedFull)
+                noteMissed(fact, "droppedFull")
             }
             recordConversionFact(fact)
             return
@@ -750,8 +772,10 @@ final class AdEvents {
                 let held = pendingFacts.count < Self.pendingCap
                 if held { pendingFacts.append(fact) }
                 usage.purchase(gateClosedAtLaunch ? .off : (held ? .heldEarly : .droppedFull))
+                if gateClosedAtLaunch { noteMissed(fact, "off") } else if !held { noteMissed(fact, "droppedFull") }
             } else {
                 usage.purchase(.off)
+                noteMissed(fact, "off")
             }
             return
         }
@@ -760,6 +784,12 @@ final class AdEvents {
         let firstPaid = isFirstPaidAfterTrial(fact)
         if let skipped = Self.skipOutcome(fact, now: now(), alreadySent: sentIDs, isFirstPaid: firstPaid) {
             usage.purchase(skipped)
+            // A replay of an id that was already sent is not a miss.
+            switch skipped {
+            case .duplicate: break
+            case .stale: noteMissed(fact, "stale")
+            default: noteMissed(fact, "otherSkip")
+            }
             return
         }
         // A free trial start is remembered by its `originalID`, and its first payment is marked as
@@ -781,8 +811,34 @@ final class AdEvents {
             sent.removeFirst(sent.count - Self.sentTransactionIDsCap)
         }
         defaults.set(sent, forKey: Self.sentTransactionIDsKey)
-        send(Self.event(for: fact))
+        let event = Self.event(for: fact)
+        send(event)
         usage.purchase(.sent)
+        // `Paid` follows the paired event. A trial start is never a payment.
+        switch event {
+        case .subscribed(let purchase), .lifetimePurchased(let purchase):
+            if isFirstPayment(fact) {
+                send(.paid(purchase))
+                usage.count("ads.paid.accepted")
+            } else {
+                usage.count("ads.paid.notFirst")
+            }
+        default:
+            break
+        }
+    }
+
+    /// True when `fact` is the transaction that set the first-payment marker (`FirstPayment`).
+    /// A marker of `preUpdate`, or another id, is false.
+    private func isFirstPayment(_ fact: AdPurchaseFact) -> Bool {
+        defaults.string(forKey: FirstPayment.markerKey) == String(fact.transactionID)
+    }
+
+    /// K29: the first payment's own fact was skipped or dropped, so `Paid` can never be sent for this
+    /// install. Counts only when the marker equals the fact id.
+    private func noteMissed(_ fact: AdPurchaseFact, _ outcome: String) {
+        guard isFirstPayment(fact) else { return }
+        usage.count("ads.paid.missed.\(outcome)")
     }
 
     /// The first payment after a free trial reaches the sinks as `subscribed` with that transaction's
@@ -935,8 +991,8 @@ final class AdEvents {
 /// Which event each network receives for each app event. Pure, so a test pins it. The sinks only
 /// translate these cases to the vendor's own constants.
 enum AdEventMap {
-    enum Meta: Equatable { case viewedContent, initiatedCheckout, subscribeInitiatedCheckout, startTrial, subscribe, purchase }
-    enum Firebase: Equatable { case viewItem, beginCheckout, trialStarted, transaction }
+    enum Meta: Equatable { case viewedContent, initiatedCheckout, subscribeInitiatedCheckout, startTrial, subscribe, purchase, paid, completedTutorial }
+    enum Firebase: Equatable { case viewItem, beginCheckout, trialStarted, transaction, paid, tutorialComplete }
 
     static func meta(_ event: AdEvent) -> Meta {
         switch event {
@@ -945,6 +1001,8 @@ enum AdEventMap {
         case .trialStarted: return .startTrial
         case .subscribed: return .subscribe
         case .lifetimePurchased: return .purchase
+        case .paid: return .paid
+        case .tutorialCompleted: return .completedTutorial
         }
     }
 
@@ -956,6 +1014,8 @@ enum AdEventMap {
         case .checkoutStarted: return .beginCheckout
         case .trialStarted: return .trialStarted
         case .subscribed, .lifetimePurchased: return .transaction
+        case .paid: return .paid
+        case .tutorialCompleted: return .tutorialComplete
         }
     }
 
@@ -966,6 +1026,8 @@ enum AdEventMap {
         case .trialStarted: return TTEventName.startTrial.rawValue
         case .subscribed: return TTEventName.subscribe.rawValue
         case .lifetimePurchased: return "Purchase"
+        case .paid: return "Paid"
+        case .tutorialCompleted: return TTEventName.completeTutorial.rawValue
         }
     }
 }
@@ -1030,6 +1092,11 @@ private final class MetaAdSink: AdSink {
             } else {
                 AppEvents.shared.logEvent(.purchased)
             }
+        case (.paid, .paid(let p)):
+            // A custom event: Meta's standard `Add Payment Info` is not used. Value and currency as `Subscribe`.
+            log(AppEvents.Name("Paid"), p)
+        case (.completedTutorial, _):
+            AppEvents.shared.logEvent(.completedTutorial)
         default:
             return false
         }
@@ -1107,6 +1174,13 @@ final class FirebaseAdSink: AdSink {
                 Analytics.logTransaction(transaction)
                 usage.sent(.google, event)
             }
+        case (.paid, _):
+            // A custom event with no value (the sale itself goes through `logTransaction` above, one time).
+            Analytics.logEvent("paid", parameters: nil)
+            usage.sent(.google, event)
+        case (.tutorialComplete, _):
+            Analytics.logEvent(AnalyticsEventTutorialComplete, parameters: nil)
+            usage.sent(.google, event)
         default:
             break
         }
@@ -1302,8 +1376,8 @@ final class TikTokAdSink: AdSink {
         guard isActive else { return }
         let purchase: AdPurchase?
         switch event {
-        case .paywallShown: purchase = nil
-        case .checkoutStarted(let p), .trialStarted(let p), .subscribed(let p), .lifetimePurchased(let p): purchase = p
+        case .paywallShown, .tutorialCompleted: purchase = nil
+        case .checkoutStarted(let p), .trialStarted(let p), .subscribed(let p), .lifetimePurchased(let p), .paid(let p): purchase = p
         }
         hooks.track(AdEventMap.tiktok(event), Self.properties(purchase))
         usage.sent(.tiktok, event)

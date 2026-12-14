@@ -1,0 +1,109 @@
+//
+//  FirstPayment.swift
+//  Cloudfull
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import Foundation
+
+/// The first-payment marker. It records the one transaction that is this install's first real
+/// payment (Monthly or Lifetime, never a free trial). Two readers use it:
+/// - the usage keys `firstPaid.*` (K25 to K27) and the install fact `daysToFirst.paid` (F5);
+/// - the ad facade, which sends the custom ad event `Paid` only for the transaction the marker holds.
+///
+/// It ignores the ad gate, the region and the 24 hour rule: it is a fact about this install, not an
+/// ad send. A person who paid before this build (the seed) holds `preUpdate`, so `Paid` never
+/// fires for that person.
+@MainActor
+final class FirstPayment {
+    static let shared = FirstPayment(defaults: .standard, record: .live)
+
+    /// String: the first payment's transaction id in decimal, or `preUpdate`.
+    static let markerKey = "usage.firstPayment"
+    /// Int: whole days from install to the first payment.
+    static let dayKey = "usage.firstPaymentDay"
+    /// Bool: the seed rule ran once at a settled access.
+    static let seedCheckedKey = "usage.firstPaymentSeedChecked"
+    /// String: the onboarding flow version of this install (`1`, `1.5` or `2`). Decided once by the
+    /// onboarding store; read here to tell an install from before the update from a new one.
+    static let flowVersionKey = "onboarding.flowVersion"
+    static let preUpdate = "preUpdate"
+
+    /// Where the counts and the install fact go. Tests pass a recorder; the app uses `Usage`.
+    struct Record {
+        var count: @MainActor (String) -> Void
+        var installFact: @MainActor (String, String) -> Void
+        var day: @MainActor () -> Int
+
+        @MainActor static let live = Record(
+            count: { Usage.shared.firstPaymentCount($0) },
+            installFact: { Usage.shared.setInstallFact($0, $1) },
+            day: { Usage.shared.daysSinceInstallNow() }
+        )
+    }
+
+    private let defaults: UserDefaults
+    private let record: Record
+
+    init(defaults: UserDefaults, record: Record) {
+        self.defaults = defaults
+        self.record = record
+    }
+
+    /// The marker, or nil while this install has no first payment.
+    var marker: String? { defaults.string(forKey: Self.markerKey) }
+
+    /// Call BEFORE the matching `AdEvents.purchased`, at every place a payment is first seen. Sets the
+    /// marker only when ALL hold: the marker is empty; the transaction is not revoked; the person
+    /// bought it (not Family Sharing); it is not a free trial; it came from this install (a direct
+    /// purchase, or its `appAccountToken` is this install's token); and the reason is a purchase or a
+    /// renewal (the first paid renewal after a trial).
+    func note<T: AdTransactionFacts>(_ transaction: T, kind: Usage.PurchaseProduct, tier: String?,
+                                     source: Entitlements.PaywallSource?, localPurchase: Bool,
+                                     installToken: UUID?) {
+        guard marker == nil,
+              transaction.revocationDate == nil,
+              transaction.ownershipType == .purchased,
+              !transaction.offerIsFreeTrial,
+              localPurchase || (installToken != nil && transaction.appAccountToken == installToken),
+              transaction.reason == .purchase || transaction.reason == .renewal
+        else { return }
+        let day = record.day()
+        defaults.set(String(transaction.id), forKey: Self.markerKey)
+        defaults.set(day, forKey: Self.dayKey)
+        let product = kind.rawValue
+        record.count("firstPaid.\(product)")
+        if let tier { record.count("firstPaid.\(product).\(tier)") }
+        record.count("firstPaid.\(product).from.\(source?.rawValue ?? "none")")
+        record.installFact("daysToFirst.paid", String(day))
+    }
+
+    /// Call when access changes. Runs once, at the first settled access of this build, and only for an
+    /// install that began on the old flow (`1` or `1.5`). A person who already paid (Lifetime, the
+    /// early paid-app buyer, or a paid Monthly that is not a trial) gets `preUpdate`, so the later
+    /// `Paid` event never fires for them. A new install (`2`) is never seeded, so its own trial cannot
+    /// block its later first payment.
+    func seedIfNeeded(access: Access) {
+        guard !defaults.bool(forKey: Self.seedCheckedKey) else { return }
+        if case .unknown = access { return }
+        guard let version = defaults.string(forKey: Self.flowVersionKey) else { return }   // not decided yet
+        defer { defaults.set(true, forKey: Self.seedCheckedKey) }
+        guard version == "1" || version == "1.5", marker == nil else { return }
+        let paid: Bool
+        switch access {
+        case .lifetime, .legacy: paid = true
+        case .monthly(_, let isTrial, _, _): paid = !isTrial
+        default: paid = false
+        }
+        guard paid else { return }
+        defaults.set(Self.preUpdate, forKey: Self.markerKey)
+        record.count("firstPaid.seededAtUpdate")
+    }
+
+    /// DEBUG launch argument `-cloudfull-reset-first-paid`: forget the marker, its day and the seed check.
+    static func debugReset(defaults: UserDefaults) {
+        for key in [markerKey, dayKey, seedCheckedKey] { defaults.removeObject(forKey: key) }
+    }
+}

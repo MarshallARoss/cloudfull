@@ -444,6 +444,9 @@ final class Entitlements: ObservableObject {
         // `.unknown` is "no facts yet", not a settled unlock.
         let wasSettledUnlock = access.isUnlocked && access != .unknown
         if access != newAccess { access = newAccess }   // `@Published` fires on every assignment; skip the no-ops
+        // Once, at the first settled access: an install from before this build that already paid is
+        // marked, so the ad event `Paid` never fires for it.
+        FirstPayment.shared.seedIfNeeded(access: newAccess)
         // Only the move from locked to unlocked drops the cover. Every
         // `.active` scene runs a refresh, so an unlocked user who opened
         // the paywall from Settings (to buy lifetime) would otherwise lose
@@ -632,6 +635,10 @@ final class Entitlements: ObservableObject {
                     isFamilyShared: transaction.ownershipType != .purchased,
                     token: transaction.appAccountToken,
                     installToken: AdEvents.installAccountToken()))
+                // The first-payment marker is set before the ad call, so the ad facade can compare it.
+                FirstPayment.shared.note(transaction, kind: kind, tier: StoreProducts.tier(of: transaction.productID),
+                                         source: paywallRequest, localPurchase: false,
+                                         installToken: AdEvents.installAccountToken())
                 // Another device of the same buyer gets this transaction too; only the install
                 // whose token is on it counts the sale, so one sale is not counted twice.
                 AdEvents.shared.purchased(AdPurchaseFact(transaction, kind: kind, installToken: AdEvents.installAccountToken()))
@@ -641,6 +648,9 @@ final class Entitlements: ObservableObject {
                 // A monthly renewal. The ad facade checks first, with no wait, whether it can be the first
                 // payment after a free trial this install started. Only then does it take the normal
                 // purchase path; every other renewal touches no pending list. Synchronous, before `finish()`.
+                FirstPayment.shared.note(transaction, kind: .monthly, tier: StoreProducts.tier(of: transaction.productID),
+                                         source: nil, localPurchase: false,
+                                         installToken: AdEvents.installAccountToken())
                 AdEvents.shared.considerFirstPaid(
                     AdPurchaseFact(transaction, kind: .monthly, installToken: AdEvents.installAccountToken()),
                     countOthers: true)
@@ -722,7 +732,10 @@ final class Entitlements: ObservableObject {
                     releasePurchaseAttempt()
                     return .unverified
                 }
-                // Before `finish()` and the awaits below: a kill after them would lose the sale.
+                // Before `finish()` and the awaits below: a kill after them would lose the sale. The
+                // first-payment marker comes first, so the ad facade can compare it.
+                FirstPayment.shared.note(transaction, kind: kind, tier: StoreProducts.tier(of: product.id),
+                                         source: purchaseSource, localPurchase: true, installToken: nil)
                 AdEvents.shared.purchased(AdPurchaseFact(transaction, kind: kind, localPurchase: true))
                 await transaction.finish()
                 #if DEBUG
@@ -996,6 +1009,9 @@ struct LiveStoreFactsSource: StoreFactsSource {
                transaction.offer?.paymentMode != .freeTrial,
                transaction.productID.hasPrefix(StoreProducts.monthlyPrefix) {
                 await MainActor.run {
+                    FirstPayment.shared.note(transaction, kind: .monthly, tier: StoreProducts.tier(of: transaction.productID),
+                                             source: nil, localPurchase: false,
+                                             installToken: AdEvents.installAccountToken())
                     AdEvents.shared.considerFirstPaid(
                         AdPurchaseFact(transaction, kind: .monthly, installToken: AdEvents.installAccountToken()))
                 }

@@ -642,6 +642,9 @@ final class Usage {
     /// One count of the ad measurement code (`ads.sent.*`, `ads.purchase.*`). The key is built by
     /// `AdUsage.sent` and `AdUsage.purchase` from fixed sets.
     func adsCount(_ key: String) { countKept(key) }
+    /// One count of the first-payment marker (`firstPaid.*`, K25 to K27). StoreKit can call while no
+    /// session is open, so it is kept like the renewal counts.
+    func firstPaymentCount(_ key: String) { countKept(key) }
 
     /// Counts for the keys of renewals, refunds and the ad code only. A count that arrives while no
     /// session is open (the last one ended in the background, the next one has not begun) is kept

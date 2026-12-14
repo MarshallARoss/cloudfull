@@ -81,14 +81,16 @@ struct AdUsageKeysTests {
 
     @Test("Each facade event has one fixed name, and the key is ads.sent.<network>.<event>")
     func sentKeyShape() {
-        let events: [AdEvent] = [.paywallShown, .checkoutStarted(purchase), .trialStarted(purchase), .subscribed(purchase), .lifetimePurchased(purchase)]
-        #expect(events.map(\.usageName) == ["paywallShown", "checkoutStarted", "trialStarted", "subscribed", "lifetimePurchased"])
+        let events: [AdEvent] = [.paywallShown, .checkoutStarted(purchase), .trialStarted(purchase), .subscribed(purchase), .lifetimePurchased(purchase),
+                                 .paid(purchase), .tutorialCompleted]
+        #expect(events.map(\.usageName) == ["paywallShown", "checkoutStarted", "trialStarted", "subscribed", "lifetimePurchased", "paid", "tutorialCompleted"])
         #expect(AdNetwork.allCases.map(\.rawValue) == ["meta", "google", "tiktok"])
         let log = AdUsageLog()
         for network in AdNetwork.allCases { for event in events { log.usage.sent(network, event) } }
-        #expect(log.counts.count == 15)
+        #expect(log.counts.count == 21)
         #expect(log.counts.first == "ads.sent.meta.paywallShown")
-        #expect(log.counts.last == "ads.sent.tiktok.lifetimePurchased")
+        #expect(log.counts.last == "ads.sent.tiktok.tutorialCompleted")
+        #expect(log.counts.contains("ads.sent.meta.paid"))
         #expect(log.counts.contains("ads.sent.google.subscribed"))
     }
 
@@ -149,7 +151,8 @@ struct AdUsageKeysTests {
         let events = makeEvents(log)
         events.apply(on, keys: allKeys)
         events.purchased(fact(id: 1))
-        return log.counts
+        // The `ads.paid.*` keys have their own tests (`AdPaidTests`).
+        return log.counts.filter { !$0.hasPrefix("ads.paid.") }
     }
 
     private func scenarioSkip(_ make: (AdEvents) -> Void, fact: AdPurchaseFact) -> [String] {
@@ -159,7 +162,7 @@ struct AdUsageKeysTests {
         events.apply(on, keys: allKeys)
         make(events)
         events.purchased(fact)
-        return log.counts
+        return log.counts.filter { !$0.hasPrefix("ads.paid.") }
     }
 
     @Test("A purchase that passes the rules counts sent")
@@ -194,7 +197,7 @@ struct AdUsageKeysTests {
         events.apply(on, keys: allKeys)
         events.purchased(fact(id: 5))
         events.purchased(fact(id: 5))
-        #expect(log.counts == ["ads.purchase.sent", "ads.purchase.duplicate"])
+        #expect(log.counts.filter { !$0.hasPrefix("ads.paid.") } == ["ads.purchase.sent", "ads.purchase.duplicate"])
         #expect(sink.events.count == 1)
     }
 
@@ -218,7 +221,7 @@ struct AdUsageKeysTests {
         events.apply(closedByRegion, keys: allKeys, waitingForRegion: true)
         for id in 1...UInt64(AdEvents.pendingCap + 1) { events.purchased(fact(id: id)) }
         events.startAfterRegionKnown(on, keys: allKeys)
-        return log.counts
+        return log.counts.filter { !$0.hasPrefix("ads.paid.") }
     }
 
     private func scenarioHeldThenDropped() -> [String] {
@@ -228,7 +231,7 @@ struct AdUsageKeysTests {
         events.purchased(fact(id: 1))
         events.purchased(fact(id: 2))
         events.startAfterRegionKnown(closedByRegion, keys: allKeys)
-        return log.counts
+        return log.counts.filter { !$0.hasPrefix("ads.paid.") }
     }
 
     private func scenarioHeldEarlyThenOff() -> [String] {
@@ -237,7 +240,7 @@ struct AdUsageKeysTests {
         events.purchased(fact(id: 1))                 // before the launch decision
         events.apply(closedByGate, keys: allKeys)     // the gate stays closed: the held one is forgotten
         events.purchased(fact(id: 2))                 // after the decision, gate closed
-        return log.counts
+        return log.counts.filter { !$0.hasPrefix("ads.paid.") }
     }
 
     @Test("A purchase while the storefront is unknown counts held, then its own outcome; the list is bounded")
