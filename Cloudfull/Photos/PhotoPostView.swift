@@ -1934,9 +1934,9 @@ struct PhotoPostView: View {
     /// nest two gates for the same tap.
     private func toggleKeepFromRail() {
         Entitlements.shared.require(isKept ? .unkeep : .keep) {
-            likeAnimationToken += 1
             if isKept {
                 let applied = unkeepBody()
+                if applied { likeAnimationToken += 1 }
                 if applied {
                     Usage.shared.action(.unkeep, source: .rail, mode: .photos)
                 }
@@ -1961,10 +1961,10 @@ struct PhotoPostView: View {
     }
 
     private func keepBody(source: Usage.ActionSource) {
-        likeAnimationToken += 1   // the rail tap and the double tap both end here
         let assetID = entry.assetID
         let applied = KeepStore.shared.keep(assetID: assetID)
         if applied {
+            likeAnimationToken += 1   // the rail tap and the double tap both end here
             Usage.shared.action(.keep, source: source, mode: .photos)
             KeepsAlbum.shared.add(assetID)
         }

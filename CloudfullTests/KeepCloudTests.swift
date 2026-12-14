@@ -54,5 +54,8 @@ struct KeepCloudTests {
         #expect(KeepCloudGlyph.shouldAnimate(bumpedAt: now, now: now))
         #expect(KeepCloudGlyph.shouldAnimate(bumpedAt: now.addingTimeInterval(-0.9), now: now))
         #expect(!KeepCloudGlyph.shouldAnimate(bumpedAt: now.addingTimeInterval(-1.1), now: now))
+        // The token and `isOn` changed in the same update: animate, with or without a pending bump.
+        #expect(KeepCloudGlyph.shouldAnimate(bumpedAt: nil, now: now, tokenChangedNow: true))
+        #expect(KeepCloudGlyph.shouldAnimate(bumpedAt: now.addingTimeInterval(-5), now: now, tokenChangedNow: true))
     }
 }

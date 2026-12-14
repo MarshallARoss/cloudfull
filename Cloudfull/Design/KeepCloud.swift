@@ -68,9 +68,10 @@ struct KeepCloudGlyph: View {
     /// How long a token bump stays valid, in seconds.
     static let bumpLifetime: TimeInterval = 1.0
 
-    /// Pure decision: animate an `isOn` change only when a token bump is
-    /// pending and is not older than `bumpLifetime`.
-    static func shouldAnimate(bumpedAt: Date?, now: Date) -> Bool {
+    /// Pure decision: animate an `isOn` change when the token changed in this
+    /// same update, or a token bump is pending and not older than `bumpLifetime`.
+    static func shouldAnimate(bumpedAt: Date?, now: Date, tokenChangedNow: Bool = false) -> Bool {
+        if tokenChangedNow { return true }
         guard let bumpedAt else { return false }
         let age = now.timeIntervalSince(bumpedAt)
         return age >= 0 && age <= bumpLifetime
@@ -81,6 +82,12 @@ struct KeepCloudGlyph: View {
     static func outlineThickness(forWidth width: CGFloat) -> CGFloat {
         let t = min(max((width - 30) / 120, 0), 1)
         return 56 + (30 - 56) * t
+    }
+
+    /// The two inputs one change handler watches, so their order never matters.
+    private struct Change: Equatable {
+        var token: Int
+        var isOn: Bool
     }
 
     @State private var pendingBump: Date?
@@ -126,12 +133,13 @@ struct KeepCloudGlyph: View {
                 SpringKeyframe(1.0, duration: 0.41, spring: .bouncy(duration: 0.35))
             }
         }
-        .onChange(of: animationToken) { _, _ in
-            pendingBump = Date()
-        }
-        .onChange(of: isOn) { _, on in
-            let animate = Self.shouldAnimate(bumpedAt: pendingBump, now: Date())
+        .onChange(of: Change(token: animationToken, isOn: isOn)) { old, new in
+            let tokenChanged = old.token != new.token
+            if tokenChanged { pendingBump = Date() }
+            guard old.isOn != new.isOn else { return }
+            let animate = Self.shouldAnimate(bumpedAt: pendingBump, now: Date(), tokenChangedNow: tokenChanged)
             pendingBump = nil
+            let on = new.isOn
             if animate {
                 let animation: Animation = reduceMotion
                     ? .easeInOut(duration: 0.25)

@@ -4691,16 +4691,17 @@ private struct FeedPageContent: View {
     private func toggleLike() {
         let assetID = entry.assetID
         Entitlements.shared.require(viewModel.isLiked(assetID) ? .unkeep : .keep) {
-            likeAnimationToken += 1
             if viewModel.isLiked(assetID) {
                 let applied = viewModel.unlike(assetID: assetID)
                 if applied {
+                    likeAnimationToken += 1
                     Usage.shared.action(.unkeep, source: .rail, mode: .videos)
                     KeepsAlbum.shared.remove(assetID)
                 }
             } else if !trashService.pendingEmptyIDs.contains(assetID) {
                 let applied = viewModel.like(assetID: assetID)
                 if applied {
+                    likeAnimationToken += 1
                     Usage.shared.action(.keep, source: .rail, mode: .videos)
                     KeepsAlbum.shared.add(assetID)
                 }
@@ -4733,9 +4734,9 @@ private struct FeedPageContent: View {
             return
         }
         Entitlements.shared.require(.keep) {
-            likeAnimationToken += 1
             let applied = viewModel.like(assetID: assetID)
             if applied {
+                likeAnimationToken += 1
                 Usage.shared.action(.keep, source: .doubleTap, mode: .videos)
                 KeepsAlbum.shared.add(assetID)
             }

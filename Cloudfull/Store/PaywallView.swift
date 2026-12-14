@@ -269,6 +269,8 @@ struct PaywallView: View {
                     .padding(.bottom, 16)
                 SkyBodyText(text: PaywallCopy.body, forcedBreaks: PaywallMetrics.bodyBreaks,
                             narrowBreaks: PaywallMetrics.bodyNarrowBreaks)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(PaywallCopy.body)
             }
             .frame(maxWidth: .infinity)
             .reveal(revealed, order: 0, reduceMotion: reduceMotion)
@@ -428,7 +430,7 @@ struct PaywallView: View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(Color.orange)
+                .foregroundStyle(Color(red: 0.80, green: 0.40, blue: 0.0))   // 3:1 or better on white
             VStack(alignment: .leading, spacing: 6) {
                 Text(PaywallCopy.paymentIssue)
                     .font(.subheadline.weight(.semibold))
@@ -440,6 +442,9 @@ struct PaywallView: View {
                 }
                 .font(.footnote.weight(.semibold))
                 .foregroundStyle(OnboardingStyle.navy)
+                .frame(minHeight: 44, alignment: .leading)   // a 44 pt tap target,
+                .contentShape(Rectangle())
+                .padding(.vertical, -13)                      // with the same layout height as before
                 .accessibilityIdentifier("paywall_manage_subscription")
             }
         }
@@ -547,6 +552,7 @@ struct PaywallSupportText: View {
 
     private func line(_ s: String) -> some View {
         Text(s)
+            .accessibilityLabel(PaywallCopy.support)
             .font(PaywallMetrics.messageFont)
             .foregroundStyle(OnboardingStyle.body)
             .multilineTextAlignment(.leading)
