@@ -222,6 +222,12 @@ struct PermissionGateView: View {
         }
         .onChange(of: entitlements.access, initial: true) { _, access in
             onboarding.send(.accessKnown(access.unlockKnowledge))
+            // The paywall request can clear in the same turn it was raised
+            // (a refresh settled an unlock): `.onChange` of the request then
+            // sees nil to nil and never fires, and the flow would wait.
+            if onboarding.state.busy == .paywall, entitlements.paywallRequest == nil {
+                onboarding.send(.paywallClosed)
+            }
         }
         // The paywall cover cleared (bought, or closed with its button).
         // The flow ignores this unless it waits for the paywall.

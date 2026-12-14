@@ -159,7 +159,8 @@ final class OnboardingFlowUITests: FeedUITestCase {
         if confirm.waitForExistence(timeout: 3) { confirm.tap() }
 
         // The walk-through (3 or more videos), then screen 5.
-        playWalkthroughIfShown(shotName: "4c-walkthrough")
+        // The simulator library holds 3 or more videos: the walk-through must show.
+        XCTAssertTrue(playWalkthroughIfShown(shotName: "4c-walkthrough"), "the walk-through did not show")
 
         // Screen 5. If screen 6 shows instead, iOS already has a notification answer.
         let five = element("onboarding_title_notifications")
@@ -174,11 +175,17 @@ final class OnboardingFlowUITests: FeedUITestCase {
         waitForScreen("onboarding_title_notifications")
         shot("5-daily-clean-up")
         let skip = app.buttons["onboarding_skip"]
-        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        let enable = app.buttons["onboarding_enable_notifications"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5) && enable.exists)
+        XCTAssertLessThan(skip.frame.minY, enable.frame.minY, "Skip must sit above Enable notifications")
         skip.tap()
 
         waitForScreen("onboarding_title_subscribe")
         shot("6-subscribe-or-try")
+        // ONE button on the last screen.
+        let onboardingButtons = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'onboarding_'"))
+        XCTAssertEqual(onboardingButtons.count, 1, "Keep the best must have one button: \(onboardingButtons.allElementsBoundByIndex.map(\.identifier))")
+        XCTAssertTrue(app.buttons["onboarding_subscribe_continue"].exists)
         tapSubscribeContinue()
         // Every new person sees the paywall; its close opens the feed.
         XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 10), "The paywall did not open after Continue")
@@ -274,8 +281,7 @@ final class OnboardingFlowUITests: FeedUITestCase {
         tapContinue()
         waitForScreen("onboarding_title_allowAccess")
         tapContinue()   // Photos is full: just goes on, no iOS alert
-        let walked = playWalkthroughIfShown()
-        note("replay-walkthrough", walked ? "played" : "not shown")
+        XCTAssertTrue(playWalkthroughIfShown(), "the replay did not play the walk-through")
         waitForScreen("onboarding_title_notifications")
         // Skip sits above Enable notifications.
         let skip = app.buttons["onboarding_skip"]

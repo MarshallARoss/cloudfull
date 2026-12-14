@@ -415,19 +415,29 @@ struct OnboardingFlowTests {
         #expect(sim.s.screen == nil)
     }
 
-    @Test("10a: with the paywall up only the flag changes, and the close finishes")
+    @Test("10a: a settled unlock with the paywall up (or about to be) ends the flow; a late close changes nothing")
     func settledUnlockWhilePaywallUp() {
         var sim = Sim(stage: .subscribe, photos: .full, unlock: .locked)
         sim.send(.slideFinished(sim.s.screen))
         sim.tap(.continue)
         #expect(sim.s.busy == .paywall)
         sim.send(.accessKnown(.unlocked))
-        #expect(sim.last.isEmpty)
-        #expect(sim.s.isUnlocked)
-        #expect(sim.s.screen == .subscribe)
-        sim.send(.paywallClosed)
-        #expect(sim.last.contains(.finished(replay: false)))
+        #expect(sim.last.contains(.finished(replay: false)), "no dead Continue when the close is never reported")
+        #expect(sim.lastTracks == [.completed])
         #expect(sim.s.stage == .done)
+        #expect(sim.s.busy == nil)
+        sim.send(.paywallClosed)
+        #expect(sim.last.isEmpty)
+        // A locked replay: the unlock ends the replay.
+        var replay = Sim(stage: .done, photos: .full, notifications: .answered, unlock: .locked)
+        replay.send(.replayRequested)
+        replay.s.screen = .subscribe
+        replay.tap(.continue)
+        #expect(replay.s.busy == .paywall)
+        replay.send(.accessKnown(.unlocked))
+        #expect(replay.last.contains(.finished(replay: true)))
+        #expect(replay.s.isReplay == false)
+        #expect(replay.s.busy == nil)
     }
 
     @Test("10a: in a replay and on other screens an unlock does not re-route")
@@ -486,18 +496,20 @@ struct OnboardingFlowTests {
         #expect(sim.s.screen == .subscribe)
     }
 
-    @Test("10c: unknown access, paywall up from Continue, an unlock waits for the paywall to close")
+    @Test("10c: unknown access, paywall up from Continue: a settled lock waits for the close; a settled unlock ends the flow")
     func unknownUnlockDuringPaywallFinishesOnClose() {
         var sim = Sim(stage: .subscribe, photos: .full, unlock: .unknown)
         sim.send(.slideFinished(.subscribe))
         sim.tap(.continue)
         #expect(sim.s.busy == .paywall)
-        sim.send(.accessKnown(.unlocked))
-        #expect(!sim.last.contains(.finished(replay: false)))
+        sim.send(.accessKnown(.locked))
+        #expect(sim.last.isEmpty)
         #expect(sim.s.stage == .subscribe)
-        sim.send(.paywallClosed)
+        sim.send(.accessKnown(.unlocked))
         #expect(sim.last.contains(.finished(replay: false)))
         #expect(sim.s.stage == .done)
+        sim.send(.paywallClosed)
+        #expect(sim.last.isEmpty)
     }
 
     @Test("10c: the resolver tri-state")
@@ -675,14 +687,67 @@ struct OnboardingFlowTests {
 
     // MARK: 17 Privacy reset
 
-    @Test("A privacy reset while the app runs starts the flow again")
+    @Test("A privacy reset before the flow finished starts it again")
     func privacyReset() {
-        var sim = Sim(stage: .done, photos: .full)
-        #expect(sim.s.screen == nil)
+        var sim = Sim(stage: .subscribe, photos: .full)
         sim.send(.photosChanged(.notDetermined))
         #expect(sim.s.screen == .welcome)
         #expect(sim.last.contains(.persist(.photos)))
         #expect(sim.s.holdsFeed)
+    }
+
+    @Test("A finished person after a privacy reset sees Allow access only, then the feed; nothing counts")
+    func privacyResetAfterDone() {
+        var sim = Sim(stage: .done, photos: .full, unlock: .locked, videos: 5)
+        sim.send(.photosChanged(.notDetermined))
+        #expect(sim.s.screen == .allowAccess)
+        #expect(sim.s.stage == .done)
+        #expect(sim.last.isEmpty)
+        sim.send(.slideFinished(.allowAccess))
+        sim.tap(.continue)
+        #expect(sim.last == [.requestPhotoAccess])
+        sim.send(.photosChanged(.full))
+        sim.send(.photoRequestFinished)
+        #expect(sim.s.screen == nil)
+        #expect(sim.s.stage == .done)
+        #expect(sim.s.busy == nil)
+        #expect(!sim.s.isPresented(photos: .full))
+        #expect(sim.tracks.isEmpty, "no first-run analytics")
+        #expect(sim.persists.isEmpty)
+        #expect(!sim.all.contains { if case .presentPaywall = $0 { true } else { false } })
+    }
+
+    @Test("Stage done at launch, each Photos answer: Allow access only when not asked, else nothing")
+    func doneAtLaunchEachPhotosValue() {
+        for photos in [PhotosAccess.notDetermined, .full, .limited, .denied] {
+            var sim = Sim(stage: .done, photos: photos, videos: 5)
+            #expect(sim.s.screen == (photos == .notDetermined ? .allowAccess : nil), "\(photos)")
+            #expect(sim.all.isEmpty, "\(photos): no persist, no analytics")
+            #expect(sim.s.holdsFeed == false)
+            if photos == .notDetermined {
+                sim.tap(.continue)
+                sim.send(.photosChanged(.limited))
+                #expect(sim.s.screen == nil, "the limited gate shows")
+                sim.send(.photosChanged(.full))
+                #expect(sim.s.screen == nil)
+                #expect(sim.tracks.isEmpty)
+                #expect(sim.persists.isEmpty)
+            }
+        }
+    }
+
+    @Test("A privacy reset clears a pending notification ask: its late answer shows nothing")
+    func privacyResetClearsBusy() {
+        var sim = Sim(stage: .notifications, photos: .full, notifications: .undecided)
+        sim.send(.slideFinished(.notifications))
+        sim.tap(.enableNotifications)
+        #expect(sim.s.busy == .notifications)
+        sim.send(.photosChanged(.notDetermined))
+        #expect(sim.s.busy == nil)
+        #expect(sim.s.screen == .welcome)
+        sim.send(.notificationRequestFinished)
+        #expect(sim.last.isEmpty)
+        #expect(sim.s.screen == .welcome, "Keep the best never shows while Photos is not asked")
     }
 
     // MARK: 19 Analytics order
@@ -731,15 +796,15 @@ struct OnboardingFlowTests {
         }
     }
 
-    @Test("Replay: a privacy reset ends the replay and the first-run welcome shows")
+    @Test("Replay: a privacy reset ends the replay; a finished person sees Allow access only")
     func replayEndsWhenPhotosReset() {
         var sim = Sim(stage: .done, photos: .full)
         sim.send(.replayRequested)
         sim.tapAndSettle(.continue)
         sim.send(.photosChanged(.notDetermined))
         #expect(sim.s.isReplay == false)
-        #expect(sim.s.screen == .welcome)
-        #expect(sim.s.stage == .photos)
+        #expect(sim.s.screen == .allowAccess)
+        #expect(sim.s.stage == .done)
         #expect(!sim.last.contains(.track(.replayFinished)))
     }
 
@@ -979,7 +1044,7 @@ struct OnboardingFlowTests {
         sim.send(.walkthrough(.stepReached(.end)))
         #expect(sim.last.isEmpty, "end comes from ended only")
         sim.send(.walkthrough(.ended(secondsFromFirstFrame: 27)))
-        #expect(sim.last == [.track(.walkthroughStep(.end)), .track(.walkthroughSecondsToEnd(27)), .tutorialCompleted])
+        #expect(sim.last == [.track(.walkthroughStep(.end)), .tutorialCompleted, .track(.walkthroughSecondsToEnd(27))])
         sim.send(.walkthrough(.ended(secondsFromFirstFrame: 30)))
         #expect(sim.last.isEmpty, "a second end is ignored")
         sim.send(.walkthrough(.tapDuringPlay(.keep)))
@@ -997,11 +1062,14 @@ struct OnboardingFlowTests {
         #expect(!sim.s.walkthroughEnded)
     }
 
-    @Test("restarted during the demo clears its state; after the end it is ignored")
+    @Test("restarted during the demo: no step, F2 or F7 counts twice; after the end a restart is ignored")
     func walkthroughRestart() {
         var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
         sim.send(.slideFinished(.walkthrough))
-        sim.send(.walkthrough(.stepReached(.share)))
+        sim.send(.walkthrough(.started(firstFrameMs: 400)))
+        for step in [WalkthroughStep.delete, .shrink, .emptyBin, .photosSettings, .share] {
+            sim.send(.walkthrough(.stepReached(step)))
+        }
         // A leave DURING the demo restarts it at video 1.
         sim.send(.walkthrough(.restarted))
         #expect(sim.s.walkthroughEnded == false)
@@ -1009,8 +1077,21 @@ struct OnboardingFlowTests {
         #expect(sim.last.isEmpty, "a restart counts nothing")
         sim.tap(.continue)
         #expect(sim.last.isEmpty)
+        // The second run: the same steps again, then the end.
+        sim.send(.walkthrough(.started(firstFrameMs: 300)))
+        #expect(sim.last.isEmpty, "F2 once per install")
+        for step in WalkthroughStep.allCases where step != .end {
+            sim.send(.walkthrough(.stepReached(step)))
+        }
+        sim.send(.walkthrough(.tapDuringPlay(.share)))
         sim.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
         #expect(sim.last.contains(.tutorialCompleted))
+        for step in WalkthroughStep.allCases {
+            #expect(sim.tracks.filter { $0 == .walkthroughStep(step) }.count == 1, "K1 \(step) once")
+        }
+        #expect(sim.tracks.filter { if case .walkthroughStartMs = $0 { true } else { false } }.count == 1)
+        #expect(sim.tracks.filter { if case .walkthroughSecondsToEnd = $0 { true } else { false } }.count == 1)
+        #expect(sim.tracks.contains(.walkthroughTap(.share)), "K2 keeps counting per tap")
         // After the end a restart report is ignored: the end and Continue stay.
         sim.send(.walkthrough(.restarted))
         #expect(sim.last.isEmpty)
@@ -1185,7 +1266,8 @@ struct OnboardingFlowTests {
         store.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
         #expect(tutorials == 1)
         store.send(.tapped(.continue, on: .walkthrough))
-        #expect(store.state.screen == .notifications || store.state.screen == nil)
+        #expect(store.state.screen == nil, "the test store has no notification answer: the sky waits")
+        #expect(store.state.stage == .notifications)
         #expect(defaults.string(forKey: OnboardingFlowStore.stageKey) == "notifications")
         store.send(.notificationsKnown(.undecided))
         store.send(.slideFinished(store.state.screen))
@@ -1196,11 +1278,20 @@ struct OnboardingFlowTests {
         #expect(paywalls.count == 1)
         store.send(.paywallClosed)
         #expect(store.state.stage == .done)
-        // A replay counts again and never sends the ad event.
-        counter.value = 2
+        // A replay uses the known count, plays the walk-through to its end, and
+        // never sends the ad event.
         store.startReplay()
-        #expect(await pollUntil { counter.calls == 2 && store.state.videosFound == 2 })
-        #expect(tutorials == 1)
+        for screen in [OnboardingScreen.welcome, .whatItDoes, .howItWorks, .allowAccess] {
+            store.send(.slideFinished(screen))
+            store.send(.tapped(.continue, on: screen))
+        }
+        #expect(store.state.screen == .walkthrough)
+        store.send(.slideFinished(.walkthrough))
+        store.send(.walkthrough(.started(firstFrameMs: 200)))
+        store.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
+        #expect(store.state.walkthroughEnded)
+        #expect(tutorials == 1, "the replay's end sends no ad event")
+        #expect(counter.calls == 1, "the count is known: no second count")
     }
 
     @Test("Store: a test store with no counter counts 0 and skips the walk-through")
@@ -1215,6 +1306,220 @@ struct OnboardingFlowTests {
         #expect(await pollUntil { store.state.stage == .notifications })
         #expect(sink.events.contains(.walkthroughVideosFound(.zero)))
         #expect(sink.events.contains(.autoSkipped(.walkthrough)))
+    }
+
+    // MARK: Review round: count once, timeout, no double counts, edge routes
+
+    @Test("F7 only after a real first frame in this run; K1 end still counts")
+    func f7NeedsFirstFrame() {
+        var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        sim.send(.walkthrough(.mediaFailed))   // the poster path: no .started
+        sim.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
+        #expect(sim.lastTracks == [.walkthroughStep(.end)])
+        #expect(sim.last.contains(.tutorialCompleted))
+        #expect(!sim.s.walkthroughCounted.endWritten)
+    }
+
+    @Test("Photos dropped and returned at stage walkthrough: the demo starts over")
+    func photosDropAtWalkthrough() {
+        var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        sim.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
+        #expect(sim.s.walkthroughEnded)
+        sim.send(.photosChanged(.limited))
+        #expect(sim.s.screen == nil)
+        sim.send(.photosChanged(.full))
+        #expect(sim.s.screen == .walkthrough)
+        #expect(sim.s.walkthroughEnded == false)
+        #expect(sim.s.walkthroughCounted.steps.contains(.end), "what was counted stays")
+    }
+
+    @Test("Launch with limited or denied access at walkthrough, notifications or subscribe: the gate, nothing else")
+    func gateAtLaunchForEachStage() {
+        for stage in [OnboardingStage.walkthrough, .notifications, .subscribe] {
+            for photos in [PhotosAccess.limited, .denied] {
+                let sim = Sim(stage: stage, photos: photos, videos: 3)
+                #expect(sim.s.screen == nil, "\(stage) \(photos)")
+                #expect(sim.all.isEmpty)
+                #expect(sim.s.holdsFeed)
+                #expect(!sim.s.isPresented(photos: photos))
+            }
+        }
+    }
+
+    @Test("A new count while the walk-through shows changes nothing")
+    func newCountWhileShown() {
+        var sim = Sim(stage: .walkthrough, photos: .full, videos: nil)
+        sim.send(.videosCounted(5))
+        #expect(sim.s.screen == .walkthrough)
+        sim.send(.videosCounted(2))
+        #expect(sim.s.screen == .walkthrough)
+        #expect(sim.last.isEmpty)
+    }
+
+    @Test("An unlocked new person with 3 videos: walk-through, then no Keep the best and no paywall")
+    func unlockedNewPersonWithVideos() {
+        var sim = Sim(stage: nil, photos: .notDetermined, unlock: .unlocked, videos: 3)
+        for _ in 0..<3 { sim.tapAndSettle(.continue) }
+        sim.tap(.continue)
+        sim.send(.photosChanged(.full))
+        sim.send(.photoRequestFinished)
+        #expect(sim.s.screen == .walkthrough)
+        sim.send(.slideFinished(.walkthrough))
+        sim.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
+        sim.tap(.continue)
+        sim.send(.slideFinished(.notifications))
+        sim.tap(.skip)
+        #expect(sim.s.stage == .done)
+        #expect(sim.tracks.contains(.autoSkipped(.subscribe)))
+        #expect(!sim.tracks.contains(.screenShown(.subscribe)))
+        #expect(!sim.all.contains { if case .presentPaywall = $0 { true } else { false } })
+    }
+
+    @Test("Walk-through Continue with notifications already answered goes straight to Keep the best")
+    func walkthroughContinueAnswered() {
+        var sim = Sim(stage: .walkthrough, photos: .full, notifications: .answered, videos: 3)
+        sim.send(.slideFinished(.walkthrough))
+        sim.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
+        sim.tap(.continue)
+        #expect(sim.lastTracks.contains(.autoSkipped(.notifications)))
+        #expect(sim.s.screen == .subscribe)
+        #expect(sim.s.stage == .subscribe)
+    }
+
+    @Test("A late notification answer after a Photos drop is ignored")
+    func lateNotificationAnswerAfterPhotosDrop() {
+        var sim = Sim(stage: .notifications, photos: .full, notifications: .undecided)
+        sim.send(.slideFinished(.notifications))
+        sim.tap(.enableNotifications)
+        sim.send(.photosChanged(.limited))
+        #expect(sim.s.busy == nil)
+        sim.send(.notificationRequestFinished)
+        #expect(sim.last.isEmpty)
+        #expect(sim.s.stage == .notifications)
+        #expect(sim.s.screen == nil)
+    }
+
+    /// Counts calls; answers after `delay`.
+    @MainActor
+    private final class SlowCounter {
+        var calls = 0
+        var delay: Duration = .zero
+        var value = 0
+        func count() async -> Int {
+            calls += 1
+            if delay > .zero { try? await Task.sleep(for: delay) }
+            return value
+        }
+    }
+
+    private func countingStore(stage: String?, photos: PhotosAccess, counter: SlowCounter,
+                               defaults: UserDefaults? = nil, sink: OnboardingAnalyticsSink? = nil,
+                               timeout: Duration = .seconds(3), adTutorial: @escaping () -> Void = {}) -> OnboardingFlowStore {
+        let d = defaults ?? throwawayDefaults()
+        if let stage { d.set(stage, forKey: OnboardingFlowStore.stageKey) }
+        return OnboardingFlowStore(
+            defaults: d, analytics: sink ?? NoOpOnboardingAnalytics(),
+            inputs: .init(photos: photos, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            videoCounter: { await counter.count() },
+            presentPaywall: { _ in }, adTutorial: adTutorial, videoCountTimeout: timeout)
+    }
+
+    @Test("The video count runs only when needed: finished 0 calls, new install 1, replay 1")
+    func videoCountOnlyWhenNeeded() async {
+        // Finished onboarding: no count at launch, after a paywall close, or a Photos change.
+        let done = SlowCounter()
+        let finished = countingStore(stage: "done", photos: .full, counter: done)
+        finished.send(.paywallClosed)
+        finished.send(.photosChanged(.limited))
+        finished.send(.photosChanged(.full))
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(done.calls == 0)
+        // A fresh install that grants full access: one count.
+        let fresh = SlowCounter()
+        fresh.value = 4
+        let new = countingStore(stage: nil, photos: .notDetermined, counter: fresh)
+        #expect(fresh.calls == 0, "no count before the Photos answer")
+        new.send(.photosChanged(.full))
+        #expect(await pollUntil { new.state.screen == .walkthrough })
+        new.send(.photosChanged(.limited))
+        new.send(.photosChanged(.full))
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(fresh.calls == 1)
+        // Access granted outside the app: one count at launch.
+        let outside = SlowCounter()
+        _ = countingStore(stage: "photos", photos: .full, counter: outside)
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(outside.calls == 1)
+        // A replay of a finished person: one count.
+        let replayCounter = SlowCounter()
+        let replay = countingStore(stage: "done", photos: .full, counter: replayCounter)
+        replay.startReplay()
+        #expect(await pollUntil { replay.state.videosFound != nil })
+        replay.send(.tapped(.continue, on: .welcome))
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(replayCounter.calls == 1)
+    }
+
+    @Test("A count that never answers times out to 0: the walk-through is skipped, the late answer is ignored")
+    func videoCountTimeout() async {
+        let slow = SlowCounter()
+        slow.value = 9
+        slow.delay = .milliseconds(600)
+        let store = countingStore(stage: "walkthrough", photos: .full, counter: slow, timeout: .milliseconds(60))
+        #expect(store.state.screen == nil)
+        #expect(await pollUntil(deadline: .milliseconds(500)) { store.state.videosFound == 0 })
+        #expect(store.state.stage == .notifications, "the flow goes on")
+        try? await Task.sleep(for: .milliseconds(800))
+        #expect(store.state.videosFound == 0, "the late answer is ignored")
+        #expect(slow.calls == 1)
+        // A replay that waits on the sky is not stuck either.
+        let replayCounter = SlowCounter()
+        replayCounter.delay = .seconds(5)
+        let replay = countingStore(stage: "done", photos: .full, counter: replayCounter, timeout: .milliseconds(60))
+        replay.startReplay()
+        for screen in [OnboardingScreen.welcome, .whatItDoes, .howItWorks] {
+            replay.send(.slideFinished(screen))
+            replay.send(.tapped(.continue, on: screen))
+        }
+        replay.send(.slideFinished(.allowAccess))
+        replay.send(.tapped(.continue, on: .allowAccess))
+        #expect(await pollUntil(deadline: .seconds(1)) { replay.state.screen == .notifications })
+    }
+
+    @Test("A relaunch counts nothing twice: K1 steps, the end, F2, F7 and the ad event once per install")
+    func relaunchNoDoubleCount() async {
+        let defaults = throwawayDefaults()
+        let firstSink = RecordingSink()
+        var tutorials = 0
+        let counter = SlowCounter()
+        counter.value = 3
+        let first = countingStore(stage: "walkthrough", photos: .full, counter: counter, defaults: defaults,
+                                  sink: firstSink, adTutorial: { tutorials += 1 })
+        #expect(await pollUntil { first.state.screen == .walkthrough })
+        first.send(.walkthrough(.started(firstFrameMs: 300)))
+        for step in WalkthroughStep.allCases where step != .end { first.send(.walkthrough(.stepReached(step))) }
+        first.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
+        #expect(tutorials == 1)
+        // A kill before Continue: the stage is still walkthrough.
+        let secondSink = RecordingSink()
+        let second = countingStore(stage: nil, photos: .full, counter: counter, defaults: defaults,
+                                   sink: secondSink, adTutorial: { tutorials += 1 })
+        #expect(await pollUntil { second.state.screen == .walkthrough })
+        second.send(.walkthrough(.started(firstFrameMs: 250)))
+        for step in WalkthroughStep.allCases where step != .end { second.send(.walkthrough(.stepReached(step))) }
+        second.send(.walkthrough(.tapDuringPlay(.keep)))
+        second.send(.walkthrough(.ended(secondsFromFirstFrame: 27)))
+        #expect(tutorials == 1, "the ad event once per install")
+        let again = secondSink.events.filter {
+            switch $0 {
+            case .walkthroughStep, .walkthroughStartMs, .walkthroughSecondsToEnd: return true
+            default: return false
+            }
+        }
+        #expect(again.isEmpty, "counted again: \(again)")
+        #expect(secondSink.events.contains(.walkthroughTap(.keep)), "K2 counts per tap")
+        #expect(second.state.walkthroughEnded, "the relaunched demo still ends and shows Continue")
     }
 
     // MARK: Helpers
@@ -1242,8 +1547,9 @@ struct OnboardingFlowTests {
 
     @Test("A privacy reset during a replay on welcome does not leave taps blocked")
     func replayPrivacyResetKeepsTapsWorking() async {
+        // No stage (an install from before the onboarding): a privacy reset
+        // starts the whole flow, on the same welcome screen.
         let defaults = throwawayDefaults()
-        defaults.set("done", forKey: OnboardingFlowStore.stageKey)
         let store = OnboardingFlowStore(
             defaults: defaults, analytics: NoOpOnboardingAnalytics(),
             inputs: .init(photos: .full, unlock: .unlocked, testShortcut: false, stageOverride: nil),

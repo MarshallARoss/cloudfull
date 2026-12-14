@@ -466,6 +466,33 @@ struct OnboardingUsageTests {
         payment.seedIfNeeded(access: .lifetime)   // the next refresh
         #expect(payment.marker == FirstPayment.preUpdate)
         #expect(counts == ["firstPaid.seededAtUpdate"])
+        payment.seedIfNeeded(access: .lifetime)   // a later refresh: the check ran once
+        #expect(counts == ["firstPaid.seededAtUpdate"], "K27 counted once")
+    }
+
+    @Test("F3 in one step: the defaults key and the install fact hold the same value")
+    func flowVersionSameInBothPlaces() {
+        for (stage, photos) in [(nil, PhotosAccess.notDetermined), ("done", .full), ("subscribe", .full)] as [(String?, PhotosAccess)] {
+            let defaults = throwawayDefaults()
+            if let stage { defaults.set(stage, forKey: OnboardingFlowStore.stageKey) }
+            let usage = Usage(defaults: defaults)
+            _ = OnboardingFlowStore(
+                defaults: defaults, analytics: usage,
+                inputs: .init(photos: photos, unlock: .locked, testShortcut: false, stageOverride: nil, videosFound: 0),
+                hold: FeedHold())
+            let key = defaults.string(forKey: FirstPayment.flowVersionKey)
+            #expect(key != nil)
+            #expect(usage.installFact("onboardingFlowVersion") == key, "\(String(describing: stage))")
+            #expect(usage.current.facts["onboardingFlowVersion"] == key)
+        }
+    }
+
+    @Test("F4: an unlock that settles while Keep the best shows writes autoSkipped")
+    func closedByUnlockWritesF4() {
+        let usage = makeUsage()
+        usage.track(.closedByUnlock(.subscribe))
+        #expect(usage.installFact("onboardingPaywallResult") == "autoSkipped")
+        #expect(usage.current.counts["onboarding.screen.subscribe.unlocked"] == 1)
     }
 
     /// Records F3 only.

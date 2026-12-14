@@ -136,6 +136,10 @@ final class OnboardingFlowStore: ObservableObject {
     private var holdToken = 0
     private var slideToken = 0
     private var countToken = 0
+    /// True while a video count runs (one at a time).
+    private var countInFlight = false
+    /// How long a video count may take before the flow goes on with 0.
+    private let videoCountTimeout: Duration
     /// When the current screen became still (K10). Reset on a screen change.
     private var slideEnded: (screen: OnboardingScreen, at: Date)?
     private var lastContext: OnboardingUsageContext?
@@ -158,7 +162,8 @@ final class OnboardingFlowStore: ObservableObject {
          slideFallbackDelay: Duration = .milliseconds(800),
          videoCounter: (() async -> Int)? = nil,
          presentPaywall: ((OnboardingPaywallEntry) -> Void)? = nil,
-         adTutorial: (() -> Void)? = nil) {
+         adTutorial: (() -> Void)? = nil,
+         videoCountTimeout: Duration = .seconds(3)) {
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
             unlock: Entitlements.shared.access.unlockKnowledge,
@@ -173,6 +178,7 @@ final class OnboardingFlowStore: ObservableObject {
         self.hold = hold ?? FeedHold.shared
         self.holdReleaseDelay = holdReleaseDelay
         self.slideFallbackDelay = slideFallbackDelay
+        self.videoCountTimeout = videoCountTimeout
         // A test store never reads the real library; it counts 0 unless the
         // test passes a counter.
         self.videoCounter = videoCounter
@@ -197,7 +203,8 @@ final class OnboardingFlowStore: ObservableObject {
             photos: facts.photos,
             unlock: facts.unlock,
             testShortcut: facts.testShortcut,
-            videosFound: facts.videosFound)
+            videosFound: facts.videosFound,
+            walkthroughCounted: Self.loadWalkthroughCounted(defaults))
         let effects = OnboardingFlow.reduce(&initial, .launched)
         self.state = initial
         run(effects)
@@ -205,12 +212,13 @@ final class OnboardingFlowStore: ObservableObject {
         pushContext()
         self.hold.set(initial.holdsFeed)
         if inputs == nil { refreshNotificationStatus() }
-        if facts.photos == .full, !facts.testShortcut { requestVideoCount() }
+        requestVideoCountIfNeeded()
     }
 
     // MARK: Events
 
     func send(_ event: OnboardingEvent) {
+        let oldCounted = state.walkthroughCounted
         let oldScreen = state.screen
         let wasTransitioning = state.isTransitioning
         var next = state
@@ -224,12 +232,27 @@ final class OnboardingFlowStore: ObservableObject {
         // After the effects: a screenLeft above still reads the old context.
         noteStill(next, oldScreen: oldScreen, wasTransitioning: wasTransitioning)
         pushContext()
-        switch event {
-        case .photosChanged(.full) where !next.testShortcut, .replayRequested:
-            requestVideoCount()
-        default:
-            break
-        }
+        if next.walkthroughCounted != oldCounted { Self.saveWalkthroughCounted(next.walkthroughCounted, defaults) }
+        requestVideoCountIfNeeded()
+    }
+
+    // MARK: Walk-through counted once per install
+
+    nonisolated static let countedStepsKey = "onboarding.walkthrough.countedSteps"
+    nonisolated static let countedStartKey = "onboarding.walkthrough.startWritten"
+    nonisolated static let countedEndKey = "onboarding.walkthrough.endWritten"
+
+    static func loadWalkthroughCounted(_ defaults: UserDefaults) -> WalkthroughCounted {
+        let raw = defaults.stringArray(forKey: countedStepsKey) ?? []
+        return WalkthroughCounted(steps: Set(raw.compactMap(WalkthroughStep.init(rawValue:))),
+                                  startWritten: defaults.bool(forKey: countedStartKey),
+                                  endWritten: defaults.bool(forKey: countedEndKey))
+    }
+
+    static func saveWalkthroughCounted(_ c: WalkthroughCounted, _ defaults: UserDefaults) {
+        defaults.set(c.steps.map(\.rawValue).sorted(), forKey: countedStepsKey)
+        defaults.set(c.startWritten, forKey: countedStartKey)
+        defaults.set(c.endWritten, forKey: countedEndKey)
     }
 
     /// The flow cohort of an install, from what this build finds at its
@@ -268,15 +291,38 @@ final class OnboardingFlowStore: ObservableObject {
 
     /// Counts the library's videos off the main thread, then tells the flow.
     /// Only the newest count is sent.
+    /// The flow reads the count only at stage `walkthrough` (with full
+    /// access) or in a replay, and only once: a finished person's launch,
+    /// a paywall close or a known count start nothing.
+    private func requestVideoCountIfNeeded() {
+        guard !state.testShortcut, state.videosFound == nil, !countInFlight else { return }
+        guard state.isReplay || (state.stage == .walkthrough && state.photos == .full) else { return }
+        requestVideoCount()
+    }
+
+    /// A count that does not answer within `videoCountTimeout` counts as 0
+    /// (the walk-through is skipped, the flow goes on); its late answer is
+    /// ignored.
     private func requestVideoCount() {
         countToken += 1
+        countInFlight = true
         let token = countToken
         let counter = videoCounter
         Task { [weak self] in
             let n = await counter()
-            guard let self, token == self.countToken else { return }
-            self.send(.videosCounted(n))
+            self?.deliverCount(n, token: token)
         }
+        let timeout = videoCountTimeout
+        Task { [weak self] in
+            try? await Task.sleep(for: timeout)
+            self?.deliverCount(0, token: token)
+        }
+    }
+
+    private func deliverCount(_ n: Int, token: Int) {
+        guard token == countToken, countInFlight else { return }
+        countInFlight = false
+        send(.videosCounted(n))
     }
 
     /// Settings: replay the whole onboarding, then come back to Settings.

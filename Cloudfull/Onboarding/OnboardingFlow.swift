@@ -23,6 +23,14 @@ enum OnboardingStage: String {
     case photos, walkthrough, notifications, subscribe, done
 }
 
+/// The once-per-install walk-through analytics already sent on a first run:
+/// K1 steps (the first `end` wins), F2 and F7.
+struct WalkthroughCounted: Equatable {
+    var steps: Set<WalkthroughStep> = []
+    var startWritten = false
+    var endWritten = false
+}
+
 /// Photos authorization, reduced to what the flow needs.
 /// Restricted and unknown values count as `denied`.
 enum PhotosAccess: Equatable {
@@ -82,9 +90,17 @@ struct OnboardingFlowState: Equatable {
     var walkthroughContinueEarly = false
     /// True when the walk-through's Continue may be tapped.
     var walkthroughCanContinue: Bool { walkthroughEnded || walkthroughContinueEarly }
+    /// True once video 1 showed a real first frame in this run (`.started`).
+    /// F7 is measured from that frame, so it is written only then.
+    var walkthroughStartedThisRun = false
+    /// What the walk-through already counted on this install (persisted by
+    /// the store), so a restart or a relaunch never counts it again.
+    var walkthroughCounted = WalkthroughCounted()
 
     init(stage: OnboardingStage?, photos: PhotosAccess, notifications: NotificationAnswer? = nil,
-         unlock: UnlockKnowledge = .locked, testShortcut: Bool, videosFound: Int? = nil) {
+         unlock: UnlockKnowledge = .locked, testShortcut: Bool, videosFound: Int? = nil,
+         walkthroughCounted: WalkthroughCounted = WalkthroughCounted()) {
+        self.walkthroughCounted = walkthroughCounted
         self.stage = stage
         self.photos = photos
         self.notifications = notifications
@@ -208,8 +224,13 @@ private struct Machine {
         let changed = s.screen != x
         if changed { s.isTransitioning = true }
         s.screen = x
-        if changed, !s.isReplay { track(.screenShown(x)) }
+        if changed, countsFirstRun { track(.screenShown(x)) }
     }
+
+    /// First-run screen analytics count. Not in a replay, and not for a
+    /// person who finished onboarding (stage `done`: a privacy reset shows
+    /// Allow access only).
+    var countsFirstRun: Bool { !s.isReplay && s.stage != .done }
 
     mutating func clearScreen() {
         s.screen = nil
@@ -217,7 +238,7 @@ private struct Machine {
     }
 
     mutating func leave(_ x: OnboardingScreen, _ b: OnboardingButton) {
-        if !s.isReplay { track(.screenLeft(x, via: b)) }
+        if countsFirstRun { track(.screenLeft(x, via: b)) }
     }
 
     mutating func setStage(_ x: OnboardingStage) {
@@ -298,10 +319,12 @@ private struct Machine {
         }
     }
 
+    /// A new run of the demo. What was counted on this install stays.
     mutating func resetWalkthrough() {
         s.walkthroughEnded = false
         s.walkthroughContinueEarly = false
         s.walkthroughStep = nil
+        s.walkthroughStartedThisRun = false
     }
 
     /// Ends a replay. `completed` is true only when a replay button ends it
@@ -383,12 +406,21 @@ private struct Machine {
         let counts = !s.isReplay
         switch r {
         case .started(let ms):
-            if counts { track(.walkthroughStartMs(ms)) }
+            s.walkthroughStartedThisRun = true
+            // F2: once per install.
+            if counts, !s.walkthroughCounted.startWritten {
+                s.walkthroughCounted.startWritten = true
+                track(.walkthroughStartMs(ms))
+            }
         case .stepReached(let x):
-            // `end` comes only from `.ended`, so it is counted once.
+            // `end` comes only from `.ended`.
             guard !s.walkthroughEnded, x != .end else { return }
             s.walkthroughStep = x
-            if counts { track(.walkthroughStep(x)) }
+            // K1: each step at most once per install.
+            if counts, !s.walkthroughCounted.steps.contains(x) {
+                s.walkthroughCounted.steps.insert(x)
+                track(.walkthroughStep(x))
+            }
         case .tapDuringPlay(let x):
             guard !s.walkthroughEnded else { return }
             if counts { track(.walkthroughTap(x)) }
@@ -398,10 +430,17 @@ private struct Machine {
             guard !s.walkthroughEnded else { return }
             s.walkthroughEnded = true
             s.walkthroughStep = .end
-            if counts {
+            guard counts else { return }
+            // The first end wins: K1 `end` and the ad event once per install.
+            if !s.walkthroughCounted.steps.contains(.end) {
+                s.walkthroughCounted.steps.insert(.end)
                 track(.walkthroughStep(.end))
-                track(.walkthroughSecondsToEnd(seconds))
                 fx.append(.tutorialCompleted)
+            }
+            // F7: once per install, and only from a real first frame.
+            if s.walkthroughStartedThisRun, !s.walkthroughCounted.endWritten {
+                s.walkthroughCounted.endWritten = true
+                track(.walkthroughSecondsToEnd(seconds))
             }
         case .restarted:
             // After the end the view keeps Continue up and never restarts.
@@ -426,6 +465,13 @@ private struct Machine {
 
     mutating func accessKnown(_ k: UnlockKnowledge) {
         s.unlock = k
+        // A settled unlock while the paywall from "Keep the best" is (or was
+        // about to be) up: its close may never be reported (the request can
+        // clear before the view sees it), so the unlock ends the flow here.
+        if k == .unlocked, s.busy == .paywall, s.screen == .subscribe {
+            if s.isReplay { endReplay() } else { finish() }
+            return
+        }
         guard !s.isReplay, s.busy == nil else { return }
         // Screen 6 never waits on an empty sky, so no other screen state needs
         // routing here. (Photos access returning routes in `photosChanged`.)
@@ -449,6 +495,9 @@ private struct Machine {
             return
         }
         switch (s.photos, s.stage) {
+        case (.notDetermined, .done?):
+            // A finished person after a privacy reset: Allow access only.
+            s.screen = .allowAccess
         case (.notDetermined, _):
             setStage(.photos)
             s.screen = .welcome
@@ -487,9 +536,16 @@ private struct Machine {
         }
         switch p {
         case .notDetermined:
-            // A privacy reset while the app runs.
-            setStage(.photos)
-            show(.welcome)
+            // A privacy reset while the app runs. A request still pending
+            // (a notification ask, a paywall) no longer applies.
+            s.busy = nil
+            if s.stage == .done {
+                // Finished before: Allow access only, then the feed.
+                show(.allowAccess)
+            } else {
+                setStage(.photos)
+                show(.welcome)
+            }
         case .full:
             switch s.stage {
             case .photos?:

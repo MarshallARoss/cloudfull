@@ -994,6 +994,8 @@ final class Usage {
     /// unlock arrived while it showed (`subscribe`). Not a user event.
     func onboardingClosedByUnlock(_ screen: OnboardingScreen) {
         bump("onboarding.screen.\(screen.rawValue).unlocked", userEvent: false)
+        // F4: the paywall step ended with no paywall, as an auto-skip does.
+        if screen == .subscribe { setInstallFact("onboardingPaywallResult", "autoSkipped") }
     }
     /// At the end of the first-run flow: was the feed under it already dealt?
     func onboardingFeedRevealed(mode: Mode, ready: Bool) {
