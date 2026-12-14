@@ -770,6 +770,12 @@ final class AdEvents {
             return
         }
         guard isActive else {
+            // The trial id is local bookkeeping, not an ad send: it is saved also with the gate closed,
+            // so the trial's first paid renewal can still set the first-payment marker (K25, K26, F5).
+            if fact.isFreeTrial,
+               Self.skipOutcome(fact, now: now(), alreadySent: [], isFirstPaid: false) == nil {
+                noteTrialStart(fact)
+            }
             // Before the launch decision: keep the fact in memory only. After it: drop it.
             if !launchDecided {
                 if pendingFacts.contains(where: { $0.transactionID == fact.transactionID }) { return }
@@ -845,6 +851,9 @@ final class AdEvents {
     private func noteMissed(_ fact: AdPurchaseFact, _ outcome: String) {
         guard isFirstPayment(fact), notePaidOutcome(fact, outcome) else { return }
         usage.count("ads.paid.missed.\(outcome)")
+        // One outcome per payment: a missed first payment after a trial is marked converted, so a later
+        // launch scan with an open gate cannot send it (and count `accepted`) after all.
+        if isFirstPaidAfterTrial(fact) { noteTrialConverted(fact) }
     }
 
     /// Stores `<id>.<outcome>` for the marker's fact. False when it was stored before.
@@ -959,6 +968,9 @@ final class AdEvents {
     /// Not a candidate: no pending list and none of the purchase outcomes are touched. `countOthers`
     /// (the renewal listener) counts `ads.purchase.notFirstPaid`, and only where the ad path is active.
     func considerFirstPaid(_ fact: AdPurchaseFact, countOthers: Bool = false) {
+        // The first-payment marker refuses a renewal until the seed has decided (`FirstPayment`). Write
+        // nothing until then, so a later refresh can still decide this renewal.
+        guard !FirstPayment.renewalWaitsForSeed(defaults: defaults) else { return }
         guard isFirstPaidAfterTrial(fact) else {
             if countOthers, isActive, !waitingForRegion { usage.purchase(.notFirstPaid) }
             // The marker holds this renewal, but the facade no longer takes it as the first payment

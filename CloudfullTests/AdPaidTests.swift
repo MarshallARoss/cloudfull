@@ -315,6 +315,54 @@ struct AdPaidTests {
         #expect(paidCounts(log) == ["ads.paid.missed.off"])
     }
 
+    @Test("A trial started with the gate closed is kept: its renewal sets the marker and counts missed.off; a gate open later sends nothing")
+    func closedGateKeepsTrial() {
+        let defaults = makeSuite()
+        defaults.set("2", forKey: FirstPayment.flowVersionKey)
+        let log = AdUsageLog()
+        let closed = makeEvents(defaults, sink: FakeAdSink(), log: log)
+        closed.apply(AdGateResult(sdksMayStart: false, appleAdsMayRun: false), keys: allKeys)
+        let payment = marker(defaults, closed, log)
+        payment.seedIfNeeded(access: trialMonthly)
+        startTrial(payment, closed, at: fixedNow.addingTimeInterval(-3_600))
+        #expect(defaults.stringArray(forKey: AdEvents.trialOriginalIDsKey) == ["1"])
+        let renewal = StandIn(id: 2, originalID: 1, purchaseDate: fixedNow.addingTimeInterval(-60), appAccountToken: mine)
+        deliver(renewal, payment, closed)
+        deliver(renewal, payment, closed)
+        #expect(defaults.string(forKey: FirstPayment.markerKey) == "2")
+        #expect(log.counts.filter { $0 == "firstPaid.monthly" }.count == 1)
+        #expect(log.facts["daysToFirst.paid"] == "8")
+        #expect(paidCounts(log) == ["ads.paid.missed.off"])
+        // The next launch, within 35 days, has an open gate: the launch scan sends nothing.
+        let sink = FakeAdSink()
+        let open = sending(defaults, sink: sink, log: log)
+        deliver(renewal, marker(defaults, open, log), open)
+        #expect(sink.events.isEmpty)
+        #expect(paidCounts(log) == ["ads.paid.missed.off"])
+    }
+
+    @Test("A renewal held back by the seed rule is not used up: after the seed the next refresh sends Subscribe and Paid")
+    func seedWaitKeepsRenewal() {
+        let defaults = makeSuite()
+        defaults.set("1", forKey: FirstPayment.flowVersionKey)   // an old install, in a live trial at the update
+        let sink = FakeAdSink()
+        let log = AdUsageLog()
+        let events = sending(defaults, sink: sink, log: log)
+        let payment = marker(defaults, events, log)
+        startTrial(payment, events, at: fixedNow.addingTimeInterval(-3_600))
+        let renewal = StandIn(id: 2, originalID: 1, purchaseDate: fixedNow.addingTimeInterval(-60), appAccountToken: mine)
+        deliver(renewal, payment, events)   // the first refresh: the seed has not run yet
+        #expect(defaults.string(forKey: FirstPayment.markerKey) == nil)
+        #expect(sink.events.map(\.usageName) == ["trialStarted"])
+        #expect(defaults.stringArray(forKey: AdEvents.trialConvertedIDsKey) == nil)
+        #expect(!(defaults.stringArray(forKey: AdEvents.sentTransactionIDsKey) ?? []).contains("2"))
+        payment.seedIfNeeded(access: trialMonthly)   // apply() at the end of that refresh
+        deliver(renewal, payment, events)            // the next refresh decides
+        #expect(defaults.string(forKey: FirstPayment.markerKey) == "2")
+        #expect(sink.events.map(\.usageName) == ["trialStarted", "subscribed", "paid"])
+        #expect(paidCounts(log) == ["ads.paid.accepted"])
+    }
+
     @Test("A Lifetime first payment with the gate closed counts missed.off once over three deliveries")
     func lifetimeOffCountedOnce() {
         let defaults = makeSuite()

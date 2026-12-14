@@ -22,6 +22,11 @@ extension EntitlementsStoreKitTests {
         FirstPayment.debugReset(defaults: .standard)
         UserDefaults.standard.removeObject(forKey: "usage.installFacts")
         UserDefaults.standard.removeObject(forKey: FirstPayment.flowVersionKey)
+        // What the facade may write to the standard defaults during these tests.
+        for key in [AdEvents.sentTransactionIDsKey, AdEvents.trialOriginalIDsKey, AdEvents.trialConvertedIDsKey,
+                    AdEvents.trialEndDatesKey] {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
     }
 
     /// Waits for the latest verified transaction of `productID` whose reason is a renewal.
@@ -88,7 +93,9 @@ extension EntitlementsStoreKitTests {
             trialSession.clearTransactions()
             tearDown()
         }
-        let defaults = UserDefaults(suiteName: "FirstPaymentStoreKitTests.\(UUID().uuidString)")!
+        let suiteName = "FirstPaymentStoreKitTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
         defaults.set("2", forKey: FirstPayment.flowVersionKey)
         let token = AdEvents.installAccountToken(defaults: defaults)
         let start = try await trialSession.buyProduct(identifier: StoreProducts.monthly, options: [.appAccountToken(token)])

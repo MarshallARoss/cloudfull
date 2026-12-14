@@ -90,7 +90,7 @@ final class FirstPayment {
               localPurchase || (installToken != nil && transaction.appAccountToken == installToken)
         else { return }
         if transaction.reason == .renewal {
-            guard defaults.bool(forKey: Self.seedCheckedKey) || defaults.string(forKey: Self.flowVersionKey) == "2",
+            guard !Self.renewalWaitsForSeed(defaults: defaults),
                   record.isFirstPaidAfterTrial(AdPurchaseFact(transaction, kind: kind, localPurchase: localPurchase,
                                                               installToken: installToken))
             else { return }
@@ -109,6 +109,12 @@ final class FirstPayment {
         if let tier { record.count("firstPaid.\(product).\(tier)") }
         record.count("firstPaid.\(product).from.\(credited ?? "none")")
         record.installFact("daysToFirst.paid", String(day))
+    }
+
+    /// True while a renewal must wait: the seed has not run yet and the install is not a new one
+    /// (flow `2`). Shared by `note` and `AdEvents.considerFirstPaid`, so both wait together.
+    static func renewalWaitsForSeed(defaults: UserDefaults) -> Bool {
+        !defaults.bool(forKey: seedCheckedKey) && defaults.string(forKey: flowVersionKey) != "2"
     }
 
     private func saveTrialSource(_ source: Entitlements.PaywallSource, for originalID: UInt64) {

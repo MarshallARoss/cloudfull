@@ -52,6 +52,8 @@ struct AdTrialTests {
 
     private func makeRig(defaults existing: UserDefaults? = nil) -> Rig {
         let defaults = existing ?? UserDefaults(suiteName: "AdTrialTests.\(UUID().uuidString)")!
+        // A new install: the first-payment seed rule never holds a renewal back.
+        if defaults.string(forKey: FirstPayment.flowVersionKey) == nil { defaults.set("2", forKey: FirstPayment.flowVersionKey) }
         let sink = FakeAdSink()
         let updater = FakeConversionUpdater()
         let log = AdUsageLog()
@@ -125,7 +127,7 @@ struct AdTrialTests {
         #expect(rig.defaults.stringArray(forKey: AdEvents.trialOriginalIDsKey) == nil)
     }
 
-    @Test("A trial start is remembered also in an off region and while the storefront is unknown; a closed gate stores nothing")
+    @Test("A trial start is remembered in an off region, while the storefront is unknown and with a closed gate (no ad fact then)")
     func trialStoredEverywhereThatCounts() {
         let off = makeRig()
         off.events.apply(regionOff, keys: allKeys)
@@ -148,7 +150,7 @@ struct AdTrialTests {
         shut.events.apply(closed, keys: allKeys)
         shut.events.purchased(trial())
         #expect(shut.sink.events.isEmpty)
-        #expect(shut.defaults.stringArray(forKey: AdEvents.trialOriginalIDsKey) == nil)
+        #expect(shut.defaults.stringArray(forKey: AdEvents.trialOriginalIDsKey) == ["100"])   // local bookkeeping
         #expect(shut.defaults.object(forKey: AdConversionWriter.factsKey) == nil)
     }
 
