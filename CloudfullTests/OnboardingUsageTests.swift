@@ -265,4 +265,213 @@ struct OnboardingUsageTests {
         #expect(c["onboarding.resumedAt.walkthrough"] == 1, "K11")
         #expect(usage.current.facts["walkthrough.videosFound"] == "2", "F1")
     }
+
+    // MARK: P8 Leaving and returning, quick taps, the flow cohort
+
+    private func context(_ screen: OnboardingScreen?, replay: Bool = false, busy: OnboardingBusy? = nil,
+                         stillAt: Date? = nil, step: WalkthroughStep? = nil) -> OnboardingUsageContext {
+        OnboardingUsageContext(screen: screen, isReplay: replay, busy: busy, slideEndedAt: stillAt, walkthroughStep: step)
+    }
+
+    @Test("K6, K8, K4: leaving the app on a first-run screen")
+    func leftAppKeys() {
+        let usage = makeUsage()
+        usage.beginSession(cold: true)
+        usage.onboardingScreenShown(.walkthrough, at: t0)
+        usage.contextChanged(context(.walkthrough, step: .emptyBin))
+        usage.onboardingLeftApp(at: t0.addingTimeInterval(9.6))
+        let c = usage.current.counts
+        #expect(c["onboarding.screen.walkthrough.leftApp"] == 1, "K6")
+        #expect(c["onboarding.screen.walkthrough.leftAppSeconds"] == 9, "K8")
+        #expect(c["onboarding.walkthrough.leftAppAt.emptyBin"] == 1, "K4")
+        // No step yet: K6 but no K4.
+        let other = makeUsage()
+        other.beginSession(cold: true)
+        other.contextChanged(context(.walkthrough))
+        other.onboardingLeftApp(at: t0)
+        #expect(other.current.counts["onboarding.screen.walkthrough.leftApp"] == 1)
+        #expect(!other.current.counts.keys.contains { $0.hasPrefix("onboarding.walkthrough.leftAppAt.") })
+        #expect(other.current.counts["onboarding.screen.walkthrough.leftAppSeconds"] == nil, "no clock: no seconds")
+    }
+
+    @Test("No K6 in a replay, under the paywall, or with no screen")
+    func leftAppNotCounted() {
+        for ctx in [context(.notifications, replay: true), context(.subscribe, busy: .paywall), context(nil)] {
+            let usage = makeUsage()
+            usage.beginSession(cold: true)
+            usage.contextChanged(ctx)
+            usage.onboardingLeftApp(at: t0)
+            #expect(!usage.current.counts.keys.contains { $0.contains(".leftApp") }, "\(ctx)")
+            usage.beginSession(cold: false)
+            #expect(!usage.current.counts.keys.contains { $0.hasSuffix(".returnedTo") }, "\(ctx)")
+        }
+    }
+
+    @Test("K7 and K9: a return to the same screen, then the seconds after it; another screen gets none")
+    func returnedToAndSecondsAfter() {
+        let usage = makeUsage()
+        usage.beginSession(cold: true)
+        usage.onboardingScreenShown(.notifications, at: t0)
+        usage.contextChanged(context(.notifications))
+        usage.onboardingLeftApp(at: t0.addingTimeInterval(5))
+        usage.beginSession(cold: false)
+        #expect(usage.current.counts["onboarding.screen.notifications.returnedTo"] == 1, "K7")
+        usage.onboardingScreenLeft(.notifications, via: .skip, at: Date().addingTimeInterval(4.2))
+        var c = usage.current.counts
+        #expect(c["onboarding.screen.notifications.secondsAfterReturn"] == 4, "K9")
+        #expect(c["onboarding.screen.notifications.timedAfterReturn"] == 1)
+        #expect(c["onboarding.screen.notifications.seconds"] == nil, "the screen clock does not cross a session")
+        // A leave and a return to a different screen: no K7.
+        usage.contextChanged(context(.subscribe))
+        usage.onboardingLeftApp(at: Date())
+        usage.contextChanged(context(nil))
+        usage.beginSession(cold: false)
+        c = usage.current.counts
+        #expect(c["onboarding.screen.subscribe.returnedTo"] == nil)
+        #expect(c["onboarding.screen.subscribe.leftApp"] == nil, "the leave counted in the session before")
+    }
+
+    @Test("K8 after a return: the seconds since the return")
+    func leftAppSecondsAfterReturn() {
+        let usage = makeUsage()
+        usage.beginSession(cold: true)
+        usage.contextChanged(context(.subscribe))
+        usage.onboardingLeftApp(at: t0)
+        usage.beginSession(cold: false)
+        usage.onboardingLeftApp(at: Date().addingTimeInterval(7.5))
+        #expect(usage.current.counts["onboarding.screen.subscribe.leftAppSeconds"] == 7)
+    }
+
+    @Test("K10: a tap under 2 s after the slide ended is quick; 2.5 s is not")
+    func quickTaps() {
+        let usage = makeUsage()
+        usage.beginSession(cold: true)
+        usage.contextChanged(context(.notifications, stillAt: t0))
+        usage.onboardingScreenLeft(.notifications, via: .skip, at: t0.addingTimeInterval(1.2))
+        #expect(usage.current.counts["onboarding.screen.notifications.skip.quick"] == 1)
+        usage.contextChanged(context(.subscribe, stillAt: t0))
+        usage.onboardingScreenLeft(.subscribe, via: .continue, at: t0.addingTimeInterval(2.5))
+        #expect(usage.current.counts["onboarding.screen.subscribe.continue.quick"] == nil)
+        // Still sliding (no still time), or another screen: not quick.
+        usage.contextChanged(context(.notifications))
+        usage.onboardingScreenLeft(.notifications, via: .enableNotifications, at: t0)
+        usage.contextChanged(context(.welcome, stillAt: t0))
+        usage.onboardingScreenLeft(.notifications, via: .enableNotifications, at: t0)
+        #expect(usage.current.counts["onboarding.screen.notifications.enableNotifications.quick"] == nil)
+    }
+
+    @Test("The store stamps the still time after the slide and a quick tap counts through the sink")
+    func storeQuickTapEndToEnd() {
+        let usage = makeUsage()
+        usage.beginSession(cold: true)
+        let store = OnboardingFlowStore(
+            defaults: throwawayDefaults(), analytics: usage,
+            inputs: .init(photos: .notDetermined, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold())
+        // The first frame shows welcome with no slide: it is still at once.
+        store.send(.tapped(.continue, on: .welcome))
+        #expect(usage.current.counts["onboarding.screen.welcome.continue.quick"] == 1)
+        // While the next screen slides, a tap is blocked; after the slide it is quick.
+        store.send(.slideFinished(.whatItDoes))
+        store.send(.tapped(.continue, on: .whatItDoes))
+        #expect(usage.current.counts["onboarding.screen.whatItDoes.continue.quick"] == 1)
+    }
+
+    @Test("F3 table: the flow version from the saved stage and the Photos answer")
+    func flowVersionTable() {
+        let cases: [(OnboardingStage?, PhotosAccess, String)] = [
+            (nil, .full, "1"), (nil, .limited, "1"), (nil, .denied, "1"),   // older than the onboarding
+            (.done, .full, "1"),                                              // finished on 1.2
+            (.notifications, .full, "1.5"), (.subscribe, .full, "1.5"),       // mid-flow at the update
+            (nil, .notDetermined, "2"),                                       // brand new
+            (.photos, .notDetermined, "2"), (.photos, .full, "2"),            // stopped before the answer
+            (.walkthrough, .full, "2"),
+        ]
+        for (stage, photos, expected) in cases {
+            #expect(OnboardingFlowStore.flowVersion(stage: stage, photos: photos) == expected,
+                    "\(String(describing: stage)) \(photos)")
+        }
+    }
+
+    @Test("F3: the store writes the version once, before the launch step; a second store does not decide again")
+    func storeWritesFlowVersionOnce() {
+        let usage = makeUsage()
+        let defaults = throwawayDefaults()
+        defaults.set("subscribe", forKey: OnboardingFlowStore.stageKey)
+        _ = OnboardingFlowStore(
+            defaults: defaults, analytics: usage,
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil, videosFound: 0),
+            hold: FeedHold())
+        #expect(defaults.string(forKey: FirstPayment.flowVersionKey) == "1.5")
+        #expect(usage.installFact("onboardingFlowVersion") == "1.5")
+        #expect(usage.current.facts["onboardingFlowVersion"] == "1.5")
+        // The next launch (stage now done) keeps the first decision.
+        defaults.set("done", forKey: OnboardingFlowStore.stageKey)
+        let second = makeUsage()
+        _ = OnboardingFlowStore(
+            defaults: defaults, analytics: second,
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil, videosFound: 0),
+            hold: FeedHold())
+        #expect(defaults.string(forKey: FirstPayment.flowVersionKey) == "1.5")
+        #expect(second.current.facts["onboardingFlowVersion"] == nil, "no second decision")
+    }
+
+    @Test("F3: the store's decision for each kind of install")
+    func storeFlowVersionByInstall() {
+        let cases: [(String?, PhotosAccess, String)] = [
+            (nil, .full, "1"), ("done", .full, "1"),
+            ("notifications", .full, "1.5"), ("subscribe", .full, "1.5"),
+            (nil, .notDetermined, "2"), ("photos", .notDetermined, "2"),
+        ]
+        for (stage, photos, expected) in cases {
+            let defaults = throwawayDefaults()
+            if let stage { defaults.set(stage, forKey: OnboardingFlowStore.stageKey) }
+            let sink = RecordingVersions()
+            _ = OnboardingFlowStore(
+                defaults: defaults, analytics: sink,
+                inputs: .init(photos: photos, unlock: .locked, testShortcut: false, stageOverride: nil, videosFound: 0),
+                hold: FeedHold())
+            #expect(sink.versions == [expected], "\(String(describing: stage)) \(photos)")
+            #expect(defaults.string(forKey: FirstPayment.flowVersionKey) == expected)
+        }
+    }
+
+    @Test("F3: the test shortcut writes nothing")
+    func testShortcutWritesNoFlowVersion() {
+        let defaults = throwawayDefaults()
+        let sink = RecordingVersions()
+        _ = OnboardingFlowStore(
+            defaults: defaults, analytics: sink,
+            inputs: .init(photos: .notDetermined, unlock: .locked, testShortcut: true, stageOverride: nil),
+            hold: FeedHold())
+        #expect(sink.versions.isEmpty)
+        #expect(defaults.string(forKey: FirstPayment.flowVersionKey) == nil)
+    }
+
+    @Test("The seed waits for F3: no flow version, no check; once the store wrote it, the next access update seeds")
+    func seedRunsAfterFlowVersion() {
+        let defaults = throwawayDefaults()
+        var counts: [String] = []
+        let payment = FirstPayment(defaults: defaults, record: FirstPayment.Record(
+            count: { counts.append($0) }, installFact: { _, _ in }, day: { 0 }))
+        payment.seedIfNeeded(access: .lifetime)   // an access update before the store ran
+        #expect(payment.marker == nil)
+        #expect(defaults.bool(forKey: FirstPayment.seedCheckedKey) == false, "the check is not used up")
+        defaults.set("done", forKey: OnboardingFlowStore.stageKey)   // a 1.2 install that finished
+        _ = OnboardingFlowStore(
+            defaults: defaults, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .unlocked, testShortcut: false, stageOverride: nil, videosFound: 0),
+            hold: FeedHold())
+        payment.seedIfNeeded(access: .lifetime)   // the next refresh
+        #expect(payment.marker == FirstPayment.preUpdate)
+        #expect(counts == ["firstPaid.seededAtUpdate"])
+    }
+
+    /// Records F3 only.
+    private final class RecordingVersions: OnboardingAnalyticsSink {
+        private(set) var versions: [String] = []
+        func track(_ event: OnboardingAnalyticsEvent) {}
+        func contextChanged(_ context: OnboardingUsageContext) {}
+        func flowVersionDecided(_ version: String) { versions.append(version) }
+    }
 }

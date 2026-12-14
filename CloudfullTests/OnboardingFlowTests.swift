@@ -1223,6 +1223,10 @@ struct OnboardingFlowTests {
     private final class RecordingSink: OnboardingAnalyticsSink {
         private(set) var events: [OnboardingAnalyticsEvent] = []
         func track(_ event: OnboardingAnalyticsEvent) { events.append(event) }
+        private(set) var contexts: [OnboardingUsageContext] = []
+        private(set) var versions: [String] = []
+        func contextChanged(_ context: OnboardingUsageContext) { contexts.append(context) }
+        func flowVersionDecided(_ version: String) { versions.append(version) }
     }
 
     /// Polls in 50 ms steps until `condition` holds or the deadline passes.

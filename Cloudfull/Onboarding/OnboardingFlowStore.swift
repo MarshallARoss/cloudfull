@@ -16,11 +16,28 @@ import UserNotifications
 @MainActor
 protocol OnboardingAnalyticsSink {
     func track(_ event: OnboardingAnalyticsEvent)
+    /// What is on screen now, pushed on every change (K4, K6-K10).
+    func contextChanged(_ context: OnboardingUsageContext)
+    /// F3: the flow version of this install, decided once.
+    func flowVersionDecided(_ version: String)
 }
 
 /// Drops every event.
 struct NoOpOnboardingAnalytics: OnboardingAnalyticsSink {
     func track(_ event: OnboardingAnalyticsEvent) {}
+    func contextChanged(_ context: OnboardingUsageContext) {}
+    func flowVersionDecided(_ version: String) {}
+}
+
+/// The part of the flow state that the leave/return analytics need.
+struct OnboardingUsageContext: Equatable {
+    var screen: OnboardingScreen?
+    var isReplay: Bool
+    var busy: OnboardingBusy?
+    /// When the slide to `screen` ended (or the screen showed with no
+    /// slide). Nil while it slides.
+    var slideEndedAt: Date?
+    var walkthroughStep: WalkthroughStep?
 }
 
 /// The part of `DailyReminder` the flow uses. The store takes it as a
@@ -119,6 +136,9 @@ final class OnboardingFlowStore: ObservableObject {
     private var holdToken = 0
     private var slideToken = 0
     private var countToken = 0
+    /// When the current screen became still (K10). Reset on a screen change.
+    private var slideEnded: (screen: OnboardingScreen, at: Date)?
+    private var lastContext: OnboardingUsageContext?
     /// Counts the videos in the library (off the main thread when live).
     private let videoCounter: () async -> Int
     /// Raises the paywall for an entry. Tests record it.
@@ -164,8 +184,16 @@ final class OnboardingFlowStore: ObservableObject {
             }
         }
         self.adTutorial = adTutorial ?? { AdEvents.shared.tutorialCompleted() }
+        let savedStage = defaults.string(forKey: Self.stageKey).flatMap(OnboardingStage.init(rawValue:))
+        // F3, once per install, BEFORE the first launch step: the first-payment
+        // seed waits for this key (`FirstPayment.seedIfNeeded`).
+        if !facts.testShortcut, defaults.string(forKey: FirstPayment.flowVersionKey) == nil,
+           let version = Self.flowVersion(stage: savedStage, photos: facts.photos) {
+            defaults.set(version, forKey: FirstPayment.flowVersionKey)
+            self.analytics.flowVersionDecided(version)   // set above
+        }
         var initial = OnboardingFlowState(
-            stage: defaults.string(forKey: Self.stageKey).flatMap(OnboardingStage.init(rawValue:)),
+            stage: savedStage,
             photos: facts.photos,
             unlock: facts.unlock,
             testShortcut: facts.testShortcut,
@@ -173,6 +201,8 @@ final class OnboardingFlowStore: ObservableObject {
         let effects = OnboardingFlow.reduce(&initial, .launched)
         self.state = initial
         run(effects)
+        noteStill(initial, oldScreen: nil, wasTransitioning: true)
+        pushContext()
         self.hold.set(initial.holdsFeed)
         if inputs == nil { refreshNotificationStatus() }
         if facts.photos == .full, !facts.testShortcut { requestVideoCount() }
@@ -191,12 +221,49 @@ final class OnboardingFlowStore: ObservableObject {
         // One step can leave the same screen with a new slide (welcome -> nil -> welcome):
         // the view sees no change then, so the fallback must arm.
         if next.isTransitioning, next.screen != oldScreen || !wasTransitioning { armSlideFallback() }
+        // After the effects: a screenLeft above still reads the old context.
+        noteStill(next, oldScreen: oldScreen, wasTransitioning: wasTransitioning)
+        pushContext()
         switch event {
         case .photosChanged(.full) where !next.testShortcut, .replayRequested:
             requestVideoCount()
         default:
             break
         }
+    }
+
+    /// The flow cohort of an install, from what this build finds at its
+    /// first launch: `2` = the flow starts on this build; `1.5` = an
+    /// earlier build stopped it after the Photos answer; `1` = it finished
+    /// on an earlier build, or the install is older than the onboarding.
+    nonisolated static func flowVersion(stage: OnboardingStage?, photos: PhotosAccess) -> String? {
+        switch stage {
+        case .notifications?, .subscribe?: return "1.5"
+        case .done?: return "1"
+        case .photos?, .walkthrough?: return "2"
+        case nil: return photos == .notDetermined ? "2" : "1"
+        }
+    }
+
+    /// Stamps the time a screen became still: the slide to it ended, or it
+    /// showed with no slide (first frame, replay start).
+    private func noteStill(_ next: OnboardingFlowState, oldScreen: OnboardingScreen?, wasTransitioning: Bool) {
+        guard let screen = next.screen, !next.isTransitioning else { slideEnded = nil; return }
+        if screen != oldScreen || wasTransitioning || slideEnded?.screen != screen {
+            slideEnded = (screen, Date())
+        }
+    }
+
+    private func pushContext() {
+        let context = OnboardingUsageContext(
+            screen: state.screen,
+            isReplay: state.isReplay,
+            busy: state.busy,
+            slideEndedAt: slideEnded.flatMap { $0.screen == state.screen ? $0.at : nil },
+            walkthroughStep: state.walkthroughStep)
+        guard context != lastContext else { return }
+        lastContext = context
+        analytics.contextChanged(context)
     }
 
     /// Counts the library's videos off the main thread, then tells the flow.

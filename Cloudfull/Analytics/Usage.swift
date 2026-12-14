@@ -924,6 +924,18 @@ final class Usage {
     }
     func onboardingScreenLeft(_ screen: OnboardingScreen, via button: OnboardingButton, at: Date = Date()) {
         bump("onboarding.screen.\(screen.rawValue).\(button.rawValue)")
+        // K9: seconds after a return to this screen (a second clock, so
+        // `.seconds`/`.timed` keep their meaning).
+        if let clock = onboardingReturnClock, clock.screen == screen {
+            bump("onboarding.screen.\(screen.rawValue).secondsAfterReturn", by: max(0, Int(at.timeIntervalSince(clock.at))))
+            bump("onboarding.screen.\(screen.rawValue).timedAfterReturn", userEvent: false)
+            onboardingReturnClock = nil
+        }
+        // K10: a tap under 2 s after the slide to this screen ended.
+        if let context = onboardingContext, context.screen == screen, let still = context.slideEndedAt {
+            let since = at.timeIntervalSince(still)
+            if since >= 0, since < 2 { bump("onboarding.screen.\(screen.rawValue).\(button.rawValue).quick", userEvent: false) }
+        }
         // K3: seconds from the walk-through's Continue showing to its tap,
         // same session only.
         if screen == .walkthrough, button == .continue, let endAt = walkthroughEndAt {
@@ -937,6 +949,25 @@ final class Usage {
             bump("onboarding.screen.\(screen.rawValue).timed", userEvent: false)
         }
         onboardingScreenClock = nil
+    }
+    /// K6, K8, K4: the app went to the background while a first-run
+    /// onboarding screen was up (not a replay, not under the paywall).
+    /// Called by `flush()` before the session is sealed.
+    func onboardingLeftApp(at: Date = Date()) {
+        guard let context = onboardingContext, let screen = context.screen,
+              !context.isReplay, context.busy != .paywall else { return }
+        let name = screen.rawValue
+        bump("onboarding.screen.\(name).leftApp", userEvent: false)
+        var since: Date?
+        if let clock = onboardingScreenClock, clock.screen == screen { since = clock.at }
+        else if let clock = onboardingReturnClock, clock.screen == screen { since = clock.at }
+        if let since {
+            bump("onboarding.screen.\(name).leftAppSeconds", by: max(0, Int(at.timeIntervalSince(since))), userEvent: false)
+        }
+        if screen == .walkthrough, let step = context.walkthroughStep {
+            bump("onboarding.walkthrough.leftAppAt.\(step.rawValue)", userEvent: false)
+        }
+        onboardingAwaitingReturn = screen
     }
     /// K1: a walk-through step's window started. `end` (Continue shows) also
     /// starts the K3 clock.
@@ -1073,6 +1104,12 @@ final class Usage {
     /// When the walk-through's Continue appeared (K3). Cleared at a session
     /// start like the screen clock.
     private var walkthroughEndAt: Date?
+    /// What the onboarding store shows now (K4, K6-K10).
+    private var onboardingContext: OnboardingUsageContext?
+    /// The screen that was up when the app left (K7).
+    private var onboardingAwaitingReturn: OnboardingScreen?
+    /// The screen returned to and when (K8, K9).
+    private var onboardingReturnClock: (screen: OnboardingScreen, at: Date)?
     /// The paywall visit's clock. `paywallTimed` is false for a visit by
     /// someone already unlocked. `paywallAwaitingReturn` is true from
     /// leaving the app until the next foreground (`beginSession`) or close.
@@ -1209,6 +1246,13 @@ final class Usage {
         modeSince = Date()
         // The paywall was still up when the app left: count the return and
         // start a new clock. Not reset above, since the visit spans sessions.
+        // K7: the same onboarding screen is still up after a return.
+        onboardingReturnClock = nil
+        if let awaiting = onboardingAwaitingReturn, awaiting == onboardingContext?.screen {
+            bump("onboarding.screen.\(awaiting.rawValue).returnedTo", userEvent: false)
+            onboardingReturnClock = (awaiting, Date())
+        }
+        onboardingAwaitingReturn = nil
         if paywallAwaitingReturn {
             paywallAwaitingReturn = false
             paywallLinkMarker = nil
@@ -1508,6 +1552,7 @@ final class Usage {
     /// not signed in to iCloud never uploads.
     func flush() {
         paywallLeftApp()   // before the session is sealed below
+        onboardingLeftApp()
         #if DEBUG
         stallsSoFar(MainThreadWatchdog.shared.stallCount)
         #endif
@@ -1803,6 +1848,15 @@ final class Usage {
 
 /// The onboarding flow reports to the usage record through this one mapping.
 extension Usage: OnboardingAnalyticsSink {
+    func contextChanged(_ context: OnboardingUsageContext) {
+        onboardingContext = context
+        // A return clock for a screen that is gone no longer applies.
+        if let clock = onboardingReturnClock, clock.screen != context.screen { onboardingReturnClock = nil }
+    }
+    func flowVersionDecided(_ version: String) {
+        setInstallFact("onboardingFlowVersion", version)
+    }
+
     func track(_ event: OnboardingAnalyticsEvent) {
         switch event {
         case .screenShown(let screen): onboardingScreenShown(screen)
