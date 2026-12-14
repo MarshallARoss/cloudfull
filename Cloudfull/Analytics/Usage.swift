@@ -914,7 +914,7 @@ final class Usage {
         gateShownAt = nil
     }
 
-    // First-run onboarding, screen by screen (six screens, see
+    // First-run onboarding, screen by screen (seven screens, see
     // `OnboardingScreen`). The seconds on a screen count only when the
     // screen is shown and left in the same session, like the gates. A
     // replay from Settings sends none of these (the flow does not call them).
@@ -924,12 +924,25 @@ final class Usage {
     }
     func onboardingScreenLeft(_ screen: OnboardingScreen, via button: OnboardingButton, at: Date = Date()) {
         bump("onboarding.screen.\(screen.rawValue).\(button.rawValue)")
+        // K3: seconds from the walk-through's Continue showing to its tap,
+        // same session only.
+        if screen == .walkthrough, button == .continue, let endAt = walkthroughEndAt {
+            bump("onboarding.walkthrough.secondsToContinue", by: max(0, Int(at.timeIntervalSince(endAt))))
+            bump("onboarding.walkthrough.timedContinue", userEvent: false)
+            walkthroughEndAt = nil
+        }
         if let clock = onboardingScreenClock, clock.screen == screen {
             bump("onboarding.screen.\(screen.rawValue).seconds", by: max(0, Int(at.timeIntervalSince(clock.at))))
             // The number of visits that have seconds: the divisor of the average.
             bump("onboarding.screen.\(screen.rawValue).timed", userEvent: false)
         }
         onboardingScreenClock = nil
+    }
+    /// K1: a walk-through step's window started. `end` (Continue shows) also
+    /// starts the K3 clock.
+    func onboardingWalkthroughStep(_ step: WalkthroughStep, at: Date = Date()) {
+        bump("onboarding.walkthrough.step.\(step.rawValue)", userEvent: false)
+        if step == .end { walkthroughEndAt = at }
     }
     /// A first-run screen skipped without being shown: `notifications` when
     /// iOS already had a notification answer, `subscribe` when unlocked.
@@ -1057,6 +1070,9 @@ final class Usage {
     private var gateShownAt: Date?
     /// The onboarding screen on show and when it appeared.
     private var onboardingScreenClock: (screen: OnboardingScreen, at: Date)?
+    /// When the walk-through's Continue appeared (K3). Cleared at a session
+    /// start like the screen clock.
+    private var walkthroughEndAt: Date?
     /// The paywall visit's clock. `paywallTimed` is false for a visit by
     /// someone already unlocked. `paywallAwaitingReturn` is true from
     /// leaving the app until the next foreground (`beginSession`) or close.
@@ -1183,6 +1199,7 @@ final class Usage {
         if !keepClocks {
             gateShownAt = nil
             onboardingScreenClock = nil
+            walkthroughEndAt = nil
         }
         lastDelete = nil
         postsSeenSinceFilter = 0
@@ -1796,6 +1813,13 @@ extension Usage: OnboardingAnalyticsSink {
         case .resumed: onboarding("resumed")
         case .completed: onboarding("completed")
         case .replayFinished: onboardingReplayFinished()
+        case .walkthroughVideosFound(let v): set("walkthrough.videosFound", v.rawValue)
+        case .walkthroughStep(let step): onboardingWalkthroughStep(step)
+        case .walkthroughTap(let step): bump("onboarding.walkthrough.tapDuringPlay.\(step.rawValue)")
+        case .walkthroughMediaFailed: bump("onboarding.walkthrough.mediaFailed", userEvent: false)
+        case .walkthroughStartMs(let ms): set("walkthrough.startMs", String(max(0, ms)))
+        case .walkthroughSecondsToEnd(let n): set("walkthrough.secondsToEnd", String(max(0, n)))
+        case .resumedAt(let stage): bump("onboarding.resumedAt.\(stage.rawValue)", userEvent: false)
         }
     }
 }

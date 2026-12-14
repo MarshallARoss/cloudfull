@@ -599,9 +599,12 @@ final class Entitlements: ObservableObject {
         paywallRequest = source
     }
 
-    /// Screen 6 of the first-run onboarding. The same as `presentPaywall(from:)`
-    /// (it sends the ad `paywallShown` event too); the only difference is
-    /// the `alreadyUnlocked` value, which comes from `isUnlockedForOnboarding`.
+    /// The Continue on "Keep the best", the last onboarding screen: every new
+    /// person sees this paywall. Source `onboardingEnd` (V4); the old source
+    /// `onboarding` (the opt-in "Subscribe now") keeps its meaning and is no
+    /// longer raised. The same as `presentPaywall(from:)` (it sends the ad
+    /// `paywallShown` event too); the only difference is the
+    /// `alreadyUnlocked` value, which comes from `isUnlockedForOnboarding`.
     func presentOnboardingPaywall() {
         purchasedThisVisit = false
         purchaseInFlight = false
@@ -609,9 +612,9 @@ final class Entitlements: ObservableObject {
         // Not `access.isUnlocked`: that is true for `.unknown`, which would mark
         // the visit alreadyUnlocked and leave it untimed. Screen 6 shows only
         // when the person is not settled-unlocked.
-        Usage.shared.paywallShown(.onboarding, alreadyUnlocked: access.isUnlockedForOnboarding)
+        Usage.shared.paywallShown(.onboardingEnd, alreadyUnlocked: access.isUnlockedForOnboarding)
         AdEvents.shared.paywallShown()
-        paywallRequest = .onboarding
+        paywallRequest = .onboardingEnd
     }
 
     // MARK: - Transaction.updates

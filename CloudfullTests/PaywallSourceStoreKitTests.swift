@@ -146,6 +146,22 @@ extension EntitlementsStoreKitTests {
         #expect(sourceCount("paywall.deadEnd.productsFailed.from.onboardingEnd") - deadEndBefore == 1)
     }
 
+    @Test("V4 and F4: presentOnboardingPaywall raises onboardingEnd, not onboarding; its close stores dismissed")
+    func presentOnboardingPaywallUsesOnboardingEnd() async {
+        defer { tearDown() }
+        let entitlements = await sourceLockedEntitlements()
+        UserDefaults.standard.removeObject(forKey: "usage.installFacts")
+        let shownEndBefore = sourceCount("paywall.shown.onboardingEnd")
+        let shownOldBefore = sourceCount("paywall.shown.onboarding")
+        entitlements.presentOnboardingPaywall()
+        #expect(entitlements.paywallRequest == .onboardingEnd)
+        #expect(sourceCount("paywall.shown.onboardingEnd") - shownEndBefore == 1)
+        #expect(sourceCount("paywall.shown.onboarding") == shownOldBefore, "the old opt-in source keeps its meaning")
+        entitlements.dismissPaywall()
+        #expect(Usage.shared.installFact("onboardingPaywallResult") == "dismissed")
+        UserDefaults.standard.removeObject(forKey: "usage.installFacts")
+    }
+
     @Test("F4: a paywall from a rail button leaves the onboarding result alone")
     func railPaywallLeavesResultAlone() async {
         defer { tearDown() }
