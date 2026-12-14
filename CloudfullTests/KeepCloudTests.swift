@@ -58,4 +58,21 @@ struct KeepCloudTests {
         #expect(KeepCloudGlyph.shouldAnimate(bumpedAt: nil, now: now, tokenChangedNow: true))
         #expect(KeepCloudGlyph.shouldAnimate(bumpedAt: now.addingTimeInterval(-5), now: now, tokenChangedNow: true))
     }
+
+    @Test func outlineRingIsCachedPerThickness() {
+        let t: CGFloat = 17.25
+        let a = CloudOutline(thickness: t).path(in: rect)
+        #expect(CloudOutline.cachedThicknesses.contains(t))
+        let b = CloudOutline(thickness: t).path(in: rect)
+        #expect(a == b)
+        #expect(!a.isEmpty)
+        #expect(CloudOutline(thickness: t).path(in: CGRect(x: 0, y: 0, width: 30, height: 20)).boundingRect.width <= 30.5)
+    }
+
+    @Test func reduceMotionUsesACrossfadeNotARise() {
+        #expect(KeepCloudGlyph.fillTransition(animate: false, reduceMotion: false) == .none)
+        #expect(KeepCloudGlyph.fillTransition(animate: false, reduceMotion: true) == .none)
+        #expect(KeepCloudGlyph.fillTransition(animate: true, reduceMotion: false) == .rise)
+        #expect(KeepCloudGlyph.fillTransition(animate: true, reduceMotion: true) == .crossfade)
+    }
 }

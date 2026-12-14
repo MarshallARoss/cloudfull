@@ -29,14 +29,19 @@ struct CloudShape: Shape {
     }
 
     /// The inset-0 union, built once. `designPath` runs path unions, which cost too much to repeat.
-    private static let outerDesignPath = designPath(inset: 0)
+    fileprivate static let outerDesignPath = designPath(inset: 0)
 
-    func path(in rect: CGRect) -> Path {
-        let box = Self.designBox
+    /// Design units to `rect`: the box is scaled to fit and centred.
+    fileprivate static func transform(for rect: CGRect) -> CGAffineTransform {
+        let box = designBox
         let scale = min(rect.width / box.width, rect.height / box.height)
         let dx = rect.midX - (box.midX * scale)
         let dy = rect.midY - (box.midY * scale)
-        let transform = CGAffineTransform(translationX: dx, y: dy).scaledBy(x: scale, y: scale)
+        return CGAffineTransform(translationX: dx, y: dy).scaledBy(x: scale, y: scale)
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let transform = Self.transform(for: rect)
         return (inset == 0 ? Self.outerDesignPath : Self.designPath(inset: inset)).applying(transform)
     }
 }
@@ -45,10 +50,29 @@ struct CloudShape: Shape {
 struct CloudOutline: Shape {
     var thickness: CGFloat
 
+    /// The ring in design units, per thickness. The unions and the subtraction are costly, and
+    /// the app uses only a few thicknesses. `Shape.path(in:)` may run off the main thread, so a lock guards it.
+    private static let cacheLock = NSLock()
+    private static var cache: [CGFloat: Path] = [:]
+
+    static func designRing(thickness: CGFloat) -> Path {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        if let cached = cache[thickness] { return cached }
+        let ring = CloudShape.outerDesignPath.subtracting(CloudShape.designPath(inset: thickness))
+        cache[thickness] = ring
+        return ring
+    }
+
+    /// For tests: the thicknesses held in the cache.
+    static var cachedThicknesses: Set<CGFloat> {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return Set(cache.keys)
+    }
+
     func path(in rect: CGRect) -> Path {
-        let outer = CloudShape().path(in: rect)
-        let inner = CloudShape(inset: thickness).path(in: rect)
-        return outer.subtracting(inner)
+        Self.designRing(thickness: thickness).applying(CloudShape.transform(for: rect))
     }
 }
 
@@ -84,6 +108,19 @@ struct KeepCloudGlyph: View {
         return 56 + (30 - 56) * t
     }
 
+    /// How a change of `isOn` is drawn.
+    enum FillTransition: Equatable {
+        case none        // set at once
+        case rise        // the fill rises from the bottom (drain: falls)
+        case crossfade   // Reduce Motion: opacity only, no moving mask
+    }
+
+    /// Pure decision: which transition a change of `isOn` uses.
+    static func fillTransition(animate: Bool, reduceMotion: Bool) -> FillTransition {
+        guard animate else { return .none }
+        return reduceMotion ? .crossfade : .rise
+    }
+
     /// The two inputs one change handler watches, so their order never matters.
     private struct Change: Equatable {
         var token: Int
@@ -92,6 +129,10 @@ struct KeepCloudGlyph: View {
 
     @State private var pendingBump: Date?
     @State private var fill: CGFloat
+    /// True only while a fill, drain or crossfade runs. At rest the glyph draws one layer, with no mask.
+    @State private var animating = false
+    /// Tells a stale animation completion from the current one.
+    @State private var generation = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(isOn: Bool, width: CGFloat = Rail.glyph, offColor: Color = .white,
@@ -104,20 +145,36 @@ struct KeepCloudGlyph: View {
         _fill = State(initialValue: isOn ? 1 : 0)
     }
 
+    private var outline: some View {
+        CloudOutline(thickness: thickness).fill(offColor)
+    }
+
+    private var cloud: some View {
+        CloudShape().fill(OnboardingStyle.sky)
+    }
+
     private var height: CGFloat { width * 544 / 834 }
     private var thickness: CGFloat { Self.outlineThickness(forWidth: width) }
 
     var body: some View {
         ZStack {
-            CloudOutline(thickness: thickness)
-                .fill(offColor)
-                .opacity(fill == 1 ? 0 : 1)
-            CloudShape()
-                .fill(OnboardingStyle.sky)
-                .mask(
-                    Rectangle()
-                        .scaleEffect(x: 1, y: fill, anchor: .bottom)
-                )
+            if animating {
+                if reduceMotion {
+                    // Crossfade: the two layers trade opacity, nothing moves.
+                    outline.opacity(1 - fill)
+                    cloud.opacity(fill)
+                } else {
+                    outline.opacity(fill == 1 ? 0 : 1)
+                    cloud.mask(
+                        Rectangle()
+                            .scaleEffect(x: 1, y: fill, anchor: .bottom)
+                    )
+                }
+            } else if fill == 1 {
+                cloud
+            } else {
+                outline
+            }
         }
         .frame(width: width, height: height)
         .keyframeAnimator(initialValue: CGFloat(1), trigger: bounceToken) { content, scale in
@@ -140,15 +197,27 @@ struct KeepCloudGlyph: View {
             let animate = Self.shouldAnimate(bumpedAt: pendingBump, now: Date(), tokenChangedNow: tokenChanged)
             pendingBump = nil
             let on = new.isOn
-            if animate {
-                let animation: Animation = reduceMotion
-                    ? .easeInOut(duration: 0.25)
-                    : .timingCurve(0.23, 1, 0.32, 1, duration: on ? 0.45 : 0.20)
-                withAnimation(animation) { fill = on ? 1 : 0 }
-            } else {
+            let kind = Self.fillTransition(animate: animate, reduceMotion: reduceMotion)
+            generation += 1
+            let mine = generation
+            switch kind {
+            case .none:
                 var transaction = Transaction()
                 transaction.disablesAnimations = true
-                withTransaction(transaction) { fill = on ? 1 : 0 }
+                withTransaction(transaction) {
+                    animating = false
+                    fill = on ? 1 : 0
+                }
+            case .rise, .crossfade:
+                let animation: Animation = kind == .crossfade
+                    ? .easeInOut(duration: 0.25)
+                    : .timingCurve(0.23, 1, 0.32, 1, duration: on ? 0.45 : 0.20)
+                animating = true
+                withAnimation(animation, completionCriteria: .logicallyComplete) {
+                    fill = on ? 1 : 0
+                } completion: {
+                    if generation == mine { animating = false }
+                }
             }
         }
         .accessibilityHidden(true)
