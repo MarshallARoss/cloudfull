@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import StoreKit
 
 /// The first-payment marker. It records the one transaction that is this install's first real
 /// payment (Monthly or Lifetime, never a free trial). Two readers use it:
@@ -18,7 +19,7 @@ import Foundation
 /// fires for that person.
 @MainActor
 final class FirstPayment {
-    static let shared = FirstPayment(defaults: .standard, record: .live)
+    static let shared = FirstPayment(defaults: .standard, record: .live, history: FirstPayment.livePaidHistory)
 
     /// String: the first payment's transaction id in decimal, or `preUpdate`.
     static let markerKey = "usage.firstPayment"
@@ -39,6 +40,10 @@ final class FirstPayment {
     /// written here, so the existing ad events stay as they were. Newest last, at most
     /// `AdEvents.trialIDsCap` entries.
     static let trialEndsKey = "usage.firstPaymentTrialEnds"
+    /// String `<id>|<day>|<product>|<tier>|<source>`: a purchase made on an old install (flow `1` or
+    /// `1.5`) before the seed decided. The seed turns it into the marker (no earlier payment) or drops
+    /// it (`preUpdate`), so a person who paid before the update is never marked first.
+    static let pendingKey = "usage.firstPaymentPending"
 
     /// Where the counts and the install fact go. Tests pass a recorder; the app uses `Usage`.
     struct Record {
@@ -46,8 +51,6 @@ final class FirstPayment {
         var installFact: @MainActor (String, String) -> Void
         /// Whole days from install to the given date (the payment's purchase date), never below 0.
         var day: @MainActor (Date) -> Int
-        /// The clock for the 35-day rule of a trial's first paid renewal.
-        var now: @MainActor () -> Date = { Date() }
 
         @MainActor static let live = Record(
             count: { Usage.shared.firstPaymentCount($0) },
@@ -56,12 +59,24 @@ final class FirstPayment {
         )
     }
 
+    /// Reads the StoreKit history: true when it holds a paid unlock bought before the given date.
+    typealias PaidHistory = @MainActor (Date) async -> Bool
+
     private let defaults: UserDefaults
     private let record: Record
+    /// nil (tests): the seed takes "no paid history" at once, with no read.
+    private let history: PaidHistory?
+    /// The history's answer for this process, once read.
+    private var paidHistory: Bool?
+    /// The one history read of this process; tests await it.
+    private(set) var historyRead: Task<Void, Never>?
+    /// The latest settled access, for the seed that runs when the history read ends.
+    private var latestAccess: Access = .unknown
 
-    init(defaults: UserDefaults, record: Record) {
+    init(defaults: UserDefaults, record: Record, history: PaidHistory? = nil) {
         self.defaults = defaults
         self.record = record
+        self.history = history
     }
 
     /// The marker, or nil while this install has no first payment.
@@ -72,8 +87,11 @@ final class FirstPayment {
     /// revoked; the person bought it (not Family Sharing); it was not replaced by an upgrade; it is not
     /// a free trial; it came from this install (a direct purchase, or its `appAccountToken` is this
     /// install's token); and either the reason is a purchase, or it is a monthly renewal of a free trial
-    /// this install started (`trialEndsKey`), seen no later than 35 days after that trial ended. The
-    /// empty marker makes it the first paid renewal. This rule reads none of the ad facade's lists.
+    /// this install started (`trialEndsKey`). The empty marker makes it the first paid renewal. The
+    /// marker ignores the ad code's time rules (the facade counts a late one as `missed.otherSkip`).
+    ///
+    /// On an old install (flow `1` or `1.5`) a purchase made before the seed decided is held
+    /// (`pendingKey`); the seed then sets the marker from it or drops it.
     ///
     /// A renewal also waits for the seed: until `seedIfNeeded` has run (or the install is a new one,
     /// flow `2`), a renewal never sets the marker. An install from before this build may carry a
@@ -99,8 +117,7 @@ final class FirstPayment {
         else { return }
         if transaction.reason == .renewal {
             guard !Self.renewalWaitsForSeed(defaults: defaults), kind == .monthly,
-                  let end = trialEnd(of: transaction.originalID),
-                  record.now() <= end.addingTimeInterval(AdEvents.firstPaidFreshness)
+                  trialEnd(of: transaction.originalID) != nil
             else { return }
         } else if transaction.reason != .purchase {
             return
@@ -108,15 +125,35 @@ final class FirstPayment {
         // The day of the payment itself, not the day the app sees it: a renewal charged while the app
         // was closed arrives later.
         let day = record.day(transaction.purchaseDate)
-        defaults.set(String(transaction.id), forKey: Self.markerKey)
-        defaults.set(day, forKey: Self.dayKey)
-        let product = kind.rawValue
         // A trial's first paid renewal has no paywall up: credit the paywall where the trial started.
         let credited = source?.rawValue ?? trialSource(for: transaction.originalID)
+        if transaction.reason == .purchase, isOldInstall, !defaults.bool(forKey: Self.seedCheckedKey) {
+            if defaults.string(forKey: Self.pendingKey) == nil {
+                defaults.set([String(transaction.id), String(day), kind.rawValue, tier ?? "", credited ?? ""]
+                    .joined(separator: "|"), forKey: Self.pendingKey)
+            }
+            return
+        }
+        setMarker(id: String(transaction.id), day: day, product: kind.rawValue, tier: tier, source: credited)
+    }
+
+    private func setMarker(id: String, day: Int, product: String, tier: String?, source: String?) {
+        defaults.set(id, forKey: Self.markerKey)
+        defaults.set(day, forKey: Self.dayKey)
         record.count("firstPaid.\(product)")
         if let tier { record.count("firstPaid.\(product).\(tier)") }
-        record.count("firstPaid.\(product).from.\(credited ?? "none")")
+        record.count("firstPaid.\(product).from.\(source ?? "none")")
         record.installFact("daysToFirst.paid", String(day))
+    }
+
+    private var isOldInstall: Bool {
+        let version = defaults.string(forKey: Self.flowVersionKey)
+        return version == "1" || version == "1.5"
+    }
+
+    /// True when `id` is the purchase held for the seed (the ad facade leaves `ads.paid.*` uncounted).
+    static func isPending(_ id: UInt64, defaults: UserDefaults) -> Bool {
+        defaults.string(forKey: pendingKey)?.split(separator: "|").first.map(String.init) == String(id)
     }
 
     /// True while a renewal must wait for the marker: the seed has not run yet and the install is not a
@@ -158,30 +195,94 @@ final class FirstPayment {
     }
 
     /// Call when access changes. Runs once, at the first settled access of this build, and only for an
-    /// install that began on the old flow (`1` or `1.5`). A person who already paid (Lifetime, the
-    /// early paid-app buyer, or a paid Monthly that is not a trial) gets `preUpdate`, so the later
-    /// `Paid` event never fires for them. A new install (`2`) is never seeded, so its own trial cannot
-    /// block its later first payment.
+    /// install that began on the old flow (`1` or `1.5`). A new install (`2`) is never seeded, so its own
+    /// trial cannot block its later first payment.
+    ///
+    /// The live app first reads the StoreKit history once (`Transaction.all`, async, read-only; never on a
+    /// flow `2` install, never blocking a caller). Until it ends the seed stays "not checked": renewals
+    /// wait and a purchase is held (`pendingKey`). Then `seed(access:paidBefore:)` decides.
     func seedIfNeeded(access: Access) {
+        if case .unknown = access {} else { latestAccess = access }
+        guard let history, paidHistory == nil, !defaults.bool(forKey: Self.seedCheckedKey),
+              access != .unknown, isOldInstall, marker == nil else {
+            seed(access: access, paidBefore: paidHistory ?? false)
+            return
+        }
+        guard historyRead == nil else { return }
+        let cutoff = Date()
+        historyRead = Task { @MainActor [weak self] in
+            let paid = await history(cutoff)
+            guard let self else { return }
+            self.paidHistory = paid
+            self.seed(access: self.latestAccess, paidBefore: paid)
+        }
+    }
+
+    /// The seed rule. A person who already paid gets `preUpdate` and K27 once, so `Paid` never fires for
+    /// them: a paid unlock in the StoreKit history before the read began (`paidBefore`, also a lapsed
+    /// Monthly), the early paid-app buyer (`legacy`), or a current Lifetime or paid Monthly (unless that
+    /// access comes from the purchase held in `pendingKey`). Otherwise a held purchase becomes the
+    /// marker; its `Subscribe` or `Purchase` already went out without `Paid`, so `Paid` counts as missed.
+    /// It also copies the trials the ad facade saved on the old build into the marker's own list
+    /// (read-only on the facade's keys).
+    func seed(access: Access, paidBefore: Bool) {
         guard !defaults.bool(forKey: Self.seedCheckedKey) else { return }
         if case .unknown = access { return }
-        guard let version = defaults.string(forKey: Self.flowVersionKey) else { return }   // not decided yet
+        guard defaults.string(forKey: Self.flowVersionKey) != nil else { return }   // not decided yet
         defer { defaults.set(true, forKey: Self.seedCheckedKey) }
-        guard version == "1" || version == "1.5", marker == nil else { return }
-        let paid: Bool
+        guard isOldInstall else { return }
+        copyFacadeTrials()
+        let pending = defaults.string(forKey: Self.pendingKey)?.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+        defaults.removeObject(forKey: Self.pendingKey)
+        guard marker == nil else { return }
+        let accessPaid: Bool
         switch access {
-        case .lifetime, .legacy: paid = true
-        case .monthly(_, let isTrial, _, _): paid = !isTrial
-        default: paid = false
+        case .lifetime: accessPaid = true
+        case .monthly(_, let isTrial, _, _): accessPaid = !isTrial
+        default: accessPaid = false
         }
-        guard paid else { return }
+        if case .legacy = access {} else if !paidBefore, !(accessPaid && pending == nil) {
+            guard let pending, pending.count == 5, let day = Int(pending[1]) else { return }
+            setMarker(id: pending[0], day: day, product: pending[2], tier: pending[3].isEmpty ? nil : pending[3],
+                      source: pending[4].isEmpty ? nil : pending[4])
+            var noted = defaults.stringArray(forKey: AdEvents.paidNotedKey) ?? []
+            noted.append("\(pending[0]).otherSkip")
+            defaults.set(noted, forKey: AdEvents.paidNotedKey)
+            record.count("ads.paid.missed.otherSkip")
+            return
+        }
         defaults.set(Self.preUpdate, forKey: Self.markerKey)
         record.count("firstPaid.seededAtUpdate")
+    }
+
+    /// Read-only on the facade's `ads.trialOriginalIDs` and `ads.trialEndDates`.
+    private func copyFacadeTrials() {
+        let ids = defaults.stringArray(forKey: AdEvents.trialOriginalIDsKey) ?? []
+        let ends = defaults.dictionary(forKey: AdEvents.trialEndDatesKey) as? [String: Double] ?? [:]
+        var entries = defaults.stringArray(forKey: Self.trialEndsKey) ?? []
+        for id in ids where !entries.contains(where: { $0.hasPrefix("\(id)=") }) {
+            guard let end = ends[id] else { continue }
+            entries.append("\(id)=\(end)")
+        }
+        if entries.count > AdEvents.trialIDsCap { entries.removeFirst(entries.count - AdEvents.trialIDsCap) }
+        if !entries.isEmpty { defaults.set(entries, forKey: Self.trialEndsKey) }
+    }
+
+    /// The live history read: a verified, not revoked, bought (not Family Sharing), not free-trial
+    /// transaction of an unlock product (any price tier, also the old tier-less ids), bought before `cutoff`.
+    static let livePaidHistory: PaidHistory = { cutoff in
+        for await result in Transaction.all {
+            guard case .verified(let t) = result, t.productID.hasPrefix("com.cloudfull.app.unlock."),
+                  t.revocationDate == nil, t.ownershipType == .purchased, !t.offerIsFreeTrial,
+                  t.purchaseDate < cutoff else { continue }
+            return true
+        }
+        return false
     }
 
     /// DEBUG launch argument `-cloudfull-reset-first-paid`: forget the marker, its day, the seed check
     /// and the facade's note of which `Paid` outcomes were already counted for the marker.
     static func debugReset(defaults: UserDefaults) {
-        for key in [markerKey, dayKey, seedCheckedKey, trialSourcesKey, trialEndsKey, AdEvents.paidNotedKey] { defaults.removeObject(forKey: key) }
+        for key in [markerKey, dayKey, seedCheckedKey, trialSourcesKey, trialEndsKey, pendingKey, AdEvents.paidNotedKey] { defaults.removeObject(forKey: key) }
     }
 }

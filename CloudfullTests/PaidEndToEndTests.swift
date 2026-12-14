@@ -24,6 +24,7 @@ struct PaidEndToEndTests {
                                  hasFirebaseConfig: true, tiktokAppleAppID: "3")
     private let on = AdGateResult(sdksMayStart: true, appleAdsMayRun: true)
     private let mine = UUID()
+    private let suites = DefaultsSuiteCleanup()
 
     private struct StandIn: AdTransactionFacts {
         var id: UInt64
@@ -56,7 +57,7 @@ struct PaidEndToEndTests {
     }
 
     private func rig() -> Rig {
-        let defaults = UserDefaults(suiteName: "PaidEndToEndTests.\(UUID().uuidString)")!
+        let defaults = suites.make("PaidEndToEndTests")
         let sink = FakeAdSink()
         let log = AdUsageLog()
         let now = fixedNow
@@ -65,8 +66,7 @@ struct PaidEndToEndTests {
         let payment = FirstPayment(defaults: defaults, record: FirstPayment.Record(
             count: { log.counts.append($0) },
             installFact: { log.facts[$0] = $1 },
-            day: { _ in 2 },
-            now: { now }))
+            day: { _ in 2 }))
         return Rig(defaults: defaults, sink: sink, log: log, events: events, payment: payment)
     }
 

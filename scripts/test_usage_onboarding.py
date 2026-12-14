@@ -509,22 +509,24 @@ class Cohorts(unittest.TestCase):
 
     def test_money_counts_each_plan_once_and_renewals_in_the_first_30_days(self):
         """Monthly on day 0 (G1: its success counted 2 times), Lifetime on day 19, a renewal on
-        day 30 and one on day 37: $9.99 + $2.99 x 2 in each flow. The day-37 renewal is out."""
+        day 30 and one on day 37: $9.99 + $2.99 x 2 in flow 1. Flow 2 reads `firstPaid` only: the
+        Lifetime after the Monthly holds no `firstPaid.lifetime`, so $2.99 x 2. The day-37 renewal is out."""
         f1 = [sess("a", day="2026-12-01", counts={**WELCOME, "purchase.monthly.success": 2, "purchase.monthly.299.success": 2}, facts={"daysToFirst.purchase": "0"}),
               sess("a", day="2026-12-20", dsi=19, counts={"purchase.lifetime.success": 1, "purchase.lifetime.999.success": 1, "purchase.lifetime.fromMonthly": 1}),
               sess("a", day="2026-12-31", dsi=30, counts={"renewal.monthly": 1, "renewal.monthly.299": 1}),
               sess("a", day="2027-01-07", dsi=37, counts={"renewal.monthly": 1, "renewal.monthly.299": 1})]
         f2 = [sess("b", app=NEW, day="2026-12-01", counts={"firstPaid.monthly": 1, "purchase.monthly.success": 2}, facts={**F2, "daysToFirst.paid": "0"}),
               sess("b", app=NEW, day="2026-12-20", dsi=19, counts={"purchase.lifetime.success": 1}, facts=F2),
-              sess("b", app=NEW, day="2026-12-31", dsi=30, counts={"renewal.monthly": 1}, facts=F2),
-              sess("b", app=NEW, day="2027-01-07", dsi=37, counts={"renewal.monthly": 1}, facts=F2)]
+              sess("b", app=NEW, day="2026-12-31", dsi=30, counts={"renewal.monthly": 1, "renewal.monthly.299": 1}, facts=F2),
+              sess("b", app=NEW, day="2027-01-07", dsi=37, counts={"renewal.monthly": 1, "renewal.monthly.299": 1}, facts=F2)]
         O = U.onboarding_change(f1 + f2, self.ASOF)
+        self.assertAlmostEqual(O["per"]["1"]["money"], 9.99 + 2 * 2.99)
+        self.assertAlmostEqual(O["per"]["2"]["money"], 2 * 2.99)
         for f in ("1", "2"):
-            self.assertAlmostEqual(O["per"][f]["money"], 9.99 + 2 * 2.99, msg=f)
             self.assertEqual((O["per"][f]["mature30"], O["per"][f]["moneyPayers"]), (1, 1), f)
         out = printed(f1 + f2, self.ASOF)
-        for f in ("1", "2"):
-            self.assertIn(f"  flow {f}: list-price money in the first 30 days per 100 installs: $1597 (installs 30+ days old only: 1, payers counted: 1; "
+        for f, per100 in (("1", "$1597"), ("2", "$598")):
+            self.assertIn(f"  flow {f}: list-price money in the first 30 days per 100 installs: {per100} (installs 30+ days old only: 1, payers counted: 1; "
                           "Lifetime $9.99 one time, Monthly $2.99 one time plus each renewal, each only when it happened on day 0 to 30 after the install; "
                           "US list price, not proceeds)", out)
         self.assertNotIn("first-payment", out)
@@ -538,13 +540,15 @@ class Cohorts(unittest.TestCase):
             return U.onboarding_change(rs, self.ASOF)["per"]["1"]["money"]
         for d, want in ((0, 9.99), (30, 9.99), (31, 0.0), (-1, 0.0)):
             self.assertAlmostEqual(flow2(d, {"firstPaid.lifetime": 1}), want, msg=d)
-            self.assertAlmostEqual(flow2(d, {"purchase.lifetime.success": 1}), want, msg=d)
+            self.assertAlmostEqual(flow2(d, {"purchase.lifetime.success": 1}), 0.0, msg=d)   # flow 2: firstPaid only
             self.assertAlmostEqual(flow1(d, {"purchase.lifetime.success": 1, "purchase.lifetime.999.success": 1}), want, msg=d)
         self.assertAlmostEqual(flow1(3, {"purchase.lifetime.success": 1}), 0.0)                       # flow 1 reads the 1.2 tier keys
         self.assertAlmostEqual(flow1(3, {"purchase.monthly.299.success": 1}), 2.99)
         self.assertAlmostEqual(flow1(3, {"purchase.lifetime.999.success": 1}, app=NEW), 0.0)        # not a 1.2 session
-        self.assertAlmostEqual(flow2(3, {"renewal.monthly": 2}), 0.0)                                  # a renewal with no Monthly purchase in the window
-        self.assertAlmostEqual(flow2(3, {"purchase.monthly.success": 1, "renewal.monthly": 2}), 3 * 2.99)
+        self.assertAlmostEqual(flow2(3, {"renewal.monthly": 2, "renewal.monthly.299": 2}), 0.0)        # a renewal with no Monthly purchase in the window
+        self.assertAlmostEqual(flow2(3, {"purchase.monthly.success": 1, "renewal.monthly.299": 2}), 0.0)   # a listener success is not money
+        self.assertAlmostEqual(flow2(3, {"firstPaid.monthly": 1, "renewal.monthly": 2, "renewal.monthly.299": 2}), 3 * 2.99)
+        self.assertAlmostEqual(flow2(3, {"firstPaid.monthly": 1, "renewal.monthly": 2}), 2.99)        # only the tier key counts renewals
 
     def test_payers_in_7_days_use_installs_7_days_old(self):
         rs = [sess("a", app=NEW, day="2027-01-18", facts={**F2, "daysToFirst.paid": "0"}, counts={"firstPaid.monthly": 1}),

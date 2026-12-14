@@ -829,9 +829,14 @@ final class AdEvents {
                     usage.count("ads.paid.accepted")
                     notePaidOutcome(fact, "accepted")
                 }
-            } else if fact.isRenewalReason, defaults.string(forKey: FirstPayment.markerKey) == nil,
-                      FirstPayment.renewalWaitsForSeed(defaults: defaults) {
-                // The marker decides this renewal after the seed (`considerFirstPaid` counts it then).
+            } else if defaults.string(forKey: FirstPayment.markerKey) == nil,
+                      (fact.isRenewalReason && FirstPayment.renewalWaitsForSeed(defaults: defaults))
+                        || FirstPayment.isPending(fact.transactionID, defaults: defaults) {
+                // The seed has not decided yet, so no `ads.paid.*` outcome is counted here. A renewal: if a
+                // later refresh sets the marker to it, `considerFirstPaid` counts `missed.otherSkip`; if
+                // the seed gives `preUpdate`, or the renewal never takes the marker, it gets no `ads.paid.*`
+                // count. A purchase held by the marker (`FirstPayment.pendingKey`): the seed counts
+                // `missed.otherSkip` when it becomes the marker, nothing when it is dropped.
             } else {
                 usage.count("ads.paid.notFirst")
             }

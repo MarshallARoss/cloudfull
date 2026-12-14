@@ -646,18 +646,21 @@ def _paid_plans_flow2(rs):
 def _money_30(rs, flow):
     """Pure. N10 for one install: list-price money in its first 30 days (analytics list, N10).
     Only sessions with `daysSinceInstall` 0 to MONEY_DAYS count. Capped at one purchase per plan:
-    Lifetime $9.99 if bought; Monthly $2.99 x (1 + `renewal.monthly` in those sessions) if bought.
+    Lifetime $9.99 if bought; Monthly $2.99 x (1 + `renewal.monthly.299` in those sessions) if bought.
     Flow 1: a purchase counts only in a 1.2 session (`purchase.lifetime.999.success`,
-    `purchase.monthly.299.success`). Flow 2: `firstPaid.<p>` or `purchase.<p>.success`.
+    `purchase.monthly.299.success`). Flow 2: `firstPaid.<p>` only (N10): a listener success from
+    another device of the same buyer is not money. A flow-2 buyer of Monthly then Lifetime holds
+    `firstPaid.monthly` only, so the Lifetime is not added (the list's rule).
     Both flows use the same window, so the older flow gets no extra renewals."""
     w = [r for r in rs if valid_dsi(r) is not None and valid_dsi(r) <= MONEY_DAYS]
     if flow == "1":
         w12 = [r for r in w if is_app_12(r)]
         life, monthly = has_in(w12, "purchase.lifetime.999.success"), has_in(w12, "purchase.monthly.299.success")
     else:
-        life = has_in(w, "firstPaid.lifetime") or has_in(w, "purchase.lifetime.success")
-        monthly = has_in(w, "firstPaid.monthly") or has_in(w, "purchase.monthly.success")
-    return (LIST_PRICE["lifetime"] if life else 0.0) + (LIST_PRICE["monthly"] * (1 + count_in(w, "renewal.monthly")) if monthly else 0.0)
+        life, monthly = has_in(w, "firstPaid.lifetime"), has_in(w, "firstPaid.monthly")
+    # The app writes `renewal.monthly` and, with the price tier, `renewal.monthly.299` (Usage.swift);
+    # N10 names the tier key.
+    return (LIST_PRICE["lifetime"] if life else 0.0) + (LIST_PRICE["monthly"] * (1 + count_in(w, "renewal.monthly.299")) if monthly else 0.0)
 
 def _within_7(d): return d is not None and 0 <= d <= 6
 

@@ -13,6 +13,17 @@ import Foundation
 
 /// The custom ad event `Paid` and the "tutorial complete" event: when the facade sends them, the
 /// `ads.paid.*` keys (K28, K29), and what each sink hands to its SDK.
+/// Removes the throwaway defaults suites of one test when the test's suite value goes away.
+final class DefaultsSuiteCleanup: @unchecked Sendable {
+    private var names: [String] = []
+    func make(_ prefix: String) -> UserDefaults {
+        let name = "\(prefix).\(UUID().uuidString)"
+        names.append(name)
+        return UserDefaults(suiteName: name)!
+    }
+    deinit { for name in names { UserDefaults.standard.removePersistentDomain(forName: name) } }
+}
+
 @Suite("AdPaidTests", .serialized)
 @MainActor
 struct AdPaidTests {
@@ -23,9 +34,9 @@ struct AdPaidTests {
     private let on = AdGateResult(sdksMayStart: true, appleAdsMayRun: true)
     private let offRegion = AdGateResult(sdksMayStart: false, appleAdsMayRun: true)
 
-    private func makeSuite() -> UserDefaults {
-        UserDefaults(suiteName: "AdPaidTests.\(UUID().uuidString)")!
-    }
+    private let suites = DefaultsSuiteCleanup()
+
+    private func makeSuite() -> UserDefaults { suites.make("AdPaidTests") }
 
     private func makeEvents(_ defaults: UserDefaults, sink: FakeAdSink, log: AdUsageLog) -> AdEvents {
         AdEvents(defaults: defaults, now: { fixedNow }, makeSinks: { _ in [sink] }, usage: log.usage)
@@ -203,13 +214,12 @@ struct AdPaidTests {
 
     /// The first-payment marker on the same defaults. `events` is the facade it runs next to (the marker
     /// never asks it anything).
-    private func marker(_ defaults: UserDefaults, _ events: AdEvents, _ log: AdUsageLog) -> FirstPayment {
-        let clock = fixedNow
-        return FirstPayment(defaults: defaults, record: FirstPayment.Record(
+    private func marker(_ defaults: UserDefaults, _ events: AdEvents, _ log: AdUsageLog,
+                        history: FirstPayment.PaidHistory? = nil) -> FirstPayment {
+        FirstPayment(defaults: defaults, record: FirstPayment.Record(
             count: { log.counts.append($0) },
             installFact: { log.facts[$0] = $1 },
-            day: { _ in 8 },
-            now: { clock }))
+            day: { _ in 8 }), history: history)
     }
 
     /// One delivery of a monthly renewal, in the order of the app's call sites.
@@ -454,6 +464,137 @@ struct AdPaidTests {
             #expect(events == mainEvents, "\(name)")
             #expect(counts == mainCounts, "\(name)")
         }
+    }
+
+    // MARK: - The seed reads the paid history (old installs)
+
+    /// A local purchase in the app's call order: marker first, then the facade.
+    private func buyNow(_ id: UInt64, _ kind: Usage.PurchaseProduct, _ payment: FirstPayment, _ events: AdEvents) {
+        let t = StandIn(id: id, originalID: id, purchaseDate: fixedNow.addingTimeInterval(-60), reason: .purchase)
+        payment.note(t, kind: kind, tier: nil, source: .settings, localPurchase: true, installToken: nil)
+        events.purchased(AdPurchaseFact(t, kind: kind, localPurchase: true))
+    }
+
+    @Test("A lapsed old Monthly payer (no access at the update) who subscribes again: preUpdate, K27 once, no K25, no Paid")
+    func lapsedPayerNeverSendsPaid() async {
+        let defaults = makeSuite()
+        defaults.set("1", forKey: FirstPayment.flowVersionKey)
+        let sink = FakeAdSink()
+        let log = AdUsageLog()
+        let events = sending(defaults, sink: sink, log: log)
+        let payment = marker(defaults, events, log, history: { _ in true })
+        payment.seedIfNeeded(access: .locked)
+        #expect(!defaults.bool(forKey: FirstPayment.seedCheckedKey))   // waits for the history read
+        await payment.historyRead?.value
+        payment.seedIfNeeded(access: .locked)
+        #expect(defaults.string(forKey: FirstPayment.markerKey) == FirstPayment.preUpdate)
+        buyNow(30, .monthly, payment, events)
+        #expect(defaults.string(forKey: FirstPayment.markerKey) == FirstPayment.preUpdate)
+        #expect(log.counts.filter { $0.hasPrefix("firstPaid.") } == ["firstPaid.seededAtUpdate"])
+        #expect(sink.events.map(\.usageName) == ["subscribed"])
+        #expect(paidCounts(log) == ["ads.paid.notFirst"])
+    }
+
+    @Test("A never-paid old install: after the history read, its first purchase gets K25 and Paid")
+    func neverPaidOldInstallSendsPaid() async {
+        let defaults = makeSuite()
+        defaults.set("1.5", forKey: FirstPayment.flowVersionKey)
+        let sink = FakeAdSink()
+        let log = AdUsageLog()
+        let events = sending(defaults, sink: sink, log: log)
+        let payment = marker(defaults, events, log, history: { _ in false })
+        payment.seedIfNeeded(access: .locked)
+        await payment.historyRead?.value
+        #expect(defaults.bool(forKey: FirstPayment.seedCheckedKey))
+        buyNow(31, .lifetime, payment, events)
+        #expect(defaults.string(forKey: FirstPayment.markerKey) == "31")
+        #expect(log.counts.filter { $0.hasPrefix("firstPaid.") } == ["firstPaid.lifetime", "firstPaid.lifetime.from.settings"])
+        #expect(sink.events.map(\.usageName) == ["lifetimePurchased", "paid"])
+        #expect(paidCounts(log) == ["ads.paid.accepted"])
+    }
+
+    @Test("A purchase while the history read runs is held: a payer before gets preUpdate; a never-payer gets the marker with missed.otherSkip, no late Paid")
+    func purchaseDuringHistoryReadIsHeld() async {
+        for paidBefore in [true, false] {
+            let defaults = makeSuite()
+            defaults.set("1", forKey: FirstPayment.flowVersionKey)
+            let sink = FakeAdSink()
+            let log = AdUsageLog()
+            let events = sending(defaults, sink: sink, log: log)
+            let payment = marker(defaults, events, log, history: { _ in paidBefore })
+            payment.seedIfNeeded(access: .locked)              // the read starts
+            buyNow(32, .lifetime, payment, events)             // bought before it ends
+            #expect(defaults.string(forKey: FirstPayment.markerKey) == nil)
+            #expect(sink.events.map(\.usageName) == ["lifetimePurchased"])   // Purchase as on main
+            #expect(paidCounts(log).isEmpty)
+            payment.seedIfNeeded(access: .lifetime)            // the access the purchase gave
+            await payment.historyRead?.value
+            #expect(defaults.object(forKey: FirstPayment.pendingKey) == nil)
+            let firstPaid = log.counts.filter { $0.hasPrefix("firstPaid.") }
+            if paidBefore {
+                #expect(defaults.string(forKey: FirstPayment.markerKey) == FirstPayment.preUpdate)
+                #expect(firstPaid == ["firstPaid.seededAtUpdate"])
+                #expect(paidCounts(log).isEmpty)
+            } else {
+                #expect(defaults.string(forKey: FirstPayment.markerKey) == "32")
+                #expect(firstPaid == ["firstPaid.lifetime", "firstPaid.lifetime.from.settings"])
+                #expect(paidCounts(log) == ["ads.paid.missed.otherSkip"])
+            }
+            #expect(sink.events.map(\.usageName) == ["lifetimePurchased"])   // never a late Paid
+            events.purchased(AdPurchaseFact(StandIn(id: 32, originalID: 32, purchaseDate: fixedNow.addingTimeInterval(-60),
+                                                    reason: .purchase), kind: .lifetime, localPurchase: true))
+            #expect(sink.events.map(\.usageName) == ["lifetimePurchased"])   // a replay is a duplicate
+        }
+    }
+
+    @Test("An old-build trial: the seed copies the facade's trial into the marker's list (read-only), so its first charge is the marker")
+    func seedCopiesOldBuildTrial() {
+        let defaults = makeSuite()
+        defaults.set("1", forKey: FirstPayment.flowVersionKey)
+        let end = fixedNow.addingTimeInterval(-86_400)
+        defaults.set(["7"], forKey: AdEvents.trialOriginalIDsKey)
+        defaults.set(["7": end.timeIntervalSince1970], forKey: AdEvents.trialEndDatesKey)
+        let sink = FakeAdSink()
+        let log = AdUsageLog()
+        let events = sending(defaults, sink: sink, log: log)
+        let payment = marker(defaults, events, log)
+        payment.seedIfNeeded(access: trialMonthly)
+        #expect(defaults.string(forKey: FirstPayment.markerKey) == nil)
+        #expect(defaults.stringArray(forKey: FirstPayment.trialEndsKey) == ["7=\(end.timeIntervalSince1970)"])
+        #expect(defaults.stringArray(forKey: AdEvents.trialOriginalIDsKey) == ["7"])   // facade keys unchanged
+        #expect(defaults.dictionary(forKey: AdEvents.trialEndDatesKey) as? [String: Double] == ["7": end.timeIntervalSince1970])
+        deliver(StandIn(id: 8, originalID: 7, purchaseDate: fixedNow.addingTimeInterval(-60), appAccountToken: mine), payment, events)
+        #expect(defaults.string(forKey: FirstPayment.markerKey) == "8")
+        #expect(sink.events.map(\.usageName) == ["subscribed", "paid"])
+        buyNow(9, .lifetime, payment, events)
+        #expect(sink.events.map(\.usageName) == ["subscribed", "paid", "lifetimePurchased"])
+    }
+
+    @Test("The trial's first charge first seen 40 days after the trial end: marker = that renewal, K25 Monthly once, missed.otherSkip once; a later Lifetime sends no Paid")
+    func lateRenewalStillTakesMarker() {
+        let defaults = makeSuite()
+        defaults.set("2", forKey: FirstPayment.flowVersionKey)
+        let log = AdUsageLog()
+        let start = fixedNow
+        let first = sending(defaults, sink: FakeAdSink(), log: log)
+        let payment = marker(defaults, first, log)
+        startTrial(payment, first, at: start)
+        let late = start.addingTimeInterval((7 + 40) * 86_400)
+        let sink = FakeAdSink()
+        let later = AdEvents(defaults: defaults, now: { late }, makeSinks: { _ in [sink] }, usage: log.usage)
+        later.apply(on, keys: allKeys)
+        let renewal = StandIn(id: 2, originalID: 1, purchaseDate: start.addingTimeInterval(7 * 86_400), appAccountToken: mine)
+        deliver(renewal, payment, later)
+        deliver(renewal, payment, later)
+        #expect(defaults.string(forKey: FirstPayment.markerKey) == "2")
+        #expect(log.counts.filter { $0 == "firstPaid.monthly" }.count == 1)
+        #expect(paidCounts(log) == ["ads.paid.missed.otherSkip"])
+        let lifetime = StandIn(id: 3, originalID: 3, purchaseDate: late.addingTimeInterval(-60), reason: .purchase)
+        payment.note(lifetime, kind: .lifetime, tier: nil, source: .settings, localPurchase: true, installToken: nil)
+        later.purchased(AdPurchaseFact(lifetime, kind: .lifetime, localPurchase: true))
+        #expect(sink.events.map(\.usageName) == ["lifetimePurchased"])
+        #expect(paidCounts(log) == ["ads.paid.missed.otherSkip", "ads.paid.notFirst"])
+        #expect(!log.counts.contains("firstPaid.lifetime"))
     }
 
     @Test("A Lifetime first payment with the gate closed counts missed.off once over three deliveries")

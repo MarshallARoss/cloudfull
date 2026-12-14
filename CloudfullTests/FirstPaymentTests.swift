@@ -228,7 +228,7 @@ struct FirstPaymentTests {
         #expect(otherLog.counts == ["firstPaid.monthly", "firstPaid.monthly.from.none"])
     }
 
-    @Test("The marker's trial rule: a trial of another install or a revoked one is not kept; 35 days after the trial end the renewal does not count")
+    @Test("The marker's trial rule: a trial of another install or a revoked one is not kept; a renewal 35+ days after the trial end still counts")
     func ownTrialRule() {
         let defaults = makeSuite()
         defaults.set("2", forKey: FirstPayment.flowVersionKey)
@@ -240,8 +240,9 @@ struct FirstPaymentTests {
         #expect(defaults.object(forKey: FirstPayment.trialEndsKey) == nil)
         let old = Date().addingTimeInterval(-(AdEvents.firstPaidFreshness + 86_400))
         defaults.set(["5=\(old.timeIntervalSince1970)"], forKey: FirstPayment.trialEndsKey)
+        // The marker ignores the ad code's 35-day rule: a renewal seen long after the trial still counts.
         note(payment, StandIn(id: 6, originalID: 5, reason: .renewal), kind: .monthly)
-        #expect(defaults.string(forKey: FirstPayment.markerKey) == nil)
+        #expect(defaults.string(forKey: FirstPayment.markerKey) == "6")
     }
 
     @Test("The saved trial sources keep at most the trial list's size, newest last")
@@ -319,7 +320,7 @@ struct FirstPaymentTests {
         #expect(log.counts.isEmpty)
     }
 
-    @Test("debugReset removes the three keys")
+    @Test("debugReset removes every first-payment key and the facade's Paid notes")
     func debugResetClears() {
         let defaults = makeSuite()
         defaults.set("1", forKey: FirstPayment.markerKey)
@@ -328,7 +329,9 @@ struct FirstPaymentTests {
         defaults.set(["1.accepted"], forKey: AdEvents.paidNotedKey)
         defaults.set(["1=keep"], forKey: FirstPayment.trialSourcesKey)
         defaults.set(["1=0"], forKey: FirstPayment.trialEndsKey)
+        defaults.set("1|0|lifetime||", forKey: FirstPayment.pendingKey)
         FirstPayment.debugReset(defaults: defaults)
+        #expect(defaults.object(forKey: FirstPayment.pendingKey) == nil)
         #expect(defaults.object(forKey: AdEvents.paidNotedKey) == nil)
         #expect(defaults.object(forKey: FirstPayment.trialSourcesKey) == nil)
         #expect(defaults.object(forKey: FirstPayment.trialEndsKey) == nil)

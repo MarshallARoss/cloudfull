@@ -76,6 +76,7 @@ extension EntitlementsStoreKitTests {
 
         UserDefaults.standard.set("1", forKey: FirstPayment.flowVersionKey)
         await entitlements.refresh()
+        await FirstPayment.shared.historyRead?.value   // the seed reads the StoreKit history first
         await entitlements.refresh()
         #expect(UserDefaults.standard.string(forKey: FirstPayment.markerKey) == FirstPayment.preUpdate)
         #expect(counts("firstPaid.seededAtUpdate") - seeded == 1)
