@@ -155,9 +155,19 @@ enum WalkthroughScript {
         .timingCurve(0.32, 0.72, 0, 1, duration: d)
     }
 
-    /// The animation to wrap around `apply` for one beat. Ring and press
-    /// beats return nil: their keyframes run inside the view.
+    /// The animation to wrap around `apply` for one beat.
+    ///
+    /// - Ring and press beats always return nil, with or without Reduce
+    ///   Motion: their keyframes run inside the view, and under Reduce
+    ///   Motion the view shows no press and no ripple (MOTION 6).
+    /// - With Reduce Motion, every other beat is `.easeInOut(0.25)`
+    ///   (opacity only).
+    /// - Otherwise each beat has its own curve below.
     static func animation(for beat: WalkBeat, reduceMotion: Bool) -> Animation? {
+        switch beat {
+        case .ring, .press: return nil
+        default: break
+        }
         if reduceMotion { return .easeInOut(duration: 0.25) }
         switch beat {
         case .step: return .snappy(duration: 0.35)
