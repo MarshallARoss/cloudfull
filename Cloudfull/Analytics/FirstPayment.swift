@@ -36,11 +36,16 @@ final class FirstPayment {
         var count: @MainActor (String) -> Void
         var installFact: @MainActor (String, String) -> Void
         var day: @MainActor () -> Int
+        /// The ad facade's own rule for "the first paid renewal after a free trial this install started"
+        /// (`AdEvents.isFirstPaidAfterTrial`). The marker asks the same function, so the marker and the
+        /// `Paid` send can never disagree about a renewal.
+        var isFirstPaidAfterTrial: @MainActor (AdPurchaseFact) -> Bool
 
         @MainActor static let live = Record(
             count: { Usage.shared.firstPaymentCount($0) },
             installFact: { Usage.shared.setInstallFact($0, $1) },
-            day: { Usage.shared.daysSinceInstallNow() }
+            day: { Usage.shared.daysSinceInstallNow() },
+            isFirstPaidAfterTrial: { AdEvents.shared.isFirstPaidAfterTrial($0) }
         )
     }
 
@@ -55,21 +60,34 @@ final class FirstPayment {
     /// The marker, or nil while this install has no first payment.
     var marker: String? { defaults.string(forKey: Self.markerKey) }
 
-    /// Call BEFORE the matching `AdEvents.purchased`, at every place a payment is first seen. Sets the
-    /// marker only when ALL hold: the marker is empty; the transaction is not revoked; the person
-    /// bought it (not Family Sharing); it is not a free trial; it came from this install (a direct
-    /// purchase, or its `appAccountToken` is this install's token); and the reason is a purchase or a
-    /// renewal (the first paid renewal after a trial).
+    /// Call BEFORE the matching `AdEvents.purchased` / `considerFirstPaid`, at every place a payment is
+    /// first seen. Sets the marker only when ALL hold: the marker is empty; the transaction is not
+    /// revoked; the person bought it (not Family Sharing); it was not replaced by an upgrade; it is not
+    /// a free trial; it came from this install (a direct purchase, or its `appAccountToken` is this
+    /// install's token); and either the reason is a purchase, or it is a renewal that is the first paid
+    /// renewal after a free trial this install started and recorded (`Record.isFirstPaidAfterTrial`).
+    ///
+    /// A renewal also waits for the seed: until `seedIfNeeded` has run (or the install is a new one,
+    /// flow `2`), a renewal never sets the marker. An install from before this build may carry a
+    /// renewal of a plan bought on an old build; the seed decides that person (`preUpdate`).
     func note<T: AdTransactionFacts>(_ transaction: T, kind: Usage.PurchaseProduct, tier: String?,
                                      source: Entitlements.PaywallSource?, localPurchase: Bool,
                                      installToken: UUID?) {
         guard marker == nil,
               transaction.revocationDate == nil,
               transaction.ownershipType == .purchased,
+              !transaction.isUpgraded,
               !transaction.offerIsFreeTrial,
-              localPurchase || (installToken != nil && transaction.appAccountToken == installToken),
-              transaction.reason == .purchase || transaction.reason == .renewal
+              localPurchase || (installToken != nil && transaction.appAccountToken == installToken)
         else { return }
+        if transaction.reason == .renewal {
+            guard defaults.bool(forKey: Self.seedCheckedKey) || defaults.string(forKey: Self.flowVersionKey) == "2",
+                  record.isFirstPaidAfterTrial(AdPurchaseFact(transaction, kind: kind, localPurchase: localPurchase,
+                                                              installToken: installToken))
+            else { return }
+        } else if transaction.reason != .purchase {
+            return
+        }
         let day = record.day()
         defaults.set(String(transaction.id), forKey: Self.markerKey)
         defaults.set(day, forKey: Self.dayKey)
@@ -102,8 +120,9 @@ final class FirstPayment {
         record.count("firstPaid.seededAtUpdate")
     }
 
-    /// DEBUG launch argument `-cloudfull-reset-first-paid`: forget the marker, its day and the seed check.
+    /// DEBUG launch argument `-cloudfull-reset-first-paid`: forget the marker, its day, the seed check
+    /// and the facade's note of which `Paid` outcomes were already counted for the marker.
     static func debugReset(defaults: UserDefaults) {
-        for key in [markerKey, dayKey, seedCheckedKey] { defaults.removeObject(forKey: key) }
+        for key in [markerKey, dayKey, seedCheckedKey, AdEvents.paidNotedKey] { defaults.removeObject(forKey: key) }
     }
 }

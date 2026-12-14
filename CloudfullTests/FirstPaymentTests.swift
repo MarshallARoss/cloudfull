@@ -43,11 +43,14 @@ struct FirstPaymentTests {
         UserDefaults(suiteName: "FirstPaymentTests.\(UUID().uuidString)")!
     }
 
-    private func make(_ defaults: UserDefaults, _ log: Log) -> FirstPayment {
+    /// `firstPaid`: the facade's "first paid renewal after a trial" rule. Default: no trial is known.
+    private func make(_ defaults: UserDefaults, _ log: Log,
+                      firstPaid: @escaping @MainActor (AdPurchaseFact) -> Bool = { _ in false }) -> FirstPayment {
         FirstPayment(defaults: defaults, record: FirstPayment.Record(
             count: { log.counts.append($0) },
             installFact: { log.facts[$0] = $1 },
-            day: { log.day }))
+            day: { log.day },
+            isFirstPaidAfterTrial: firstPaid))
     }
 
     private func note(_ payment: FirstPayment, _ t: StandIn, kind: Usage.PurchaseProduct = .lifetime,
@@ -111,11 +114,40 @@ struct FirstPaymentTests {
         #expect(defaults.string(forKey: FirstPayment.markerKey) == "100")
     }
 
-    @Test("A reason other than purchase or renewal does not set the marker")
-    func otherReasonIsNotPayment() {
+    @Test("A renewal of a plan with no trial this install recorded does not set the marker (an old Monthly payer)")
+    func renewalWithoutTrialIgnored() {
         let defaults = makeSuite()
-        note(make(defaults, Log()), StandIn(reason: .renewal), kind: .monthly)
-        #expect(defaults.string(forKey: FirstPayment.markerKey) == "100")   // a renewal after a trial counts
+        defaults.set(true, forKey: FirstPayment.seedCheckedKey)
+        let log = Log()
+        note(make(defaults, log), StandIn(reason: .renewal), kind: .monthly)
+        #expect(defaults.string(forKey: FirstPayment.markerKey) == nil)
+        #expect(log.counts.isEmpty)
+    }
+
+    @Test("A renewal waits for the seed: before the seed check and without flow 2 it never sets the marker")
+    func renewalWaitsForSeed() {
+        for version in [nil, "1", "1.5"] as [String?] {
+            let defaults = makeSuite()
+            if let version { defaults.set(version, forKey: FirstPayment.flowVersionKey) }
+            note(make(defaults, Log(), firstPaid: { _ in true }), StandIn(reason: .renewal), kind: .monthly)
+            #expect(defaults.string(forKey: FirstPayment.markerKey) == nil)
+        }
+        // A new install (flow 2) needs no seed check.
+        let fresh = makeSuite()
+        fresh.set("2", forKey: FirstPayment.flowVersionKey)
+        note(make(fresh, Log(), firstPaid: { _ in true }), StandIn(reason: .renewal), kind: .monthly)
+        #expect(fresh.string(forKey: FirstPayment.markerKey) == "100")
+        // A local purchase is never held back by the seed.
+        let early = makeSuite()
+        note(make(early, Log()), StandIn())
+        #expect(early.string(forKey: FirstPayment.markerKey) == "100")
+    }
+
+    @Test("An upgraded (replaced) transaction does not set the marker")
+    func upgradedIsNotPayment() {
+        let defaults = makeSuite()
+        note(make(defaults, Log()), StandIn(isUpgraded: true))
+        #expect(defaults.string(forKey: FirstPayment.markerKey) == nil)
     }
 
     @Test("The second payment never replaces the marker and counts nothing")
@@ -130,13 +162,22 @@ struct FirstPaymentTests {
         #expect(log.counts.count == counted)
     }
 
-    @Test("Trial first, then the first paid renewal: the renewal sets the marker")
+    @Test("Trial first, then the first paid renewal: the renewal sets the marker (the facade's own trial rule)")
     func renewalAfterTrial() {
         let defaults = makeSuite()
-        let payment = make(defaults, Log())
-        note(payment, StandIn(id: 1, offerIsFreeTrial: true), kind: .monthly)
+        defaults.set("2", forKey: FirstPayment.flowVersionKey)
+        let now = Date()
+        let events = AdEvents(defaults: defaults, now: { now }, makeSinks: { _ in [] }, usage: AdUsageLog().usage)
+        events.apply(AdGateResult(sdksMayStart: true, appleAdsMayRun: true),
+                     keys: AdKeys(metaAppID: "1", metaClientToken: "t", tiktokAppID: nil, tiktokAccessToken: nil,
+                                  hasFirebaseConfig: false))
+        let payment = make(defaults, Log(), firstPaid: { events.isFirstPaidAfterTrial($0) })
+        let trial = StandIn(id: 1, originalID: 1, offerIsFreeTrial: true, expirationDate: now.addingTimeInterval(-60),
+                            purchaseDate: now.addingTimeInterval(-60))
+        note(payment, trial, kind: .monthly)
+        events.purchased(AdPurchaseFact(trial, kind: .monthly, localPurchase: true))
         #expect(defaults.string(forKey: FirstPayment.markerKey) == nil)
-        note(payment, StandIn(id: 2, reason: .renewal), kind: .monthly)
+        note(payment, StandIn(id: 2, originalID: 1, reason: .renewal), kind: .monthly)
         #expect(defaults.string(forKey: FirstPayment.markerKey) == "2")
     }
 
@@ -209,7 +250,9 @@ struct FirstPaymentTests {
         defaults.set("1", forKey: FirstPayment.markerKey)
         defaults.set(2, forKey: FirstPayment.dayKey)
         defaults.set(true, forKey: FirstPayment.seedCheckedKey)
+        defaults.set(["1.accepted"], forKey: AdEvents.paidNotedKey)
         FirstPayment.debugReset(defaults: defaults)
+        #expect(defaults.object(forKey: AdEvents.paidNotedKey) == nil)
         #expect(defaults.string(forKey: FirstPayment.markerKey) == nil)
         #expect(defaults.object(forKey: FirstPayment.dayKey) == nil)
         #expect(defaults.object(forKey: FirstPayment.seedCheckedKey) == nil)

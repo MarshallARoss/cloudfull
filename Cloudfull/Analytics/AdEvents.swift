@@ -382,6 +382,10 @@ final class AdEvents {
     /// A trial transaction that carries no expiration date is taken to end this long after its
     /// purchase date (an upper bound for the longest trial offered).
     static let trialLengthFallback: TimeInterval = 31 * 24 * 60 * 60
+    /// UserDefaults [String] of `<marker id>.<outcome>`: which `ads.paid.*` outcome was already counted
+    /// for the first payment (`accepted`, or a `missed` outcome). The launch check offers the same
+    /// renewal at every foreground, so each outcome counts once per marker.
+    static let paidNotedKey = "ads.paid.noted"
     /// UserDefaults Bool: the "tutorial complete" ad event was sent (or tried) for this install.
     static let tutorialSentKey = "ads.tutorialSent"
     #if DEBUG
@@ -820,6 +824,7 @@ final class AdEvents {
             if isFirstPayment(fact) {
                 send(.paid(purchase))
                 usage.count("ads.paid.accepted")
+                notePaidOutcome(fact, "accepted")
             } else {
                 usage.count("ads.paid.notFirst")
             }
@@ -835,10 +840,28 @@ final class AdEvents {
     }
 
     /// K29: the first payment's own fact was skipped or dropped, so `Paid` can never be sent for this
-    /// install. Counts only when the marker equals the fact id.
+    /// install. Counts only when the marker equals the fact id, and each outcome once per marker (the
+    /// launch check offers the same fact at every foreground).
     private func noteMissed(_ fact: AdPurchaseFact, _ outcome: String) {
-        guard isFirstPayment(fact) else { return }
+        guard isFirstPayment(fact), notePaidOutcome(fact, outcome) else { return }
         usage.count("ads.paid.missed.\(outcome)")
+    }
+
+    /// Stores `<id>.<outcome>` for the marker's fact. False when it was stored before.
+    @discardableResult
+    private func notePaidOutcome(_ fact: AdPurchaseFact, _ outcome: String) -> Bool {
+        var noted = defaults.stringArray(forKey: Self.paidNotedKey) ?? []
+        let entry = "\(fact.transactionID).\(outcome)"
+        guard !noted.contains(entry) else { return false }
+        noted.append(entry)
+        defaults.set(noted, forKey: Self.paidNotedKey)
+        return true
+    }
+
+    /// True when some `ads.paid.*` outcome (sent, or a miss) was already counted for this fact.
+    private func hasPaidOutcome(_ fact: AdPurchaseFact) -> Bool {
+        let prefix = "\(fact.transactionID)."
+        return (defaults.stringArray(forKey: Self.paidNotedKey) ?? []).contains { $0.hasPrefix(prefix) }
     }
 
     /// The first payment after a free trial reaches the sinks as `subscribed` with that transaction's
@@ -938,6 +961,11 @@ final class AdEvents {
     func considerFirstPaid(_ fact: AdPurchaseFact, countOthers: Bool = false) {
         guard isFirstPaidAfterTrial(fact) else {
             if countOthers, isActive, !waitingForRegion { usage.purchase(.notFirstPaid) }
+            // The marker holds this renewal, but the facade no longer takes it as the first payment
+            // after a trial (the trial left the size-limited list, or the app opened more than 35 days
+            // after the trial ended): `Paid` can never be sent. Counted once, and only when no other
+            // outcome (the send itself, or an earlier miss) was counted for it.
+            if isFirstPayment(fact), !hasPaidOutcome(fact) { noteMissed(fact, "otherSkip") }
             return
         }
         purchased(fact)
