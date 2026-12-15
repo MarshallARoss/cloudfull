@@ -129,7 +129,11 @@ final class OnboardingFlowStore: ObservableObject {
     /// How long the count may run before the spinner shows.
     nonisolated static let defaultSpinnerDelay: Duration = .milliseconds(500)
 
-    @Published private(set) var state: OnboardingFlowState
+    @Published private(set) var state: OnboardingFlowState {
+        didSet { feedGate.set(state.feedMayStart) }
+    }
+    /// Tells the feeds when they may start loading.
+    let feedGate: FeedStartGate
     /// True while the video count has run longer than `spinnerDelay`: the
     /// overlay then shows a spinner on the sky. False again when it answers.
     @Published private(set) var isCountSpinnerVisible = false
@@ -165,6 +169,9 @@ final class OnboardingFlowStore: ObservableObject {
     private let presentPaywall: (OnboardingPaywallEntry) -> Void
     /// Sends the ad "tutorial complete". Tests record it.
     private let adTutorial: () -> Void
+    /// Fetches the album list in the background, once the flow is done.
+    /// Tests record it.
+    private let albumPrewarm: () -> Void
     /// Set by `PermissionGateView`: was the feed under the onboarding already
     /// dealt? Read once, when the first-run flow ends. nil = no feed to read.
     var feedReadiness: (() -> (mode: Usage.Mode, ready: Bool)?)?
@@ -180,7 +187,9 @@ final class OnboardingFlowStore: ObservableObject {
          presentPaywall: ((OnboardingPaywallEntry) -> Void)? = nil,
          adTutorial: (() -> Void)? = nil,
          videoCountTimeout: Duration = OnboardingFlowStore.defaultVideoCountTimeout,
-         spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay) {
+         spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay,
+         albumPrewarm: (() -> Void)? = nil,
+         feedGate: FeedStartGate? = nil) {
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
             unlock: Entitlements.shared.access.unlockKnowledge,
@@ -214,6 +223,10 @@ final class OnboardingFlowStore: ObservableObject {
             }
         }
         self.adTutorial = adTutorial ?? { AdEvents.shared.tutorialCompleted() }
+        self.feedGate = feedGate ?? (inputs != nil ? FeedStartGate() : FeedStartGate.shared)
+        // A test store never touches the real album list.
+        self.albumPrewarm = albumPrewarm
+            ?? (inputs != nil ? {} : { AlbumListCache.shared.prewarm() })
         let savedStage = defaults.string(forKey: Self.stageKey).flatMap(OnboardingStage.init(rawValue:))
         // F3, once per install, BEFORE the first launch step: the first-payment
         // seed waits for this key (`FirstPayment.seedIfNeeded`).
@@ -231,6 +244,7 @@ final class OnboardingFlowStore: ObservableObject {
             walkthroughCounted: Self.loadWalkthroughCounted(defaults))
         let effects = OnboardingFlow.reduce(&initial, .launched)
         self.state = initial
+        self.feedGate.set(initial.feedMayStart)
         run(effects)
         noteStill(initial, oldScreen: nil, wasTransitioning: true)
         pushContext()
@@ -367,6 +381,10 @@ final class OnboardingFlowStore: ObservableObject {
         guard token == countToken, countInFlight else { return }
         countInFlight = false
         hideSpinner()
+        #if DEBUG
+        let took = started.duration(to: .now).components
+        DiagnosticsLog.shared.log("OnboardingTiming", "video_count_\(n)_ms_\(Int(took.seconds) * 1000 + Int(took.attoseconds / 1_000_000_000_000_000))_timedOut_\(timedOut)")
+        #endif
         // A replay counts nothing.
         if !isReplay {
             if timedOut {
@@ -480,12 +498,22 @@ final class OnboardingFlowStore: ObservableObject {
             case .tutorialCompleted:
                 adTutorial()
             case .finished(let replay):
+                // The first-run overlay is leaving: the album list may load now.
+                albumPrewarm()
+                #if DEBUG
+                DiagnosticsLog.shared.log("OnboardingTiming", "flow_finished_replay_\(replay)_feedReady_\(feedReadiness?().map { String($0.ready) } ?? "nil")")
+                #endif
                 // The overlay leaves and the feed hold lifts through `state`.
                 // A first run also records whether the feed was ready.
                 if !replay, let reading = feedReadiness?() {
                     Usage.shared.onboardingFeedRevealed(mode: reading.mode, ready: reading.ready)
                 }
             case .track(let event):
+                #if DEBUG
+                if case .walkthroughStartMs(let ms) = event {
+                    DiagnosticsLog.shared.log("OnboardingTiming", "walkthrough_first_frame_ms_\(ms)")
+                }
+                #endif
                 analytics.track(event)
             }
         }

@@ -1656,6 +1656,128 @@ struct OnboardingFlowTests {
         #expect(!store.isCountSpinnerVisible)
     }
 
+    // MARK: Feed start gate and album prewarm
+
+    private func gateStore(stage: String?, photos: PhotosAccess = .full, counter: SlowCounter? = nil,
+                           defaults: UserDefaults? = nil, prewarm: @escaping () -> Void = {}) -> OnboardingFlowStore {
+        let d = defaults ?? throwawayDefaults()
+        if let stage { d.set(stage, forKey: OnboardingFlowStore.stageKey) }
+        let c = counter ?? SlowCounter()
+        return OnboardingFlowStore(
+            defaults: d, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: photos, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            videoCounter: { await c.count() }, presentPaywall: { _ in }, adTutorial: {},
+            albumPrewarm: prewarm)
+    }
+
+    @Test("feedMayStart per stage: closed at photos and walkthrough, open from notifications on")
+    func feedMayStartTable() {
+        func state(_ stage: OnboardingStage?, photos: PhotosAccess = .full,
+                   replay: Bool = false, shortcut: Bool = false) -> OnboardingFlowState {
+            var s = OnboardingFlowState(stage: stage, photos: photos, testShortcut: shortcut)
+            s.isReplay = replay
+            return s
+        }
+        #expect(!state(.photos).feedMayStart)
+        #expect(!state(.walkthrough).feedMayStart)
+        #expect(state(.notifications).feedMayStart)
+        #expect(state(.subscribe).feedMayStart)
+        #expect(state(.done).feedMayStart, "a finished person starts at once")
+        #expect(state(nil).feedMayStart, "a person this build never started a flow for")
+        #expect(state(.walkthrough, replay: true).feedMayStart, "a replay never stops the feed")
+        #expect(state(.photos, shortcut: true).feedMayStart, "the UI-test shortcut")
+        #expect(state(.walkthrough, photos: .limited).feedMayStart, "limited shows a gate, not the flow")
+        #expect(state(.walkthrough, photos: .denied).feedMayStart, "denied shows a gate, not the flow")
+    }
+
+    @Test("albumsMayPrewarm: only for a finished person, or one this build never started")
+    func albumsMayPrewarmTable() {
+        func state(_ stage: OnboardingStage?, shortcut: Bool = false) -> OnboardingFlowState {
+            OnboardingFlowState(stage: stage, photos: .full, testShortcut: shortcut)
+        }
+        for stage in [OnboardingStage.photos, .walkthrough, .notifications, .subscribe] {
+            #expect(!state(stage).albumsMayPrewarm, "\(stage)")
+        }
+        #expect(state(.done).albumsMayPrewarm)
+        #expect(state(nil).albumsMayPrewarm)
+        #expect(state(.photos, shortcut: true).albumsMayPrewarm)
+    }
+
+    @Test("The store gate at launch: closed at walkthrough, open at notifications, subscribe, done and nil")
+    func storeGateAtLaunch() {
+        #expect(!gateStore(stage: "walkthrough", counter: SlowCounter(), defaults: nil).feedGate.isOpen)
+        #expect(gateStore(stage: "notifications").feedGate.isOpen, "a relaunch at notifications")
+        #expect(gateStore(stage: "subscribe").feedGate.isOpen, "a relaunch at subscribe")
+        #expect(gateStore(stage: "done").feedGate.isOpen)
+        #expect(gateStore(stage: nil).feedGate.isOpen)
+        #expect(gateStore(stage: "walkthrough", photos: .limited).feedGate.isOpen)
+        #expect(gateStore(stage: "walkthrough", photos: .denied).feedGate.isOpen)
+    }
+
+    @Test("A skipped walk-through (fewer than 3 videos) opens the gate at once")
+    func gateOpensWhenWalkthroughSkipped() async {
+        let counter = SlowCounter()
+        counter.value = 1
+        let store = gateStore(stage: "walkthrough", counter: counter)
+        #expect(!store.feedGate.isOpen || store.state.stage == .notifications)
+        #expect(await pollUntil { store.state.stage == .notifications })
+        #expect(store.feedGate.isOpen)
+    }
+
+    @Test("A shown walk-through keeps the gate closed until its Continue")
+    func gateOpensAfterWalkthroughContinue() async {
+        let counter = SlowCounter()
+        counter.value = 3
+        let store = gateStore(stage: "walkthrough", counter: counter)
+        #expect(await pollUntil { store.state.screen == .walkthrough })
+        #expect(!store.feedGate.isOpen, "the walk-through has the phone to itself")
+        store.send(.slideFinished(.walkthrough))
+        store.send(.walkthrough(.started(firstFrameMs: 300)))
+        store.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
+        #expect(!store.feedGate.isOpen)
+        store.send(.tapped(.continue, on: .walkthrough))
+        #expect(store.feedGate.isOpen, "Continue moves the stage to notifications")
+    }
+
+    @Test("An answered notification skip keeps the gate open and moves on to subscribe")
+    func gateStaysOpenWhenNotificationsSkipped() async {
+        let store = gateStore(stage: "notifications")
+        #expect(store.feedGate.isOpen)
+        store.send(.notificationsKnown(.answered))
+        #expect(store.state.stage == .subscribe)
+        #expect(store.feedGate.isOpen)
+    }
+
+    @Test("A replay never closes the gate")
+    func replayKeepsGateOpen() async {
+        let store = gateStore(stage: "done")
+        #expect(store.feedGate.isOpen)
+        store.startReplay()
+        #expect(store.feedGate.isOpen)
+        #expect(await pollUntil { store.state.videosFound != nil })
+        #expect(store.feedGate.isOpen)
+    }
+
+    @Test("The album list prewarms once, when the flow finishes, and not for an unfinished flow")
+    func albumPrewarmAtFinish() async {
+        var prewarms = 0
+        let store = gateStore(stage: "subscribe", prewarm: { prewarms += 1 })
+        #expect(prewarms == 0, "not at launch of an unfinished flow")
+        store.send(.tapped(.continue, on: .subscribe))
+        store.send(.paywallClosed)
+        #expect(store.state.stage == .done)
+        #expect(prewarms == 1, "once, at the feed reveal")
+    }
+
+    @Test("An empty bin skips the resolver priming read only when the video deck primes it")
+    func emptyBinSkip() {
+        #expect(TrashService.skipsEmptyBinReads(deckPrimesResolver: true, binIsEmpty: true))
+        #expect(!TrashService.skipsEmptyBinReads(deckPrimesResolver: true, binIsEmpty: false), "rows: unchanged")
+        #expect(!TrashService.skipsEmptyBinReads(deckPrimesResolver: false, binIsEmpty: true), "photo feed still primes")
+        #expect(!TrashService.skipsEmptyBinReads(deckPrimesResolver: false, binIsEmpty: false))
+    }
+
     @Test("A relaunch counts nothing twice: K1 steps, the end, F2, F7 and the ad event once per install")
     func relaunchNoDoubleCount() async {
         let defaults = throwawayDefaults()

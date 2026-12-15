@@ -135,7 +135,15 @@ final class TrashService: ObservableObject {
     /// `FeedView`'s `.task` can run again after a remount, so `didStart`
     /// makes the observer registration run once. A later call only
     /// schedules a reconciliation.
-    func start() {
+    /// True when the video deck primes the resolver, so an empty bin skips
+    /// the priming read and the liveness spot check.
+    private var deckPrimesResolver = false
+
+    func start(deckPrimesResolver: Bool = false) {
+        // The video feed passes true: its deck primes the resolver itself, so
+        // an empty bin needs no full read here. The photo feed keeps the
+        // default (its deck never primes the video resolver).
+        self.deckPrimesResolver = deckPrimesResolver || self.deckPrimesResolver
         guard !didStart else {
             scheduleReconciliation()
             return
@@ -592,8 +600,17 @@ final class TrashService: ObservableObject {
     /// it, at least 60 seconds later. This stops a
     /// transient PhotoKit miss or an iCloud sync tick from destroying a
     /// pending delete.
+    /// True when a reconcile pass has nothing to do: the video deck primes
+    /// the resolver itself and the bin has no rows.
+    nonisolated static func skipsEmptyBinReads(deckPrimesResolver: Bool, binIsEmpty: Bool) -> Bool {
+        deckPrimesResolver && binIsEmpty
+    }
+
     private func reconcileWithLibrary() async {
         guard library.authStatus == .authorized else { return }
+        // An empty bin has nothing to reconcile. When the video deck primes
+        // the resolver itself, skip the full-library read here.
+        if Self.skipsEmptyBinReads(deckPrimesResolver: deckPrimesResolver, binIsEmpty: entries.isEmpty) { return }
         // With the default tab on Photos, the video deck, which primes
         // the resolver on its own, never starts. Prime first,
         // unconditionally, so this runs before the empty-bin early

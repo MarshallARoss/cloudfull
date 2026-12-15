@@ -289,6 +289,8 @@ struct FeedView: View {
     @ObservedObject private var optionsStore = FeedOptionsStore.shared
     /// True while the first-run onboarding covers the feed: build and load, but no playback.
     @ObservedObject private var feedHold = FeedHold.shared
+    /// A first-run onboarding keeps the feed idle until its notifications stage.
+    @ObservedObject private var feedGate = FeedStartGate.shared
     /// The pager id of the end-of-date page. Not a deck entry, so every
     /// `deck.firstIndex(where:)` lookup on it finds nothing.
     private static let doneForTodayPageID = "done_today_page"
@@ -736,14 +738,21 @@ struct FeedView: View {
         .onDisappear {
             RotationPolicy.shared.update(allowsLandscape: false)
         }
-        .task {
+        .task(id: feedGate.isOpen) {
+            // During a first-run onboarding the gate stays closed until the
+            // flow reaches the notifications stage; the task runs again then.
+            guard feedGate.isOpen else { return }
+            #if DEBUG
+            DiagnosticsLog.shared.log("OnboardingTiming", "feed_start_videos")
+            #endif
             viewModel.start()
-            trashService.start()
+            trashService.start(deckPrimesResolver: true)
             // Warms the album list from whichever feed the app opens on,
             // so Add to Album usually has its answer ready before it is
             // ever tapped. A no-op once loaded; the fetch itself runs off
-            // the main actor.
-            AlbumListCache.shared.prewarm()
+            // the main actor. A first run waits for the end of the
+            // onboarding (`OnboardingFlowStore` prewarms then).
+            if OnboardingFlowStore.shared.state.albumsMayPrewarm { AlbumListCache.shared.prewarm() }
             currentPageID = viewModel.currentEntryID
             #if DEBUG
             // A no-op unless `-cloudfull-reset-stalls` was passed at
