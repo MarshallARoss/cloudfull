@@ -1182,7 +1182,7 @@ def funnel_lines(F):
     """Pure. The text lines of the "First paywall funnel" section, from first_paywall_funnel().
     Raises ValueError when the rows of a window do not sum to its total."""
     lines = ["First paywall funnel (new installs on 1.3+, onboardingEnd paywall, Los Angeles days)",
-             f"  installs left out: {F['excludedLegacy']} (first session entitlement legacy/fork/debug)"]
+             f"  installs left out: {F['excludedLegacy']} (any session entitlement legacy/fork/debug)"]
     for name, W in F["windows"].items():
         n = W["n"]
         lo, hi = F["ranges"][name]
