@@ -1687,8 +1687,11 @@ struct OnboardingFlowTests {
         #expect(state(nil).feedMayStart, "a person this build never started a flow for")
         #expect(state(.walkthrough, replay: true).feedMayStart, "a replay never stops the feed")
         #expect(state(.photos, shortcut: true).feedMayStart, "the UI-test shortcut")
-        #expect(state(.walkthrough, photos: .limited).feedMayStart, "limited shows a gate, not the flow")
-        #expect(state(.walkthrough, photos: .denied).feedMayStart, "denied shows a gate, not the flow")
+        // Photos access is not part of the rule: a Limited to Full switch in
+        // Settings mid-walk-through must not open the gate for a moment.
+        #expect(!state(.walkthrough, photos: .limited).feedMayStart)
+        #expect(!state(.walkthrough, photos: .denied).feedMayStart)
+        #expect(state(.notifications, photos: .limited).feedMayStart)
     }
 
     @Test("albumsMayPrewarm: only for a finished person, or one this build never started")
@@ -1711,18 +1714,22 @@ struct OnboardingFlowTests {
         #expect(gateStore(stage: "subscribe").feedGate.isOpen, "a relaunch at subscribe")
         #expect(gateStore(stage: "done").feedGate.isOpen)
         #expect(gateStore(stage: nil).feedGate.isOpen)
-        #expect(gateStore(stage: "walkthrough", photos: .limited).feedGate.isOpen)
-        #expect(gateStore(stage: "walkthrough", photos: .denied).feedGate.isOpen)
+        #expect(!gateStore(stage: "walkthrough", photos: .limited).feedGate.isOpen)
+        #expect(!gateStore(stage: "walkthrough", photos: .denied).feedGate.isOpen)
     }
 
     @Test("A skipped walk-through (fewer than 3 videos) opens the gate at once")
     func gateOpensWhenWalkthroughSkipped() async {
         let counter = SlowCounter()
         counter.value = 1
+        counter.delay = .milliseconds(400)
         let store = gateStore(stage: "walkthrough", counter: counter)
-        #expect(!store.feedGate.isOpen || store.state.stage == .notifications)
+        #expect(store.state.stage == .walkthrough)
+        #expect(!store.feedGate.isOpen, "closed while the count runs")
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(!store.feedGate.isOpen, "still closed before the count answers")
         #expect(await pollUntil { store.state.stage == .notifications })
-        #expect(store.feedGate.isOpen)
+        #expect(store.feedGate.isOpen, "open exactly when the stage reaches notifications")
     }
 
     @Test("A shown walk-through keeps the gate closed until its Continue")

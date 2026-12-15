@@ -135,10 +135,10 @@ struct OnboardingFlowState: Equatable {
     /// `subscribe` when the notifications screen is skipped. A finished
     /// person (`done`), a person this build never started a flow for
     /// (`nil`), a replay and the UI-test shortcut start the feed at once.
+    /// Photos access is not part of the rule: no feed mounts under limited
+    /// or denied access, and a switch back to full resumes the same stage.
     var feedMayStart: Bool {
         if isReplay || testShortcut { return true }
-        // Limited and denied show the photo gates, not the onboarding.
-        if photos == .limited || photos == .denied { return true }
         switch stage {
         case .photos?, .walkthrough?: return false
         case .notifications?, .subscribe?, .done?, nil: return true
