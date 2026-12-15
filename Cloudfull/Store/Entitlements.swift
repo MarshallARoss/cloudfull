@@ -40,7 +40,10 @@ final class Entitlements: ObservableObject {
     /// this type directly, so its own event vocabulary never drifts from
     /// this one.
     enum PaywallSource: String, Identifiable {
-        case keep, unkeep, delete, share, album, shrink, emptyBin, settings
+        case keep, unkeep, delete, share, album, shrink, emptyBin, settings, onboarding
+        /// The paywall that "Keep the best" Continue raises for every new person (V4). `onboarding`
+        /// keeps its old meaning, the opt-in "Subscribe now".
+        case onboardingEnd
         var id: String { rawValue }
     }
 
@@ -78,7 +81,120 @@ final class Entitlements: ObservableObject {
     /// `dismissPaywall()`, or automatically once `access` becomes
     /// unlocked.
     @Published private(set) var paywallRequest: PaywallSource? {
-        didSet { muteFeedWhilePaywallIsUp(wasUp: oldValue != nil, isUp: paywallRequest != nil) }
+        didSet {
+            muteFeedWhilePaywallIsUp(wasUp: oldValue != nil, isUp: paywallRequest != nil)
+            // The one close hook for paywall timing. `dismissPaywall` marks
+            // a user close. Otherwise `currentCloseOutcome()` picks restored,
+            // purchased (done or in flight), unlockedElsewhere, or lost.
+            if oldValue != nil, paywallRequest == nil {
+                let close = pendingPaywallClose ?? currentCloseOutcome()
+                // F4: the end of the onboarding paywall visit, the last one wins.
+                if oldValue == .onboardingEnd {
+                    Usage.shared.setInstallFact("onboardingPaywallResult", Self.onboardingPaywallResult(close, deadEnds: deadEndsAtClose))
+                }
+                Usage.shared.paywallClosed(close)
+                deadEndsThisVisit = []
+                pendingPaywallClose = nil
+                restoredWhilePaywallUp = false
+                purchasedThisVisit = false
+                purchaseInFlight = false
+            }
+        }
+    }
+    private var pendingPaywallClose: Usage.PaywallClose?
+    /// The dead ends the paywall showed in this visit (K20, F4). Cleared when a visit starts and ends.
+    private var deadEndsThisVisit: Set<Usage.PaywallDeadEnd> = []
+
+    /// F4: the dead ends that are still true at the close. Ask to Buy is sticky for the visit; the other two
+    /// count only if they still hold now, so a plan load that worked after Try again is a real close.
+    private var deadEndsAtClose: Set<Usage.PaywallDeadEnd> {
+        var result: Set<Usage.PaywallDeadEnd> = deadEndsThisVisit.contains(.askToBuyPending) ? [.askToBuyPending] : []
+        if productsLoadFailed { result.insert(.productsFailed) }
+        if !canMakePayments { result.insert(.paymentsOff) }
+        return result
+    }
+
+    /// A dead end the open paywall shows. The first time per reason and visit it is counted.
+    /// Nothing happens with no paywall up (a late call while the cover goes away).
+    func paywallDeadEndShown(_ reason: Usage.PaywallDeadEnd) {
+        guard paywallRequest != nil else { return }
+        if deadEndsThisVisit.insert(reason).inserted {
+            Usage.shared.paywallDeadEnd(reason, source: paywallRequest)
+        }
+    }
+
+    /// F4. The value of `onboardingPaywallResult` for a visit that ended with `close`. A close with no
+    /// way to buy is kept apart from a real close, so the "just closed it" number stays honest.
+    static func onboardingPaywallResult(_ close: Usage.PaywallClose, deadEnds: Set<Usage.PaywallDeadEnd>) -> String {
+        if close == .dismissed {
+            if deadEnds.contains(.askToBuyPending) { return "dismissedPending" }
+            if deadEnds.contains(.productsFailed) || deadEnds.contains(.paymentsOff) { return "dismissedNoPlans" }
+        }
+        return close.rawValue
+    }
+
+    /// K23. Maps a purchase error to a fixed word. Anything else, and a missing error, is `other`.
+    static func purchaseErrorReason(_ error: Error?) -> String {
+        guard let storeKitError = error as? StoreKitError else { return "other" }
+        switch storeKitError {
+        case .networkError: return "network"
+        case .notAvailableInStorefront: return "notAvailableInStorefront"
+        case .systemError: return "systemError"
+        case .notEntitled: return "notEntitled"
+        case .unsupported: return "unsupported"
+        default: return "other"
+        }
+    }
+
+    /// K24. Whose sale a `Transaction.updates` purchase is: Family Sharing, no token, this install's
+    /// token, or another install's token (the same buyer on another device).
+    static func purchaseOwner(isFamilyShared: Bool, token: UUID?, installToken: UUID) -> String {
+        if isFamilyShared { return "familyShared" }
+        guard let token else { return "noToken" }
+        return token == installToken ? "thisInstall" : "otherInstall"
+    }
+    /// Set when a restore found the unlock with the paywall up, so the
+    /// close that follows counts as `restored`, not `purchased`.
+    private var restoredWhilePaywallUp = false
+    /// Set when `handlePurchase` got a verified, unrevoked purchase during
+    /// this visit. Only then does an unlock close count as `purchased`.
+    private var purchasedThisVisit = false
+    /// Set by `purchaseStarted` (unlock products, paywall up) and cleared on
+    /// every return path of `handlePurchase`. Apple's sheet makes the scene
+    /// inactive, and the `.active` refresh after it can unlock and close the
+    /// paywall before `handlePurchase` sets `purchasedThisVisit`. A close in
+    /// that window is still a purchase.
+    private var purchaseInFlight = false
+    /// The live monthly plan at the start of a purchase: `nil` for none,
+    /// `true` for a trial, `false` for a paid plan (auto-renew on or off).
+    private var monthlyAtPurchaseStart: Bool?
+    /// How a close that no user action marked is counted. `purchased` needs
+    /// a real purchase on this visit (done or still in flight). Any other
+    /// unlock (Ask to Buy approval, Family Sharing, offer code, a late
+    /// refresh) is `unlockedElsewhere`. A trial found by Restore is
+    /// `restored`: `restore()` reports `.restored` for any `.monthly`
+    /// access, trial or paid. Still locked means photo access was lost.
+    static func closeOutcome(restored: Bool, purchased: Bool, unlocked: Bool) -> Usage.PaywallClose {
+        if restored { return .restored }
+        guard unlocked else { return .lost }
+        return purchased ? .purchased : .unlockedElsewhere
+    }
+    /// The close outcome for the live state: a purchase done or in flight counts as purchased.
+    private func currentCloseOutcome() -> Usage.PaywallClose {
+        Self.closeOutcome(restored: restoredWhilePaywallUp, purchased: purchasedThisVisit || purchaseInFlight, unlocked: access.isUnlocked)
+    }
+    /// What `purchaseStarted` records, for any unlock product.
+    private func beginPurchaseAttempt() {
+        purchaseInFlight = paywallRequest != nil
+        if case .monthly(_, let isTrial, _, _) = access { monthlyAtPurchaseStart = isTrial } else { monthlyAtPurchaseStart = nil }
+    }
+    /// What every `handlePurchase` path that is not a success does: releases
+    /// the paywall hold and the in-flight mark. Also used for the success
+    /// return paths, for the in-flight mark.
+    private func releasePurchaseAttempt() {
+        holdsPaywallForPrompt = false
+        purchaseInFlight = false
+        monthlyAtPurchaseStart = nil
     }
     /// The feed's mute value from before the paywall rose, restored when
     /// it drops. `nil` while no paywall is up.
@@ -147,11 +263,15 @@ final class Entitlements: ObservableObject {
     /// Also erased by `-cloudfull-reset-deck-state` (`CloudfullApp.init`).
     static let cacheKey = "store.access.v1"
 
+    /// Counts the renewals and refunds `handle(_:)` sees, once for each transaction id.
+    private let transactionUsage: TransactionUsage
+
     /// Designated initializer, for tests to inject a fake `source`. Use
     /// `Entitlements.shared` everywhere else.
-    init(source: StoreFactsSource, now: @escaping () -> Date = Date.init) {
+    init(source: StoreFactsSource, now: @escaping () -> Date = Date.init, transactionUsage: TransactionUsage? = nil) {
         self.source = source
         self.now = now
+        self.transactionUsage = transactionUsage ?? .live
         canMakePayments = source.canMakePayments
         if let cached = Self.loadCache() {
             access = cached.access
@@ -321,7 +441,7 @@ final class Entitlements: ObservableObject {
         // (a cancel in iOS Settings, a day passing), and a cold launch
         // records the session before this first refresh is done. So they
         // are re-recorded after every refresh; `set` is idempotent.
-        Usage.shared.accessState(access.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier)
+        Usage.shared.accessState(access.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier, inGracePeriod: inGracePeriod)
     }
 
     /// `cache: false` for a DEBUG override or `.debugUnlocked`: a fixed
@@ -333,6 +453,9 @@ final class Entitlements: ObservableObject {
         // `.unknown` is "no facts yet", not a settled unlock.
         let wasSettledUnlock = access.isUnlocked && access != .unknown
         if access != newAccess { access = newAccess }   // `@Published` fires on every assignment; skip the no-ops
+        // Once, at the first settled access: an install from before this build that already paid is
+        // marked, so the ad event `Paid` never fires for it.
+        FirstPayment.shared.seedIfNeeded(access: newAccess)
         // Only the move from locked to unlocked drops the cover. Every
         // `.active` scene runs a refresh, so an unlocked user who opened
         // the paywall from Settings (to buy lifetime) would otherwise lose
@@ -342,7 +465,7 @@ final class Entitlements: ObservableObject {
         // `clearPaywall()` ends it.
         if newAccess.isUnlocked, newAccess != .unknown, !wasSettledUnlock, !holdsPaywallForPrompt { paywallRequest = nil }
         if changedKind {
-            Usage.shared.accessState(newAccess.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier)
+            Usage.shared.accessState(newAccess.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier, inGracePeriod: inGracePeriod)
         }
         if cache { saveCache() }
     }
@@ -439,14 +562,21 @@ final class Entitlements: ObservableObject {
             action()
             return
         }
+        purchasedThisVisit = false
+        purchaseInFlight = false
+        deadEndsThisVisit = []
         Usage.shared.paywallShown(source)
+        AdEvents.shared.paywallShown()
         paywallRequest = source
     }
 
     func dismissPaywall() {
         holdsPaywallForPrompt = false
+        if paywallRequest != nil { pendingPaywallClose = .dismissed }
+        let source = paywallRequest   // read before it is cleared: the close hook ends the visit's source
         paywallRequest = nil
-        Usage.shared.paywallDismissed()
+        pendingPaywallClose = nil
+        Usage.shared.paywallDismissed(from: source)
     }
 
     /// Drops the cover without counting a user dismissal: after the
@@ -461,8 +591,30 @@ final class Entitlements: ObservableObject {
     /// check, since Settings shows it on request even to an already
     /// unlocked user (to manage or upgrade).
     func presentPaywall(from source: PaywallSource) {
-        Usage.shared.paywallShown(source)
+        purchasedThisVisit = false
+        purchaseInFlight = false
+        deadEndsThisVisit = []
+        Usage.shared.paywallShown(source, alreadyUnlocked: access.isUnlocked)
+        AdEvents.shared.paywallShown()
         paywallRequest = source
+    }
+
+    /// The Continue on "Keep the best", the last onboarding screen: every new
+    /// person sees this paywall. Source `onboardingEnd` (V4); the old source
+    /// `onboarding` (the opt-in "Subscribe now") keeps its meaning and is no
+    /// longer raised. The same as `presentPaywall(from:)` (it sends the ad
+    /// `paywallShown` event too); the only difference is the
+    /// `alreadyUnlocked` value, which comes from `isUnlockedForOnboarding`.
+    func presentOnboardingPaywall() {
+        purchasedThisVisit = false
+        purchaseInFlight = false
+        deadEndsThisVisit = []
+        // Not `access.isUnlocked`: that is true for `.unknown`, which would mark
+        // the visit alreadyUnlocked and leave it untimed. Screen 6 shows only
+        // when the person is not settled-unlocked.
+        Usage.shared.paywallShown(.onboardingEnd, alreadyUnlocked: access.isUnlockedForOnboarding)
+        AdEvents.shared.paywallShown()
+        paywallRequest = .onboardingEnd
     }
 
     // MARK: - Transaction.updates
@@ -480,6 +632,9 @@ final class Entitlements: ObservableObject {
             if transaction.offer?.type == .code {
                 Usage.shared.purchaseViaOfferCode()
             }
+            // The usage record counts a renewal and a refund here, each transaction id once. No
+            // `await`: this never delays `finish()`.
+            transactionUsage.note(transaction)
             // A purchase that never went through `handlePurchase` in this
             // process: an Ask to Buy approval, a purchase on another
             // device, an offer code, or one a force-quit cut short. A
@@ -488,6 +643,29 @@ final class Entitlements: ObservableObject {
             // not delivered here, so this never double counts.)
             if transaction.reason == .purchase, transaction.revocationDate == nil, let kind = Usage.purchaseProduct(for: transaction.productID) {
                 Usage.shared.purchase(kind, .success, tier: StoreProducts.tier(of: transaction.productID))
+                Usage.shared.purchaseElsewhere(kind, owner: Self.purchaseOwner(
+                    isFamilyShared: transaction.ownershipType != .purchased,
+                    token: transaction.appAccountToken,
+                    installToken: AdEvents.installAccountToken()))
+                // The first-payment marker is set before the ad call, so the ad facade can compare it.
+                FirstPayment.shared.note(transaction, kind: kind, tier: StoreProducts.tier(of: transaction.productID),
+                                         source: paywallRequest, localPurchase: false,
+                                         installToken: AdEvents.installAccountToken())
+                // Another device of the same buyer gets this transaction too; only the install
+                // whose token is on it counts the sale, so one sale is not counted twice.
+                AdEvents.shared.purchased(AdPurchaseFact(transaction, kind: kind, installToken: AdEvents.installAccountToken()))
+            } else if transaction.reason == .renewal, transaction.revocationDate == nil,
+                      transaction.offer?.paymentMode != .freeTrial,
+                      Usage.purchaseProduct(for: transaction.productID) == .monthly {
+                // A monthly renewal. The ad facade checks first, with no wait, whether it can be the first
+                // payment after a free trial this install started. Only then does it take the normal
+                // purchase path; every other renewal touches no pending list. Synchronous, before `finish()`.
+                FirstPayment.shared.note(transaction, kind: .monthly, tier: StoreProducts.tier(of: transaction.productID),
+                                         source: nil, localPurchase: false,
+                                         installToken: AdEvents.installAccountToken())
+                AdEvents.shared.considerFirstPaid(
+                    AdPurchaseFact(transaction, kind: .monthly, installToken: AdEvents.installAccountToken()),
+                    countOthers: true)
             }
             // A refund of the purchase this process proved ends the floor,
             // so the next refresh can lock again.
@@ -507,10 +685,18 @@ final class Entitlements: ObservableObject {
     /// back on every launch until it is finished.
     private func finishUnfinished() async {
         for await result in Transaction.unfinished {
-            guard case .verified(let transaction) = result else { continue }
-            guard StoreProducts.unlockIDs.contains(transaction.productID) || TipJar.productIDs.contains(transaction.productID) else { continue }
-            await transaction.finish()
+            await finishUnfinishedTransaction(result)
         }
+    }
+
+    /// One transaction of `finishUnfinished`. Internal so a test can hand it one.
+    func finishUnfinishedTransaction(_ result: VerificationResult<Transaction>) async {
+        guard case .verified(let transaction) = result else { return }
+        guard StoreProducts.unlockIDs.contains(transaction.productID) || TipJar.productIDs.contains(transaction.productID) else { return }
+        // The updates listener may never see this transaction, so a renewal or a refund that
+        // waited for this launch is counted here too. Each id counts once.
+        transactionUsage.note(transaction)
+        await transaction.finish()
     }
 
     // MARK: - Purchase
@@ -523,7 +709,10 @@ final class Entitlements: ObservableObject {
     func purchaseStarted(_ product: Product) {
         guard let kind = Usage.purchaseProduct(for: product.id) else { return }
         purchaseSource = paywallRequest
+        Usage.shared.purchaseStarted(kind, from: purchaseSource)
         Usage.shared.purchase(kind, .started, tier: StoreProducts.tier(of: product.id))
+        AdEvents.shared.checkoutStarted(kind, price: product.price, currencyCode: product.priceFormatStyle.currencyCode)
+        beginPurchaseAttempt()
         holdsPaywallForPrompt = kind == .lifetime && hasLiveSubscription
     }
 
@@ -543,16 +732,23 @@ final class Entitlements: ObservableObject {
         case .failure(let error):
             logger.error("Purchase of \(product.id, privacy: .public) threw: \(error.localizedDescription, privacy: .public)")
             Usage.shared.purchase(kind, .failed, tier: StoreProducts.tier(of: product.id))
-            holdsPaywallForPrompt = false
+            Usage.shared.purchaseError(Self.purchaseErrorReason(error))
+            releasePurchaseAttempt()
             return .failed
         case .success(let purchaseResult):
             switch purchaseResult {
             case .success(let verification):
                 guard case .verified(let transaction) = verification else {
                     Usage.shared.purchase(kind, .unverified, tier: StoreProducts.tier(of: product.id))
-                    holdsPaywallForPrompt = false
+                    Usage.shared.purchaseOutcomeFrom(kind, "unverifiedFrom", purchaseSource)
+                    releasePurchaseAttempt()
                     return .unverified
                 }
+                // Before `finish()` and the awaits below: a kill after them would lose the sale. The
+                // first-payment marker comes first, so the ad facade can compare it.
+                FirstPayment.shared.note(transaction, kind: kind, tier: StoreProducts.tier(of: product.id),
+                                         source: purchaseSource, localPurchase: true, installToken: nil)
+                AdEvents.shared.purchased(AdPurchaseFact(transaction, kind: kind, localPurchase: true))
                 await transaction.finish()
                 #if DEBUG
                 // A fixed override (None, Trial, …) would hide the real
@@ -581,6 +777,7 @@ final class Entitlements: ObservableObject {
                 // under later refreshes until StoreKit agrees. After the
                 // hold above, so nothing can drop the cover first.
                 if transaction.revocationDate == nil {
+                    purchasedThisVisit = true   // before `apply`: the unlock can close the paywall
                     let proven = Self.accessProven(by: transaction, kind: kind)
                     provenPurchase = (transaction.id, proven)
                     provenProductID = transaction.productID
@@ -588,6 +785,11 @@ final class Entitlements: ObservableObject {
                 }
                 await refresh()
                 Usage.shared.purchase(kind, .success, from: purchaseSource, tier: StoreProducts.tier(of: product.id))
+                if kind == .lifetime, transaction.revocationDate == nil, let wasTrial = monthlyAtPurchaseStart {
+                    if wasTrial { Usage.shared.lifetimeFromTrial() } else { Usage.shared.lifetimeFromMonthly() }
+                }
+                purchaseInFlight = false
+                monthlyAtPurchaseStart = nil
                 if promptToCancelMonthly {
                     return .successCancelTrialPrompt
                 }
@@ -595,15 +797,18 @@ final class Entitlements: ObservableObject {
                 return .success
             case .userCancelled:
                 Usage.shared.purchase(kind, .cancelled, tier: StoreProducts.tier(of: product.id))
-                holdsPaywallForPrompt = false
+                Usage.shared.purchaseOutcomeFrom(kind, "cancelFrom", purchaseSource)
+                releasePurchaseAttempt()
                 return .userCancelled
             case .pending:
                 Usage.shared.purchase(kind, .pending, tier: StoreProducts.tier(of: product.id))
-                holdsPaywallForPrompt = false
+                Usage.shared.purchaseOutcomeFrom(kind, "pendingFrom", purchaseSource)
+                releasePurchaseAttempt()
                 return .pending
             @unknown default:
                 Usage.shared.purchase(kind, .failed, tier: StoreProducts.tier(of: product.id))
-                holdsPaywallForPrompt = false
+                Usage.shared.purchaseError(Self.purchaseErrorReason(nil))
+                releasePurchaseAttempt()
                 return .failed
             }
         }
@@ -637,6 +842,7 @@ final class Entitlements: ObservableObject {
     @discardableResult
     func restore() async -> RestoreOutcome {
         Usage.shared.restore(.tapped)
+        let restoreSource = paywallRequest   // the paywall that was up when the person tapped Restore
         isRestoring = true
         defer { isRestoring = false }
         // A restore from the paywall unlocks access, and the unlock would
@@ -657,6 +863,7 @@ final class Entitlements: ObservableObject {
             logger.error("AppStore.sync() failed: \(error.localizedDescription, privacy: .public)")
             holdsPaywallForPrompt = false
             Usage.shared.restore(.failed)
+            Usage.shared.restoreFrom(.failed, restoreSource)
             return .failed
         }
         if lastAppTx == nil || lastAppTx?.isVerified == false {
@@ -674,6 +881,8 @@ final class Entitlements: ObservableObject {
             holdsPaywallForPrompt = false   // nothing to celebrate, the paywall stays as it is
         }
         Usage.shared.restore(outcome == .restored ? .restored : .nothingFound)
+        Usage.shared.restoreFrom(outcome == .restored ? .restored : .nothingFound, restoreSource)
+        if outcome == .restored, paywallRequest != nil { restoredWhilePaywallUp = true }
         return outcome
     }
 
@@ -699,6 +908,13 @@ final class Entitlements: ObservableObject {
     var autoRenew: Bool? {
         guard case .monthly = access else { return nil }
         return monthlyWillAutoRenew
+    }
+
+    /// Whether the monthly plan is in Apple's grace period (a failed payment while the plan still
+    /// works), or `nil` without one.
+    var inGracePeriod: Bool? {
+        guard case .monthly(_, _, _, let inGrace) = access else { return nil }
+        return inGrace
     }
 
     /// The price tier of the product that gives access now (`299`), or
@@ -798,6 +1014,20 @@ struct LiveStoreFactsSource: StoreFactsSource {
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result else { continue }
             guard StoreProducts.unlockIDs.contains(transaction.productID) else { continue }
+            // The first payment after a free trial can be missed by the updates listener (the app was
+            // closed). The facade checks it against its own trial list and ignores every other
+            // transaction without a count.
+            if transaction.reason == .renewal, transaction.revocationDate == nil,
+               transaction.offer?.paymentMode != .freeTrial,
+               transaction.productID.hasPrefix(StoreProducts.monthlyPrefix) {
+                await MainActor.run {
+                    FirstPayment.shared.note(transaction, kind: .monthly, tier: StoreProducts.tier(of: transaction.productID),
+                                             source: nil, localPurchase: false,
+                                             installToken: AdEvents.installAccountToken())
+                    AdEvents.shared.considerFirstPaid(
+                        AdPurchaseFact(transaction, kind: .monthly, installToken: AdEvents.installAccountToken()))
+                }
+            }
             facts.append(EntitlementFact(
                 productID: transaction.productID,
                 expirationDate: transaction.expirationDate,

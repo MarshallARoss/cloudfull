@@ -22,7 +22,7 @@ import Foundation
 @Suite("Entitlements + StoreKit", .serialized)
 @MainActor
 struct EntitlementsStoreKitTests {
-    private let session: SKTestSession
+    let session: SKTestSession
 
     init() throws {
         session = try SKTestSession(configurationFileNamed: "Cloudfull")
@@ -65,10 +65,12 @@ struct EntitlementsStoreKitTests {
     /// app shares the simulator's StoreKit store, so a subscription left
     /// live here would make `hasLiveSubscription` true in UI tests that
     /// run afterward.
-    private func tearDown() {
+    func tearDown() {
         session.clearTransactions()
         UserDefaults.standard.removeObject(forKey: Entitlements.cacheKey)
         AccessOverride.shared.value = .auto
+        UserDefaults.standard.removeObject(forKey: "usage.installFacts")   // F4/F6 facts of one test must not reach the next
+        FirstPayment.debugReset(defaults: .standard)   // a purchase test must not leave a first-payment marker behind
     }
 
     /// Polls `condition` on the main actor until it is true or `timeout`
@@ -798,7 +800,7 @@ struct EntitlementsStoreKitTests {
 /// — see `EntitlementsStoreKitTests.setUp()`, which forces that for every
 /// test in this suite, so `appTransactionFacts` here is free to read
 /// `.sandbox` and still exercise the real `AccessResolver` path.
-private final class FakeStoreFactsSource: StoreFactsSource {
+final class FakeStoreFactsSource: StoreFactsSource {
     private let live = LiveStoreFactsSource()
 
     var appTransactionFacts: AppTransactionFacts? = AppTransactionFacts(

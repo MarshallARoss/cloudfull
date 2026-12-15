@@ -800,7 +800,7 @@ struct PhotoFeedView: View {
                     }
                 }
                 // The end of "this date" is one full-height last row, in
-                // the welcome screen's style.
+                // a plain layout, not a glass card.
                 if deck.isDoneForToday {
                     DoneForTodayPage(
                         mode: .photos,
@@ -1051,7 +1051,7 @@ struct PhotoFeedView: View {
     /// promoted to `nextID` only once the animation finishes and the
     /// pager has actually settled there. This is not synchronous at the
     /// start, the way a plain settle would be. A kept post reads as
-    /// current, heart filled, delete disabled, for the whole roughly
+    /// current, Keep cloud filled, delete disabled, for the whole roughly
     /// 0.4 s the next post visibly scrolls into place. This matches what
     /// is on screen.
     ///

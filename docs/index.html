@@ -5,6 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cloudfull</title>
 <meta name="description" content="Cloudfull is an iPhone app that helps you rediscover old photos and videos and free up storage.">
+<meta property="og:title" content="Cloudfull">
+<meta property="og:description" content="Cloudfull is an iPhone app that helps you rediscover old photos and videos and free up storage.">
+<meta property="og:site_name" content="Cloudfull">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://cloudfull.app/">
+<meta property="og:image" content="https://cloudfull.app/icon.png">
+<meta property="og:image:width" content="1024">
+<meta property="og:image:height" content="1024">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
 <style>
   :root {
     color-scheme: light;
@@ -126,7 +136,7 @@
   <img class="icon" src="icon.png" alt="Cloudfull app icon">
   <h1>Cloudfull</h1>
   <p class="pitch">Rediscover your photos and videos, and free up space, one item at a time.</p>
-  <a class="appstore" href="https://apps.apple.com/app/id6816547769">
+  <a class="appstore" href="https://apps.apple.com/app/apple-store/id6816547769?pt=120504839&ct=cfwas-homebutton&mt=8">
     <img src="app-store-badge.svg" alt="Download on the App Store">
   </a>
 
@@ -153,5 +163,23 @@
     &copy; 2026 Marshall Ross
   </footer>
 </main>
+<script>
+  // iPhone visitors who land here directly (not from another cloudfull.app page) see the
+  // page, then the App Store opens. Add ?web to the URL to skip the App Store.
+  (function () {
+    var isIPhone = /iPhone|iPod/.test(navigator.userAgent);
+    var fromOwnSite = document.referrer.indexOf(location.origin) === 0;
+    var wantsWeb = /[?&]web\b/.test(location.search);
+    // Only once per Safari tab, so going Back to this page does not open the App Store again.
+    var alreadySent = false;
+    try { alreadySent = sessionStorage.getItem("cfSentToStore") === "1"; } catch (e) {}
+    if (isIPhone && !fromOwnSite && !wantsWeb && !alreadySent) {
+      try { sessionStorage.setItem("cfSentToStore", "1"); } catch (e) {}
+      window.addEventListener("load", function () {
+        setTimeout(function () { location.href = "https://apps.apple.com/app/apple-store/id6816547769?pt=120504839&ct=cfwas-redirect&mt=8"; }, 0);
+      });
+    }
+  })();
+</script>
 </body>
 </html>

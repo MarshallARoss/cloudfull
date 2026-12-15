@@ -36,7 +36,7 @@ struct FeedView: View {
     /// double tap, and this counter bumps a per-page nonce. The page's own
     /// `FeedPageContent` watches that nonce and calls
     /// `keepFromDoubleTap()`. This keeps the keep logic, its guards, and
-    /// the heart's bounce in one place. The key is the page id, not the
+    /// the Keep cloud's bounce in one place. The key is the page id, not the
     /// asset id, so the same asset shown on two slots never fires the keep
     /// twice.
     @State private var doubleTapKeepNonces: [String: Int] = [:]
@@ -287,6 +287,8 @@ struct FeedView: View {
     /// any one `FeedView`. `DeckViewModel.start()` reads the same
     /// instance at launch.
     @ObservedObject private var optionsStore = FeedOptionsStore.shared
+    /// True while the first-run onboarding covers the feed: build and load, but no playback.
+    @ObservedObject private var feedHold = FeedHold.shared
     /// The pager id of the end-of-date page. Not a deck entry, so every
     /// `deck.firstIndex(where:)` lookup on it finds nothing.
     private static let doneForTodayPageID = "done_today_page"
@@ -301,10 +303,10 @@ struct FeedView: View {
     private enum ShrinkToastKind: Equatable {
         case reclaimed, kept, failed
 
-        var glyph: String {
+        var glyph: String? {
             switch self {
             case .reclaimed: return "checkmark.circle.fill"
-            case .kept: return "heart.fill"
+            case .kept: return nil
             case .failed: return "exclamationmark.triangle.fill"
             }
         }
@@ -322,8 +324,12 @@ struct FeedView: View {
     /// `PlayerHolder.setSuspended` and resumes when the sheet closes. The
     /// share sheet and the album picker play no video, so the feed keeps
     /// playing under them.
+    ///
+    /// It is also true while the first-run onboarding still covers the
+    /// feed (`FeedHold`). The feed then builds and loads, but plays no video
+    /// and makes no sound until the onboarding leaves.
     private var isFeedSuspended: Bool {
-        showTrash || shrinkTarget != nil
+        showTrash || shrinkTarget != nil || feedHold.isHeld
     }
 
     /// True unless the bin, the shrink sheet, the album picker, or the
@@ -400,8 +406,10 @@ struct FeedView: View {
     /// true)` in `body`, which hands this value to `RotationPolicy
     /// .shared` — the single switch `CloudfullSceneDelegate
     /// .supportedInterfaceOrientations(for:)` actually reads.
+    ///
+    /// Never while the onboarding covers the feed: its screens are portrait only.
     private var allowsLandscape: Bool {
-        pageAllowsLandscape || hingeStatus == .partial
+        (pageAllowsLandscape || hingeStatus == .partial) && !feedHold.isHeld
     }
 
     /// `DuoLayout.current`, behind the `#available` check its own
@@ -1070,8 +1078,8 @@ struct FeedView: View {
                     .accessibilityIdentifier("page_\(entry.id)")
                 }
                 // The end of "this date" is one more page after the last
-                // video, paged like every other page. It uses the
-                // welcome screen's style, not a glass card.
+                // video, paged like every other page. It uses a plain
+                // layout, not a glass card.
                 if viewModel.showsDoneForTodayAtEnd {
                     DoneForTodayPage(
                         mode: .videos,
@@ -2144,9 +2152,13 @@ struct FeedView: View {
 
     private func toastLabel(_ message: String) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: shrinkToastKind.glyph)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(shrinkToastKind == .failed ? .red : .white)
+            if let glyph = shrinkToastKind.glyph {
+                Image(systemName: glyph)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(shrinkToastKind == .failed ? .red : .white)
+            } else {
+                KeepCloudGlyph(isOn: true, width: 18)
+            }
             Text(message)
                 .font(.system(size: 13))
                 .foregroundStyle(.white)
@@ -2297,37 +2309,10 @@ struct FeedView: View {
     /// side, with `.minimumScaleFactor` to shrink rather than clip a
     /// wide byte figure ("1.2 GB") that does not fit at full size.
     private func chromeColumnBinCapsule() -> some View {
-        let capsuleWidth: CGFloat = 32
-        return Button { Usage.shared.binOpened(); showTrash = true } label: {
-            VStack(spacing: 2) {
-                Image(systemName: "archivebox.fill")
-                    .font(.system(size: 15, weight: .medium))
-                if trashService.count > 0 {
-                    Text("\(trashService.count)")
-                        .font(.system(size: 13, weight: .semibold))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .frame(maxWidth: capsuleWidth - 4)
-                    if let binSizeText {
-                        Text(binSizeText)
-                            .font(.system(size: 9, weight: .medium))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.6)
-                            .frame(maxWidth: capsuleWidth - 4)
-                    }
-                }
-            }
-            .foregroundStyle(.white)
-            .frame(width: capsuleWidth)
-            .padding(.vertical, trashService.count > 0 ? 6 : 0)
+        BinCapsuleButton(count: trashService.count, sizeText: binSizeText) {
+            Usage.shared.binOpened()
+            showTrash = true
         }
-        .buttonStyle(.glass)
-        .buttonBorderShape(.capsule)
-        .controlSize(.small)
-        .tint(.white)
         .binShake(count: trashService.count)
         // Same padding/contentShape/negated-padding tap-target trick
         // as `binButton`/`muteButton` — see either one's own comment.
@@ -3464,9 +3449,11 @@ private struct FeedPageContent: View {
     @Environment(\.railShowsLabels) private var railShowsLabels
 
     /// Bumped only when this page's own like turns on. Drives this page's
-    /// heart `.symbolEffect(.bounce)`. Local to the page rather than
-    /// shared, so liking one page never bounces a neighbor's heart.
+    /// Keep cloud bounce. Local to the page rather than
+    /// shared, so liking one page never bounces a neighbor's cloud.
     @State private var likeBounceToken: Int = 0
+    /// Bumped on every user-driven keep or unkeep, so the cloud animates only for those.
+    @State private var likeAnimationToken: Int = 0
 
     /// Bottom-left triage facts for this page. Loaded once per asset
     /// through `.task(id:)`, never as a computed property. A page's body
@@ -4501,7 +4488,7 @@ private struct FeedPageContent: View {
             // and drags its label off their baseline.
             //
             // The size override is needed because a rectangle runs along
-            // all four edges of its box. A heart, an arrow, and a trash
+            // all four edges of its box. A cloud, an arrow, and a trash
             // can only touch theirs at a few points. At an equal point
             // size, the rectangle looks larger.
             RailItem(systemName: "plus.rectangle.on.rectangle", label: "Album", glyphSize: Rail.album)
@@ -4515,13 +4502,10 @@ private struct FeedPageContent: View {
 
     private func likeButton(_ rail: RailState) -> some View {
         Button(action: toggleLike) {
-            RailItem(
-                systemName: rail.liked ? "heart.fill" : "heart",
-                label: "Keep",
-                tint: rail.liked ? .red : .white
-            )
-            .contentTransition(.symbolEffect(.replace))
-            .symbolEffect(.bounce, options: .speed(1.4), value: likeBounceToken)
+            RailItemLayout(label: "Keep") {
+                KeepCloudGlyph(isOn: rail.liked, width: Rail.glyph, bounceToken: likeBounceToken,
+                               animationToken: likeAnimationToken)
+            }
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(isActive && !hideForFullscreen ? "rail_like" : "")
@@ -4710,12 +4694,14 @@ private struct FeedPageContent: View {
             if viewModel.isLiked(assetID) {
                 let applied = viewModel.unlike(assetID: assetID)
                 if applied {
+                    likeAnimationToken += 1
                     Usage.shared.action(.unkeep, source: .rail, mode: .videos)
                     KeepsAlbum.shared.remove(assetID)
                 }
             } else if !trashService.pendingEmptyIDs.contains(assetID) {
                 let applied = viewModel.like(assetID: assetID)
                 if applied {
+                    likeAnimationToken += 1
                     Usage.shared.action(.keep, source: .rail, mode: .videos)
                     KeepsAlbum.shared.add(assetID)
                 }
@@ -4735,12 +4721,12 @@ private struct FeedPageContent: View {
     /// double tap must not strip protection from a video the user
     /// deliberately kept, so unkeeping stays an explicit rail tap. Same
     /// mid-delete guard as `toggleLike`. An already-kept video just
-    /// bounces the rail heart again, so the tap is still acknowledged.
+    /// bounces the Keep cloud again, so the tap is still acknowledged.
     private func keepFromDoubleTap() {
         let assetID = entry.assetID
         guard !trashService.pendingEmptyIDs.contains(assetID) else { return }
         // An already-kept video changes nothing, so it is not gated: the
-        // heart bounces as an acknowledgement, the same as the photo
+        // cloud bounces as an acknowledgement, the same as the photo
         // feed's double tap.
         guard !viewModel.isLiked(assetID) else {
             Usage.shared.keepTapNoop(mode: .videos)   // a double tap on an already-kept video
@@ -4750,6 +4736,7 @@ private struct FeedPageContent: View {
         Entitlements.shared.require(.keep) {
             let applied = viewModel.like(assetID: assetID)
             if applied {
+                likeAnimationToken += 1
                 Usage.shared.action(.keep, source: .doubleTap, mode: .videos)
                 KeepsAlbum.shared.add(assetID)
             }
@@ -4837,9 +4824,24 @@ struct RailItem: View {
     @Environment(\.railShowsLabels) private var railShowsLabels
 
     var body: some View {
-        VStack(spacing: 3) {
+        RailItemLayout(label: label, tint: tint) {
             Image(systemName: systemName)
                 .font(.system(size: glyphSize, weight: .medium))    // Rail.glyph by default
+        }
+    }
+}
+
+/// The layout of a rail item with any glyph view: a 40 x 40 frame, the
+/// caption, the shadow. `RailItem` and the Keep cloud share it.
+struct RailItemLayout<Glyph: View>: View {
+    let label: String
+    var tint: Color = .white
+    @ViewBuilder let glyph: Glyph
+    @Environment(\.railShowsLabels) private var railShowsLabels
+
+    var body: some View {
+        VStack(spacing: 3) {
+            glyph
                 .frame(width: Rail.hit, height: Rail.hit)           // 40 × 40
             if railShowsLabels {
                 Text(label)

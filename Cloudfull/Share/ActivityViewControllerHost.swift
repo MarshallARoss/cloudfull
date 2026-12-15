@@ -31,7 +31,7 @@ struct ActivityViewControllerHost: UIViewControllerRepresentable {
         if let share = coordinator.presentedShare {
             guard uiViewController.presentedViewController == nil else { return }
             let activity = AddToAlbumActivity()
-            let controller = UIActivityViewController(activityItems: share.activityItems, applicationActivities: [activity])
+            let controller = UIActivityViewController(activityItems: share.activityItems, applicationActivities: share.isWalkthrough ? [] : [activity])
             controller.excludedActivityTypes = [
                 .assignToContact, .addToReadingList, .print, .openInIBooks,
                 .markupAsPDF, .saveToCameraRoll
@@ -70,7 +70,9 @@ struct ActivityViewControllerHost: UIViewControllerRepresentable {
                 popover.permittedArrowDirections = []
                 popover.delegate = context.coordinator
             }
-            uiViewController.present(controller, animated: true)
+            uiViewController.present(controller, animated: true) { [weak coordinator] in
+                coordinator?.sheetDidPresent()
+            }
         } else if uiViewController.presentedViewController is UIActivityViewController {
             uiViewController.dismiss(animated: true)
         }

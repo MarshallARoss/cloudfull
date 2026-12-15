@@ -53,8 +53,9 @@ final class ChinTabItemContentView: UIView {
 
     /// An 11pt semibold word under a 17pt medium glyph, for the expanded
     /// capsule.
-    private static let titleFont = UIFont.systemFont(ofSize: 11, weight: .semibold)
-    private static let glyphPointSize: CGFloat = 17
+    private static let titleFont = UIFont.systemFont(ofSize: titlePointSize, weight: .semibold)
+    static let titlePointSize: CGFloat = 11
+    static let glyphPointSize: CGFloat = 17
     /// Fixed height reserved for the glyph. All three words sit on one
     /// baseline, regardless of each symbol's own bounding box.
     private static let glyphAreaHeight: CGFloat = 22
@@ -703,7 +704,7 @@ struct ChinTabSegmentedControl: View {
 
     /// Title, glyph and frozen accessibility identifier per tab, in
     /// `AppMode.allCases` order.
-    private static let items: [LiquidSegmentedControl<AppMode>.Item] = [
+    static let items: [LiquidSegmentedControl<AppMode>.Item] = [
         .init(value: .videos, title: "Videos", symbolName: "video", identifier: "chin_nav_videos"),
         .init(value: .photos, title: "Photos", symbolName: "photo.on.rectangle", identifier: "chin_nav_photos"),
         .init(value: .settings, title: "Settings", symbolName: "gearshape", identifier: "chin_nav_settings"),

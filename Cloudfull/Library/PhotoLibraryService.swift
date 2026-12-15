@@ -670,6 +670,11 @@ final class PhotoLibraryService: NSObject, ObservableObject {
     /// download can use cellular data.
     func isOriginalLocallyAvailable(for id: String) -> Bool {
         guard let asset = asset(for: id) else { return false }
+        return Self.isOriginalLocallyAvailable(asset: asset)
+    }
+
+    /// The same check for a caller that already holds the asset.
+    nonisolated static func isOriginalLocallyAvailable(asset: PHAsset) -> Bool {
         let resources = PHAssetResource.assetResources(for: asset)
         let videoResources = resources.filter { $0.type == .video || $0.type == .fullSizeVideo }
         let candidates = videoResources.isEmpty ? resources : videoResources

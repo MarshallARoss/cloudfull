@@ -33,12 +33,24 @@ final class ShareCoordinator: ObservableObject {
         /// `LivePhotoBundleItemSource`). See the doc comment on
         /// `ShareItemResolver.Resolved.activityItemsOverride`.
         let activityItemsOverride: [Any]?
+        /// True for the onboarding walk-through's one share: the sheet gets
+        /// no "Add to album" activity (its picker lives in the feed).
+        var isWalkthrough = false
 
         /// The items for `UIActivityViewController`. For the Live pick,
-        /// this is the `LivePhotoBundleItemSource`. For all other shares,
-        /// including the Still and Video picks, it is `url` alone.
+        /// this is the `LivePhotoBundleItemSource` alone. The Live pick
+        /// gets no signature for any app. A Live Photo that arrives live
+        /// matters more than the line, and the extra text item broke Live
+        /// Photo sends on a real phone. For all other shares, including
+        /// the Still and Video picks, it is `url` followed by a
+        /// `ShareSignatureItemSource`. That source adds the
+        /// "sent from cloudfull.app" line for Messages, Mail, and WhatsApp
+        /// only. Its placeholder mirrors the file, so share extensions that
+        /// take no text (TikTok) still appear. This is a device-tested
+        /// experiment.
         var activityItems: [Any] {
-            activityItemsOverride ?? [url]
+            if let activityItemsOverride { return activityItemsOverride }
+            return [url, ShareSignatureItemSource(placeholder: url)]
         }
     }
 
@@ -96,6 +108,18 @@ final class ShareCoordinator: ObservableObject {
     /// values differ, a newer share or a cancel replaced it, and the
     /// task changes no state.
     private var shareToken = 0
+    /// Set only by `beginWalkthroughShare`. While set, the share counts no
+    /// usage key, reports to these closures, and offers no album picker.
+    private var walkthroughHandlers: WalkthroughShareHandlers?
+
+    /// What the onboarding walk-through hears from its one real share.
+    struct WalkthroughShareHandlers {
+        /// The system sheet was handed to the host (it is on screen).
+        var opened: @MainActor () -> Void
+        /// The share ended. The target is nil when no sheet ever showed
+        /// (the video is gone, a Wi-Fi guard, or a failure).
+        var finished: @MainActor (Usage.ShareTarget?) -> Void
+    }
 
     init(library: PhotoLibraryService = .shared) {
         self.library = library
@@ -168,15 +192,18 @@ final class ShareCoordinator: ObservableObject {
     /// photo Share `Menu` (`PhotoPostView.shareButton`) set `kind`.
     func beginShare(assetID: String, kind: ShareKind = .still) {
         guard probeState == .idle else { return }
-        Usage.shared.shareSheetOpened()   // `action.<mode>.share` counts only when the sheet finishes on a target.
-        // Records the share kind. A video-feed share records "movie". A
-        // Live Photo's clip shared as a movie (`.video`) records
-        // "liveMovie". The other kinds record their own names.
-        Usage.shared.shareKind(Usage.currentMode == .videos ? "movie" : kind == .video ? "liveMovie" : String(describing: kind))
+        if walkthroughHandlers == nil {
+            Usage.shared.shareSheetOpened()   // `action.<mode>.share` counts only when the sheet finishes on a target.
+            // Records the share kind. A video-feed share records "movie". A
+            // Live Photo's clip shared as a movie (`.video`) records
+            // "liveMovie". The other kinds record their own names.
+            Usage.shared.shareKind(Usage.currentMode == .videos ? "movie" : kind == .video ? "liveMovie" : String(describing: kind))
+        }
 
         // Something removed the asset from the library after the page showed it.
         guard library.asset(for: assetID) != nil else {
             presentRailCallout("This video is no longer available.")
+            endWalkthroughShare(nil)
             return
         }
 
@@ -186,6 +213,7 @@ final class ShareCoordinator: ObservableObject {
         let mustDownload = !library.isOriginalLocallyAvailable(for: assetID)
         if mustDownload && library.isNetworkExpensiveOrConstrained {
             presentRailCallout("Connect to Wi-Fi to download this video before sharing.")
+            endWalkthroughShare(nil)
             return
         }
 
@@ -268,7 +296,8 @@ final class ShareCoordinator: ObservableObject {
                     url: result.url,
                     isTemporaryCopy: result.isTemporaryCopy,
                     additionalURLs: result.additionalURLs,
-                    activityItemsOverride: result.activityItemsOverride
+                    activityItemsOverride: result.activityItemsOverride,
+                    isWalkthrough: self.walkthroughHandlers != nil
                 )
                 #if DEBUG
                 self.presentedShareCount += 1
@@ -286,11 +315,37 @@ final class ShareCoordinator: ObservableObject {
                 // `Failure.cancelled` from the resolver. Other errors
                 // show a failure callout.
                 if !(error is CancellationError), !Self.isCancelledFailure(error) {
-                    Usage.shared.shareFailed()
+                    if self.walkthroughHandlers == nil { Usage.shared.shareFailed() }
                     self.presentRailCallout("Couldn't prepare this video to share.")
                 }
+                self.endWalkthroughShare(nil)
             }
         }
+    }
+
+    /// The onboarding walk-through's one share of `assetID`: the same flow as
+    /// the feed (Wi-Fi guard, resolver, the system sheet with the signature
+    /// line), with no paywall gate, no usage key of the feed's share, and no
+    /// "Add to album" activity. `handlers` hear when the sheet shows and
+    /// when the share ends.
+    func beginWalkthroughShare(assetID: String, handlers: WalkthroughShareHandlers) {
+        guard probeState == .idle else { return }
+        walkthroughHandlers = handlers
+        beginShare(assetID: assetID)
+    }
+
+    /// `ActivityViewControllerHost` calls this when UIKit has really
+    /// presented the sheet. Only a walk-through share reacts.
+    func sheetDidPresent() {
+        walkthroughHandlers?.opened()
+    }
+
+    /// Ends a walk-through share once and clears its handlers. Does nothing
+    /// for a feed share.
+    private func endWalkthroughShare(_ target: Usage.ShareTarget?) {
+        guard let handlers = walkthroughHandlers else { return }
+        walkthroughHandlers = nil
+        handlers.finished(target)
     }
 
     func cancelShare() {
@@ -304,6 +359,7 @@ final class ShareCoordinator: ObservableObject {
         probeState = .idle
         presentedShare = nil
         purgePendingTemporaryURL()
+        endWalkthroughShare(nil)
     }
 
     /// Returns true for `ShareItemResolver.Failure.cancelled`. The
@@ -332,6 +388,15 @@ final class ShareCoordinator: ObservableObject {
     /// `completionWithItemsHandler`.
     func shareSheetFinished(activityType: UIActivity.ActivityType?) {
         let assetID = presentedShare?.assetID
+        if walkthroughHandlers != nil {
+            // The walk-through's share counts none of the feed's keys.
+            let target = Usage.shareTarget(for: activityType?.rawValue, albumType: AddToAlbumActivity.activityType.rawValue)
+            probeState = .idle
+            presentedShare = nil
+            purgePendingTemporaryURL()
+            endWalkthroughShare(target)
+            return
+        }
         // Where the share went. Usage.shared.shareFinished records both
         // the family and Apple's own raw activity identifier.
         Usage.shared.shareFinished(Usage.shareTarget(for: activityType?.rawValue, albumType: AddToAlbumActivity.activityType.rawValue), raw: activityType?.rawValue)

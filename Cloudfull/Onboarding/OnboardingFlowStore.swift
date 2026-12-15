@@ -1,0 +1,430 @@
+//
+//  OnboardingFlowStore.swift
+//  Cloudfull
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import Foundation
+import Combine
+import Photos
+import UserNotifications
+
+/// Receives the analytics events of the flow. `Usage` is the live sink (see
+/// the extension at the end of `Usage.swift`).
+@MainActor
+protocol OnboardingAnalyticsSink {
+    func track(_ event: OnboardingAnalyticsEvent)
+    /// What is on screen now, pushed on every change (K4, K6-K10).
+    func contextChanged(_ context: OnboardingUsageContext)
+    /// F3: the flow version of this install, decided once.
+    func flowVersionDecided(_ version: String)
+}
+
+/// Drops every event.
+struct NoOpOnboardingAnalytics: OnboardingAnalyticsSink {
+    func track(_ event: OnboardingAnalyticsEvent) {}
+    func contextChanged(_ context: OnboardingUsageContext) {}
+    func flowVersionDecided(_ version: String) {}
+}
+
+/// The part of the flow state that the leave/return analytics need.
+struct OnboardingUsageContext: Equatable {
+    var screen: OnboardingScreen?
+    var isReplay: Bool
+    var busy: OnboardingBusy?
+    /// When the slide to `screen` ended (or the screen showed with no
+    /// slide). Nil while it slides.
+    var slideEndedAt: Date?
+    var walkthroughStep: WalkthroughStep?
+}
+
+/// The part of `DailyReminder` the flow uses. The store takes it as a
+/// protocol so a test can see the order of the two calls.
+@MainActor
+protocol OnboardingReminder {
+    func markAskAnsweredByOnboarding()
+    func enable() async -> Bool
+}
+
+extension DailyReminder: OnboardingReminder {}
+
+extension Access {
+    /// A SETTLED unlock. `.unknown` is "no facts yet" (`Entitlements` treats it
+    /// that way too, lines 372, 394, 403). Counting it as unlocked would skip
+    /// screen 6 for a locked person who relaunches at that screen, because
+    /// access is `.unknown` until the first refresh. The UI test B showed it.
+    var isUnlockedForOnboarding: Bool { isUnlocked && self != .unknown }
+
+    /// The tri-state the flow routes screen 6 from. `.unknown` is kept apart
+    /// from `.locked`: only a settled unlock skips screen 6.
+    var unlockKnowledge: UnlockKnowledge {
+        if self == .unknown { return .unknown }
+        return isUnlocked ? .unlocked : .locked
+    }
+}
+
+extension PhotosAccess {
+    init(_ status: PHAuthorizationStatus) {
+        switch status {
+        case .notDetermined: self = .notDetermined
+        case .authorized: self = .full
+        case .limited: self = .limited
+        default: self = .denied
+        }
+    }
+}
+
+/// DEBUG launch arguments that change the flow. Always inert in Release.
+enum OnboardingFlowLaunch {
+    #if DEBUG
+    /// `-cloudfull-onboarding-stage=<photos|walkthrough|notifications|subscribe|done>`
+    /// overwrites the persisted stage before the flow starts.
+    static let stageArgument = "-cloudfull-onboarding-stage="
+    #endif
+
+    /// The `-cloudfull-reset-deck-state` path every UI test takes: the flow
+    /// starts at screen 4 and skips 5 and 6.
+    static var isTestShortcut: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains(CloudfullApp.resetStateArgument)
+        #else
+        return false
+        #endif
+    }
+
+    static var stageOverride: OnboardingStage? {
+        #if DEBUG
+        for argument in ProcessInfo.processInfo.arguments where argument.hasPrefix(stageArgument) {
+            return OnboardingStage(rawValue: String(argument.dropFirst(stageArgument.count)))
+        }
+        #endif
+        return nil
+    }
+}
+
+/// Owns the flow state, saves its stage, and runs the effects the reducer
+/// asks for. Views send events and read `state`.
+@MainActor
+final class OnboardingFlowStore: ObservableObject {
+    static let shared = OnboardingFlowStore()
+    /// The UserDefaults key of the persisted `OnboardingStage`.
+    nonisolated static let stageKey = "onboarding.flow.stage"
+
+    /// The starting facts. Tests pass their own.
+    struct Inputs {
+        var photos: PhotosAccess
+        var unlock: UnlockKnowledge
+        var testShortcut: Bool
+        var stageOverride: OnboardingStage?
+        /// The video count the flow starts with. Nil: counted later.
+        var videosFound: Int? = nil
+    }
+
+    @Published private(set) var state: OnboardingFlowState
+
+    private let defaults: UserDefaults
+    private let analytics: OnboardingAnalyticsSink
+    private let reminder: OnboardingReminder
+    private let hold: FeedHold
+    /// How long the feed stays held after the flow ends: the overlay fades
+    /// out over 0.25 s and nothing may play or sound before it is gone.
+    private let holdReleaseDelay: Duration
+    /// How long a slide may run before the flow treats it as finished.
+    private let slideFallbackDelay: Duration
+    private var holdToken = 0
+    private var slideToken = 0
+    private var countToken = 0
+    /// True while a video count runs (one at a time).
+    private var countInFlight = false
+    /// How long a video count may take before the flow goes on with 0.
+    private let videoCountTimeout: Duration
+    /// When the current screen became still (K10). Reset on a screen change.
+    private var slideEnded: (screen: OnboardingScreen, at: Date)?
+    private var lastContext: OnboardingUsageContext?
+    /// Counts the videos in the library (off the main thread when live).
+    private let videoCounter: () async -> Int
+    /// Raises the paywall for an entry. Tests record it.
+    private let presentPaywall: (OnboardingPaywallEntry) -> Void
+    /// Sends the ad "tutorial complete". Tests record it.
+    private let adTutorial: () -> Void
+    /// Set by `PermissionGateView`: was the feed under the onboarding already
+    /// dealt? Read once, when the first-run flow ends. nil = no feed to read.
+    var feedReadiness: (() -> (mode: Usage.Mode, ready: Bool)?)?
+
+    init(defaults: UserDefaults = .standard,
+         analytics: OnboardingAnalyticsSink? = nil,
+         inputs: Inputs? = nil,
+         reminder: OnboardingReminder? = nil,
+         hold: FeedHold? = nil,
+         holdReleaseDelay: Duration = .milliseconds(300),
+         slideFallbackDelay: Duration = .milliseconds(800),
+         videoCounter: (() async -> Int)? = nil,
+         presentPaywall: ((OnboardingPaywallEntry) -> Void)? = nil,
+         adTutorial: (() -> Void)? = nil,
+         videoCountTimeout: Duration = .seconds(3)) {
+        let facts = inputs ?? Inputs(
+            photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
+            unlock: Entitlements.shared.access.unlockKnowledge,
+            testShortcut: OnboardingFlowLaunch.isTestShortcut,
+            stageOverride: OnboardingFlowLaunch.stageOverride)
+        if let override = facts.stageOverride, !facts.testShortcut {
+            defaults.set(override.rawValue, forKey: Self.stageKey)
+            #if DEBUG
+            // A manual re-test on a used phone must count the walk-through again.
+            defaults.removeObject(forKey: Self.countedStepsKey)
+            defaults.removeObject(forKey: Self.countedStartKey)
+            defaults.removeObject(forKey: Self.countedEndKey)
+            #endif
+        }
+        self.defaults = defaults
+        self.analytics = analytics ?? Usage.shared
+        self.reminder = reminder ?? DailyReminder.shared
+        self.hold = hold ?? FeedHold.shared
+        self.holdReleaseDelay = holdReleaseDelay
+        self.slideFallbackDelay = slideFallbackDelay
+        self.videoCountTimeout = videoCountTimeout
+        // A test store never reads the real library; it counts 0 unless the
+        // test passes a counter.
+        self.videoCounter = videoCounter
+            ?? (inputs != nil ? { 0 } : { await WalkthroughLibrary.videoCount() })
+        self.presentPaywall = presentPaywall ?? { entry in
+            switch entry {
+            case .onboardingEnd: Entitlements.shared.presentOnboardingPaywall()
+            case .settings: Entitlements.shared.presentPaywall(from: .settings)
+            }
+        }
+        self.adTutorial = adTutorial ?? { AdEvents.shared.tutorialCompleted() }
+        let savedStage = defaults.string(forKey: Self.stageKey).flatMap(OnboardingStage.init(rawValue:))
+        // F3, once per install, BEFORE the first launch step: the first-payment
+        // seed waits for this key (`FirstPayment.seedIfNeeded`).
+        if !facts.testShortcut, defaults.string(forKey: FirstPayment.flowVersionKey) == nil,
+           let version = Self.flowVersion(stage: savedStage, photos: facts.photos) {
+            defaults.set(version, forKey: FirstPayment.flowVersionKey)
+            self.analytics.flowVersionDecided(version)   // set above
+        }
+        var initial = OnboardingFlowState(
+            stage: savedStage,
+            photos: facts.photos,
+            unlock: facts.unlock,
+            testShortcut: facts.testShortcut,
+            videosFound: facts.videosFound,
+            walkthroughCounted: Self.loadWalkthroughCounted(defaults))
+        let effects = OnboardingFlow.reduce(&initial, .launched)
+        self.state = initial
+        run(effects)
+        noteStill(initial, oldScreen: nil, wasTransitioning: true)
+        pushContext()
+        self.hold.set(initial.holdsFeed)
+        if inputs == nil { refreshNotificationStatus() }
+        requestVideoCountIfNeeded()
+    }
+
+    // MARK: Events
+
+    func send(_ event: OnboardingEvent) {
+        let oldCounted = state.walkthroughCounted
+        let oldScreen = state.screen
+        let wasTransitioning = state.isTransitioning
+        var next = state
+        let effects = OnboardingFlow.reduce(&next, event)
+        if next != state { state = next }
+        applyHold(next.holdsFeed)
+        run(effects)
+        // One step can leave the same screen with a new slide (welcome -> nil -> welcome):
+        // the view sees no change then, so the fallback must arm.
+        if next.isTransitioning, next.screen != oldScreen || !wasTransitioning { armSlideFallback() }
+        // After the effects: a screenLeft above still reads the old context.
+        noteStill(next, oldScreen: oldScreen, wasTransitioning: wasTransitioning)
+        pushContext()
+        if next.walkthroughCounted != oldCounted { Self.saveWalkthroughCounted(next.walkthroughCounted, defaults) }
+        requestVideoCountIfNeeded()
+    }
+
+    // MARK: Walk-through counted once per install
+
+    nonisolated static let countedStepsKey = "onboarding.walkthrough.countedSteps"
+    nonisolated static let countedStartKey = "onboarding.walkthrough.startWritten"
+    nonisolated static let countedEndKey = "onboarding.walkthrough.endWritten"
+    nonisolated static let countedShareOpenedKey = "onboarding.walkthrough.shareOpenedWritten"
+    nonisolated static let countedShareKey = "onboarding.walkthrough.shareWritten"
+
+    static func loadWalkthroughCounted(_ defaults: UserDefaults) -> WalkthroughCounted {
+        let raw = defaults.stringArray(forKey: countedStepsKey) ?? []
+        return WalkthroughCounted(steps: Set(raw.compactMap(WalkthroughStep.init(rawValue:))),
+                                  startWritten: defaults.bool(forKey: countedStartKey),
+                                  endWritten: defaults.bool(forKey: countedEndKey),
+                                  shareOpenedWritten: defaults.bool(forKey: countedShareOpenedKey),
+                                  shareWritten: defaults.bool(forKey: countedShareKey))
+    }
+
+    static func saveWalkthroughCounted(_ c: WalkthroughCounted, _ defaults: UserDefaults) {
+        defaults.set(c.steps.map(\.rawValue).sorted(), forKey: countedStepsKey)
+        defaults.set(c.startWritten, forKey: countedStartKey)
+        defaults.set(c.endWritten, forKey: countedEndKey)
+        defaults.set(c.shareOpenedWritten, forKey: countedShareOpenedKey)
+        defaults.set(c.shareWritten, forKey: countedShareKey)
+    }
+
+    /// The flow cohort of an install, from what this build finds at its
+    /// first launch: `2` = the flow starts on this build; `1.5` = an
+    /// earlier build stopped it after the Photos answer; `1` = it finished
+    /// on an earlier build, or the install is older than the onboarding.
+    nonisolated static func flowVersion(stage: OnboardingStage?, photos: PhotosAccess) -> String? {
+        switch stage {
+        case .notifications?, .subscribe?: return "1.5"
+        case .done?: return "1"
+        case .photos?, .walkthrough?: return "2"
+        case nil: return photos == .notDetermined ? "2" : "1"
+        }
+    }
+
+    /// Stamps the time a screen became still: the slide to it ended, or it
+    /// showed with no slide (first frame, replay start).
+    private func noteStill(_ next: OnboardingFlowState, oldScreen: OnboardingScreen?, wasTransitioning: Bool) {
+        guard let screen = next.screen, !next.isTransitioning else { slideEnded = nil; return }
+        if screen != oldScreen || wasTransitioning || slideEnded?.screen != screen {
+            slideEnded = (screen, Date())
+        }
+    }
+
+    private func pushContext() {
+        let context = OnboardingUsageContext(
+            screen: state.screen,
+            // A finished person (stage done) who resets Photos privacy sees only
+            // Allow access: that is not "left the app during onboarding".
+            isReplay: state.isReplay || state.stage == .done,
+            busy: state.busy,
+            slideEndedAt: slideEnded.flatMap { $0.screen == state.screen ? $0.at : nil },
+            walkthroughStep: state.walkthroughStep)
+        guard context != lastContext else { return }
+        lastContext = context
+        analytics.contextChanged(context)
+    }
+
+    /// Counts the library's videos off the main thread, then tells the flow.
+    /// Only the newest count is sent.
+    /// The flow reads the count only at stage `walkthrough` (with full
+    /// access) or in a replay, and only once: a finished person's launch,
+    /// a paywall close or a known count start nothing.
+    private func requestVideoCountIfNeeded() {
+        guard state.videosFound == nil, !countInFlight else { return }
+        // A replay always needs the count (also under the UI-test shortcut:
+        // without it the replay would wait on the sky).
+        guard state.isReplay
+                || (!state.testShortcut && state.stage == .walkthrough && state.photos == .full) else { return }
+        requestVideoCount()
+    }
+
+    /// A count that does not answer within `videoCountTimeout` counts as 0
+    /// (the walk-through is skipped, the flow goes on); its late answer is
+    /// ignored.
+    private func requestVideoCount() {
+        countToken += 1
+        countInFlight = true
+        let token = countToken
+        let counter = videoCounter
+        Task { [weak self] in
+            let n = await counter()
+            self?.deliverCount(n, token: token)
+        }
+        let timeout = videoCountTimeout
+        Task { [weak self] in
+            try? await Task.sleep(for: timeout)
+            self?.deliverCount(0, token: token)
+        }
+    }
+
+    private func deliverCount(_ n: Int, token: Int) {
+        guard token == countToken, countInFlight else { return }
+        countInFlight = false
+        send(.videosCounted(n))
+    }
+
+    /// Settings: replay the whole onboarding, then come back to Settings.
+    func startReplay() { send(.replayRequested) }
+
+    /// Reads the iOS notification answer and sends it when it changed.
+    func refreshNotificationStatus() {
+        Task {
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            let answer: NotificationAnswer = status == .notDetermined ? .undecided : .answered
+            if state.notifications != answer { send(.notificationsKnown(answer)) }
+        }
+    }
+
+    // MARK: Effects
+
+    /// Holding starts at once. Releasing waits for the overlay to fade out,
+    /// so no video starts, and no sound plays, while the sky is still visible.
+    private func applyHold(_ held: Bool) {
+        holdToken += 1
+        if held || holdReleaseDelay == .zero || !hold.isHeld {
+            hold.set(held)
+            return
+        }
+        let token = holdToken
+        Task { [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(for: holdReleaseDelay)
+            guard token == holdToken else { return }
+            hold.set(false)
+        }
+    }
+
+    /// A slide that never reports its end (Reduce Motion, nothing to
+    /// animate) must not block taps for good.
+    private func armSlideFallback() {
+        slideToken += 1
+        let token = slideToken
+        Task { [weak self] in
+            try? await Task.sleep(for: slideFallbackDelay)
+            guard let self, token == self.slideToken, self.state.isTransitioning else { return }
+            self.send(.slideFinished(self.state.screen))
+        }
+    }
+
+    private func run(_ effects: [OnboardingEffect]) {
+        for effect in effects {
+            switch effect {
+            case .persist(let stage):
+                defaults.set(stage.rawValue, forKey: Self.stageKey)
+            case .requestPhotoAccess:
+                Task {
+                    // Records the seconds spent on the welcome screens, the
+                    // permission answer, and the seconds the system prompt took.
+                    Usage.shared.gateLeft(.welcome, via: "continue")
+                    let asked = Date()
+                    let status = await PhotoLibraryService.shared.requestAccess()
+                    Usage.shared.permissionAnswered(status, secondsToAnswer: Int(Date().timeIntervalSince(asked)))
+                    // Tell the flow the new answer first. The view reports it
+                    // on a later frame, and a Continue tapped in between
+                    // would ask Photos a second time.
+                    send(.photosChanged(PhotosAccess(status)))
+                    send(.photoRequestFinished)
+                }
+            case .requestNotifications:
+                Task {
+                    // Mark the in-app ask answered BEFORE the iOS box: a quit
+                    // during the box must still silence the card for good.
+                    reminder.markAskAnsweredByOnboarding()
+                    _ = await reminder.enable()
+                    send(.notificationRequestFinished)
+                }
+            case .presentPaywall(let entry):
+                presentPaywall(entry)
+            case .tutorialCompleted:
+                adTutorial()
+            case .finished(let replay):
+                // The overlay leaves and the feed hold lifts through `state`.
+                // A first run also records whether the feed was ready.
+                if !replay, let reading = feedReadiness?() {
+                    Usage.shared.onboardingFeedRevealed(mode: reading.mode, ready: reading.ready)
+                }
+            case .track(let event):
+                analytics.track(event)
+            }
+        }
+    }
+}

@@ -160,7 +160,7 @@ final class M5Tests: FeedUITestCase {
             return
         }
 
-        guard advance(from: queued, afterPerforming: { self.app.buttons["rail_trash"].tap() }) != nil else {
+        guard advance(from: queued, mayShowReminderAsk: true, afterPerforming: { self.app.buttons["rail_trash"].tap() }) != nil else {
             XCTFail("Pager did not advance after tapping rail_trash while seeding a TrashEntry row")
             return
         }
@@ -413,7 +413,7 @@ final class M5Tests: FeedUITestCase {
             // therefore also drops `pool_total_` by 1, so `expectedPool`
             // must account for it here too.
             expectedPool -= 1
-            guard advance(from: current, afterPerforming: { self.app.buttons["rail_trash"].tap() }) != nil else {
+            guard advance(from: current, mayShowReminderAsk: true, afterPerforming: { self.app.buttons["rail_trash"].tap() }) != nil else {
                 XCTFail("Pager did not advance after rail_trash tap #\(round)")
                 return
             }
@@ -549,7 +549,7 @@ final class M5Tests: FeedUITestCase {
             return
         }
         for tapIndex in 0..<3 {
-            guard let next = advance(from: current, afterPerforming: { self.app.buttons["rail_trash"].tap() }) else {
+            guard let next = advance(from: current, mayShowReminderAsk: true, afterPerforming: { self.app.buttons["rail_trash"].tap() }) else {
                 XCTFail("Pager did not advance after rail_trash tap #\(tapIndex)")
                 return
             }
@@ -884,7 +884,7 @@ final class M5Tests: FeedUITestCase {
 
         func queueCurrentPage(label: String) -> (id: String, bytes: Int64)? {
             let assetID = current.assetID
-            guard let next = advance(from: current, afterPerforming: { self.app.buttons["rail_trash"].tap() }) else {
+            guard let next = advance(from: current, mayShowReminderAsk: true, afterPerforming: { self.app.buttons["rail_trash"].tap() }) else {
                 XCTFail("Pager did not advance after queuing video \(label)")
                 return nil
             }

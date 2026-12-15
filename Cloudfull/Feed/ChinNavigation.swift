@@ -541,7 +541,7 @@ struct ChinNavigation: View {
     /// shows the current tab's glyph rather than a neutral grid, the same
     /// way Apple Music's minimized bar shows where you are. Unfilled
     /// outline variants match that bar's own tabs.
-    private static func glyph(for mode: AppMode) -> String {
+    static func glyph(for mode: AppMode) -> String {
         switch mode {
         case .videos: return "video"
         case .photos: return "photo.on.rectangle"

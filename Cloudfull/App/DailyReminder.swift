@@ -69,7 +69,7 @@ final class DailyReminder: ObservableObject {
     @Published private(set) var isAskVisible = false
 
     private(set) var askStage: AskStage
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
     private let center = UNUserNotificationCenter.current()
 
     #if DEBUG
@@ -79,7 +79,10 @@ final class DailyReminder: ObservableObject {
     static let resetAskArgument = "-cloudfull-reset-reminder-ask"
     #endif
 
-    private init() {
+    /// Internal, not private, so a unit test can use throwaway defaults.
+    /// `shared` is the only instance the app builds.
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         isEnabled = defaults.bool(forKey: Keys.enabled)
         #if DEBUG
         if CommandLine.arguments.contains(Self.resetAskArgument) {
@@ -188,6 +191,16 @@ final class DailyReminder: ObservableObject {
             defaults.set(askStage.rawValue, forKey: Keys.askStage)
             await enable()
         }
+    }
+
+    /// Screen 5 of the first-run onboarding. `Enable notifications` there
+    /// uses the iOS box, which shows only once per install, so the in-app ask
+    /// card must never show for this install. Called before `enable()`,
+    /// whatever iOS answers. `Skip` does not call this: the card stays as it is.
+    func markAskAnsweredByOnboarding() {
+        askStage = .done
+        defaults.set(askStage.rawValue, forKey: Keys.askStage)
+        isAskVisible = false
     }
 
     // MARK: - The tap
