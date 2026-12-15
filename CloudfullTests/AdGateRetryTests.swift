@@ -244,6 +244,29 @@ struct AdGateRetryTests {
         await rig.finish()
     }
 
+    @Test("A held first payment sends Purchase and then Paid once when the late answer opens the gate")
+    func heldFirstPaymentSendsPaidAfterLateOpen() async {
+        let rig = GateRig(reads: [nil])
+        rig.start()
+        await settle { rig.read.reads == 1 + GateRig.schedule.count }
+        await idle()
+        // FirstPayment.note runs before AdEvents.purchased in the app: the marker is set first.
+        rig.defaults.set("1", forKey: FirstPayment.markerKey)
+        rig.events.purchased(rig.fact())
+        rig.events.paywallShown()
+        #expect(rig.sink.events.isEmpty)
+        rig.events.offerAppTransaction(productionTx)
+        await settle { rig.done }
+        #expect(rig.done)
+        #expect(rig.log.counts == ["ads.purchase.heldEarly", "ads.purchase.sent", "ads.paid.accepted"])
+        #expect(rig.sentEventNames == ["paywallShown", "lifetimePurchased", "paid"])
+        // A second offer of the same transaction sends nothing more.
+        rig.events.purchased(rig.fact())
+        await idle()
+        #expect(rig.sentEventNames == ["paywallShown", "lifetimePurchased", "paid"])
+        await rig.finish()
+    }
+
     @Test("A late sandbox AppTransaction closes the gate as before: no sink, held purchase forgotten, referrer cleared")
     func lateSandboxClosesTheGate() async {
         let rig = GateRig(reads: [nil, sandboxTx])
