@@ -24,17 +24,23 @@ enum WalkthroughLibrary {
         }.value
     }
 
-    /// A random sample of up to `sample` distinct videos, each marked
-    /// local or not, plus the favorite videos (newest first, at most 5) and
-    /// the newest video, so the picker can choose video 3 from the whole
-    /// library, not only from the sample.
-    nonisolated static func candidates(sample: Int = 24) async -> [WalkthroughPicker.Candidate] {
+    /// A random sample of up to `sample` distinct videos from the newest
+    /// `newestPool` videos, each marked local or not, plus the favorite
+    /// videos (newest first, at most 5). The newest video is always in the
+    /// sample (index 0 is always taken), so the picker can choose video 3
+    /// from it. Photos reads only the newest `newestPool` videos, never
+    /// the whole library.
+    nonisolated static func candidates(sample: Int = 24, newestPool: Int = 50) async -> [WalkthroughPicker.Candidate] {
         await Task.detached(priority: .userInitiated) {
-            let result = PHAsset.fetchAssets(with: .video, options: nil)
+            let newestFirst = PHFetchOptions()
+            newestFirst.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+            newestFirst.fetchLimit = newestPool
+            let result = PHAsset.fetchAssets(with: .video, options: newestFirst)
             let total = result.count
             guard total > 0 else { return [] }
             let wanted = min(sample, total)
-            var indexes = Set<Int>()
+            // Index 0 is the newest video: always a candidate (video 3 falls back to it).
+            var indexes: Set<Int> = [0]
             while indexes.count < wanted {
                 indexes.insert(Int.random(in: 0..<total))
             }
@@ -42,12 +48,6 @@ enum WalkthroughLibrary {
             for index in indexes.sorted() {
                 let asset = result.object(at: index)
                 assets[asset.localIdentifier] = asset
-            }
-            let newestFirst = PHFetchOptions()
-            newestFirst.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-            newestFirst.fetchLimit = 1
-            if let newest = PHAsset.fetchAssets(with: .video, options: newestFirst).firstObject {
-                assets[newest.localIdentifier] = newest
             }
             let favorites = PHFetchOptions()
             favorites.predicate = NSPredicate(format: "favorite == YES")
