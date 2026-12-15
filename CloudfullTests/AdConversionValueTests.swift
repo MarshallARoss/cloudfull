@@ -201,6 +201,10 @@ struct AdConversionValueTests {
         #expect(AdConversionSchema.fact(for: .trialStarted(monthly)) == .trialStarted)
         #expect(AdConversionSchema.fact(for: .subscribed(monthly)) == .subscribed)
         #expect(AdConversionSchema.fact(for: .lifetimePurchased(lifetime)) == .lifetimePurchased)
+        // `Paid` adds no step: it maps to the bit of its own plan. The tutorial event records nothing.
+        #expect(AdConversionSchema.fact(for: .paid(monthly)) == .subscribed)
+        #expect(AdConversionSchema.fact(for: .paid(lifetime)) == .lifetimePurchased)
+        #expect(AdConversionSchema.fact(for: .tutorialCompleted).isEmpty)
     }
 
     @Test("No fact set, also with unknown stored bits, gives a fine value off the ladder 0, 10, 20, 30, 35, 40, 50")

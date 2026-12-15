@@ -9,14 +9,33 @@
 import StoreKit
 import SwiftUI
 
+/// Sizes shared by `PaywallView` and `PaywallLayoutTests`.
+enum PaywallMetrics {
+    static let sideInset: CGFloat = 12
+    static let cardRadius: CGFloat = 20
+    static let cardPadding: CGFloat = 16
+    static let cardGap: CGFloat = 15
+    static let planButtonHeight: CGFloat = 56
+    /// Today's paywall draws this sentence in the rounded design; it is the one
+    /// text that fits one line at 15 pt without tighter letter spacing.
+    static let messageFont = Font.system(.subheadline, design: .rounded)
+    static let linkFont = Font.footnote.weight(.semibold)
+    static let linkSpacing: CGFloat = 18
+    static let bodyBreaks = "Subscribe or buy to delete, keep, share, organize\nyour media, shrink videos, and more."
+    /// Three lines for a narrow screen (375 pt): none holds 1 or 2 words.
+    static let bodyNarrowBreaks = "Subscribe or buy to delete, keep,\nshare, organize your media,\nshrink videos, and more."
+    /// The support sentence in two lines, for a narrow screen.
+    static let supportBreaks = "Questions about Cloudfull\nor pricing? Message me."
+}
+
 /// Shown as a `.fullScreenCover(item:)` from `PermissionGateView` (or
 /// from `TrashView`, for Empty Bin), dismissable by its close button
 /// only (a full-screen cover has no swipe), above whichever screen raised it
 /// — a rail tap in either feed, on any Duo pose, or a row in Settings.
 /// Every later rail tap reopens it until `Entitlements.access` unlocks.
 ///
-/// The look is the feed's own: a night sky with one soft cloud glow,
-/// Liquid Glass cards, a rounded headline like the app icon's face.
+/// The look is the onboarding's own: the blue sky with cloud silhouettes,
+/// the mascot, white cards with navy capsule buttons.
 /// The two unlock products are sold through Apple's `ProductView`, in a
 /// custom `ProductViewStyle` (`PaywallCardStyle`) that draws the card and
 /// calls `configuration.purchase()`; StoreKit still draws the purchase
@@ -28,8 +47,9 @@ struct PaywallView: View {
     /// same for every source (owner, 2026-11-03).
     let source: Entitlements.PaywallSource
 
-    @ObservedObject private var entitlements = Entitlements.shared
+    @ObservedObject private var entitlements: Entitlements
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     @State private var showCancelTrialAlert = false
     @State private var showManageSubscriptions = false
@@ -43,9 +63,19 @@ struct PaywallView: View {
     @State private var restoreAlertMessage = ""
     /// Drives the staggered reveal on first appearance.
     @State private var revealed = false
+    /// Analytics, once per visit: the plans that were unavailable, and whether the scroll was counted.
+    @State private var reportedUnavailable: Set<String> = []
+    @State private var scrolledReported = false
     /// One size for the title and the card prices, scaled with Dynamic
     /// Type so the price stays as big as the title at every text size.
     @ScaledMetric(relativeTo: .largeTitle) private var headlineSize: CGFloat = 32
+    /// `entitlements` and `askToBuyPending` are seams for the picture tests; production keeps the defaults.
+    init(source: Entitlements.PaywallSource, entitlements: Entitlements = .shared, askToBuyPending: Bool = false) {
+        self.source = source
+        _entitlements = ObservedObject(wrappedValue: entitlements)
+        _showAskToBuyPendingDeadEnd = State(initialValue: askToBuyPending)
+    }
+
     /// Duo book pose: the column stops short of spanning the hinge.
     private static let maxColumnWidth: CGFloat = 440
 
@@ -53,9 +83,6 @@ struct PaywallView: View {
     private static let privacyURL = URL(string: "https://cloudfull.app/privacy/")!
     private static let supportURL = URL(string: "mailto:fluffy@cloudfull.app")!
     private static let supportPageURL = URL(string: "https://cloudfull.app/support/")!
-
-    /// The brand sky blue, the same value as `AccentColor`.
-    static let sky = Color(red: 0x81 / 255, green: 0xD3 / 255, blue: 0xFE / 255)
 
     var body: some View {
         screen.modifier(ManageSubscriptionsSheetModifier(
@@ -66,47 +93,69 @@ struct PaywallView: View {
 
     private var screen: some View {
         ZStack {
-            NightSky()
+            SkyBackground(step: 0, drifts: false)
 
-            // The column fills the screen, so the link row sits on the
-            // bottom edge and the blocks breathe. On a short screen or
-            // with large text the column grows past it and scrolls.
+            // The column fills the screen; a flexible spacer only at the
+            // bottom. On a short screen or with large text the column
+            // grows past it and scrolls.
             GeometryReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         hero
-                            .reveal(revealed, order: 0, reduceMotion: reduceMotion)
-                        Spacer(minLength: 28)
                         if showsPaymentIssueBanner {
                             paymentIssueBanner
                                 .reveal(revealed, order: 1, reduceMotion: reduceMotion)
-                                .padding(.bottom, 16)
+                                .padding(.top, 26)
+                            productSection
+                                .reveal(revealed, order: 1, reduceMotion: reduceMotion)
+                                .padding(.top, 16)
+                        } else {
+                            productSection
+                                .reveal(revealed, order: 1, reduceMotion: reduceMotion)
+                                .padding(.top, 30)
                         }
-                        productSection
-                            .reveal(revealed, order: 1, reduceMotion: reduceMotion)
-                        Spacer(minLength: 28)
                         messageCard
                             .reveal(revealed, order: 2, reduceMotion: reduceMotion)
-                        Spacer(minLength: 22)
+                            .padding(.top, 29)
                         linkRow
                             .reveal(revealed, order: 3, reduceMotion: reduceMotion)
+                            .padding(.top, 22)
+                        Spacer(minLength: 20)
                         // 1.2: "Have a code?" row (.offerCodeRedemption) goes here
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 16)
-                    .padding(.bottom, 20)
+                    .padding(.horizontal, PaywallMetrics.sideInset)
+                    .padding(.top, 14)
                     .frame(maxWidth: Self.maxColumnWidth, alignment: .leading)
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: proxy.size.height)
                 }
                 .scrollBounceBehavior(.basedOnSize)
+                // K16: the first real scroll of the visit, so the plans below the fold are measured.
+                .onScrollGeometryChange(for: Bool.self, of: { $0.contentOffset.y + $0.contentInsets.top > 8 }) { _, scrolled in
+                    guard scrolled, !scrolledReported else { return }
+                    scrolledReported = true
+                    Usage.shared.paywallScrolled(entitlements.paywallRequest ?? source)
+                }
                 .accessibilityIdentifier("paywall_root")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black)
-        .preferredColorScheme(.dark)
-        .onAppear { revealed = true }
+        .background(OnboardingStyle.sky)
+        .preferredColorScheme(.light)
+        .onAppear {
+            revealed = true
+            // K22: the plans are not loaded yet, so the cards use the slower fallback (not when a dead end shows instead).
+            if entitlements.products.isEmpty, deadEnd == nil { Usage.shared.paywallCardsNotReady() }
+        }
+        // K20: a plain message in place of the plan cards, once per visit and reason.
+        .onChange(of: deadEnd, initial: true) { _, reason in
+            guard let reason else { return }
+            switch reason {
+            case .productsFailed: entitlements.paywallDeadEndShown(.productsFailed)
+            case .paymentsOff: entitlements.paywallDeadEndShown(.paymentsOff)
+            case .askToBuyPending: entitlements.paywallDeadEndShown(.askToBuyPending)
+            }
+        }
         // `paywall_root` goes on the ScrollView above, not on the ZStack:
         // an identifier on a bare stack is pushed down onto every child,
         // and would overwrite the close button's `paywall_close`.
@@ -191,10 +240,11 @@ struct PaywallView: View {
             Usage.shared.paywallLink(.close)
         } label: {
             Image(systemName: "xmark")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(OnboardingStyle.navy)
                 .frame(width: 44, height: 44)   // the 44 pt minimum tap target
-                .feedGlassButton(in: .circle)
+                .background(Circle().fill(Color.white.opacity(0.7)))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("paywall_close")
@@ -204,32 +254,41 @@ struct PaywallView: View {
     // MARK: - Hero
 
     private var hero: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            // One row: the cloud on the left, the close button across
-            // from it on the right (owner, 2026-11-04).
-            HStack(alignment: .center) {
-                Image(systemName: "cloud.fill")
-                    .font(.system(size: 44, weight: .semibold))
-                    .foregroundStyle(Self.sky)
-                    .shadow(color: Self.sky.opacity(0.55), radius: 22, x: 0, y: 6)
-                    .accessibilityHidden(true)   // decoration
+        ZStack(alignment: .top) {
+            VStack(spacing: 0) {
+                CloudMascot(width: 84)
+                    .frame(height: 54)
+                    .padding(.bottom, 14)
+                // App Review 3.1.2 compares the billed price with any "free"
+                // or trial wording: the price must be at least as prominent.
+                // The card price and this title share one scaled size
+                // (`@ScaledMetric`, so both follow Dynamic Type together).
+                // The title is black weight and the price bold. The trial
+                // wording stays at footnote size, and the owner's title must
+                // not say "free".
+                Text(PaywallCopy.title)
+                    .font(.system(size: headlineSize, weight: .black))
+                    .tracking(-0.8)
+                    .foregroundStyle(OnboardingStyle.navy)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.bottom, 16)
+                SkyBodyText(text: PaywallCopy.body, forcedBreaks: PaywallMetrics.bodyBreaks,
+                            narrowBreaks: PaywallMetrics.bodyNarrowBreaks)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(PaywallCopy.body)
+            }
+            .frame(maxWidth: .infinity)
+            .reveal(revealed, order: 0, reduceMotion: reduceMotion)
+
+            // Not part of the reveal: the close button is there at once.
+            HStack {
                 Spacer()
                 closeButton
             }
-            .padding(.bottom, 4)
-            // App Review 3.1.2 compares the billed price with any "free"
-            // or trial wording: the price must be at least as prominent.
-            // The card price and this title share one scaled 32 pt size
-            // (`@ScaledMetric`, so both follow Dynamic Type together), and
-            // the owner's title must not say "free".
-            Text(PaywallCopy.title)
-                .font(.system(size: headlineSize, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .accessibilityAddTraits(.isHeader)
-            Text(PaywallCopy.body)
-                .font(.system(.body, design: .rounded))
-                .foregroundStyle(.white.opacity(0.75))
-                .lineSpacing(3)
+            .padding(.top, 2)
+            .padding(.trailing, -2)
         }
     }
 
@@ -259,10 +318,10 @@ struct PaywallView: View {
             VStack(spacing: 14) {
                 Image(systemName: deadEnd == .askToBuyPending ? "hourglass" : "icloud.slash")
                     .font(.system(size: 28, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(OnboardingStyle.navy.opacity(0.6))
                 Text(deadEndText(deadEnd))
-                    .font(.system(.body, design: .rounded).weight(.medium))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(OnboardingStyle.navy)
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier(deadEndIdentifier(deadEnd))
                 if deadEnd != .askToBuyPending {
@@ -270,18 +329,16 @@ struct PaywallView: View {
                         Usage.shared.paywallLink(.tryAgain)
                         Task { await entitlements.refresh() }
                     }
-                    .buttonStyle(.glassProminent)
-                    .tint(Self.sky)
-                    .foregroundStyle(.black)
+                    .buttonStyle(PaywallPlanButtonStyle())
                     .accessibilityIdentifier("paywall_try_again")
                 }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 28)
             .padding(.horizontal, 20)
-            .feedGlass(in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+            .background(RoundedRectangle(cornerRadius: PaywallMetrics.cardRadius, style: .continuous).fill(.white))
         } else {
-            VStack(spacing: 14) {
+            VStack(spacing: PaywallMetrics.cardGap) {
                 // Built from the `Product` Entitlements already loaded, so
                 // the card never does a second load of its own that could
                 // fail on its own; `ProductView(id:)` is only the fallback
@@ -293,6 +350,8 @@ struct PaywallView: View {
                     button: PaywallCopy.subscribeButton,
                     priceSize: headlineSize,
                     captionIdentifier: "paywall_terms_text",
+                    plan: .monthly,
+                    onUnavailable: reportUnavailable,
                     retry: { Task { await entitlements.refresh() } }
                 ))
                 .accessibilityIdentifier("paywall_monthly")
@@ -302,11 +361,18 @@ struct PaywallView: View {
                     caption: PaywallCopy.buyLabel,
                     button: PaywallCopy.buyButton,
                     priceSize: headlineSize,
+                    plan: .lifetime,
+                    onUnavailable: reportUnavailable,
                     retry: { Task { await entitlements.refresh() } }
                 ))
                 .accessibilityIdentifier("paywall_lifetime")
             }
         }
+    }
+
+    /// K21: one plan card is unavailable. Counted once per plan and visit.
+    private func reportUnavailable(_ plan: Usage.PurchaseProduct) {
+        if reportedUnavailable.insert(plan.rawValue).inserted { Usage.shared.paywallCardUnavailable(plan) }
     }
 
     @ViewBuilder
@@ -371,22 +437,25 @@ struct PaywallView: View {
         HStack(spacing: 12) {
             Image(systemName: "creditcard.trianglebadge.exclamationmark")
                 .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Color(red: 0.80, green: 0.40, blue: 0.0))   // 3:1 or better on white
             VStack(alignment: .leading, spacing: 6) {
                 Text(PaywallCopy.paymentIssue)
-                    .font(.system(.subheadline, design: .rounded).weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(OnboardingStyle.navy)
                     .accessibilityIdentifier("paywall_payment_issue")
                 Button(PaywallCopy.settingsRowManageSubscription) {
                     showManageSubscriptions = true
                     entitlements.manageSubscriptionsOpened()
                 }
                 .font(.footnote.weight(.semibold))
+                .foregroundStyle(OnboardingStyle.navy)
+                .contentShape(Rectangle().inset(by: -13))   // a 44 pt tap target, no layout change
                 .accessibilityIdentifier("paywall_manage_subscription")
             }
         }
-        .foregroundStyle(.white)
-        .padding(14)
+        .padding(PaywallMetrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.orange.opacity(0.85), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(RoundedRectangle(cornerRadius: PaywallMetrics.cardRadius, style: .continuous).fill(.white))
     }
 
     // MARK: - Message card and link row
@@ -394,44 +463,43 @@ struct PaywallView: View {
     /// The owner's own note, as a quiet card: one person, one address,
     /// no sales voice.
     private var messageCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(PaywallCopy.support)
-                .font(.system(.subheadline, design: .rounded))
-                .foregroundStyle(.white.opacity(0.8))
-                .lineSpacing(2)
+        VStack(alignment: .leading, spacing: 8) {
+            PaywallSupportText()
             Link(destination: Self.supportURL) {
                 HStack(spacing: 6) {
                     Image(systemName: "envelope.fill")
                     Text(PaywallCopy.supportLinkLabel)
                 }
-                .font(.system(.subheadline, design: .rounded).weight(.semibold))
-                .foregroundStyle(Self.sky)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(OnboardingStyle.navy)
             }
             .accessibilityIdentifier("paywall_support")
         }
-        .padding(16)
+        .padding(EdgeInsets(top: 16, leading: 16, bottom: 17, trailing: 16))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .feedGlass(in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .background(RoundedRectangle(cornerRadius: PaywallMetrics.cardRadius, style: .continuous)
+            .fill(Color.white.opacity(0.6)))
     }
 
-    /// Restore, Terms, Privacy, Support: the last row, on the bottom edge.
-    /// One row when it fits; two rows of two at larger text sizes or on a
-    /// narrow screen, so nothing truncates.
+    /// Restore, Terms, Privacy, Support: one row when it fits; two rows of
+    /// two at larger text sizes or on a narrow screen, so nothing truncates.
     private var linkRow: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 22) {
+            HStack(spacing: PaywallMetrics.linkSpacing) {
                 restoreButton
                 termsLink
                 privacyLink
                 supportPageLink
             }
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             VStack(spacing: 12) {
-                HStack(spacing: 22) { restoreButton; termsLink }
-                HStack(spacing: 22) { privacyLink; supportPageLink }
+                HStack(spacing: PaywallMetrics.linkSpacing) { restoreButton; termsLink }
+                HStack(spacing: PaywallMetrics.linkSpacing) { privacyLink; supportPageLink }
             }
         }
-        .font(.system(.footnote, design: .rounded).weight(.semibold))
-        .foregroundStyle(.white.opacity(0.7))
+        .font(PaywallMetrics.linkFont)
+        .foregroundStyle(OnboardingStyle.navy)
         .frame(maxWidth: .infinity)
     }
 
@@ -469,6 +537,34 @@ struct PaywallView: View {
     }
 }
 
+/// The support sentence. One line when it fits; at the default type sizes on
+/// a narrow screen two lines with a forced break, so no line holds only 1 or
+/// 2 words. Above `.large` type it wraps naturally. Internal for the layout tests.
+struct PaywallSupportText: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize <= .large {
+            ViewThatFits(in: .horizontal) {
+                line(PaywallCopy.support)
+                line(PaywallMetrics.supportBreaks)
+                line(PaywallCopy.support)
+            }
+        } else {
+            line(PaywallCopy.support)
+        }
+    }
+
+    private func line(_ s: String) -> some View {
+        Text(s)
+            .accessibilityLabel(PaywallCopy.support)
+            .font(PaywallMetrics.messageFont)
+            .foregroundStyle(OnboardingStyle.body)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 // MARK: - Product card style
 
 /// A Cloudfull product card around Apple's own purchase flow. StoreKit
@@ -476,8 +572,9 @@ struct PaywallView: View {
 /// through the `.onInAppPurchase…` modifiers on `PaywallView`; this style
 /// only draws the card and calls `configuration.purchase()`.
 ///
-/// The price shares the title's scaled 32 pt size, the biggest text on the
-/// screen, which is what App Review's price-prominence rule asks for.
+/// The price shares the title's scaled size (the title is black weight, the
+/// price bold), and the trial wording stays at footnote size. That is what
+/// App Review's price-prominence rule asks for.
 private struct PaywallCardStyle: ProductViewStyle {
     let eyebrow: String
     let period: String
@@ -485,6 +582,10 @@ private struct PaywallCardStyle: ProductViewStyle {
     let button: String
     let priceSize: CGFloat
     var captionIdentifier: String = ""
+    /// Which plan this card is, for the `paywall.cardUnavailable.<plan>` count.
+    var plan: Usage.PurchaseProduct = .monthly
+    /// Runs when this card first shows its unavailable row.
+    var onUnavailable: (Usage.PurchaseProduct) -> Void = { _ in }
     /// Runs when StoreKit reports `.failure`/`.unavailable` for this one
     /// product and the user taps Try again.
     var retry: () -> Void = {}
@@ -492,15 +593,15 @@ private struct PaywallCardStyle: ProductViewStyle {
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(eyebrow.uppercased())
-                .font(.system(.caption, design: .rounded).weight(.bold))
+                .font(.caption.weight(.bold))
                 .tracking(1.2)
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(OnboardingStyle.body)
 
             // Price and period side by side when they fit; the period
             // drops under the price at large text sizes. The price never
             // truncates.
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     price(configuration)
                     periodText
                 }
@@ -520,7 +621,7 @@ private struct PaywallCardStyle: ProductViewStyle {
             // purchase anytime" line under Apple's own price.
             Text(caption)
                 .font(.footnote)
-                .foregroundStyle(.white.opacity(0.7))
+                .foregroundStyle(OnboardingStyle.body)
                 .fixedSize(horizontal: false, vertical: true)
                 .modifier(OptionalIdentifier(id: captionIdentifier))
 
@@ -528,25 +629,20 @@ private struct PaywallCardStyle: ProductViewStyle {
                 configuration.purchase()
             } label: {
                 Text(button)
-                    .font(.system(.body, design: .rounded).weight(.bold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
             }
-            .buttonStyle(.glassProminent)
-            .tint(PaywallView.sky)
-            .foregroundStyle(.black)
+            .buttonStyle(PaywallPlanButtonStyle())
             .disabled(configuration.product == nil)
-            .padding(.top, 2)
+            .padding(.top, 3)
         }
-        .padding(16)
+        .padding(PaywallMetrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .feedGlass(in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .background(RoundedRectangle(cornerRadius: PaywallMetrics.cardRadius, style: .continuous).fill(.white))
     }
 
     private func price(_ configuration: Configuration) -> some View {
         priceText(configuration)
-            .font(.system(size: priceSize, weight: .bold, design: .rounded))
-            .foregroundStyle(.white)
+            .font(.system(size: priceSize, weight: .bold))
+            .foregroundStyle(OnboardingStyle.navy)
             .monospacedDigit()
             .fixedSize()
             .layoutPriority(1)
@@ -554,8 +650,8 @@ private struct PaywallCardStyle: ProductViewStyle {
 
     private var periodText: some View {
         Text(period)
-            .font(.system(.subheadline, design: .rounded).weight(.medium))
-            .foregroundStyle(.white.opacity(0.6))
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(OnboardingStyle.body)
     }
 
     /// This one product did not load, even though the others might have:
@@ -564,11 +660,12 @@ private struct PaywallCardStyle: ProductViewStyle {
         HStack(spacing: 10) {
             Text(PaywallCopy.deadEndProductsFailed)
                 .font(.footnote)
-                .foregroundStyle(.white.opacity(0.7))
+                .foregroundStyle(OnboardingStyle.body)
             Button(PaywallCopy.tryAgain, action: retry)
                 .font(.footnote.weight(.semibold))
-                .foregroundStyle(PaywallView.sky)
+                .foregroundStyle(OnboardingStyle.navy)
         }
+        .onAppear { onUnavailable(plan) }
     }
 
     @ViewBuilder
@@ -584,40 +681,27 @@ private struct PaywallCardStyle: ProductViewStyle {
     }
 }
 
+/// Navy capsule button of the paywall cards and the Try again button.
+struct PaywallPlanButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.bold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: PaywallMetrics.planButtonHeight)
+            .background(Capsule().fill(OnboardingStyle.navy))
+            .contentShape(Capsule())
+            .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.5)
+    }
+}
+
 /// Sets an accessibility identifier only when one is given, so a card
 /// without one keeps whatever identifier it inherits.
 private struct OptionalIdentifier: ViewModifier {
     let id: String
     func body(content: Content) -> some View {
         if id.isEmpty { content } else { content.accessibilityIdentifier(id) }
-    }
-}
-
-// MARK: - Background
-
-/// A night sky: black, a deep blue rise at the top, and one soft cloud
-/// glow in the brand blue. No image, no texture file, so it costs
-/// nothing to load and nothing on a 200k-item library.
-private struct NightSky: View {
-    var body: some View {
-        ZStack {
-            LinearGradient(
-                colors: [Color(red: 0.03, green: 0.07, blue: 0.13), .black],
-                startPoint: .top, endPoint: .bottom
-            )
-            Circle()
-                .fill(PaywallView.sky.opacity(0.28))
-                .frame(width: 420, height: 420)
-                .blur(radius: 110)
-                .offset(x: -140, y: -260)
-            Circle()
-                .fill(Color(red: 1.0, green: 0.72, blue: 0.56).opacity(0.10))
-                .frame(width: 360, height: 360)
-                .blur(radius: 120)
-                .offset(x: 170, y: 420)
-        }
-        .ignoresSafeArea()
-        .accessibilityHidden(true)
     }
 }
 

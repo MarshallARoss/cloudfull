@@ -388,6 +388,7 @@ final class M11Tests: FeedUITestCase {
         element("photo_rail_trash").tap()
         XCTAssertTrue(waitFor(timeout: 15) { self.trashRows(timeout: 2)?.trash == rowsBefore.trash + 1 }, "first photo delete did not queue")
 
+        dismissReminderAskAfterFirstDelete()
         element("bin_open").tap()
         XCTAssertTrue(element("trash_empty").waitForExistence(timeout: 5), "Trash sheet did not open")
         let cell = element("trash_preview_\(first.assetID)")
@@ -453,6 +454,7 @@ final class M11Tests: FeedUITestCase {
         // `isDormant` reads true (see that type's own comment). Its absence
         // right after opening the bin is the check: a freshly queued photo
         // must show a live thumbnail, not the dormant placeholder.
+        dismissReminderAskAfterFirstDelete()
         element("bin_open").tap()
         XCTAssertTrue(element("trash_empty").waitForExistence(timeout: 5), "Trash sheet did not open")
         XCTAssertTrue(element("trash_restore_\(deletedID)").waitForExistence(timeout: 5), "Missing trash_restore_ cell for \(deletedID)")

@@ -134,7 +134,7 @@ echo "## GoogleService-Info.plist is present, BUNDLE_ID is com.cloudfull.app, an
 # TransactionUsageStoreKitTests.swift (another extension of EntitlementsStoreKitTests).
 # The install-channel round adds InstallChannelTests (14 tests).
 # Change this one value whenever a unit test is added or removed.
-EXPECTED_UNIT_TESTS=365
+EXPECTED_UNIT_TESTS=609
 
 echo "################ UNIT TESTS (CloudfullTests) ################"
 if ! xcodebuild test -project "$PROJ/Cloudfull.xcodeproj" -scheme Cloudfull \

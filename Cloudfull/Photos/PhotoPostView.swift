@@ -175,6 +175,8 @@ struct PhotoPostView: View {
     @State private var liveRingCreepStartedAt: Date?
 
     @State private var likeBounceToken = 0
+    /// Bumped on every user-driven keep or unkeep, so the cloud animates only for those.
+    @State private var likeAnimationToken = 0
     /// Flips true the instant a trash tap queues this post's asset for
     /// deletion. This drives the post's layout height straight to 0
     /// (top-aligned, clipped — see the `.frame(height:)` below) in one
@@ -307,13 +309,13 @@ struct PhotoPostView: View {
     // SF Symbols at the same point size do not render at the same
     // height. Rendered heights at 24 pt on a 3x screen:
     //
-    //     heart  63 px tall   (the reference)
+    //     old heart  63 px tall   (the reference)
     //     share  63 px tall
     //     album  58 px tall   (too small)
     //     trash  77 px tall   (22% over)
     //
     // The album and trash glyphs use their own sizes so that their
-    // height is near the heart's height. `actionGlyphBox` below keeps
+    // height is near the old heart's height. `actionGlyphBox` below keeps
     // every word on one baseline whatever each glyph ends up
     // measuring.
     private static let actionGlyphSize: CGFloat = 24
@@ -344,7 +346,7 @@ struct PhotoPostView: View {
     /// The height of the post above that stays visible after the
     /// slide.
     private static let revealMargin: CGFloat = 12
-    /// The gap between `keep()`'s immediate heart fill and the
+    /// The gap between `keep()`'s immediate cloud fill and the
     /// scroll-up-and-in advance it schedules.
     private static let keepAdvanceDelay: TimeInterval = 0.15
 
@@ -842,9 +844,9 @@ struct PhotoPostView: View {
         // never used a star for this, and its own vocabulary is the
         // heart.
         //
-        // The Keep control is also a heart. This badge is white and
-        // is in the header. Keep is red when on and is in the
-        // actions row.
+        // The Keep control is a cloud, not a heart. This badge is a
+        // white heart in the header. Keep is a blue cloud when on and
+        // is in the actions row.
         case .favorite: return "heart.fill"
         case .burst: return "square.stack.3d.up"
         case .edited: return "pencil.circle"
@@ -1509,17 +1511,15 @@ struct PhotoPostView: View {
     private var keepButton: some View {
         Button(action: toggleKeepFromRail) {
             HStack(spacing: 6) {
-                Image(systemName: isKept ? "heart.fill" : "heart")
-                    .font(.system(size: Self.actionGlyphSize, weight: .regular))
-                    .contentTransition(.symbolEffect(.replace))
-                    .symbolEffect(.bounce, options: .speed(1.4), value: likeBounceToken)
+                KeepCloudGlyph(isOn: isKept, width: 26, bounceToken: likeBounceToken,
+                               animationToken: likeAnimationToken)
                     .frame(height: Self.actionGlyphBox)
                 Text("Keep")
                     .font(.system(size: 15, weight: .regular))
                     .lineLimit(1)
                     .fixedSize()
             }
-            .foregroundStyle(isKept ? .red : .white)
+            .foregroundStyle(.white)
             .frame(height: 44)
             .contentShape(Rectangle())
         }
@@ -1924,7 +1924,7 @@ struct PhotoPostView: View {
 
     // MARK: - Actions, scoped to this post's own asset
 
-    /// The rail heart toggles either direction. The photo's own double
+    /// The rail Keep cloud toggles either direction. The photo's own double
     /// tap (`keep()` below) is keep-only.
     ///
     /// Gates once, here, directly against the un-gated `keepBody(source:)`/
@@ -1936,6 +1936,7 @@ struct PhotoPostView: View {
         Entitlements.shared.require(isKept ? .unkeep : .keep) {
             if isKept {
                 let applied = unkeepBody()
+                if applied { likeAnimationToken += 1 }
                 if applied {
                     Usage.shared.action(.unkeep, source: .rail, mode: .photos)
                 }
@@ -1963,6 +1964,7 @@ struct PhotoPostView: View {
         let assetID = entry.assetID
         let applied = KeepStore.shared.keep(assetID: assetID)
         if applied {
+            likeAnimationToken += 1   // the rail tap and the double tap both end here
             Usage.shared.action(.keep, source: source, mode: .photos)
             KeepsAlbum.shared.add(assetID)
         }
@@ -1972,7 +1974,7 @@ struct PhotoPostView: View {
         PhotoDeck.shared.noteKept(assetID: assetID)
         Haptics.tap()
         likeBounceToken += 1
-        // The heart fill above is immediate; this is the advance about
+        // The cloud fill above is immediate; this is the advance about
         // 0.15 seconds later, reusing the same animated `scrollTo`
         // mechanism `handleTrashTap` drives directly — see
         // `onAdvanceRequested`/`PhotoFeedView.advanceToNextPost`. Unlike a

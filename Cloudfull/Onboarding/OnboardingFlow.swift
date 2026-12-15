@@ -16,8 +16,22 @@ import Foundation
 /// How far a flow that started on this build got. Persisted as the raw
 /// value. A missing value means no flow ever started on this build, and a
 /// person with a missing value never sees a screen once Photos is answered.
+/// `walkthrough` sits between `photos` and `notifications`; no older raw
+/// value changed, so a stage saved by an earlier build still resumes on a
+/// valid screen.
 enum OnboardingStage: String {
-    case photos, notifications, subscribe, done
+    case photos, walkthrough, notifications, subscribe, done
+}
+
+/// The once-per-install walk-through analytics already sent on a first run:
+/// K1 steps (the first `end` wins), F2 and F7.
+struct WalkthroughCounted: Equatable {
+    var steps: Set<WalkthroughStep> = []
+    var startWritten = false
+    var endWritten = false
+    /// K30 and K31 (the walk-through's real share): at most once per install.
+    var shareOpenedWritten = false
+    var shareWritten = false
 }
 
 /// Photos authorization, reduced to what the flow needs.
@@ -38,8 +52,10 @@ enum UnlockKnowledge: Equatable {
 }
 
 /// Where the paywall is raised from.
+/// `onboardingEnd` is the Continue on "Keep the best" (every new person);
+/// `settings` is the same button in a Settings replay.
 enum OnboardingPaywallEntry: Equatable {
-    case onboarding, settings
+    case onboardingEnd, settings
 }
 
 /// What the flow waits for. Taps are ignored while this is set.
@@ -65,14 +81,35 @@ struct OnboardingFlowState: Equatable {
     var busy: OnboardingBusy?
     /// True from a screen change until the view reports the slide is done.
     var isTransitioning = false
+    /// How many videos the library holds. Nil: not counted yet. Stage
+    /// `walkthrough` shows the sky alone until the count arrives.
+    var videosFound: Int?
+    /// The walk-through step the view reached last. Not persisted.
+    var walkthroughStep: WalkthroughStep?
+    /// True once the walk-through ended and shows its Continue.
+    var walkthroughEnded = false
+    /// True when the walk-through shows its Continue before the end
+    /// (VoiceOver). Continue works; nothing counts as an end.
+    var walkthroughContinueEarly = false
+    /// True when the walk-through's Continue may be tapped.
+    var walkthroughCanContinue: Bool { walkthroughEnded || walkthroughContinueEarly }
+    /// True once video 1 showed a real first frame in this run (`.started`).
+    /// F7 is measured from that frame, so it is written only then.
+    var walkthroughStartedThisRun = false
+    /// What the walk-through already counted on this install (persisted by
+    /// the store), so a restart or a relaunch never counts it again.
+    var walkthroughCounted = WalkthroughCounted()
 
     init(stage: OnboardingStage?, photos: PhotosAccess, notifications: NotificationAnswer? = nil,
-         unlock: UnlockKnowledge = .locked, testShortcut: Bool) {
+         unlock: UnlockKnowledge = .locked, testShortcut: Bool, videosFound: Int? = nil,
+         walkthroughCounted: WalkthroughCounted = WalkthroughCounted()) {
+        self.walkthroughCounted = walkthroughCounted
         self.stage = stage
         self.photos = photos
         self.notifications = notifications
         self.unlock = unlock
         self.testShortcut = testShortcut
+        self.videosFound = videosFound
     }
 
     /// True while the onboarding overlay must be on screen, given the live
@@ -83,7 +120,7 @@ struct OnboardingFlowState: Equatable {
         case .notDetermined: return true
         case .full:
             switch stage {
-            case .photos?, .notifications?, .subscribe?: return true
+            case .photos?, .walkthrough?, .notifications?, .subscribe?: return true
             case .done?, nil: return false
             }
         case .limited, .denied: return false
@@ -94,7 +131,7 @@ struct OnboardingFlowState: Equatable {
     var holdsFeed: Bool {
         if isReplay { return true }
         switch stage {
-        case .photos?, .notifications?, .subscribe?: return true
+        case .photos?, .walkthrough?, .notifications?, .subscribe?: return true
         case .done?, nil: return false
         }
     }
@@ -115,6 +152,10 @@ enum OnboardingEvent: Equatable {
     case notificationRequestFinished
     case paywallClosed
     case replayRequested
+    /// The store counted the videos in the library.
+    case videosCounted(Int)
+    /// A report from the walk-through view.
+    case walkthrough(WalkthroughReport)
 }
 
 enum OnboardingAnalyticsEvent: Equatable {
@@ -130,6 +171,24 @@ enum OnboardingAnalyticsEvent: Equatable {
     case resumed
     case completed
     case replayFinished
+    /// F1: the walk-through route decided (shown or skipped).
+    case walkthroughVideosFound(VideosFound)
+    /// K1: a walk-through step's window started (`end` = Continue shows).
+    case walkthroughStep(WalkthroughStep)
+    /// K2: a tap during that step, before Continue shows.
+    case walkthroughTap(WalkthroughStep)
+    /// K5: a chosen video did not load in time.
+    case walkthroughMediaFailed
+    /// K30: the walk-through's real share sheet appeared.
+    case walkthroughShareOpened
+    /// K31: where the walk-through's share went (`cancelled` included).
+    case walkthroughShare(Usage.ShareTarget)
+    /// F2: ms from the screen showing to the first frame playing.
+    case walkthroughStartMs(Int)
+    /// F7: whole seconds from the first frame to `end`.
+    case walkthroughSecondsToEnd(Int)
+    /// K11: the stage a launch resumed at.
+    case resumedAt(OnboardingStage)
 }
 
 enum OnboardingEffect: Equatable {
@@ -139,6 +198,8 @@ enum OnboardingEffect: Equatable {
     case presentPaywall(OnboardingPaywallEntry)
     case finished(replay: Bool)
     case track(OnboardingAnalyticsEvent)
+    /// The walk-through ended on a first run: the ad "tutorial complete".
+    case tutorialCompleted
 }
 
 enum OnboardingFlow {
@@ -170,8 +231,13 @@ private struct Machine {
         let changed = s.screen != x
         if changed { s.isTransitioning = true }
         s.screen = x
-        if changed, !s.isReplay { track(.screenShown(x)) }
+        if changed, countsFirstRun { track(.screenShown(x)) }
     }
+
+    /// First-run screen analytics count. Not in a replay, and not for a
+    /// person who finished onboarding (stage `done`: a privacy reset shows
+    /// Allow access only).
+    var countsFirstRun: Bool { !s.isReplay && s.stage != .done }
 
     mutating func clearScreen() {
         s.screen = nil
@@ -179,7 +245,7 @@ private struct Machine {
     }
 
     mutating func leave(_ x: OnboardingScreen, _ b: OnboardingButton) {
-        if !s.isReplay { track(.screenLeft(x, via: b)) }
+        if countsFirstRun { track(.screenLeft(x, via: b)) }
     }
 
     mutating func setStage(_ x: OnboardingStage) {
@@ -191,6 +257,20 @@ private struct Machine {
 
     mutating func routePostPhotos() {
         switch s.stage {
+        case .walkthrough?:
+            guard let count = s.videosFound else {
+                clearScreen()   // sky only, until the videos are counted
+                return
+            }
+            track(.walkthroughVideosFound(VideosFound(count: count)))
+            if count >= 3 {
+                if s.screen != .walkthrough { resetWalkthrough() }
+                show(.walkthrough)
+            } else {
+                track(.autoSkipped(.walkthrough))
+                setStage(.notifications)
+                routePostPhotos()
+            }
         case .notifications?:
             switch s.notifications {
             case .none:
@@ -229,6 +309,31 @@ private struct Machine {
         fx.append(.finished(replay: false))
     }
 
+    /// The screen after Allow access in a replay: the walk-through when the
+    /// library holds 3 or more videos, else Notifications.
+    /// An unknown count waits on the sky, as the first run does; the count
+    /// (`videosCounted`) then decides.
+    mutating func showAfterAccessInReplay() {
+        guard let count = s.videosFound else {
+            clearScreen()
+            return
+        }
+        if count >= 3 {
+            resetWalkthrough()
+            show(.walkthrough)
+        } else {
+            show(.notifications)
+        }
+    }
+
+    /// A new run of the demo. What was counted on this install stays.
+    mutating func resetWalkthrough() {
+        s.walkthroughEnded = false
+        s.walkthroughContinueEarly = false
+        s.walkthroughStep = nil
+        s.walkthroughStartedThisRun = false
+    }
+
     /// Ends a replay. `completed` is true only when a replay button ends it
     /// (counted as `onboardingReplay.finished`); a Photos drop is not a finish.
     mutating func endReplay(completed: Bool = true) {
@@ -263,7 +368,7 @@ private struct Machine {
             if s.busy == .photos {
                 s.busy = nil
                 // A replay never waits for a Photos change event.
-                if s.isReplay, s.screen == .allowAccess { show(.notifications) }
+                if s.isReplay, s.screen == .allowAccess { showAfterAccessInReplay() }
             }
         case .notificationRequestFinished:
             guard s.busy == .notifications else { return }
@@ -286,13 +391,107 @@ private struct Machine {
         case .replayRequested:
             guard !s.isPresented(photos: s.photos) else { return }
             s.isReplay = true
+            // A count from earlier in this process (a 0 from the timeout, an old 2)
+            // must not decide this replay: the store counts again.
+            s.videosFound = nil
             s.screen = .welcome
             s.isTransitioning = false   // the overlay is built with this screen: no slide runs
+        case .videosCounted(let n):
+            s.videosFound = n
+            if s.isReplay {
+                // A replay that waits on the sky after Allow access.
+                if s.screen == nil, s.busy == nil { showAfterAccessInReplay() }
+            } else if s.stage == .walkthrough, s.screen == nil, s.isPresented(photos: s.photos) {
+                routePostPhotos()
+            }
+        case .walkthrough(let r):
+            walkthrough(r)
+        }
+    }
+
+    /// Walk-through reports. A Settings replay updates the state but counts
+    /// nothing and sends no ad event.
+    mutating func walkthrough(_ r: WalkthroughReport) {
+        guard s.screen == .walkthrough else { return }
+        let counts = !s.isReplay
+        switch r {
+        case .started(let ms):
+            s.walkthroughStartedThisRun = true
+            // F2: once per install.
+            if counts, !s.walkthroughCounted.startWritten {
+                s.walkthroughCounted.startWritten = true
+                track(.walkthroughStartMs(ms))
+            }
+        case .stepReached(let x):
+            // `end` comes only from `.ended`.
+            guard !s.walkthroughEnded, x != .end else { return }
+            s.walkthroughStep = x
+            // K1: each step at most once per install.
+            if counts, !s.walkthroughCounted.steps.contains(x) {
+                s.walkthroughCounted.steps.insert(x)
+                track(.walkthroughStep(x))
+            }
+        case .tapDuringPlay(let x):
+            guard !s.walkthroughEnded else { return }
+            if counts { track(.walkthroughTap(x)) }
+        case .mediaFailed:
+            if counts { track(.walkthroughMediaFailed) }
+        case .shareOpened:
+            if counts, !s.walkthroughCounted.shareOpenedWritten {
+                s.walkthroughCounted.shareOpenedWritten = true
+                track(.walkthroughShareOpened)
+            }
+        case .shareFinished(let target):
+            if counts, !s.walkthroughCounted.shareWritten {
+                s.walkthroughCounted.shareWritten = true
+                track(.walkthroughShare(target))
+            }
+        case .ended(let seconds):
+            guard !s.walkthroughEnded else { return }
+            s.walkthroughEnded = true
+            s.walkthroughStep = .end
+            guard counts else { return }
+            // The first end wins: K1 `end` and the ad event once per install.
+            if !s.walkthroughCounted.steps.contains(.end) {
+                s.walkthroughCounted.steps.insert(.end)
+                track(.walkthroughStep(.end))
+                fx.append(.tutorialCompleted)
+            }
+            // F7: once per install, and only from a real first frame.
+            if s.walkthroughStartedThisRun, !s.walkthroughCounted.endWritten {
+                s.walkthroughCounted.endWritten = true
+                track(.walkthroughSecondsToEnd(seconds))
+            }
+        case .restarted:
+            // After the end the view keeps Continue up and never restarts.
+            guard !s.walkthroughEnded else { return }
+            resetWalkthrough()
+        case .continueAvailable:
+            s.walkthroughContinueEarly = true
+        case .unplayable:
+            guard !s.walkthroughEnded else { return }
+            if counts { track(.walkthroughMediaFailed) }
+            resetWalkthrough()
+            if s.isReplay {
+                show(.notifications)
+            } else {
+                // Skipped, as with fewer than 3 videos.
+                track(.autoSkipped(.walkthrough))
+                setStage(.notifications)
+                routePostPhotos()
+            }
         }
     }
 
     mutating func accessKnown(_ k: UnlockKnowledge) {
         s.unlock = k
+        // A settled unlock while the paywall from "Keep the best" is (or was
+        // about to be) up: its close may never be reported (the request can
+        // clear before the view sees it), so the unlock ends the flow here.
+        if k == .unlocked, s.busy == .paywall, s.screen == .subscribe {
+            if s.isReplay { endReplay() } else { finish() }
+            return
+        }
         guard !s.isReplay, s.busy == nil else { return }
         // Screen 6 never waits on an empty sky, so no other screen state needs
         // routing here. (Photos access returning routes in `photosChanged`.)
@@ -316,17 +515,21 @@ private struct Machine {
             return
         }
         switch (s.photos, s.stage) {
+        case (.notDetermined, .done?):
+            // A finished person after a privacy reset: Allow access only.
+            s.screen = .allowAccess
         case (.notDetermined, _):
             setStage(.photos)
             s.screen = .welcome
             track(.screenShown(.welcome))
         case (.full, .photos?):
             // Access was granted outside the app.
-            setStage(.notifications)
+            setStage(.walkthrough)
             track(.postPhotosStarted)
             routePostPhotos()
-        case (.full, .notifications?), (.full, .subscribe?):
+        case (.full, .walkthrough?), (.full, .notifications?), (.full, .subscribe?):
             track(.resumed)
+            if let stage = s.stage { track(.resumedAt(stage)) }
             routePostPhotos()
         default:
             s.screen = nil
@@ -353,17 +556,24 @@ private struct Machine {
         }
         switch p {
         case .notDetermined:
-            // A privacy reset while the app runs.
-            setStage(.photos)
-            show(.welcome)
+            // A privacy reset while the app runs. A request still pending
+            // (a notification ask, a paywall) no longer applies.
+            s.busy = nil
+            if s.stage == .done {
+                // Finished before: Allow access only, then the feed.
+                show(.allowAccess)
+            } else {
+                setStage(.photos)
+                show(.welcome)
+            }
         case .full:
             switch s.stage {
             case .photos?:
                 s.busy = nil
-                setStage(.notifications)
+                setStage(.walkthrough)
                 track(.postPhotosStarted)
                 routePostPhotos()
-            case .notifications?, .subscribe?:
+            case .walkthrough?, .notifications?, .subscribe?:
                 routePostPhotos()
             case .done?, nil:
                 clearScreen()
@@ -394,13 +604,19 @@ private struct Machine {
             leave(on, b)
             setStage(.subscribe)
             routeSubscribe()
-        case (.subscribeNow, .subscribe):
+        case (.continue, .walkthrough):
+            // Continue exists only once the walk-through ended (or from the
+            // start under VoiceOver).
+            guard s.walkthroughCanContinue else { return }
+            leave(on, b)
+            setStage(.notifications)
+            routePostPhotos()
+        case (.continue, .subscribe):
+            // Every new person sees the paywall. Its close or a purchase
+            // ends the flow (`paywallClosed`).
             leave(on, b)
             s.busy = .paywall
-            fx.append(.presentPaywall(.onboarding))
-        case (.tryItFirst, .subscribe):
-            leave(on, b)
-            finish()
+            fx.append(.presentPaywall(.onboardingEnd))
         default:
             break
         }
@@ -415,8 +631,11 @@ private struct Machine {
                 s.busy = .photos
                 fx.append(.requestPhotoAccess)
             } else {
-                show(.notifications)
+                showAfterAccessInReplay()
             }
+        case (.continue, .walkthrough):
+            guard s.walkthroughCanContinue else { return }
+            show(.notifications)
         case (.enableNotifications, .notifications):
             if s.notifications == .undecided {
                 s.busy = .notifications
@@ -426,15 +645,13 @@ private struct Machine {
             }
         case (.skip, .notifications):
             show(.subscribe)
-        case (.subscribeNow, .subscribe):
+        case (.continue, .subscribe):
             if s.isUnlocked {
                 endReplay()
             } else {
                 s.busy = .paywall
                 fx.append(.presentPaywall(.settings))
             }
-        case (.tryItFirst, .subscribe):
-            endReplay()
         default:
             break
         }

@@ -24,8 +24,13 @@ struct OnboardingFlowView: View {
     let screen: OnboardingScreen?
     let isBusy: Bool
     let isCompact: Bool
+    /// The person already has access (a subscription, a purchase, legacy):
+    /// the last button says "Continue" instead of "The money part".
+    let alreadyPaid: Bool
     let onButton: (OnboardingButton, OnboardingScreen) -> Void
     let onSlideFinished: (OnboardingScreen?) -> Void
+    /// Reports from the walk-through screen.
+    let onWalkthrough: (WalkthroughReport) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// What is on screen now. It follows `screen` inside an animation.
@@ -52,13 +57,17 @@ struct OnboardingFlowView: View {
     }
 
     init(screen: OnboardingScreen?, isBusy: Bool, isCompact: Bool,
+         alreadyPaid: Bool = false,
          onButton: @escaping (OnboardingButton, OnboardingScreen) -> Void,
-         onSlideFinished: @escaping (OnboardingScreen?) -> Void) {
+         onSlideFinished: @escaping (OnboardingScreen?) -> Void,
+         onWalkthrough: @escaping (WalkthroughReport) -> Void) {
         self.screen = screen
         self.isBusy = isBusy
         self.isCompact = isCompact
+        self.alreadyPaid = alreadyPaid
         self.onButton = onButton
         self.onSlideFinished = onSlideFinished
+        self.onWalkthrough = onWalkthrough
         _displayed = State(initialValue: screen)
         _lastShown = State(initialValue: screen)
     }
@@ -105,8 +114,9 @@ struct OnboardingFlowView: View {
         case .whatItDoes: WhatItDoesScreen(isBusy: isBusy, onButton: tap)
         case .howItWorks: HowItWorksScreen(isBusy: isBusy, onButton: tap)
         case .allowAccess: AllowAccessScreen(isBusy: isBusy, onButton: tap)
+        case .walkthrough: WalkthroughScreen(isBusy: isBusy, onButton: tap, onEvent: onWalkthrough)
         case .notifications: DailyCleanUpScreen(isBusy: isBusy, onButton: tap)
-        case .subscribe: SubscribeOrTryScreen(isBusy: isBusy, onButton: tap)
+        case .subscribe: SubscribeOrTryScreen(isBusy: isBusy, alreadyPaid: alreadyPaid, onButton: tap)
         }
     }
 }
@@ -120,7 +130,8 @@ private struct OnboardingFlowPreview: View {
                                let all = OnboardingScreen.allCases
                                screen = all.indices.contains(from.order + 1) ? all[from.order + 1] : .welcome
                            },
-                           onSlideFinished: { _ in })
+                           onSlideFinished: { _ in },
+                           onWalkthrough: { _ in })
     }
 }
 
