@@ -132,6 +132,8 @@ final class Usage {
     /// How a timed paywall visit ended, for the `paywall.seconds.*` keys.
     /// `lost` (photo access went away under the cover) counts no seconds.
     enum PaywallClose: String { case dismissed, purchased, restored, unlockedElsewhere, lost }
+    /// Why the paywall showed a plain message in place of the plan cards (`paywall.deadEnd.*`).
+    enum PaywallDeadEnd: String { case productsFailed, paymentsOff, askToBuyPending }
 
     /// The iPhone Duo's physical pose, as analytics records it. Mirrors
     /// `DuoPose` (`DuoLayout.swift`), but splits the closed pose into
@@ -461,9 +463,17 @@ final class Usage {
         } else {
             paywallTimed = !alreadyUnlocked
             paywallClock = alreadyUnlocked ? nil : at
+            paywallVisitLeftApp = false
         }
+        paywallSourceNow = source
         paywallAwaitingReturn = false
         paywallLinkMarker = nil
+        // F6: the first time a rail button raises the paywall after the onboarding paywall result
+        // is known, the days since install. Written once, kept for every later session.
+        if Self.railPaywallSources.contains(source), installFact("onboardingPaywallResult") != nil,
+           installFact("daysToFirst.paywallAfterOnboarding") == nil {
+            setInstallFact("daysToFirst.paywallAfterOnboarding", String(daysSinceInstallNow()))
+        }
         bump("paywall.shown.\(source.rawValue)")
         paywallShownThisSession += 1
         raise("paywall.shownInSession", to: paywallShownThisSession)
@@ -475,9 +485,30 @@ final class Usage {
             bump("paywall.reopened")
         }
     }
-    func paywallDismissed() {
+    /// `source` is the paywall that was up: `Entitlements.dismissPaywall` reads it before it clears
+    /// the request, because this runs after the close.
+    func paywallDismissed(from source: Entitlements.PaywallSource? = nil) {
         bump("paywall.dismissed")
+        if let source { bump("paywall.dismissed.from.\(source.rawValue)", poseTwin: false) }
         paywallDismissedThisSession = true
+    }
+    /// The paywall scroll view moved. The caller counts once per visit.
+    func paywallScrolled(_ source: Entitlements.PaywallSource) {
+        bump("paywall.scrolled.from.\(source.rawValue)", poseTwin: false)
+    }
+    /// The paywall showed a plain message in place of the plan cards. The caller counts once per
+    /// visit and reason. No source, no count.
+    func paywallDeadEnd(_ reason: PaywallDeadEnd, source: Entitlements.PaywallSource?) {
+        guard let source else { return }
+        bump("paywall.deadEnd.\(reason.rawValue).from.\(source.rawValue)", userEvent: false, poseTwin: false)
+    }
+    /// One plan card reported `.failure` or `.unavailable`. The caller counts once per visit.
+    func paywallCardUnavailable(_ plan: PurchaseProduct) {
+        bump("paywall.cardUnavailable.\(plan.rawValue)", userEvent: false, poseTwin: false)
+    }
+    /// The paywall showed while `Entitlements.products` was still empty.
+    func paywallCardsNotReady() {
+        bump("paywall.cardsNotReady", userEvent: false, poseTwin: false)
     }
     /// A tap on one of the paywall's own outbound links.
     func paywallLink(_ name: PaywallLink) { bump("paywall.link.\(name.rawValue)") }
@@ -494,12 +525,22 @@ final class Usage {
     /// The paywall closed. Adds the visit's seconds under the outcome, if
     /// the visit was timed and a clock was running.
     func paywallClosed(_ outcome: PaywallClose, at: Date = Date()) {
-        defer { paywallTimed = false; paywallClock = nil; paywallAwaitingReturn = false; paywallLinkMarker = nil }
+        defer { paywallTimed = false; paywallClock = nil; paywallAwaitingReturn = false; paywallLinkMarker = nil; paywallSourceNow = nil }
         guard paywallTimed, let start = paywallClock, outcome != .lost else { return }
+        let seconds = max(0, Int(at.timeIntervalSince(start)))
         // `timedClose.<outcome>` counts the visits whose seconds were added,
         // so the report divides seconds by the matching count.
-        bump("paywall.seconds.\(outcome.rawValue)", by: max(0, Int(at.timeIntervalSince(start))), userEvent: false)
+        bump("paywall.seconds.\(outcome.rawValue)", by: seconds, userEvent: false)
         bump("paywall.timedClose.\(outcome.rawValue)", userEvent: false)
+        // K13 and K15: the same, split by the source that raised the paywall.
+        if let source = paywallSourceNow {
+            bump("paywall.seconds.\(outcome.rawValue).from.\(source.rawValue)", by: seconds, userEvent: false)
+            bump("paywall.timedClose.\(outcome.rawValue).from.\(source.rawValue)", userEvent: false)
+            // A close under 3 s of a visit that never left the app ("just closed it").
+            if outcome == .dismissed, seconds < 3, !paywallVisitLeftApp {
+                bump("paywall.quickDismiss.from.\(source.rawValue)", userEvent: false)
+            }
+        }
     }
     /// A tap on a paywall link row, noted right before the app leaves, so
     /// the next `paywallLeftApp` is told apart from a plain background.
@@ -519,7 +560,9 @@ final class Usage {
             bump("paywall.leftApp", userEvent: false)
             bump("paywall.seconds.leftApp", by: seconds, userEvent: false)
             bump("paywall.timedClose.leftApp", userEvent: false)
+            if let source = paywallSourceNow { bump("paywall.leftApp.from.\(source.rawValue)", userEvent: false) }
         }
+        paywallVisitLeftApp = true
         paywallLinkMarker = nil
         paywallClock = nil
         paywallAwaitingReturn = true
@@ -543,6 +586,29 @@ final class Usage {
             // rose, so "which action converts?" has an answer.
             if let source { bump("purchase.\(product.rawValue).from.\(source.rawValue)") }
         }
+    }
+    /// K17: the plan button was tapped (StoreKit's purchase start), split by the paywall source.
+    /// The key does not end in `.started`, so it never joins the `purchase.<p>.started` total.
+    func purchaseStarted(_ product: PurchaseProduct, from source: Entitlements.PaywallSource?) {
+        guard let source else { return }
+        bump("purchase.\(product.rawValue).startFrom.\(source.rawValue)", userEvent: false, poseTwin: false)
+    }
+    /// K18: the sheet ended without a sale. `word` is `cancelFrom`, `pendingFrom` or `unverifiedFrom`.
+    func purchaseOutcomeFrom(_ product: PurchaseProduct, _ word: String, _ source: Entitlements.PaywallSource?) {
+        guard let source else { return }
+        bump("purchase.\(product.rawValue).\(word).\(source.rawValue)", userEvent: false, poseTwin: false)
+    }
+    /// K23: why a purchase attempt failed. `reason` comes from `Entitlements.purchaseErrorReason`.
+    func purchaseError(_ reason: String) { bump("purchaseError.\(reason)", userEvent: false, poseTwin: false) }
+    /// K24: a sale that reached the app only through `Transaction.updates`, split by whose it is.
+    /// Kept through `countKept`: StoreKit can call while no session is open.
+    func purchaseElsewhere(_ product: PurchaseProduct, owner: String) {
+        countKept("purchaseElsewhere.\(product.rawValue).\(owner)")
+    }
+    /// K19: how a restore ended, split by the paywall that was up. Never `cancelled`.
+    func restoreFrom(_ outcome: RestoreOutcome, _ source: Entitlements.PaywallSource?) {
+        guard let source, outcome != .tapped else { return }
+        bump("restore.\(outcome.rawValue).from.\(source.rawValue)", userEvent: false, poseTwin: false)
     }
     /// A purchase was completed by redeeming an App Store offer code.
     /// Never the code itself.
@@ -576,6 +642,9 @@ final class Usage {
     /// One count of the ad measurement code (`ads.sent.*`, `ads.purchase.*`). The key is built by
     /// `AdUsage.sent` and `AdUsage.purchase` from fixed sets.
     func adsCount(_ key: String) { countKept(key) }
+    /// One count of the first-payment marker (`firstPaid.*`, K25 to K27). StoreKit can call while no
+    /// session is open, so it is kept like the renewal counts.
+    func firstPaymentCount(_ key: String) { countKept(key) }
 
     /// Counts for the keys of renewals, refunds and the ad code only. A count that arrives while no
     /// session is open (the last one ended in the background, the next one has not begun) is kept
@@ -607,6 +676,31 @@ final class Usage {
         adFacts[key] = value
         set(key, value)
     }
+    /// An install fact: a fact that holds for the whole install, written into the open session now and
+    /// into every later session by `appOpened`. Stored in `usage.installFacts` in `UserDefaults`.
+    /// The key and value are fixed words or whole numbers, never free text.
+    func setInstallFact(_ key: String, _ value: String) {
+        var facts = installFacts
+        facts[key] = value
+        defaults.set(facts, forKey: Self.installFactsKey)
+        set(key, value)
+    }
+    func installFact(_ key: String) -> String? { installFacts[key] }
+    private var installFacts: [String: String] {
+        defaults.dictionary(forKey: Self.installFactsKey) as? [String: String] ?? [:]
+    }
+    /// Whole days from install to now, the same count `daysToFirst.*` uses.
+    func daysSinceInstallNow() -> Int { Self.daysSinceInstall(defaults: defaults) }
+    /// Whole days from install to `date` (for example a transaction's purchase date), never below 0.
+    func daysSinceInstall(to date: Date) -> Int {
+        Self.wholeDays(from: defaults.object(forKey: Self.installedAtKey) as? Date ?? Date(), to: date)
+    }
+    /// Pure: whole days from `install` to `date`, never below 0.
+    static func wholeDays(from install: Date, to date: Date) -> Int {
+        max(0, Calendar.current.dateComponents([.day], from: install, to: date).day ?? 0)
+    }
+    /// The sources that are a rail button (a locked action), for F6.
+    static let railPaywallSources: Set<Entitlements.PaywallSource> = [.keep, .unkeep, .delete, .share, .album, .shrink, .emptyBin]
     /// `Entitlements.access`'s bucket, recorded whenever it changes, plus
     /// at every session's own `appOpened`.
     func accessState(_ kind: AccessKind, trialDaysLeft: Int?, subscriptionAgeDays: Int? = nil, autoRenew: Bool? = nil, tier: String? = nil, inGracePeriod: Bool? = nil) {
@@ -828,7 +922,7 @@ final class Usage {
         gateShownAt = nil
     }
 
-    // First-run onboarding, screen by screen (six screens, see
+    // First-run onboarding, screen by screen (seven screens, see
     // `OnboardingScreen`). The seconds on a screen count only when the
     // screen is shown and left in the same session, like the gates. A
     // replay from Settings sends none of these (the flow does not call them).
@@ -838,6 +932,25 @@ final class Usage {
     }
     func onboardingScreenLeft(_ screen: OnboardingScreen, via button: OnboardingButton, at: Date = Date()) {
         bump("onboarding.screen.\(screen.rawValue).\(button.rawValue)")
+        // K9: seconds after a return to this screen (a second clock, so
+        // `.seconds`/`.timed` keep their meaning).
+        if let clock = onboardingReturnClock, clock.screen == screen {
+            bump("onboarding.screen.\(screen.rawValue).secondsAfterReturn", by: max(0, Int(at.timeIntervalSince(clock.at))))
+            bump("onboarding.screen.\(screen.rawValue).timedAfterReturn", userEvent: false)
+            onboardingReturnClock = nil
+        }
+        // K10: a tap under 2 s after the slide to this screen ended.
+        if let context = onboardingContext, context.screen == screen, let still = context.slideEndedAt {
+            let since = at.timeIntervalSince(still)
+            if since >= 0, since < 2 { bump("onboarding.screen.\(screen.rawValue).\(button.rawValue).quick", userEvent: false) }
+        }
+        // K3: seconds from the walk-through's Continue showing to its tap,
+        // same session only.
+        if screen == .walkthrough, button == .continue, let endAt = walkthroughEndAt {
+            bump("onboarding.walkthrough.secondsToContinue", by: max(0, Int(at.timeIntervalSince(endAt))))
+            bump("onboarding.walkthrough.timedContinue", userEvent: false)
+            walkthroughEndAt = nil
+        }
         if let clock = onboardingScreenClock, clock.screen == screen {
             bump("onboarding.screen.\(screen.rawValue).seconds", by: max(0, Int(at.timeIntervalSince(clock.at))))
             // The number of visits that have seconds: the divisor of the average.
@@ -845,15 +958,44 @@ final class Usage {
         }
         onboardingScreenClock = nil
     }
+    /// K6, K8, K4: the app went to the background while a first-run
+    /// onboarding screen was up (not a replay, not under the paywall).
+    /// Called by `flush()` before the session is sealed.
+    func onboardingLeftApp(at: Date = Date()) {
+        guard let context = onboardingContext, let screen = context.screen,
+              !context.isReplay, context.busy != .paywall else { return }
+        let name = screen.rawValue
+        bump("onboarding.screen.\(name).leftApp", userEvent: false)
+        var since: Date?
+        if let clock = onboardingScreenClock, clock.screen == screen { since = clock.at }
+        else if let clock = onboardingReturnClock, clock.screen == screen { since = clock.at }
+        if let since {
+            bump("onboarding.screen.\(name).leftAppSeconds", by: max(0, Int(at.timeIntervalSince(since))), userEvent: false)
+        }
+        if screen == .walkthrough, let step = context.walkthroughStep {
+            bump("onboarding.walkthrough.leftAppAt.\(step.rawValue)", userEvent: false)
+        }
+        onboardingAwaitingReturn = screen
+    }
+    /// K1: a walk-through step's window started. `end` (Continue shows) also
+    /// starts the K3 clock.
+    func onboardingWalkthroughStep(_ step: WalkthroughStep, at: Date = Date()) {
+        bump("onboarding.walkthrough.step.\(step.rawValue)", userEvent: false)
+        if step == .end { walkthroughEndAt = at }
+    }
     /// A first-run screen skipped without being shown: `notifications` when
     /// iOS already had a notification answer, `subscribe` when unlocked.
     func onboardingAutoSkipped(_ screen: OnboardingScreen) {
         bump("onboarding.autoSkip.\(screen.rawValue)", userEvent: false)
+        // F4: a settled unlock skipped the paywall step.
+        if screen == .subscribe { setInstallFact("onboardingPaywallResult", "autoSkipped") }
     }
     /// A first-run screen that WAS shown ended with no tap, because a settled
     /// unlock arrived while it showed (`subscribe`). Not a user event.
     func onboardingClosedByUnlock(_ screen: OnboardingScreen) {
         bump("onboarding.screen.\(screen.rawValue).unlocked", userEvent: false)
+        // F4: the paywall step ended with no paywall, as an auto-skip does.
+        if screen == .subscribe { setInstallFact("onboardingPaywallResult", "autoSkipped") }
     }
     /// At the end of the first-run flow: was the feed under it already dealt?
     func onboardingFeedRevealed(mode: Mode, ready: Bool) {
@@ -910,6 +1052,7 @@ final class Usage {
         noteInstallChannel()
         if let stored = AppleAdsFacts.stored(in: defaults) { appleAdsFacts(stored) }
         for (key, value) in adFacts { set(key, value) }
+        for (key, value) in installFacts { set(key, value) }
         set("defaultTabSetting", defaultTab)
         set("openMutedSetting", openMuted ? "1" : "0")
         set("liveDefaultSetting", liveDefaultOn ? "1" : "0")
@@ -968,6 +1111,15 @@ final class Usage {
     private var gateShownAt: Date?
     /// The onboarding screen on show and when it appeared.
     private var onboardingScreenClock: (screen: OnboardingScreen, at: Date)?
+    /// When the walk-through's Continue appeared (K3). Cleared at a session
+    /// start like the screen clock.
+    private var walkthroughEndAt: Date?
+    /// What the onboarding store shows now (K4, K6-K10).
+    private var onboardingContext: OnboardingUsageContext?
+    /// The screen that was up when the app left (K7).
+    private var onboardingAwaitingReturn: OnboardingScreen?
+    /// The screen returned to and when (K8, K9).
+    private var onboardingReturnClock: (screen: OnboardingScreen, at: Date)?
     /// The paywall visit's clock. `paywallTimed` is false for a visit by
     /// someone already unlocked. `paywallAwaitingReturn` is true from
     /// leaving the app until the next foreground (`beginSession`) or close.
@@ -975,6 +1127,10 @@ final class Usage {
     private var paywallTimed = false
     private var paywallAwaitingReturn = false
     private var paywallLinkMarker: (name: PaywallLink, at: Date)?
+    /// The source of the paywall visit in progress. Set by `paywallShown`, cleared when the visit closes.
+    private var paywallSourceNow: Entitlements.PaywallSource?
+    /// True once the app left with this visit's paywall up (K15 skips such a visit).
+    private var paywallVisitLeftApp = false
     private var volumeObserver: NSObjectProtocol?
     private var pathMonitor: NWPathMonitor?
     /// False until the first `.active` of the process (see `beginSession`).
@@ -1015,6 +1171,7 @@ final class Usage {
     private static let installedAtKey = "usage.installedAt"
     private static let sessionCountKey = "usage.sessionCount"        // sessions begun on this phone, ever
     private static let pendingKey = "usage.session.pending"   // finished, not yet uploaded
+    private static let installFactsKey = "usage.installFacts"  // facts written into every session (F3, F4, F6)
     private static let firstsKey = "usage.firsts"             // e.g. "delete" maps to the day index of its first occurrence
 
     /// `defaults` is only for tests; the app uses `Usage.shared`.
@@ -1089,6 +1246,7 @@ final class Usage {
         if !keepClocks {
             gateShownAt = nil
             onboardingScreenClock = nil
+            walkthroughEndAt = nil
         }
         lastDelete = nil
         postsSeenSinceFilter = 0
@@ -1098,11 +1256,19 @@ final class Usage {
         modeSince = Date()
         // The paywall was still up when the app left: count the return and
         // start a new clock. Not reset above, since the visit spans sessions.
+        // K7: the same onboarding screen is still up after a return.
+        onboardingReturnClock = nil
+        if let awaiting = onboardingAwaitingReturn, awaiting == onboardingContext?.screen {
+            bump("onboarding.screen.\(awaiting.rawValue).returnedTo", userEvent: false)
+            onboardingReturnClock = (awaiting, Date())
+        }
+        onboardingAwaitingReturn = nil
         if paywallAwaitingReturn {
             paywallAwaitingReturn = false
             paywallLinkMarker = nil
             paywallClock = Date()
             bump("paywall.returnedTo", userEvent: false)
+            if let source = paywallSourceNow { bump("paywall.returnedTo.from.\(source.rawValue)", userEvent: false) }
         }
         startPoseFinalized = false
         // Does not reset `committedPose`: no host reports again on a
@@ -1390,6 +1556,7 @@ final class Usage {
     /// not signed in to iCloud never uploads.
     func flush() {
         paywallLeftApp()   // before the session is sealed below
+        onboardingLeftApp()
         #if DEBUG
         stallsSoFar(MainThreadWatchdog.shared.stallCount)
         #endif
@@ -1685,6 +1852,15 @@ final class Usage {
 
 /// The onboarding flow reports to the usage record through this one mapping.
 extension Usage: OnboardingAnalyticsSink {
+    func contextChanged(_ context: OnboardingUsageContext) {
+        onboardingContext = context
+        // A return clock for a screen that is gone no longer applies.
+        if let clock = onboardingReturnClock, clock.screen != context.screen { onboardingReturnClock = nil }
+    }
+    func flowVersionDecided(_ version: String) {
+        setInstallFact("onboardingFlowVersion", version)
+    }
+
     func track(_ event: OnboardingAnalyticsEvent) {
         switch event {
         case .screenShown(let screen): onboardingScreenShown(screen)
@@ -1695,6 +1871,15 @@ extension Usage: OnboardingAnalyticsSink {
         case .resumed: onboarding("resumed")
         case .completed: onboarding("completed")
         case .replayFinished: onboardingReplayFinished()
+        case .walkthroughVideosFound(let v): set("walkthrough.videosFound", v.rawValue)
+        case .walkthroughStep(let step): onboardingWalkthroughStep(step)
+        case .walkthroughTap(let step): bump("onboarding.walkthrough.tapDuringPlay.\(step.rawValue)")
+        case .walkthroughMediaFailed: bump("onboarding.walkthrough.mediaFailed", userEvent: false)
+        case .walkthroughShareOpened: bump("onboarding.walkthrough.shareOpened", userEvent: false)
+        case .walkthroughShare(let target): bump("onboarding.walkthrough.share.\(target.rawValue)")
+        case .walkthroughStartMs(let ms): set("walkthrough.startMs", String(max(0, ms)))
+        case .walkthroughSecondsToEnd(let n): set("walkthrough.secondsToEnd", String(max(0, n)))
+        case .resumedAt(let stage): bump("onboarding.resumedAt.\(stage.rawValue)", userEvent: false)
         }
     }
 }

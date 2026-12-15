@@ -976,7 +976,7 @@ final class DeckViewModel: ObservableObject {
     @discardableResult
     func unlike(assetID: String) -> Bool {
         // `assetID` is the live local identifier. The resolver shields it
-        // through `cloudToLocal`, which is why the heart renders filled
+        // through `cloudToLocal`, which is why the Keep cloud renders filled
         // and every tap routes here. A fetch on the raw key alone misses a
         // row whose stored `assetKey` changed, for example after a device
         // restore. That would leave the `LikedEntry` permanently

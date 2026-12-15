@@ -123,7 +123,8 @@ private final class GateRig {
                     debugOverride: false, hasAnyKeys: true, appTransaction: nil, regionAllowsSDKs: false)
     }
 
-    func start(input: AdGateInput = GateRig.goodInput()) {
+    func start(input givenInput: AdGateInput? = nil) {
+        let input = givenInput ?? GateRig.goodInput()
         task = Task { @MainActor in
             await self.events.launch(input: input, keys: self.keys,
                                 appTransaction: { await self.read.read() },
@@ -237,7 +238,7 @@ struct AdGateRetryTests {
         #expect(rig.done)
         #expect(rig.sink.started.count == 1)
         #expect(rig.read.reads == 1 + GateRig.schedule.count)
-        #expect(rig.log.counts == ["ads.purchase.heldEarly", "ads.purchase.sent"])
+        #expect(rig.log.counts == ["ads.purchase.heldEarly", "ads.purchase.sent", "ads.paid.notFirst"])
         #expect(rig.sentEventNames == ["paywallShown", "lifetimePurchased"])
         #expect(rig.log.values("ads.gateRead") == ["failed", "late"])
         await rig.finish()

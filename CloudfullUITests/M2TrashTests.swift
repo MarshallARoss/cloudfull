@@ -51,7 +51,7 @@ final class M2TrashTests: FeedUITestCase {
         var trashedIDs: [String] = []
         for tapIndex in 0..<20 {
             let beforeID = current.assetID
-            guard let next = advance(from: current, afterPerforming: {
+            guard let next = advance(from: current, mayShowReminderAsk: true, afterPerforming: {
                 self.app.buttons["rail_trash"].tap()
             }) else {
                 XCTFail("Pager did not advance after tapping rail_trash on tap #\(tapIndex) (asset \(beforeID))")

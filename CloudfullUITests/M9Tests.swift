@@ -108,15 +108,15 @@ final class M9Tests: FeedUITestCase {
         app.swipeUp() // Starts the load for the new page.
         let landed = Date()
 
-        let heart = app.buttons["rail_like"]
+        let keepButton = app.buttons["rail_like"]
         XCTAssertTrue(
-            heart.waitForExistence(timeout: 0.3),
+            keepButton.waitForExistence(timeout: 0.3),
             "rail_like was not resolvable within 300 ms of a swipe — the main thread was busy loading"
         )
         ProbeLog.emit("rail_resolve_ms", Int(Date().timeIntervalSince(landed) * 1000))
 
-        XCTAssertFalse(heart.isSelected, "Test precondition: the landed page is already kept")
-        heart.tap()
+        XCTAssertFalse(keepButton.isSelected, "Test precondition: the landed page is already kept")
+        keepButton.tap()
 
         XCTAssertTrue(
             waitFor(timeout: 5) { app.buttons["rail_like"].isSelected },

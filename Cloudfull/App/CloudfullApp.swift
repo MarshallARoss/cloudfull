@@ -140,6 +140,10 @@ struct CloudfullApp: App {
         // `-cloudfull-reset-stalls` truncation, to run before any probe
         // below can append a line to `Documents/diagnostics.log`.
         _ = DiagnosticsLog.shared
+        // Clears the first-payment marker, so a second sandbox purchase can send `Paid` again.
+        if ProcessInfo.processInfo.arguments.contains(AdEvents.resetFirstPaidArgument) {
+            FirstPayment.debugReset(defaults: .standard)
+        }
         if ProcessInfo.processInfo.arguments.contains(Self.resetStateArgument) {
             Self.eraseLocalStore()
             // The first-run onboarding must not cover a UI test that

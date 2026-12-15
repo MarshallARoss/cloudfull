@@ -210,17 +210,7 @@ struct TrashView: View {
     /// a system `List` section header. This screen is a `ScrollView`, not
     /// a `List`, so it draws its own instead of getting one for free.
     private func sectionHeader(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.footnote.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            .padding(.bottom, 6)
-            // Lets VoiceOver announce this as a header and jump between
-            // sections with the rotor, the same navigation a sighted user
-            // gets for free from the visual grouping.
-            .accessibilityAddTraits(.isHeader)
+        BinSectionHeader(title: title)
     }
 
     /// Explains the "Shrunk" section once, under its own `sectionHeader`,
@@ -299,18 +289,12 @@ struct TrashView: View {
     /// needed.
     private var countLine: String {
         guard trashService.count > 0 else { return "" }
-        let prefix = trashService.hasEstimatedSizes ? "About " : ""
-        var kindParts: [String] = []
-        let videoCount = trashService.videoCount
-        let photoCount = trashService.photoCount
-        if videoCount > 0 {
-            kindParts.append("\(videoCount) \(videoCount == 1 ? "video" : "videos")")
-        }
-        if photoCount > 0 {
-            kindParts.append("\(photoCount) \(photoCount == 1 ? "photo" : "photos")")
-        }
-        let kinds = kindParts.joined(separator: " \u{00B7} ")
-        return "\(kinds) \u{00B7} \(prefix)\(Fmt.bytes(trashService.pendingBytes))"
+        return BinCountLine.text(
+            videoCount: trashService.videoCount,
+            photoCount: trashService.photoCount,
+            bytes: trashService.pendingBytes,
+            estimated: trashService.hasEstimatedSizes
+        )
     }
 
     // MARK: - Empty Bin button
@@ -345,9 +329,7 @@ struct TrashView: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.glass)
-        .tint(.red)   // `role: .destructive` alone does not render red on `.glass`, same as the old bottom-bar comment.
-        .controlSize(.large)
+        .emptyBinButtonChrome()
         .disabled(trashService.count == 0 || isEmptying)
         .accessibilityIdentifier("trash_empty")
         .accessibilityLabel("Empty bin")
@@ -832,5 +814,55 @@ private final class TrashPreviewPlayerContainerView: UIView {
     var playerLayer: AVPlayerLayer {
         // swiftlint:disable:next force_cast
         layer as! AVPlayerLayer
+    }
+}
+
+
+// MARK: - Shared Bin parts
+
+/// The Bin's count line: "x videos · y photos · <bytes>". Shared by
+/// `TrashView` and the onboarding walk-through.
+enum BinCountLine {
+    /// Leaves out a kind with a zero count. Adds "About " before the
+    /// bytes when the size is an estimate. Uses singular or plural.
+    static func text(videoCount: Int, photoCount: Int, bytes: Int64, estimated: Bool) -> String {
+        let prefix = estimated ? "About " : ""
+        var kindParts: [String] = []
+        if videoCount > 0 {
+            kindParts.append("\(videoCount) \(videoCount == 1 ? "video" : "videos")")
+        }
+        if photoCount > 0 {
+            kindParts.append("\(photoCount) \(photoCount == 1 ? "photo" : "photos")")
+        }
+        let kinds = kindParts.joined(separator: " \u{00B7} ")
+        return "\(kinds) \u{00B7} \(prefix)\(Fmt.bytes(bytes))"
+    }
+}
+
+/// A small, plain title above a section's grid, in the same voice as a
+/// system `List` section header.
+struct BinSectionHeader: View {
+    let title: String
+
+    var body: some View {
+        Text(title.uppercased())
+            .font(.footnote.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 6)
+            // Lets VoiceOver announce this as a header and jump between
+            // sections with the rotor.
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+extension View {
+    /// The "Empty Bin" button look: red text on a large glass capsule.
+    /// `role: .destructive` alone does not render red on `.glass`, so the
+    /// tint is explicit.
+    func emptyBinButtonChrome() -> some View {
+        buttonStyle(.glass).tint(.red).controlSize(.large)
     }
 }
