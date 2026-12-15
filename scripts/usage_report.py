@@ -1018,7 +1018,9 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
 # onboarding.screen.walkthrough.*). The `app` text is not used. Installs whose
 # first session says entitlementAtOpen legacy (or fork/debug) are left out and
 # counted. Every other install lands in exactly ONE row (first match wins):
-#   4  paid_first    purchase.<p>.from.onboardingEnd, firstPaid.<p>.from.onboardingEnd, or result purchased
+#   4  paid_first    firstPaid.<p>.from.onboardingEnd (a real payment only; a free trial start is not one)
+#   trial_started    result purchased or purchase.<p>.from.onboardingEnd, but no firstPaid.<p>.from.onboardingEnd
+#      (the doc has no trial key for this paywall, so a purchase with no first payment is a trial start)
 #   restored / unlockedElsewhere / deadEndNoPlans / deadEndPending: the onboardingPaywallResult says so
 #      (dismissedNoPlans, dismissedPending are closes at a dead end, not a real "X")
 #   no paywall.shown.onboardingEnd:
@@ -1047,8 +1049,9 @@ FUNNEL_ROWS = (
     ("dropped_before", "1. Dropped off before the paywall"),
     ("closed_at_paywall", "2. Closed the app at the paywall"),
     ("hit_x", "3. Hit X, got to the feed, has not paid"),
-    ("paid_first", "4. Paid on the first paywall show"),
+    ("paid_first", "4. Paid on the onboarding paywall"),
     ("paid_later", "5. Paid later, after hitting X"),
+    ("trial_started", "Trial started, not paid yet"),
     ("autoSkipped", "Already unlocked (autoSkipped)"),
     ("restored", "Restored"),
     ("unlockedElsewhere", "Unlocked elsewhere"),
@@ -1075,6 +1078,21 @@ def la_today():
     except Exception:
         return datetime.date.today()
 
+def funnel_asof(month, today=None):
+    """Pure. (asof, closed) for first_paywall_funnel. For the current month asof is today. For a
+    closed past month asof is the day after the month end, so "yesterday" is the last day of the
+    month; `closed` then makes the month-to-date window that month, not the next one."""
+    today = today or la_today()
+    y, m = int(month[:4]), int(month[5:7])
+    end = datetime.date(y + (m == 12), m % 12 + 1, 1) - datetime.timedelta(days=1)
+    return (today, False) if today <= end else (end + datetime.timedelta(days=1), True)
+
+def _is_excluded(rs):
+    """Pure. True when ANY session of the install says entitlementAtOpen or entitlement is legacy,
+    fork or debug (an early buyer or a developer build). Each field is read on its own: "unknown"
+    is a real value and must not hide the other field."""
+    return any(r["facts"].get(k) in ("legacy", "fork", "debug") for r in rs for k in ("entitlementAtOpen", "entitlement"))
+
 def is_new_flow_install(rs):
     """Pure. True for a new install on the 1.3+ onboarding (see the block comment above)."""
     f = flow_of(rs)
@@ -1088,8 +1106,8 @@ def funnel_bucket(rs):
     dropped_before, else None."""
     res = install_fact(rs, "onboardingPaywallResult")
     shown = has_in(rs, "paywall.shown.onboardingEnd")
-    paid_here = (res == "purchased" or any(has_in(rs, f"purchase.{p}.from.onboardingEnd") or has_in(rs, f"firstPaid.{p}.from.onboardingEnd") for p in PLAN_NAMES))
-    if paid_here: return "paid_first", None
+    if any(has_in(rs, f"firstPaid.{p}.from.onboardingEnd") for p in PLAN_NAMES): return "paid_first", None
+    if res == "purchased" or any(has_in(rs, f"purchase.{p}.from.onboardingEnd") for p in PLAN_NAMES): return "trial_started", None
     for value, row in (("restored", "restored"), ("unlockedElsewhere", "unlockedElsewhere"),
                        ("dismissedNoPlans", "deadEndNoPlans"), ("dismissedPending", "deadEndPending")):
         if res == value: return row, None
@@ -1111,9 +1129,9 @@ def funnel_bucket(rs):
     if res in (None, "lost") and not paid_any and not reached_feed: return "closed_at_paywall", None
     return "unknown", None
 
-def first_paywall_funnel(S, asof=None):
+def first_paywall_funnel(S, asof=None, closed=False):
     """Pure. The first paywall funnel from the session list S (after onboarding_scope). `asof` = the
-    Los Angeles "today" (datetime.date). Returns {"windows": {name: W}, "excludedLegacy": n} with, per
+    Los Angeles "today" (datetime.date; see funnel_asof). Returns {"windows": {name: W}, "excludedLegacy": n} with, per
     window, W = {"n", "rows": {key: n}, "drop": {screen: n}, "paidLater": [{"from", "days"}],
     "seconds": {outcome: (avg, timed)}, "closedLeftApp": n, "sum": total of rows}."""
     asof = asof or la_today()
@@ -1121,15 +1139,16 @@ def first_paywall_funnel(S, asof=None):
     for r in S: by[r["install"]].append(r)
     wins = {"yesterday": (asof - datetime.timedelta(days=1),) * 2,
             "last 7 days": (asof - datetime.timedelta(days=7), asof - datetime.timedelta(days=1)),
-            "month to date": (asof.replace(day=1), asof)}
-    out = {"windows": {k: {"n": 0, "rows": {r[0]: 0 for r in FUNNEL_ROWS}, "drop": collections.Counter(), "paidLater": [],
+            "month to date": ((asof - datetime.timedelta(days=1)).replace(day=1), asof - datetime.timedelta(days=1)) if closed
+                             else (asof.replace(day=1), asof)}
+    out = {"ranges": wins, "windows": {k: {"n": 0, "paidFirstRelaunch": 0, "rows": {r[0]: 0 for r in FUNNEL_ROWS}, "drop": collections.Counter(), "paidLater": [],
                            "seconds": {}, "closedLeftApp": 0, "sum": 0} for k in wins}, "excludedLegacy": 0}
     secs = {k: collections.Counter() for k in wins}
     timed = {k: collections.Counter() for k in wins}
     for rs in by.values():
         if not is_new_flow_install(rs): continue
         first = _by_start(rs)[0]
-        if (first["facts"].get("entitlementAtOpen") or first["facts"].get("entitlement")) in ("legacy", "fork", "debug"):
+        if _is_excluded(rs):
             out["excludedLegacy"] += 1
             continue
         d = _la_date(first.get("startedAt") or "")
@@ -1138,8 +1157,9 @@ def first_paywall_funnel(S, asof=None):
         for name, (lo, hi) in wins.items():
             if not (lo <= d <= hi): continue
             W = out["windows"][name]
-            W["n"] += 1
-            W["rows"][row] += 1
+            W["n"] += 1   # the independent count: every in-window new install not left out
+            W["rows"][row] = W["rows"].get(row, 0) + 1
+            if row == "paid_first" and count_in(rs, "paywall.shown.onboardingEnd") > 1: W["paidFirstRelaunch"] += 1
             if row == "dropped_before": W["drop"][detail] += 1
             if row == "closed_at_paywall" and has_in(rs, "paywall.leftApp.from.onboardingEnd"): W["closedLeftApp"] += 1
             if row == "paid_later":
@@ -1154,7 +1174,7 @@ def first_paywall_funnel(S, asof=None):
                         timed[name][k[len("paywall.timedClose."):-len(".from.onboardingEnd")]] += v
     for name in wins:
         W = out["windows"][name]
-        W["sum"] = sum(W["rows"].values())
+        W["sum"] = sum(W["rows"].get(k, 0) for k, _ in FUNNEL_ROWS)   # a row key outside FUNNEL_ROWS makes this differ from n
         W["seconds"] = {o: (secs[name][o] / n, n) for o, n in sorted(timed[name].items()) if n}
     return out
 
@@ -1165,12 +1185,14 @@ def funnel_lines(F):
              f"  installs left out: {F['excludedLegacy']} (first session entitlement legacy/fork/debug)"]
     for name, W in F["windows"].items():
         n = W["n"]
-        lines.append(f"  {name}: {n} new installs")
+        lo, hi = F["ranges"][name]
+        lines.append(f"  {name} ({lo.isoformat() if lo == hi else lo.isoformat() + '..' + hi.isoformat()}): {n} new installs")
         if not n: continue
         for key, label in FUNNEL_ROWS:
             c = W["rows"][key]
             extra = ""
             if key == "dropped_before" and c: extra = "   last screen: " + "  ".join(f"{s}={W['drop'].get(s, 0)}" for s in ONB_SCREENS + ("none",))
+            if key == "paid_first" and c: extra = f"   of which after a relaunch (paywall shown more than once): {W['paidFirstRelaunch']}"
             if key == "closed_at_paywall" and c: extra = f"   left the app on the paywall (leftApp seen): {W['closedLeftApp']}"
             if key == "paid_later" and c:
                 bySrc = collections.Counter(s for p in W["paidLater"] for s in p["from"])
@@ -1184,10 +1206,10 @@ def funnel_lines(F):
             lines.append("    average seconds on the onboarding paywall by outcome: " + "  ".join(f"{o}={a:.1f} (of {t})" for o, (a, t) in W["seconds"].items()))
     return lines
 
-def print_first_paywall_funnel(S, asof=None):
+def print_first_paywall_funnel(S, asof=None, closed=False):
     """Prints the "First paywall funnel" section. Exits if the rows do not sum to the total."""
     try:
-        print("\n".join(funnel_lines(first_paywall_funnel(S, asof))))
+        print("\n".join(funnel_lines(first_paywall_funnel(S, asof, closed))))
     except ValueError as e:
         sys.exit(str(e))
     print()
@@ -1714,7 +1736,7 @@ def main():
     # The onboarding change block (analytics list section 7), an addition after every older line.
     print()
     print_onboarding_change(onboardingS, report_asof(a.month), flow1_cut(pull_start(a.since, a.month)), onboardingScope, a.month)
-    print_first_paywall_funnel(onboardingS, report_asof(a.month, la_today()))
+    print_first_paywall_funnel(onboardingS, *funnel_asof(a.month))
 
 if __name__ == "__main__":
     main()

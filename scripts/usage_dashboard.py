@@ -984,13 +984,16 @@ def build_onboarding_change(M, S, OS=None, asof=None, scope=None, cut_from=None)
     <h2>Onboarding change · old flow against new flow</h2>{bars_html}{funnel_html}{walk_html}{mix_html}{cost_html}
   </section>"""
 
-def build_first_paywall_funnel(OS, asof=None):
+def build_first_paywall_funnel(OS, asof=None, closed=False):
     """The "First paywall funnel" section: new installs on the 1.3+ onboarding, in five exclusive
     rows plus the side rows, for yesterday, the last 7 days and the month to date (Los Angeles days).
     One definition with usage_report.first_paywall_funnel(). Stops the run if the rows of a window
     do not sum to its total (the page's own check)."""
-    F = usage_report.first_paywall_funnel(OS, asof)
-    heads = "".join(f"<th>{esc(n)}</th>" for n in F["windows"])
+    F = usage_report.first_paywall_funnel(OS, asof, closed)
+    def lab(n):
+        lo, hi = F["ranges"][n]
+        return f"{n} ({lo.isoformat() if lo == hi else lo.isoformat() + '..' + hi.isoformat()})"
+    heads = "".join(f"<th>{esc(lab(n))}</th>" for n in F["windows"])
     rows = []
     for key, label in usage_report.FUNNEL_ROWS:
         cells = "".join(
@@ -1947,7 +1950,10 @@ def main():
     paywall_html, pw_check = build_paywall(M, S)
     onboarding_rows, onboarding_scope = onboarding_sessions(raw, args)
     onboarding_html = build_onboarding_change(M, S, onboarding_rows, usage_report.report_asof(args.month), onboarding_scope, onboarding_cut(args))
-    onboarding_html += build_first_paywall_funnel(onboarding_rows, usage_report.report_asof(args.month, usage_report.la_today()))
+    # The funnel filters by Los Angeles date itself, so it must not get the UTC day[:7] cut.
+    funnel_rows, _ = usage_report.onboarding_scope(raw, args.channel, args.launch)
+    funnel_rows = [dict(r, counts={k: v for k, v in r["counts"].items() if "@" not in k}) for r in funnel_rows]
+    onboarding_html += build_first_paywall_funnel(funnel_rows, *usage_report.funnel_asof(args.month))
     apple_ads_html = build_apple_ads(args, S)
     sources_html = build_sources(args)
     health_html = build_health(M, S)

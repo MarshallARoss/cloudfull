@@ -114,6 +114,52 @@ class Funnel(unittest.TestCase):
         W = self.rows([inst("a", counts, {"onboardingPaywallResult": "dismissed"})])
         self.assertEqual(W["seconds"], {"dismissed": (15.0, 2)})
 
+    def test_legacy_in_any_session_or_field_is_left_out(self):
+        late = sess("x", app=NEW, facts=F2, counts={"onboarding.screen.welcome.shown": 1}, day=DAY, at=DAY + "T12:00:00.000Z")
+        late["facts"]["entitlementAtOpen"] = "legacy"
+        first = inst("x", {"onboarding.screen.welcome.shown": 1}, entitlement="unknown")   # "unknown" is truthy
+        first["facts"]["entitlement"] = "legacy"
+        for rs in ([inst("x", {"onboarding.screen.welcome.shown": 1}), late], [first]):
+            F = U.first_paywall_funnel(rs, TODAY)
+            self.assertEqual((F["excludedLegacy"], F["windows"]["yesterday"]["n"]), (1, 0))
+
+    def test_trial_start_is_not_a_payment(self):
+        c = {**SHOWN, "purchase.monthly.from.onboardingEnd": 1}
+        self.assertEqual(self.one(c, {"onboardingPaywallResult": "purchased"})[0], "trial_started")
+        self.assertEqual(self.one(c)[0], "trial_started")
+        self.assertEqual(self.one({**c, "firstPaid.monthly": 1, "firstPaid.monthly.from.onboardingEnd": 1})[0], "paid_first")
+
+    def test_paid_after_a_relaunch_sub_count(self):
+        c = {"paywall.shown.onboardingEnd": 2, "firstPaid.lifetime.from.onboardingEnd": 1}
+        once = {"paywall.shown.onboardingEnd": 1, "firstPaid.lifetime.from.onboardingEnd": 1}
+        W = self.rows([inst("a", c), inst("b", once)])
+        self.assertEqual((W["rows"]["paid_first"], W["paidFirstRelaunch"]), (2, 1))
+        text = "\n".join(U.funnel_lines(U.first_paywall_funnel([inst("a", c)], TODAY)))
+        self.assertIn("4. Paid on the onboarding paywall: 1 (100%)   of which after a relaunch (paywall shown more than once): 1", text)
+
+    def test_window_labels_and_closed_month(self):
+        F = U.first_paywall_funnel([inst("a", {"onboarding.screen.welcome.shown": 1})], TODAY)
+        text = "\n".join(U.funnel_lines(F))
+        self.assertIn("yesterday (2026-12-15)", text)
+        self.assertIn("last 7 days (2026-12-09..2026-12-15)", text)
+        self.assertIn("month to date (2026-12-01..2026-12-16)", text)
+        self.assertEqual(U.funnel_asof("2026-11", TODAY), (datetime.date(2026, 12, 1), True))
+        self.assertEqual(U.funnel_asof("2026-12", TODAY), (TODAY, False))
+        asof, closed = U.funnel_asof("2026-11", TODAY)
+        F = U.first_paywall_funnel([inst("n", {"onboarding.screen.welcome.shown": 1}, day="2026-11-30")], asof, closed)
+        self.assertEqual((F["windows"]["yesterday"]["n"], F["windows"]["month to date"]["n"]), (1, 1))
+        self.assertEqual(F["ranges"]["month to date"], (datetime.date(2026, 11, 1), datetime.date(2026, 11, 30)))
+
+    def test_sum_check_is_independent_and_can_fail(self):
+        orig = U.funnel_bucket
+        U.funnel_bucket = lambda rs: ("bogus", None)
+        try:
+            F = U.first_paywall_funnel([inst("a", {})], TODAY)
+            self.assertNotEqual(F["windows"]["yesterday"]["sum"], F["windows"]["yesterday"]["n"])
+            with self.assertRaises(ValueError): U.funnel_lines(F)
+        finally:
+            U.funnel_bucket = orig
+
     def test_dashboard_section_and_check(self):
         build = ud_namespace("build_first_paywall_funnel", "esc")["build_first_paywall_funnel"]
         installs = [inst("a", {**SHOWN, "paywall.dismissed.from.onboardingEnd": 1}, {"onboardingPaywallResult": "dismissed"})]
