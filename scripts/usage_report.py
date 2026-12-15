@@ -1006,6 +1006,214 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
     print("  Paid and Complete Tutorial handed to each network (counts): " + "  ".join(f"{n} paid={v} tutorial={C.get(f'ads.sent.{n}.tutorialCompleted', 0)}" for n, v in nets.items()))
     print()
 
+# ---------------------------------------------------------------------------
+# First paywall funnel: what each NEW install on the 1.3+ onboarding did at the
+# paywall that ends the onboarding (source `onboardingEnd`). Per INSTALL, over
+# all its sessions. The daily routine reads the "First paywall funnel" section.
+#
+# New install: flow_of(rs) == "2" (the `onboardingFlowVersion` fact, set by the
+# build that shipped as version 1.3, and the install began on that build), or no
+# flow fact but a key only the new flow writes (paywall.shown.onboardingEnd,
+# onboardingPaywallResult, onboarding.screen.subscribe.continue,
+# onboarding.screen.walkthrough.*). The `app` text is not used. Installs whose
+# first session says entitlementAtOpen legacy (or fork/debug) are left out and
+# counted. Every other install lands in exactly ONE row (first match wins):
+#   4  paid_first    firstPaid.<p>.from.onboardingEnd (a real payment only; a free trial start is not one)
+#   trial_started    result purchased or purchase.<p>.from.onboardingEnd, but no firstPaid.<p>.from.onboardingEnd
+#      (the doc has no trial key for this paywall, so a purchase with no first payment is a trial start)
+#   restored / unlockedElsewhere / deadEndNoPlans / deadEndPending: the onboardingPaywallResult says so
+#      (dismissedNoPlans, dismissedPending are closes at a dead end, not a real "X")
+#   no paywall.shown.onboardingEnd:
+#      autoSkipped (result autoSkipped, onboarding.autoSkip.subscribe, onboarding.screen.subscribe.unlocked)
+#      else 1 dropped_before: started onboarding (any onboarding.screen.*.shown, gateScreen.welcome.shown,
+#             onboarding.shown), split by the last screen shown; else unknown (never started)
+#   paywall shown:
+#      result autoSkipped (a later relaunch found the app unlocked): autoSkipped row
+#      dismissed (result dismissed, or paywall.dismissed.from.onboardingEnd > 0):
+#         5 paid_later if a first payment exists (firstPaid.<p> or daysToFirst.paid), else 3 hit_x
+#      2 closed_at_paywall: result missing or lost, no dismiss, no payment, no feed after it
+#         (no onboarding.completed, no onboarding.feedRevealed.*)
+#      else unknown.
+# What `lost` means (Entitlements.swift, closeOutcome): the paywall went away with the person still
+# locked and no close-button tap, because photo access was lost under the cover. The onboarding then
+# does not finish (the stage stays `subscribe`). A quit does NOT write a result (the process is gone, so
+# the close hook never runs): the install keeps no result, or a stale one from an earlier visit. On the
+# next launch the stage is still `subscribe`, so the "Keep the best" screen shows again and Continue
+# raises the paywall again: a second paywall.shown.onboardingEnd and a second
+# onboarding.screen.subscribe.shown. So a person who quits on the paywall has `shown` >= 1, no dismiss,
+# no purchase, no feed.
+# Time windows use the install's first session, in Los Angeles time.
+# ---------------------------------------------------------------------------
+ONB_SCREENS = ("welcome", "whatItDoes", "howItWorks", "allowAccess", "walkthrough", "notifications", "subscribe")
+FUNNEL_ROWS = (
+    ("dropped_before", "1. Dropped off before the paywall"),
+    ("closed_at_paywall", "2. Closed the app at the paywall"),
+    ("hit_x", "3. Hit X, got to the feed, has not paid"),
+    ("paid_first", "4. Paid on the onboarding paywall"),
+    ("paid_later", "5. Paid later, after hitting X"),
+    ("trial_started", "Trial started, not paid yet"),
+    ("autoSkipped", "Already unlocked (autoSkipped)"),
+    ("restored", "Restored"),
+    ("unlockedElsewhere", "Unlocked elsewhere"),
+    ("deadEndNoPlans", "Dead end close: no plans (dismissedNoPlans)"),
+    ("deadEndPending", "Dead end close: Ask to Buy (dismissedPending)"),
+    ("unknown", "Unknown (fits no row)"),
+)
+_NEW_FLOW_KEYS = ("paywall.shown.onboardingEnd", "onboarding.screen.subscribe.continue")
+
+def _la_date(iso):
+    """Pure. The Los Angeles calendar date (datetime.date) of an ISO UTC timestamp, or None."""
+    try:
+        from zoneinfo import ZoneInfo
+        t = datetime.datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        return t.astimezone(ZoneInfo("America/Los_Angeles")).date()
+    except (ValueError, AttributeError, KeyError, ImportError):
+        return None
+
+def la_today():
+    """The current Los Angeles calendar date."""
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.datetime.now(ZoneInfo("America/Los_Angeles")).date()
+    except Exception:
+        return datetime.date.today()
+
+def funnel_asof(month, today=None):
+    """Pure. (asof, closed) for first_paywall_funnel. For the current month asof is today. For a
+    closed past month asof is the day after the month end, so "yesterday" is the last day of the
+    month; `closed` then makes the month-to-date window that month, not the next one."""
+    today = today or la_today()
+    y, m = int(month[:4]), int(month[5:7])
+    end = datetime.date(y + (m == 12), m % 12 + 1, 1) - datetime.timedelta(days=1)
+    return (today, False) if today <= end else (end + datetime.timedelta(days=1), True)
+
+def _is_excluded(rs):
+    """Pure. True when ANY session of the install says entitlementAtOpen or entitlement is legacy,
+    fork or debug (an early buyer or a developer build). Each field is read on its own: "unknown"
+    is a real value and must not hide the other field."""
+    return any(r["facts"].get(k) in ("legacy", "fork", "debug") for r in rs for k in ("entitlementAtOpen", "entitlement"))
+
+def is_new_flow_install(rs):
+    """Pure. True for a new install on the 1.3+ onboarding (see the block comment above)."""
+    f = flow_of(rs)
+    if f == "2": return True
+    if f is not None: return False
+    return (any(has_in(rs, k) for k in _NEW_FLOW_KEYS) or install_fact(rs, "onboardingPaywallResult") is not None
+            or any(k.startswith("onboarding.screen.walkthrough.") and v > 0 for r in rs for k, v in r["counts"].items()))
+
+def funnel_bucket(rs):
+    """Pure. (row key, detail) for one install's sessions `rs`. detail = the last onboarding screen for
+    dropped_before, else None."""
+    res = install_fact(rs, "onboardingPaywallResult")
+    shown = has_in(rs, "paywall.shown.onboardingEnd")
+    if any(has_in(rs, f"firstPaid.{p}.from.onboardingEnd") for p in PLAN_NAMES): return "paid_first", None
+    if res == "purchased" or any(has_in(rs, f"purchase.{p}.from.onboardingEnd") for p in PLAN_NAMES): return "trial_started", None
+    for value, row in (("restored", "restored"), ("unlockedElsewhere", "unlockedElsewhere"),
+                       ("dismissedNoPlans", "deadEndNoPlans"), ("dismissedPending", "deadEndPending")):
+        if res == value: return row, None
+    auto = res == "autoSkipped" or has_in(rs, "onboarding.autoSkip.subscribe") or has_in(rs, "onboarding.screen.subscribe.unlocked")
+    if not shown:
+        if auto: return "autoSkipped", None
+        started = (any(has_in(rs, f"onboarding.screen.{s}.shown") for s in ONB_SCREENS)
+                   or has_in(rs, "gateScreen.welcome.shown") or has_in(rs, "onboarding.shown"))
+        if not started: return "unknown", None
+        last = None
+        for s in ONB_SCREENS:
+            if has_in(rs, f"onboarding.screen.{s}.shown"): last = s
+        return "dropped_before", last or "none"
+    if res == "autoSkipped": return "autoSkipped", None
+    paid_any = any(has_in(rs, f"firstPaid.{p}") for p in PLAN_NAMES) or install_fact_int(rs, "daysToFirst.paid") is not None
+    dismissed = res == "dismissed" or has_in(rs, "paywall.dismissed.from.onboardingEnd")
+    if dismissed: return ("paid_later" if paid_any else "hit_x"), None
+    reached_feed = has_in(rs, "onboarding.completed") or any(k.startswith("onboarding.feedRevealed.") and v > 0 for r in rs for k, v in r["counts"].items())
+    if res in (None, "lost") and not paid_any and not reached_feed: return "closed_at_paywall", None
+    return "unknown", None
+
+def first_paywall_funnel(S, asof=None, closed=False):
+    """Pure. The first paywall funnel from the session list S (after onboarding_scope). `asof` = the
+    Los Angeles "today" (datetime.date; see funnel_asof). Returns {"windows": {name: W}, "excludedLegacy": n} with, per
+    window, W = {"n", "rows": {key: n}, "drop": {screen: n}, "paidLater": [{"from", "days"}],
+    "seconds": {outcome: (avg, timed)}, "closedLeftApp": n, "sum": total of rows}."""
+    asof = asof or la_today()
+    by = collections.defaultdict(list)
+    for r in S: by[r["install"]].append(r)
+    wins = {"yesterday": (asof - datetime.timedelta(days=1),) * 2,
+            "last 7 days": (asof - datetime.timedelta(days=7), asof - datetime.timedelta(days=1)),
+            "month to date": ((asof - datetime.timedelta(days=1)).replace(day=1), asof - datetime.timedelta(days=1)) if closed
+                             else (asof.replace(day=1), asof)}
+    out = {"ranges": wins, "windows": {k: {"n": 0, "paidFirstRelaunch": 0, "rows": {r[0]: 0 for r in FUNNEL_ROWS}, "drop": collections.Counter(), "paidLater": [],
+                           "seconds": {}, "closedLeftApp": 0, "sum": 0} for k in wins}, "excludedLegacy": 0}
+    secs = {k: collections.Counter() for k in wins}
+    timed = {k: collections.Counter() for k in wins}
+    for rs in by.values():
+        if not is_new_flow_install(rs): continue
+        first = _by_start(rs)[0]
+        if _is_excluded(rs):
+            out["excludedLegacy"] += 1
+            continue
+        d = _la_date(first.get("startedAt") or "")
+        if d is None: continue
+        row, detail = funnel_bucket(rs)
+        for name, (lo, hi) in wins.items():
+            if not (lo <= d <= hi): continue
+            W = out["windows"][name]
+            W["n"] += 1   # the independent count: every in-window new install not left out
+            W["rows"][row] = W["rows"].get(row, 0) + 1
+            if row == "paid_first" and count_in(rs, "paywall.shown.onboardingEnd") > 1: W["paidFirstRelaunch"] += 1
+            if row == "dropped_before": W["drop"][detail] += 1
+            if row == "closed_at_paywall" and has_in(rs, "paywall.leftApp.from.onboardingEnd"): W["closedLeftApp"] += 1
+            if row == "paid_later":
+                src = sorted({k.split(".from.", 1)[1] for r in rs for k, v in r["counts"].items()
+                              if k.startswith("firstPaid.") and ".from." in k and v > 0})
+                W["paidLater"].append({"from": src or ["unknown"], "days": install_fact_int(rs, "daysToFirst.paid")})
+            for r in rs:
+                for k, v in r["counts"].items():
+                    if k.startswith("paywall.seconds.") and k.endswith(".from.onboardingEnd"):
+                        secs[name][k[len("paywall.seconds."):-len(".from.onboardingEnd")]] += v
+                    elif k.startswith("paywall.timedClose.") and k.endswith(".from.onboardingEnd"):
+                        timed[name][k[len("paywall.timedClose."):-len(".from.onboardingEnd")]] += v
+    for name in wins:
+        W = out["windows"][name]
+        W["sum"] = sum(W["rows"].get(k, 0) for k, _ in FUNNEL_ROWS)   # a row key outside FUNNEL_ROWS makes this differ from n
+        W["seconds"] = {o: (secs[name][o] / n, n) for o, n in sorted(timed[name].items()) if n}
+    return out
+
+def funnel_lines(F):
+    """Pure. The text lines of the "First paywall funnel" section, from first_paywall_funnel().
+    Raises ValueError when the rows of a window do not sum to its total."""
+    lines = ["First paywall funnel (new installs on 1.3+, onboardingEnd paywall, Los Angeles days)",
+             f"  installs left out: {F['excludedLegacy']} (any session entitlement legacy/fork/debug)"]
+    for name, W in F["windows"].items():
+        n = W["n"]
+        lo, hi = F["ranges"][name]
+        lines.append(f"  {name} ({lo.isoformat() if lo == hi else lo.isoformat() + '..' + hi.isoformat()}): {n} new installs")
+        if not n: continue
+        for key, label in FUNNEL_ROWS:
+            c = W["rows"][key]
+            extra = ""
+            if key == "dropped_before" and c: extra = "   last screen: " + "  ".join(f"{s}={W['drop'].get(s, 0)}" for s in ONB_SCREENS + ("none",))
+            if key == "paid_first" and c: extra = f"   of which after a relaunch (paywall shown more than once): {W['paidFirstRelaunch']}"
+            if key == "closed_at_paywall" and c: extra = f"   left the app on the paywall (leftApp seen): {W['closedLeftApp']}"
+            if key == "paid_later" and c:
+                bySrc = collections.Counter(s for p in W["paidLater"] for s in p["from"])
+                days = [p["days"] for p in W["paidLater"] if p["days"] is not None]
+                extra = "   from: " + "  ".join(f"{s}={x}" for s, x in sorted(bySrc.items())) + f"   avg days to pay: {avg(days)}"
+            lines.append(f"    {label}: {c} ({pct(c, n)}){extra}")
+        ok = W["sum"] == n
+        lines.append(f"    check: rows sum to {W['sum']} of {n} installs: {'PASS' if ok else 'FAIL'}")
+        if not ok: raise ValueError("first paywall funnel: rows do not sum to the total")
+        if W["seconds"]:
+            lines.append("    average seconds on the onboarding paywall by outcome: " + "  ".join(f"{o}={a:.1f} (of {t})" for o, (a, t) in W["seconds"].items()))
+    return lines
+
+def print_first_paywall_funnel(S, asof=None, closed=False):
+    """Prints the "First paywall funnel" section. Exits if the rows do not sum to the total."""
+    try:
+        print("\n".join(funnel_lines(first_paywall_funnel(S, asof, closed))))
+    except ValueError as e:
+        sys.exit(str(e))
+    print()
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--env", default="development", choices=["development", "production"])
@@ -1528,6 +1736,7 @@ def main():
     # The onboarding change block (analytics list section 7), an addition after every older line.
     print()
     print_onboarding_change(onboardingS, report_asof(a.month), flow1_cut(pull_start(a.since, a.month)), onboardingScope, a.month)
+    print_first_paywall_funnel(onboardingS, *funnel_asof(a.month))
 
 if __name__ == "__main__":
     main()

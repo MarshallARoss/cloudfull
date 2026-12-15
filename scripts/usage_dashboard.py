@@ -984,6 +984,41 @@ def build_onboarding_change(M, S, OS=None, asof=None, scope=None, cut_from=None)
     <h2>Onboarding change · old flow against new flow</h2>{bars_html}{funnel_html}{walk_html}{mix_html}{cost_html}
   </section>"""
 
+def build_first_paywall_funnel(OS, asof=None, closed=False):
+    """The "First paywall funnel" section: new installs on the 1.3+ onboarding, in five exclusive
+    rows plus the side rows, for yesterday, the last 7 days and the month to date (Los Angeles days).
+    One definition with usage_report.first_paywall_funnel(). Stops the run if the rows of a window
+    do not sum to its total (the page's own check)."""
+    F = usage_report.first_paywall_funnel(OS, asof, closed)
+    def lab(n):
+        lo, hi = F["ranges"][n]
+        return f"{n} ({lo.isoformat() if lo == hi else lo.isoformat() + '..' + hi.isoformat()})"
+    heads = "".join(f"<th>{esc(lab(n))}</th>" for n in F["windows"])
+    rows = []
+    for key, label in usage_report.FUNNEL_ROWS:
+        cells = "".join(
+            f"<td>{W['rows'][key]} ({esc(usage_report.pct(W['rows'][key], W['n']))})</td>" if W["n"] else "<td>no installs yet</td>"
+            for W in F["windows"].values())
+        rows.append(f"<tr><td>{esc(label)}</td>{cells}</tr>")
+    totals = "".join(f"<td><b>{W['n']}</b></td>" for W in F["windows"].values())
+    rows.append(f"<tr><td><b>All new installs</b></td>{totals}</tr>")
+    for name, W in F["windows"].items():
+        if W["sum"] != W["n"]:
+            sys.exit(f"first paywall funnel: rows sum to {W['sum']} but {W['n']} installs ({name})")
+    mtd = F["windows"]["month to date"]
+    drop = "  ".join(f"{s}={mtd['drop'].get(s, 0)}" for s in usage_report.ONB_SCREENS + ("none",))
+    secs = "  ".join(f"{o}={a:.1f} s (of {t})" for o, (a, t) in mtd["seconds"].items()) or "no timed visits yet"
+    return f"""
+  <section>
+    <h2>First paywall funnel · new installs on 1.3+</h2>
+    <div class="panel">
+      <div class="tablewrap"><table><thead><tr><th>Row</th>{heads}</tr></thead><tbody>{"".join(rows)}</tbody></table></div>
+      <p>Each new install is in exactly one row; the rows add up to the total (checked). Los Angeles days, by the install's first session. Left out: {F["excludedLegacy"]} early-buyer installs.</p>
+      <p>Month to date, last onboarding screen shown by the installs that dropped off before the paywall: {esc(drop)}.</p>
+      <p>Month to date, average seconds on the onboarding paywall by outcome: {esc(secs)}.</p>
+    </div>
+  </section>"""
+
 # ---------------------------------------------------------------------------
 # Apple Ads -- which campaign and keyword brought the people who paid.
 # Same definitions as usage_report.apple_ads_tables(). App Store only.
@@ -1915,6 +1950,10 @@ def main():
     paywall_html, pw_check = build_paywall(M, S)
     onboarding_rows, onboarding_scope = onboarding_sessions(raw, args)
     onboarding_html = build_onboarding_change(M, S, onboarding_rows, usage_report.report_asof(args.month), onboarding_scope, onboarding_cut(args))
+    # The funnel filters by Los Angeles date itself, so it must not get the UTC day[:7] cut.
+    funnel_rows, _ = usage_report.onboarding_scope(raw, args.channel, args.launch)
+    funnel_rows = [dict(r, counts={k: v for k, v in r["counts"].items() if "@" not in k}) for r in funnel_rows]
+    onboarding_html += build_first_paywall_funnel(funnel_rows, *usage_report.funnel_asof(args.month))
     apple_ads_html = build_apple_ads(args, S)
     sources_html = build_sources(args)
     health_html = build_health(M, S)
