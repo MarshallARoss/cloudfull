@@ -151,6 +151,9 @@ enum WalkthroughPoster {
     nonisolated static func stream(for id: String, pixelSize: CGSize) -> AsyncStream<UIImage> {
         AsyncStream { continuation in
             let request = PosterRequestBox()
+            #if DEBUG
+            let requested = ContinuousClock.now
+            #endif
             let task = Task.detached(priority: .userInitiated) {
                 guard let asset = PhotoLibraryService.fetchAsset(id) else {
                     continuation.finish()
@@ -166,6 +169,10 @@ enum WalkthroughPoster {
                 ) { image, info in
                     if let image { continuation.yield(image) }
                     let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+                    #if DEBUG
+                    let inCloud = (info?[PHImageResultIsInCloudKey] as? Bool) ?? false
+                    DiagnosticsLog.shared.log("OnboardingTiming", "poster_frame_\(id.prefix(8))_hasImage_\(image != nil)_degraded_\(degraded)_inCloud_\(inCloud)_ms_\(WalkthroughMedia.ms(since: requested))")
+                    #endif
                     if !degraded { continuation.finish() }
                 }
                 request.set(requestID)
@@ -271,6 +278,16 @@ final class WalkthroughMedia: ObservableObject {
     /// engine-lock reason as the feed's `playerWorkQueue` (see
     /// `PlayerPageView.swift`).
     nonisolated static let workQueue = DispatchQueue(label: "com.cloudfull.walkthrough-player-work", qos: .userInitiated)
+
+    #if DEBUG
+    /// Whole milliseconds since `start` (Debug timing lines only).
+    nonisolated static func ms(since start: ContinuousClock.Instant) -> Int {
+        let d = start.duration(to: .now).components
+        return Int(d.seconds) * 1000 + Int(d.attoseconds / 1_000_000_000_000_000)
+    }
+    /// When the current `performLoad` began (Debug timing lines only).
+    private var loadStartedAt = ContinuousClock.now
+    #endif
 
     private let source: WalkthroughMediaSource
     private let rank: @Sendable ([WalkthroughPicker.Candidate]) -> [String]
@@ -397,11 +414,21 @@ final class WalkthroughMedia: ObservableObject {
     }
 
     private func performLoad() async {
+        #if DEBUG
+        loadStartedAt = ContinuousClock.now
+        #endif
         if ids.isEmpty {
             let candidates = await source.candidates()
+            #if DEBUG
+            DiagnosticsLog.shared.log("OnboardingTiming", "candidates_ms_\(Self.ms(since: loadStartedAt))_count_\(candidates.count)_local_\(candidates.filter(\.isLocal).count)")
+            #endif
             guard ids.isEmpty, !Task.isCancelled else { return }
             pool = rank(candidates)
             ids = Array(pool.prefix(3))
+            #if DEBUG
+            let chosen = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0.isLocal) })
+            DiagnosticsLog.shared.log("OnboardingTiming", "chosen_local_" + ids.map { String(chosen[$0] ?? false) }.joined(separator: "_"))
+            #endif
             used = Set(ids)
             refreshBinBytes()
         } else if binTask == nil, binBytes == 0 {
@@ -420,6 +447,9 @@ final class WalkthroughMedia: ObservableObject {
                 if Task.isCancelled { return }
                 let id = ids[i]
                 let result = await buildPlayer(for: id)
+                #if DEBUG
+                DiagnosticsLog.shared.log("OnboardingTiming", "player_slot\(i)_built_ms_\(Self.ms(since: loadStartedAt))")
+                #endif
                 if Task.isCancelled {
                     // A cancelled request returns nil: not a dead video.
                     if case .player(let built) = result { Self.workQueue.async { built.discard() } }
@@ -463,8 +493,15 @@ final class WalkthroughMedia: ObservableObject {
         let id = ids[i]
         posterTasks[i]?.cancel()
         let stream = source.poster(id, Self.posterPixelSize)
+        #if DEBUG
+        let posterRequested = ContinuousClock.now
+        let startedAt = loadStartedAt
+        #endif
         posterTasks[i] = Task { [weak self] in
             for await image in stream {
+                #if DEBUG
+                DiagnosticsLog.shared.log("OnboardingTiming", "poster_slot\(i)_received_ms_\(Self.ms(since: posterRequested))_sinceLoadStart_\(Self.ms(since: startedAt))")
+                #endif
                 // Cut down off the main actor: an aspect-fill frame of a
                 // landscape video is about 2736 x 1539 (17 MB decoded).
                 let small = await Task.detached(priority: .userInitiated) {
@@ -617,6 +654,9 @@ final class WalkthroughMedia: ObservableObject {
     func setReady(_ isReady: Bool, page: Int) {
         guard ready.indices.contains(page), ready[page] != isReady else { return }
         ready[page] = isReady
+        #if DEBUG
+        DiagnosticsLog.shared.log("OnboardingTiming", "slot\(page)_readyForDisplay_\(isReady)_sinceLoadStart_ms_\(Self.ms(since: loadStartedAt))")
+        #endif
     }
 
     /// Plays only this page and pauses the others. A player that is not
