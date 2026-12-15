@@ -88,6 +88,7 @@ struct PermissionGateView: View {
                         screen: onboarding.state.screen,
                         isBusy: onboarding.state.busy != nil,
                         isCompact: isCompact,
+                        alreadyPaid: entitlements.access.isUnlockedForOnboarding,
                         onButton: { button, screen in onboarding.send(.tapped(button, on: screen)) },
                         onSlideFinished: { onboarding.send(.slideFinished($0)) },
                         onWalkthrough: { onboarding.send(.walkthrough($0)) }

@@ -243,11 +243,12 @@ struct DailyCleanUpScreen: View {
 
 struct SubscribeOrTryScreen: View {
     let isBusy: Bool
+    var alreadyPaid: Bool = false
     let onButton: (OnboardingButton) -> Void
 
     var body: some View {
         OnboardingScaffold(layout: .top) { Self.content } buttons: {
-            Self.buttons(isBusy: isBusy, onButton: onButton)
+            Self.buttons(isBusy: isBusy, alreadyPaid: alreadyPaid, onButton: onButton)
         }
     }
 
@@ -271,9 +272,11 @@ struct SubscribeOrTryScreen: View {
         }
     }
 
-    static func buttons(isBusy: Bool, onButton: @escaping (OnboardingButton) -> Void) -> some View {
-        // One button: the paywall follows for every new person.
-        Button("The money part") { onButton(.continue) }
+    static func buttons(isBusy: Bool, alreadyPaid: Bool = false,
+                        onButton: @escaping (OnboardingButton) -> Void) -> some View {
+        // One button: the paywall follows for every new person. Someone who
+        // already has access (subscription, purchase, legacy) sees "Continue".
+        Button(alreadyPaid ? "Continue" : "The money part") { onButton(.continue) }
             .buttonStyle(SkyPrimaryButtonStyle())
             .accessibilityIdentifier("onboarding_subscribe_continue")
             .disabled(isBusy)

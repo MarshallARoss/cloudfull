@@ -226,9 +226,11 @@ struct WalkthroughLayoutTests {
         #expect(WalkthroughLayout.pillTypeLimit(columnWidth: 600) == .xxxLarge)
     }
 
-    @Test func widestPillIsPhotosAndSettings() {
+    @Test func widestPillIsEmptyTrash() {
+        // "Empty trash to clear storage" (owner, 2026-12-14) is the widest pill;
+        // the type limit is chosen from the widest pill, so it never clips.
         let widths = WalkthroughLayout.pillSteps.map { WalkthroughLayout.pillWidth($0, size: .large) }
-        #expect(widths.max() == WalkthroughLayout.pillWidth(.photosSettings, size: .large))
+        #expect(widths.max() == WalkthroughLayout.pillWidth(.emptyBin, size: .large))
         // The mock-up measured 256.5 pt for this pill at the default size.
         #expect(abs(WalkthroughLayout.pillWidth(.photosSettings, size: .large) - 256.5) < 16)
     }
