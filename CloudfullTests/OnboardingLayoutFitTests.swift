@@ -39,6 +39,8 @@ struct OnboardingLayoutFitTests {
         case .whatItDoes: return (AnyView(WhatItDoesScreen.content), AnyView(WhatItDoesScreen.buttons(isBusy: false, onButton: noop)))
         case .howItWorks: return (AnyView(HowItWorksScreen.content), AnyView(HowItWorksScreen.buttons(isBusy: false, onButton: noop)))
         case .allowAccess: return (AnyView(AllowAccessScreen.content), AnyView(AllowAccessScreen.buttons(isBusy: false, onButton: noop)))
+        // The walk-through has its own scaled card layout, not the scaffold.
+        case .walkthrough: return (AnyView(EmptyView()), AnyView(EmptyView()))
         case .notifications: return (AnyView(DailyCleanUpScreen.content), AnyView(DailyCleanUpScreen.buttons(isBusy: false, onButton: noop)))
         case .subscribe: return (AnyView(SubscribeOrTryScreen.content), AnyView(SubscribeOrTryScreen.buttons(isBusy: false, onButton: noop)))
         }
@@ -63,7 +65,7 @@ struct OnboardingLayoutFitTests {
     func contentFits() {
         for phone in Self.phones {
             let column = min(OnboardingStyle.maxColumnWidth, phone.width) - 2 * OnboardingStyle.columnInset
-            for screen in OnboardingScreen.allCases {
+            for screen in OnboardingScreen.allCases where screen != .walkthrough {
                 let (content, buttons) = parts(screen)
                 let contentHeight = height(of: content, width: column, compact: phone.compact)
                 let buttonsHeight = height(of: buttons, width: column, compact: phone.compact)
@@ -126,7 +128,7 @@ struct OnboardingLayoutFitTests {
         let dir = base.appendingPathComponent("compact", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let compactPhone = Self.phones[1]
-        for screen in OnboardingScreen.allCases {
+        for screen in OnboardingScreen.allCases where screen != .walkthrough {
             render(screenView(screen), phone: compactPhone,
                    to: dir.appendingPathComponent("\(screen.order + 1)-\(screen.rawValue)-375x667.png"))
         }
@@ -155,6 +157,7 @@ struct OnboardingLayoutFitTests {
         case .whatItDoes: WhatItDoesScreen(isBusy: false, onButton: noop)
         case .howItWorks: HowItWorksScreen(isBusy: false, onButton: noop)
         case .allowAccess: AllowAccessScreen(isBusy: false, onButton: noop)
+        case .walkthrough: EmptyView()
         case .notifications: DailyCleanUpScreen(isBusy: false, onButton: noop)
         case .subscribe: SubscribeOrTryScreen(isBusy: false, onButton: noop)
         }

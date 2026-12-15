@@ -248,6 +248,31 @@ class FeedUITestCase: XCTestCase {
         return pages
     }
 
+    /// For the first delete of a run: the card comes up a moment AFTER the delete (in the photo feed about
+    /// a second or two later), so wait for it right before the next tap that it would cover. Waits once
+    /// per test instance; a no-op afterwards.
+    func dismissReminderAskAfterFirstDelete(wait: TimeInterval = 4) {
+        guard !reminderAskChecked else { return }
+        reminderAskChecked = true
+        dismissReminderAskIfShown(wait: wait)
+    }
+
+    /// Set after the first delete's wait for the reminder ask card, so later actions do not wait.
+    var reminderAskChecked = false
+
+    /// The one-time reminder ask card (`ReminderAskCard`) shows as a modal over the feed after the first
+    /// delete, and a later delete tap does nothing while it covers the rail. Taps "Not now" when the card
+    /// is up within `wait` seconds. A no-op when it does not show.
+    @discardableResult
+    func dismissReminderAskIfShown(wait: TimeInterval = 0.8) -> Bool {
+        let no = app.buttons["reminder_ask_no"]
+        guard no.waitForExistence(timeout: wait) else { return false }
+        no.tap()
+        let gone = NSPredicate(format: "exists == false")
+        _ = XCTWaiter().wait(for: [XCTNSPredicateExpectation(predicate: gone, object: no)], timeout: 3)
+        return true
+    }
+
     /// Performs `action`, which is expected to advance the pager the way
     /// a swipe would, for example a rail-button tap that auto-advances.
     /// Waits for the centered page to land on a new slot, and retries
@@ -259,6 +284,7 @@ class FeedUITestCase: XCTestCase {
         from current: Page,
         retries: Int = 3,
         timeout: TimeInterval = 5,
+        mayShowReminderAsk: Bool = false,
         afterPerforming action: () -> Void
     ) -> Page? {
         guard let expected = expectedNextSlot(timeout: timeout) else {
@@ -266,9 +292,9 @@ class FeedUITestCase: XCTestCase {
             return nil
         }
         guard case .slot(let expectedSlot) = expected else {
-            return pollForAdvance(from: current, expectedSlot: nil, timeout: timeout, retries: retries, byPerforming: action)
+            return pollForAdvance(from: current, expectedSlot: nil, timeout: timeout, retries: retries, mayShowReminderAsk: mayShowReminderAsk, byPerforming: action)
         }
-        return pollForAdvance(from: current, expectedSlot: expectedSlot, timeout: timeout, retries: retries, byPerforming: action)
+        return pollForAdvance(from: current, expectedSlot: expectedSlot, timeout: timeout, retries: retries, mayShowReminderAsk: mayShowReminderAsk, byPerforming: action)
     }
 
     /// Shared retry loop behind `recordPages` and `advance`. Performs
@@ -285,10 +311,18 @@ class FeedUITestCase: XCTestCase {
         expectedSlot: Int?,
         timeout: TimeInterval = 5,
         retries: Int = 3,
+        mayShowReminderAsk: Bool = false,
         byPerforming action: () -> Void
     ) -> Page? {
         for _ in 0..<retries {
+            dismissReminderAskIfShown(wait: 0)
             action()
+            // The card shows once per install, after the first delete. Wait for it only after a delete,
+            // and only until it has been checked once; the no-wait check above stays free.
+            if mayShowReminderAsk, !reminderAskChecked {
+                dismissReminderAskIfShown()
+                reminderAskChecked = true
+            }
             var candidate = centeredPage(timeout: timeout)
             var backSteps = 0
             if let expectedSlot {

@@ -190,7 +190,7 @@ final class M12PaywallTests: FeedUITestCase {
         }
         let queuedID = first.assetID
 
-        guard advance(from: first, afterPerforming: { self.app.buttons["rail_trash"].tap() }) != nil else {
+        guard advance(from: first, mayShowReminderAsk: true, afterPerforming: { self.app.buttons["rail_trash"].tap() }) != nil else {
             XCTFail("Pager did not advance after queuing \(queuedID) for trash")
             return
         }

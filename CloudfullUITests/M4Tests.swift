@@ -400,7 +400,7 @@ final class M4Tests: FeedUITestCase {
             return
         }
 
-        guard advance(from: unlikedPage, afterPerforming: { self.app.buttons["rail_trash"].tap() }) != nil else {
+        guard advance(from: unlikedPage, mayShowReminderAsk: true, afterPerforming: { self.app.buttons["rail_trash"].tap() }) != nil else {
             XCTFail("Pager did not advance after tapping rail_trash while seeding a TrashEntry row")
             return
         }
