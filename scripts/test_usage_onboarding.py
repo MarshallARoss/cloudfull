@@ -288,15 +288,15 @@ def fake_sessions():
                  "onboarding.screen.notifications.leftAppSeconds": 4, "bin.open": 1,
                  "paywall.seconds.purchased.from.onboardingEnd": 8, "paywall.timedClose.purchased.from.onboardingEnd": 1}
     wt_facts = {"onboardingFlowVersion": "2", "entitlement": "monthly", "onboardingPaywallResult": "purchased", "daysToFirst.paid": "0",
-                "walkthrough.videosFound": "3plus", "walkthrough.secondsToEnd": "27", "walkthrough.startMs": "300", "reduceMotion": "1",
+                "walkthrough.videosFound": "3plus", "walkthrough.secondsToEnd": "27", "walkthrough.startMs": "300", "walkthrough.countMs": "420", "reduceMotion": "1",
                 "sessionsBefore": "0"}
     flow2_paid = sess("n1", app=NEW, counts=wt_counts, facts=wt_facts)
-    closer = sess("n2", app=NEW, counts={"onboarding.shown": 1, "onboarding.autoSkip.walkthrough": 1, "paywall.shown.onboardingEnd": 1,
+    closer = sess("n2", app=NEW, counts={"onboarding.shown": 1, "onboarding.autoSkip.walkthrough": 1, "walkthrough.countTimedOut": 1, "paywall.shown.onboardingEnd": 1,
                                          "paywall.shown.keep": 1, "paywall.dismissed.from.onboardingEnd": 1, "paywall.deadEnd.productsFailed.from.onboardingEnd": 1},
                   facts={"onboardingFlowVersion": "2", "entitlement": "none", "onboardingPaywallResult": "dismissedNoPlans", "walkthrough.videosFound": "2",
                          "daysToFirst.paywallAfterOnboarding": "2", "sessionsBefore": "0"})
     closer2 = sess("n3", app=NEW, counts={"onboarding.shown": 1, "paywall.shown.onboardingEnd": 1},
-                   facts={"onboardingFlowVersion": "2", "entitlement": "none", "onboardingPaywallResult": "dismissed", "sessionsBefore": "0"})
+                   facts={"onboardingFlowVersion": "2", "entitlement": "none", "onboardingPaywallResult": "dismissed", "walkthrough.countMs": "2000", "sessionsBefore": "0"})
     return [flow1_paid, flow1_free, mid, flow2_paid, closer, closer2]
 
 
@@ -381,6 +381,10 @@ class Numbers(unittest.TestCase):
         self.assertEqual(U.avg_of([27, 29], " s"), "28.0 s (of 2)")
         self.assertEqual(U.avg_of([]), "n/a")
         out = printed(fake_sessions())
+        W = U.onboarding_change(fake_sessions())["walk"]
+        self.assertEqual(W["countTimedOut"], 1)
+        self.assertEqual(sorted(W["countMs"]), [420, 2000])
+        self.assertIn("timed out (5 s limit) on 1 installs   answered in median 2000 ms, max 2000 ms (of 2)", line(out, "  walk-through video count:"))
         self.assertIn("avg start 300.0 ms (of 1)", line(out, "  walk-through: shown to"))
         self.assertIn("avg 27.0 s (of 1), planned 24.0 s to the share sheet", line(out, "  walk-through real length:"))
         self.assertIn("avg length 27.0 s (of 1)", line(out, "  walk-through with Reduce Motion on:"))

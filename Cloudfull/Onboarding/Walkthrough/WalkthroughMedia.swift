@@ -14,10 +14,13 @@ import UIKit
 /// Library reads for the walk-through. Both run off the main actor.
 enum WalkthroughLibrary {
 
-    /// How many videos the library holds.
+    /// How many videos the library holds, up to 3. The walk-through needs
+    /// only "3 or more", so Photos stops looking after 3.
     nonisolated static func videoCount() async -> Int {
-        await Task.detached(priority: .utility) {
-            PHAsset.fetchAssets(with: .video, options: nil).count
+        await Task.detached(priority: .userInitiated) {
+            let options = PHFetchOptions()
+            options.fetchLimit = 3
+            return PHAsset.fetchAssets(with: .video, options: options).count
         }.value
     }
 

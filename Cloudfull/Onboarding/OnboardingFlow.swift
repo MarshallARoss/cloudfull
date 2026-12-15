@@ -189,6 +189,10 @@ enum OnboardingAnalyticsEvent: Equatable {
     case walkthroughSecondsToEnd(Int)
     /// K11: the stage a launch resumed at.
     case resumedAt(OnboardingStage)
+    /// The video count did not answer in time (the walk-through is skipped).
+    case walkthroughCountTimedOut
+    /// Milliseconds the video count took to answer.
+    case walkthroughCountMs(Int)
 }
 
 enum OnboardingEffect: Equatable {

@@ -9,6 +9,8 @@
 import Foundation
 import Combine
 import Photos
+import SwiftUI
+import UIKit
 import UserNotifications
 
 /// Receives the analytics events of the flow. `Usage` is the live sink (see
@@ -122,7 +124,15 @@ final class OnboardingFlowStore: ObservableObject {
         var videosFound: Int? = nil
     }
 
+    /// How long the video count may run before the flow skips the walk-through.
+    nonisolated static let defaultVideoCountTimeout: Duration = .seconds(5)
+    /// How long the count may run before the spinner shows.
+    nonisolated static let defaultSpinnerDelay: Duration = .milliseconds(500)
+
     @Published private(set) var state: OnboardingFlowState
+    /// True while the video count has run longer than `spinnerDelay`: the
+    /// overlay then shows a spinner on the sky. False again when it answers.
+    @Published private(set) var isCountSpinnerVisible = false
 
     private let defaults: UserDefaults
     private let analytics: OnboardingAnalyticsSink
@@ -140,6 +150,12 @@ final class OnboardingFlowStore: ObservableObject {
     private var countInFlight = false
     /// How long a video count may take before the flow goes on with 0.
     private let videoCountTimeout: Duration
+    /// How long a count may run before the spinner shows (no flash when fast).
+    private let spinnerDelay: Duration
+    /// Once shown, the spinner stays at least this long (no flicker).
+    private let spinnerMinimumVisible: Duration = .milliseconds(300)
+    private var spinnerShownAt: ContinuousClock.Instant?
+    private var spinnerHideToken = 0
     /// When the current screen became still (K10). Reset on a screen change.
     private var slideEnded: (screen: OnboardingScreen, at: Date)?
     private var lastContext: OnboardingUsageContext?
@@ -163,7 +179,8 @@ final class OnboardingFlowStore: ObservableObject {
          videoCounter: (() async -> Int)? = nil,
          presentPaywall: ((OnboardingPaywallEntry) -> Void)? = nil,
          adTutorial: (() -> Void)? = nil,
-         videoCountTimeout: Duration = .seconds(3)) {
+         videoCountTimeout: Duration = OnboardingFlowStore.defaultVideoCountTimeout,
+         spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay) {
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
             unlock: Entitlements.shared.access.unlockKnowledge,
@@ -185,6 +202,7 @@ final class OnboardingFlowStore: ObservableObject {
         self.holdReleaseDelay = holdReleaseDelay
         self.slideFallbackDelay = slideFallbackDelay
         self.videoCountTimeout = videoCountTimeout
+        self.spinnerDelay = spinnerDelay
         // A test store never reads the real library; it counts 0 unless the
         // test passes a counter.
         self.videoCounter = videoCounter
@@ -319,27 +337,72 @@ final class OnboardingFlowStore: ObservableObject {
 
     /// A count that does not answer within `videoCountTimeout` counts as 0
     /// (the walk-through is skipped, the flow goes on); its late answer is
-    /// ignored.
+    /// ignored. A spinner shows if the wait passes `spinnerDelay`.
     private func requestVideoCount() {
         countToken += 1
         countInFlight = true
         let token = countToken
         let counter = videoCounter
+        let started = ContinuousClock.now
+        // A replay that ends during the count writes no count analytics.
+        let isReplay = state.isReplay
         Task { [weak self] in
             let n = await counter()
-            self?.deliverCount(n, token: token)
+            self?.deliverCount(n, token: token, timedOut: false, since: started, isReplay: isReplay)
         }
         let timeout = videoCountTimeout
         Task { [weak self] in
             try? await Task.sleep(for: timeout)
-            self?.deliverCount(0, token: token)
+            self?.deliverCount(0, token: token, timedOut: true, since: started, isReplay: isReplay)
+        }
+        let delay = spinnerDelay
+        Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, token == self.countToken, self.countInFlight else { return }
+            self.showSpinner()
         }
     }
 
-    private func deliverCount(_ n: Int, token: Int) {
+    private func deliverCount(_ n: Int, token: Int, timedOut: Bool, since started: ContinuousClock.Instant, isReplay: Bool) {
         guard token == countToken, countInFlight else { return }
         countInFlight = false
+        hideSpinner()
+        // A replay counts nothing.
+        if !isReplay {
+            if timedOut {
+                analytics.track(.walkthroughCountTimedOut)
+            } else {
+                let elapsed = started.duration(to: .now).components
+                let ms = Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000)
+                analytics.track(.walkthroughCountMs(ms))
+            }
+        }
         send(.videosCounted(n))
+    }
+
+    private func showSpinner() {
+        spinnerHideToken += 1
+        spinnerShownAt = ContinuousClock.now
+        withAnimation(.easeInOut(duration: 0.25)) { isCountSpinnerVisible = true }
+        UIAccessibility.post(notification: .announcement, argument: "Loading")
+    }
+
+    /// Hides the spinner, but not before it has been up for the minimum time.
+    private func hideSpinner() {
+        guard isCountSpinnerVisible else { return }
+        spinnerHideToken += 1
+        let token = spinnerHideToken
+        let shown = spinnerShownAt.map { $0.duration(to: .now) } ?? spinnerMinimumVisible
+        let remaining = spinnerMinimumVisible - shown
+        if remaining <= .zero {
+            withAnimation(.easeInOut(duration: 0.25)) { isCountSpinnerVisible = false }
+            return
+        }
+        Task { [weak self] in
+            try? await Task.sleep(for: remaining)
+            guard let self, token == self.spinnerHideToken else { return }
+            withAnimation(.easeInOut(duration: 0.25)) { self.isCountSpinnerVisible = false }
+        }
     }
 
     /// Settings: replay the whole onboarding, then come back to Settings.

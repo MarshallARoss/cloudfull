@@ -1459,7 +1459,9 @@ struct OnboardingFlowTests {
 
     private func countingStore(stage: String?, photos: PhotosAccess, counter: SlowCounter,
                                defaults: UserDefaults? = nil, sink: OnboardingAnalyticsSink? = nil,
-                               timeout: Duration = .seconds(3), adTutorial: @escaping () -> Void = {}) -> OnboardingFlowStore {
+                               timeout: Duration = OnboardingFlowStore.defaultVideoCountTimeout,
+                               spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay,
+                               adTutorial: @escaping () -> Void = {}) -> OnboardingFlowStore {
         let d = defaults ?? throwawayDefaults()
         if let stage { d.set(stage, forKey: OnboardingFlowStore.stageKey) }
         return OnboardingFlowStore(
@@ -1467,7 +1469,8 @@ struct OnboardingFlowTests {
             inputs: .init(photos: photos, unlock: .locked, testShortcut: false, stageOverride: nil),
             hold: FeedHold(), holdReleaseDelay: .zero,
             videoCounter: { await counter.count() },
-            presentPaywall: { _ in }, adTutorial: adTutorial, videoCountTimeout: timeout)
+            presentPaywall: { _ in }, adTutorial: adTutorial, videoCountTimeout: timeout,
+            spinnerDelay: spinnerDelay)
     }
 
     @Test("The video count runs only when needed: finished 0 calls, new install 1, replay 1")
@@ -1566,6 +1569,91 @@ struct OnboardingFlowTests {
         replay.send(.slideFinished(.allowAccess))
         replay.send(.tapped(.continue, on: .allowAccess))
         #expect(await pollUntil(deadline: .seconds(1)) { replay.state.screen == .notifications })
+    }
+
+    @Test("The count time-out defaults to 5 seconds and the spinner delay to 0.5 seconds")
+    func countDefaults() {
+        #expect(OnboardingFlowStore.defaultVideoCountTimeout == .seconds(5))
+        #expect(OnboardingFlowStore.defaultSpinnerDelay == .milliseconds(500))
+    }
+
+    @Test("A timed-out count tracks countTimedOut, still tracks videosFound 0, and no countMs")
+    func countTimeoutAnalytics() async {
+        let slow = SlowCounter()
+        slow.value = 9
+        slow.delay = .milliseconds(600)
+        let sink = RecordingSink()
+        let store = countingStore(stage: "walkthrough", photos: .full, counter: slow, sink: sink,
+                                  timeout: .milliseconds(60))
+        #expect(await pollUntil(deadline: .milliseconds(500)) { store.state.videosFound == 0 })
+        #expect(sink.events.contains(.walkthroughCountTimedOut))
+        #expect(sink.events.contains(.walkthroughVideosFound(.zero)))
+        #expect(!sink.events.contains { if case .walkthroughCountMs = $0 { true } else { false } })
+    }
+
+    @Test("A count that arrives tracks countMs and no time-out")
+    func countArrivesAnalytics() async {
+        let counter = SlowCounter()
+        counter.value = 3
+        counter.delay = .milliseconds(30)
+        let sink = RecordingSink()
+        let store = countingStore(stage: "walkthrough", photos: .full, counter: counter, sink: sink)
+        #expect(await pollUntil { store.state.screen == .walkthrough })
+        #expect(!sink.events.contains(.walkthroughCountTimedOut))
+        let ms = sink.events.compactMap { event -> Int? in
+            if case .walkthroughCountMs(let v) = event { return v } else { return nil }
+        }
+        #expect(ms.count == 1)
+        #expect((ms.first ?? -1) >= 25)
+    }
+
+    @Test("The spinner shows only after its delay and hides when the count arrives")
+    func countSpinner() async {
+        let counter = SlowCounter()
+        counter.value = 3
+        counter.delay = .milliseconds(1600)
+        let store = countingStore(stage: "walkthrough", photos: .full, counter: counter,
+                                  timeout: .seconds(10), spinnerDelay: .seconds(1))
+        #expect(!store.isCountSpinnerVisible, "no spinner at the start")
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(!store.isCountSpinnerVisible, "no spinner before the delay")
+        #expect(await pollUntil(deadline: .seconds(3)) { store.isCountSpinnerVisible },
+                "the spinner shows after the delay")
+        #expect(await pollUntil(deadline: .seconds(5)) { store.state.videosFound == 3 })
+        #expect(await pollUntil(deadline: .seconds(3)) { !store.isCountSpinnerVisible },
+                "the spinner hides after the count arrives (and its minimum time)")
+    }
+
+    @Test("A replay records neither countMs nor countTimedOut")
+    func replayCountNoAnalytics() async {
+        let counter = SlowCounter()
+        counter.value = 3
+        let sink = RecordingSink()
+        let store = countingStore(stage: "done", photos: .full, counter: counter, sink: sink)
+        store.startReplay()
+        #expect(await pollUntil { store.state.videosFound == 3 })
+        // And a replay whose count times out.
+        let slow = SlowCounter()
+        slow.delay = .seconds(2)
+        let sink2 = RecordingSink()
+        let store2 = countingStore(stage: "done", photos: .full, counter: slow, sink: sink2,
+                                   timeout: .milliseconds(60))
+        store2.startReplay()
+        #expect(await pollUntil { store2.state.videosFound == 0 })
+        for events in [sink.events, sink2.events] {
+            #expect(!events.contains(.walkthroughCountTimedOut))
+            #expect(!events.contains { if case .walkthroughCountMs = $0 { true } else { false } })
+        }
+    }
+
+    @Test("A fast count never shows the spinner")
+    func fastCountNoSpinner() async {
+        let counter = SlowCounter()
+        counter.value = 3
+        let store = countingStore(stage: "walkthrough", photos: .full, counter: counter)
+        #expect(await pollUntil { store.state.videosFound == 3 })
+        try? await Task.sleep(for: .milliseconds(700))
+        #expect(!store.isCountSpinnerVisible)
     }
 
     @Test("A relaunch counts nothing twice: K1 steps, the end, F2, F7 and the ad event once per install")
