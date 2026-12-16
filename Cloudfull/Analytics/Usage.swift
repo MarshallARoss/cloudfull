@@ -206,6 +206,8 @@ final class Usage {
 
     // Actions
     func action(_ kind: ActionKind, source: ActionSource, mode: Mode) {
+        let now = Date()
+        trailChange(at: now) { $0.addFeed(kind.rawValue, at: now) }
         bump("action.\(mode.rawValue).\(kind.rawValue)")
         if kind == .keep { bump("keepSource.\(mode.rawValue).\(source.rawValue)") }
         if kind == .delete { noteFirstAction(); firstEver("delete"); noteDelete(mode: mode) }
@@ -214,6 +216,8 @@ final class Usage {
     }
     func keepFollowup(_ result: KeepFollowup) { bump("afterPhotoKeep.\(result.rawValue)") }
     func modeSwitch(to mode: Mode, via: ModeSwitchVia) {
+        let now = Date()
+        trailChange(at: now) { $0.addFeed("mode.\(mode.rawValue)", at: now) }
         bump("modeSwitch.\(via.rawValue)"); bump("modeSwitchTo.\(mode.rawValue)")
         creditModeSeconds()
         self.mode = mode
@@ -393,7 +397,7 @@ final class Usage {
             if let value = values[key] { set(key, value) } else { unset(key) }
         }
     }
-    func notificationPermissionAnswered(granted: Bool) { bump(granted ? "notificationPermission.allowed" : "notificationPermission.denied") }
+    func notificationPermissionAnswered(granted: Bool) { trailAdd(granted ? "notif.allowed" : "notif.denied"); bump(granted ? "notificationPermission.allowed" : "notificationPermission.denied") }
     enum NotificationKind: String { case daily }
     /// One flag plus a kind, so a future notification type becomes a new
     /// value, not a new key.
@@ -468,6 +472,7 @@ final class Usage {
         paywallSourceNow = source
         paywallAwaitingReturn = false
         paywallLinkMarker = nil
+        if !alreadyUnlocked { trailAdd("paywall.\(source.rawValue)", at: at) }
         // F6: the first time a rail button raises the paywall after the onboarding paywall result
         // is known, the days since install. Written once, kept for every later session.
         if Self.railPaywallSources.contains(source), installFact("onboardingPaywallResult") != nil,
@@ -525,6 +530,7 @@ final class Usage {
     /// The paywall closed. Adds the visit's seconds under the outcome, if
     /// the visit was timed and a clock was running.
     func paywallClosed(_ outcome: PaywallClose, at: Date = Date()) {
+        if outcome != .lost { trailAdd("paywallClose.\(outcome.rawValue)", at: at) }
         defer { paywallTimed = false; paywallClock = nil; paywallAwaitingReturn = false; paywallLinkMarker = nil; paywallSourceNow = nil }
         guard paywallTimed, let start = paywallClock, outcome != .lost else { return }
         let seconds = max(0, Int(at.timeIntervalSince(start)))
@@ -575,6 +581,8 @@ final class Usage {
         return nil
     }
     func purchase(_ product: PurchaseProduct, _ outcome: PurchaseOutcome, from source: Entitlements.PaywallSource? = nil, tier: String? = nil) {
+        // The plan tap and the Apple sheet open at the same moment: `started`.
+        trailAdd(outcome == .started ? "plan.\(product.rawValue)" : (outcome == .success ? "paid" : outcome.rawValue))
         bump("purchase.\(product.rawValue).\(outcome.rawValue)")
         // The same outcome, split by the product's price tier, so a price
         // test can be filtered by plan and tier. The line above stays the
@@ -686,6 +694,40 @@ final class Usage {
         set(key, value)
     }
     func installFact(_ key: String) -> String? { installFacts[key] }
+
+    // MARK: Onboarding trail (`onboarding.trail`, see `OnboardingTrail`)
+
+    private static let trailKey = "usage.onboardingTrail"
+    private var trailState: OnboardingTrail?
+    private var trailLoaded = false
+    /// The stored trail, or nil for an install that never started one (an
+    /// install that finished its onboarding before this build).
+    private var trail: OnboardingTrail? {
+        if !trailLoaded {
+            trailLoaded = true
+            trailState = defaults.data(forKey: Self.trailKey).flatMap { try? JSONDecoder().decode(OnboardingTrail.self, from: $0) }
+        }
+        return trailState
+    }
+
+    /// Changes the trail and stores it, as the install fact `onboarding.trail`
+    /// (written into the open session now and into every later one). A
+    /// trail starts only when `starts` is true, never from a feed event.
+    private func trailChange(starts: Bool = false, at date: Date = Date(), _ body: (inout OnboardingTrail) -> Void) {
+        var next: OnboardingTrail
+        if let existing = trail { next = existing } else if starts { next = OnboardingTrail(startedAt: date) } else { return }
+        guard next.isOpen else { return }
+        let before = next
+        body(&next)
+        guard next != before || trailState == nil else { return }
+        trailState = next
+        if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Self.trailKey) }
+        setInstallFact("onboarding.trail", next.line)
+    }
+    /// A token for an event that happens in the onboarding or the feed after it.
+    private func trailAdd(_ word: String, at date: Date = Date()) {
+        trailChange(at: date) { $0.add(word, at: date) }
+    }
     private var installFacts: [String: String] {
         defaults.dictionary(forKey: Self.installFactsKey) as? [String: String] ?? [:]
     }
@@ -761,6 +803,8 @@ final class Usage {
         }
     }
     func swipe(mode: Mode, up: Bool) {
+        let now = Date()
+        trailChange(at: now) { $0.addSwipe(at: now) }
         bump("swipes.\(mode.rawValue)"); if up { bump("swipesBack.\(mode.rawValue)") }
         // Counts the first swipe within 5 seconds of a delete, back or
         // forward.
@@ -1018,6 +1062,7 @@ final class Usage {
     /// which is `notAsked` on a first run. These counts record the choice.
     func permissionAnswered(_ status: PHAuthorizationStatus, secondsToAnswer: Int) {
         let name = Self.permissionName(status)
+        trailAdd("photos.\(name)")
         bump("photoPermission.\(name)"); bump("photoPermission.seconds", by: secondsToAnswer)
     }
     func accessAfterSettingsReturn(_ status: PHAuthorizationStatus) {
@@ -1231,6 +1276,8 @@ final class Usage {
         }
         current = Self.freshSession(install: current.install, cold: cold)
         if let carried { current.counts = carried.counts; current.facts = carried.facts }
+        let beginning = Date()
+        trailChange(at: beginning) { $0.sessionBegan(at: beginning) }
         // A cold first launch shows the first onboarding screen (or a gate)
         // before the first `.active`, so the clocks started in the carried
         // provisional session. Keep them there. Clearing them lost
@@ -1360,6 +1407,8 @@ final class Usage {
 
     func endSession(by: String) {
         guard current.endedAt == nil else { return }
+        let ending = Date()
+        trailChange(at: ending) { $0.sessionEnded(at: ending) }
         creditModeSeconds()
         // If a pose is pending, commit it at its own start time first —
         // otherwise the next session starts on an old pose. Then credit
@@ -1862,6 +1911,12 @@ extension Usage: OnboardingAnalyticsSink {
     }
 
     func track(_ event: OnboardingAnalyticsEvent) {
+        if case .completed = event {
+            trailChange { $0.completed(at: Date()) }
+        } else if let word = OnboardingTrail.word(for: event) {
+            let now = Date()
+            trailChange(starts: OnboardingTrail.starts(with: event), at: now) { $0.add(word, at: now) }
+        }
         switch event {
         case .screenShown(let screen): onboardingScreenShown(screen)
         case .screenLeft(let screen, let button): onboardingScreenLeft(screen, via: button)
