@@ -204,6 +204,21 @@ struct OnboardingUsageTests {
         #expect(usage.current.facts["walkthrough.countMs"] == "1234")
     }
 
+    @Test("The skip and share link keys have their exact names")
+    func skipAndShareLinkKeys() {
+        let usage = makeUsage()
+        usage.track(.walkthroughSkip(.keep))
+        usage.track(.walkthroughSkipSeconds(17))
+        usage.track(.walkthroughShareLinkShown)
+        usage.track(.walkthroughShareLinkTap)
+        let c = usage.current.counts
+        #expect(c["onboarding.walkthrough.skip"] == 1)
+        #expect(c["onboarding.walkthrough.skipAt.keep"] == 1)
+        #expect(usage.current.facts["onboarding.walkthrough.skipSeconds"] == "17")
+        #expect(c["onboarding.walkthrough.shareLink.shown"] == 1)
+        #expect(c["onboarding.walkthrough.shareLink.tap"] == 1)
+    }
+
     @Test("The store and the sink: resumed, auto-skip, and replay")
     func storeResumeSkipReplay() async {
         let usage = makeUsage()

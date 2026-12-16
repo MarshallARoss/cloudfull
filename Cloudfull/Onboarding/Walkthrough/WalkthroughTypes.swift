@@ -63,6 +63,11 @@ enum WalkthroughReport: Equatable, Sendable {
     /// VoiceOver is running: `Continue` shows from the start. Not an end:
     /// no K1 `end`, no F7, no ad event.
     case continueAvailable
+    /// The person tapped Skip before the end. `secondsFromFirstFrame` is nil
+    /// when no frame had played yet.
+    case skipped(secondsFromFirstFrame: Int?)
+    /// The person tapped "Share with a friend" after the end.
+    case shareLinkTapped
 }
 
 /// How many videos the library holds, in the buckets the analytics use.

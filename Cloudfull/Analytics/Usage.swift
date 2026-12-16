@@ -1880,6 +1880,12 @@ extension Usage: OnboardingAnalyticsSink {
         case .walkthroughStartMs(let ms): set("walkthrough.startMs", String(max(0, ms)))
         case .walkthroughSecondsToEnd(let n): set("walkthrough.secondsToEnd", String(max(0, n)))
         case .resumedAt(let stage): bump("onboarding.resumedAt.\(stage.rawValue)", userEvent: false)
+        case .walkthroughSkip(let step):
+            bump("onboarding.walkthrough.skip")
+            bump("onboarding.walkthrough.skipAt.\(step.rawValue)", userEvent: false)
+        case .walkthroughSkipSeconds(let n): set("onboarding.walkthrough.skipSeconds", String(max(0, n)))
+        case .walkthroughShareLinkShown: bump("onboarding.walkthrough.shareLink.shown", userEvent: false)
+        case .walkthroughShareLinkTap: bump("onboarding.walkthrough.shareLink.tap")
         case .walkthroughCountTimedOut: bump("walkthrough.countTimedOut", userEvent: false)
         case .walkthroughCountMs(let ms): set("walkthrough.countMs", String(max(0, ms)))
         }
