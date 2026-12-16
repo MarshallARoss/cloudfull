@@ -1892,6 +1892,35 @@ struct OnboardingFlowTests {
         #expect(!TrashService.skipsEmptyBinReads(deckPrimesResolver: false, binIsEmpty: false))
     }
 
+    @Test("The candidate prefetch starts with the video count, only for full access at stage walkthrough")
+    func candidatesPrefetchWithCount() async {
+        func store(stage: String?, photos: PhotosAccess, _ starts: @escaping () -> Void) -> OnboardingFlowStore {
+            let d = throwawayDefaults()
+            if let stage { d.set(stage, forKey: OnboardingFlowStore.stageKey) }
+            let c = SlowCounter()
+            return OnboardingFlowStore(
+                defaults: d, analytics: NoOpOnboardingAnalytics(),
+                inputs: .init(photos: photos, unlock: .locked, testShortcut: false, stageOverride: nil),
+                hold: FeedHold(), holdReleaseDelay: .zero,
+                videoCounter: { await c.count() }, presentPaywall: { _ in }, adTutorial: {},
+                candidatesPrefetch: starts)
+        }
+        var full = 0
+        let a = store(stage: "walkthrough", photos: .full) { full += 1 }
+        _ = a
+        #expect(full == 1, "once, with the count, for full access")
+        var limited = 0
+        _ = store(stage: "walkthrough", photos: .limited) { limited += 1 }
+        #expect(limited == 0, "never for limited")
+        var denied = 0
+        _ = store(stage: "walkthrough", photos: .denied) { denied += 1 }
+        #expect(denied == 0, "never for denied")
+        var notStarted = 0
+        _ = store(stage: "notifications", photos: .full) { notStarted += 1 }
+        _ = store(stage: "done", photos: .full) { notStarted += 1 }
+        #expect(notStarted == 0, "no count, no prefetch")
+    }
+
     @Test("A relaunch counts nothing twice: K1 steps, the end, F2, F7 and the ad event once per install")
     func relaunchNoDoubleCount() async {
         let defaults = throwawayDefaults()

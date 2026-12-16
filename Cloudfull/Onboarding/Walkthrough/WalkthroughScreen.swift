@@ -67,6 +67,15 @@ enum WalkthroughLayout {
         }
     }
 
+    /// How long a page may show only its grey fill before the wait spinner shows.
+    static let waitSpinnerDelay: Duration = .milliseconds(500)
+
+    /// True when a page shows the system spinner on its fill: no poster and
+    /// no video frame yet, and the delay passed (no flash on a fast phone).
+    static func showsWaitSpinner(hasPoster: Bool, isReady: Bool, delayElapsed: Bool) -> Bool {
+        !hasPoster && !isReady && delayElapsed
+    }
+
     /// The halo band outside every ring border.
     static let halo: CGFloat = 8
 

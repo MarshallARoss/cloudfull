@@ -100,6 +100,7 @@ struct WalkthroughCard: View {
     private func video(_ i: Int) -> some View {
         ZStack {
             Self.pageFills[i]
+            WaitSpinner(hasPoster: media.posters[i] != nil, isReady: media.ready[i])
             if let player = media.players[i] {
                 PlayerLayerView(player: player,
                                 onReadyForDisplay: { media.setReady($0, page: i) },
@@ -504,6 +505,33 @@ private extension View {
             modifier(card.press(target))
         } else {
             self
+        }
+    }
+}
+
+
+/// The system spinner on a page that has neither a poster nor a frame, so
+/// the card never shows a bare grey fill. It shows after
+/// `WalkthroughLayout.waitSpinnerDelay` and fades out when the first poster
+/// (or frame) arrives.
+private struct WaitSpinner: View {
+    let hasPoster: Bool
+    let isReady: Bool
+    @State private var delayElapsed = false
+
+    var body: some View {
+        ZStack {
+            if WalkthroughLayout.showsWaitSpinner(hasPoster: hasPoster, isReady: isReady, delayElapsed: delayElapsed) {
+                ProgressView()
+                    .controlSize(.large)
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: hasPoster || isReady)
+        .task {
+            try? await Task.sleep(for: WalkthroughLayout.waitSpinnerDelay)
+            withAnimation(.easeIn(duration: 0.2)) { delayElapsed = true }
         }
     }
 }
