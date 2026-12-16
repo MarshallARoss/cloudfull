@@ -606,6 +606,28 @@ def valid_dsi(r):
     d = r.get("daysSinceInstall")
     return d if isinstance(d, int) and not isinstance(d, bool) and d >= 0 else None
 
+def format_trail(raw):
+    """Pure. One install's `onboarding.trail` fact (tokens `name@seconds` joined by `>`, a swipe run
+    `swipe*14@31`, a cap mark `trunc`) as one arrow line: `welcome 0s > welcome.continue 4s > swipe*14 31s`."""
+    out = []
+    for token in raw.split(">"):
+        if not token: continue
+        name, _, secs = token.partition("@")
+        out.append(f"{name} {secs}s" if secs.isdigit() else name)
+    return " > ".join(out)
+
+def trail_lines(sessions):
+    """Pure. One (install, line) per install that has an `onboarding.trail` fact: the newest session
+    that carries it (the trail only grows), the install id cut to 6 characters like the other blocks,
+    sorted by the install's first session."""
+    by = collections.defaultdict(list)
+    for r in sessions: by[r["install"]].append(r)
+    rows = []
+    for install, rs in by.items():
+        raw = install_fact(rs, "onboarding.trail")
+        if raw: rows.append((min(r.get("startedAt") or "" for r in rs), install[:6].upper(), format_trail(raw)))
+    return [(i, line) for _, i, line in sorted(rows)]
+
 def _by_start(rs): return sorted(rs, key=lambda r: r.get("startedAt") or "")
 
 def is_returner(rs):
@@ -1228,6 +1250,9 @@ def main():
     ap.add_argument("--since", help="YYYY-MM (or YYYY-MM-DD). Read every month from here through --month, keep sessions from this day on. "
                                     "Without it, only --month is read, as before. The onboarding change block needs --since 2026-12 "
                                     "(flow 1 began with 1.2 on 2026-12-07).")
+    ap.add_argument("--trails", action="store_true",
+                    help="Print one arrow line per install from the `onboarding.trail` fact (every onboarding tap and wait, then the "
+                         "first feed session) and nothing else.")
     a = ap.parse_args()
     if a.since:
         raw = [r for m in month_range(a.since, a.month) for r in fetch(a.env, m)]
@@ -1246,6 +1271,11 @@ def main():
     if a.channel and reassigned:
         print(f"  note: {reassigned} session(s) with installChannel unknown counted as {a.channel} (same install or ad gate)")
     if not S: sys.exit(f"no UsageSession records for {period} in {a.env}" + (f" with installChannel {a.channel}" if a.channel else ""))
+    if a.trails:
+        rows = trail_lines(S)
+        print(f"Onboarding trails · {period} · {a.env}" + (f" · {a.channel}" if a.channel else "") + f" · {len(rows)} installs with a trail")
+        for install, text in rows: print(f"  {install}  {text}")
+        return
     # Every key with an `@` is a Duo pose twin of a plain key already in
     # `counts` — split out so the existing totals and `startswith` scans
     # below never see it. See `Usage.bump`'s own `poseTwin` doc comment.

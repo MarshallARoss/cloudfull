@@ -880,5 +880,29 @@ class Dashboard(unittest.TestCase):
         self.assertIn("real length on average n/a", build(None, S + [sess("w", app=NEW, facts=F2, counts={"onboarding.screen.walkthrough.shown": 1})], None, datetime.date(2027, 1, 10)))
 
 
+
+class Trails(unittest.TestCase):
+    TRAIL = "welcome@0>welcome.continue@4>photos.full@9>wt.skip.keep@20>completed@40>swipe*14@43>left@90"
+
+    def test_format_trail_is_one_arrow_line(self):
+        self.assertEqual(U.format_trail(self.TRAIL),
+                         "welcome 0s > welcome.continue 4s > photos.full 9s > wt.skip.keep 20s > completed 40s > swipe*14 43s > left 90s")
+
+    def test_format_trail_keeps_the_cap_mark(self):
+        self.assertEqual(U.format_trail("welcome@0>trunc"), "welcome 0s > trunc")
+
+    def test_one_line_per_install_from_the_newest_session_that_has_it(self):
+        old = sess("abcdef123", facts={"onboarding.trail": "welcome@0"}, at="2026-12-10T10:00:00.000Z")
+        new = sess("abcdef123", facts={"onboarding.trail": "welcome@0>left@5"}, at="2026-12-10T11:00:00.000Z")
+        none = sess("zzzzzz999")   # an install with no trail prints nothing
+        other = sess("bbbbbb222", facts={"onboarding.trail": "welcome@0>autoSkip.notifications@3"}, at="2026-12-11T10:00:00.000Z")
+        rows = U.trail_lines([new, old, none, other])
+        self.assertEqual(rows, [("ABCDEF", "welcome 0s > left 5s"), ("BBBBBB", "welcome 0s > autoSkip.notifications 3s")])
+
+    def test_trails_are_not_flagged_as_an_unread_fact(self):
+        self.assertIn("onboarding.trail", source_of("usage_report.py"))
+
+
+
 if __name__ == "__main__":
     unittest.main()
