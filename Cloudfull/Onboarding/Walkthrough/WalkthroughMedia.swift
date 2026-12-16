@@ -14,6 +14,11 @@ import UIKit
 /// Library reads for the walk-through. Both run off the main actor.
 enum WalkthroughLibrary {
 
+    #if DEBUG
+    /// How many local checks the last `candidates()` ran (Debug timing line).
+    nonisolated(unsafe) static var debugLastChecked = 0
+    #endif
+
     /// How many videos the library holds, up to 3. The walk-through needs
     /// only "3 or more", so Photos stops looking after 3.
     nonisolated static func videoCount() async -> Int {
@@ -56,14 +61,22 @@ enum WalkthroughLibrary {
             PHAsset.fetchAssets(with: .video, options: favorites).enumerateObjects { asset, _, _ in
                 assets[asset.localIdentifier] = asset
             }
-            return assets.values.map { asset in
+            // No local check yet: each one costs about 58 ms (it reads the
+            // asset's resources). `resolveLocal` checks only as many as
+            // the picker needs.
+            let unchecked = assets.values.map { asset in
                 WalkthroughPicker.Candidate(
-                    id: asset.localIdentifier,
-                    isLocal: PhotoLibraryService.isOriginalLocallyAvailable(asset: asset),
-                    isFavorite: asset.isFavorite,
-                    created: asset.creationDate
-                )
+                    id: asset.localIdentifier, isLocal: false,
+                    isFavorite: asset.isFavorite, created: asset.creationDate)
             }
+            var rng = SystemRandomNumberGenerator()
+            let resolved = WalkthroughPicker.resolveLocal(unchecked, using: &rng) { id in
+                assets[id].map { PhotoLibraryService.isOriginalLocallyAvailable(asset: $0) } ?? false
+            }
+            #if DEBUG
+            WalkthroughLibrary.debugLastChecked = resolved.checked
+            #endif
+            return resolved.candidates
         }.value
     }
 }
@@ -72,9 +85,35 @@ enum WalkthroughLibrary {
 enum WalkthroughPicker {
     struct Candidate: Equatable, Sendable {
         let id: String
-        let isLocal: Bool
+        var isLocal: Bool
         var isFavorite = false
         var created: Date? = nil
+    }
+
+    /// Marks which candidates are local, checking as few as possible. The
+    /// featured candidate (video 3) is never checked: it plays third whether
+    /// or not it is local. The other candidates are checked one at a time, in
+    /// random order, until `needed` local ones are found (videos 1 and 2).
+    /// Candidates not checked keep `isLocal == false`. With fewer than
+    /// `needed` local videos every other candidate gets checked, as before.
+    /// `checked` is how many times `isLocal` was called.
+    static func resolveLocal<R: RandomNumberGenerator>(
+        _ c: [Candidate], needed: Int = 2, using rng: inout R, isLocal: (String) -> Bool
+    ) -> (candidates: [Candidate], checked: Int) {
+        let third = featured(c)
+        var result = c.map { Candidate(id: $0.id, isLocal: false, isFavorite: $0.isFavorite, created: $0.created) }
+        let order = c.indices.filter { c[$0].id != third?.id }.shuffled(using: &rng)
+        var found = 0
+        var checked = 0
+        for index in order {
+            if found >= needed { break }
+            checked += 1
+            if isLocal(c[index].id) {
+                result[index].isLocal = true
+                found += 1
+            }
+        }
+        return (result, checked)
     }
 
     /// Video 3 (the Keep and Share videos): a favorite video (the newest
@@ -420,7 +459,7 @@ final class WalkthroughMedia: ObservableObject {
         if ids.isEmpty {
             let candidates = await source.candidates()
             #if DEBUG
-            DiagnosticsLog.shared.log("OnboardingTiming", "candidates_ms_\(Self.ms(since: loadStartedAt))_count_\(candidates.count)_local_\(candidates.filter(\.isLocal).count)")
+            DiagnosticsLog.shared.log("OnboardingTiming", "candidates_ms_\(Self.ms(since: loadStartedAt))_count_\(candidates.count)_checked_\(WalkthroughLibrary.debugLastChecked)_local_\(candidates.filter(\.isLocal).count)")
             #endif
             guard ids.isEmpty, !Task.isCancelled else { return }
             pool = rank(candidates)
