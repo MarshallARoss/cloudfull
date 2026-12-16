@@ -55,6 +55,8 @@ final class PhotoRowFrameStore {
 /// `FeedView`'s video pager.
 struct PhotoFeedView: View {
     @ObservedObject private var deck = PhotoDeck.shared
+    /// A first-run onboarding keeps the feed idle until its notifications stage.
+    @ObservedObject private var feedGate = FeedStartGate.shared
     @StateObject private var trashService: TrashService
     @StateObject private var shareCoordinator: ShareCoordinator
     @Environment(\.modelContext) private var modelContext
@@ -617,7 +619,12 @@ struct PhotoFeedView: View {
         // `RootView` switches on the mode. This is the exact edge on
         // which every photo download must stop, and later start again.
         .onDisappear { deck.suspendBackgroundWork() }
-        .task {
+        .task(id: feedGate.isOpen) {
+            // See `FeedView`: closed during a first run until notifications.
+            guard feedGate.isOpen else { return }
+            #if DEBUG
+            DiagnosticsLog.shared.log("OnboardingTiming", "feed_start_photos")
+            #endif
             deck.resumeBackgroundWork()
             deck.start(modelContext: modelContext)
             KeepStore.shared.configure(modelContext: modelContext)
@@ -625,7 +632,7 @@ struct PhotoFeedView: View {
             // Loads the album list off the main actor. The first feed to
             // appear calls this, so Add to Album usually has data before
             // a tap. Later calls do nothing.
-            AlbumListCache.shared.prewarm()
+            if OnboardingFlowStore.shared.state.albumsMayPrewarm { AlbumListCache.shared.prewarm() }
             currentPostID = deck.currentEntryID
             scrollAnchorID = deck.currentEntryID
             isLiveOn = liveDefaultOn

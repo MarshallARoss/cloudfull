@@ -489,6 +489,7 @@ def _alt(xs): return "(?:" + "|".join(re.escape(x) for x in xs) + ")"
 _SRC, _P = _alt(ALL_SOURCES), _alt(PLAN_NAMES)
 _SCR = _alt(ONBOARDING_SCREENS)
 ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
+    r"walkthrough\.countTimedOut",
     r"onboarding\.walkthrough\.step\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.leftAppAt\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.tapDuringPlay\." + _alt(WT_STEPS),
@@ -858,6 +859,8 @@ def onboarding_change(S, asof=None):
         "mediaFailed": count_in([r for rs in wt for r in rs], "onboarding.walkthrough.mediaFailed"),
         "shareOpened": count_in([r for rs in wt for r in rs], "onboarding.walkthrough.shareOpened"),
         "share": {t: count_in([r for rs in wt for r in rs], f"onboarding.walkthrough.share.{t}") for t in WT_SHARE_TARGETS},
+        "countTimedOut": sum(1 for rs in by.values() if has_in(rs, "walkthrough.countTimedOut")),
+        "countMs": [v for v in (install_fact_int(rs, "walkthrough.countMs") for rs in by.values()) if v is not None],
         "videosFound": collections.Counter(v for v in (install_fact(rs, "walkthrough.videosFound") for rs in by.values()) if v is not None),
         "reduceMotion": {"n": sum(1 for rs in wt if rm(rs)),
                          "noContinue": sum(1 for rs in wt if rm(rs) and not has_in(rs, "onboarding.screen.walkthrough.continue")),
@@ -990,6 +993,8 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
         print(f"  walk-through with Reduce Motion on: {R['n']} installs   left before Continue {_ratio(R['noContinue'], R['n'])}   avg length {avg_of(R['secondsToEnd'], ' s')}")
     vf = O["walk"]["videosFound"]
     print("  walk-through videos found per phone: " + ("  ".join(f"{k}={vf.get(k, 0)}" for k in ("0", "1", "2", "3plus")) if vf else "n/a"))
+    cms = sorted(O["walk"]["countMs"])
+    print(f"  walk-through video count: timed out (5 s limit) on {O['walk']['countTimedOut']} installs   answered in median " + (f"{cms[len(cms)//2]} ms, max {cms[-1]} ms (of {len(cms)})" if cms else "n/a"))
     c = O["cost"]
     print(f"  paywall views, flow 2: reached the onboarding paywall {_ratio(c['reached'], c['past'])}   with the walk-through {_ratio(c['withWalkReached'], c['withWalk'])}   walk-through skipped {_ratio(c['skipWalkReached'], c['skipWalk'])}   flow 1 reference (last old screen shown, or skipped as unlocked) {_ratio(c['f1reached'], c['f1past'])}")
     T = O["teach"]

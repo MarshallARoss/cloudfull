@@ -195,6 +195,15 @@ struct OnboardingUsageTests {
         #expect(c["onboardingReplay.finished"] == nil)
     }
 
+    @Test("The walk-through count keys have their exact names")
+    func countKeys() {
+        let usage = makeUsage()
+        usage.track(.walkthroughCountTimedOut)
+        usage.track(.walkthroughCountMs(1234))
+        #expect(usage.current.counts["walkthrough.countTimedOut"] == 1)
+        #expect(usage.current.facts["walkthrough.countMs"] == "1234")
+    }
+
     @Test("The store and the sink: resumed, auto-skip, and replay")
     func storeResumeSkipReplay() async {
         let usage = makeUsage()

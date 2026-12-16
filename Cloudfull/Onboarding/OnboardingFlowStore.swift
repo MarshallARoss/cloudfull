@@ -9,6 +9,8 @@
 import Foundation
 import Combine
 import Photos
+import SwiftUI
+import UIKit
 import UserNotifications
 
 /// Receives the analytics events of the flow. `Usage` is the live sink (see
@@ -122,7 +124,19 @@ final class OnboardingFlowStore: ObservableObject {
         var videosFound: Int? = nil
     }
 
-    @Published private(set) var state: OnboardingFlowState
+    /// How long the video count may run before the flow skips the walk-through.
+    nonisolated static let defaultVideoCountTimeout: Duration = .seconds(5)
+    /// How long the count may run before the spinner shows.
+    nonisolated static let defaultSpinnerDelay: Duration = .milliseconds(500)
+
+    @Published private(set) var state: OnboardingFlowState {
+        didSet { feedGate.set(state.feedMayStart) }
+    }
+    /// Tells the feeds when they may start loading.
+    let feedGate: FeedStartGate
+    /// True while the video count has run longer than `spinnerDelay`: the
+    /// overlay then shows a spinner on the sky. False again when it answers.
+    @Published private(set) var isCountSpinnerVisible = false
 
     private let defaults: UserDefaults
     private let analytics: OnboardingAnalyticsSink
@@ -140,6 +154,12 @@ final class OnboardingFlowStore: ObservableObject {
     private var countInFlight = false
     /// How long a video count may take before the flow goes on with 0.
     private let videoCountTimeout: Duration
+    /// How long a count may run before the spinner shows (no flash when fast).
+    private let spinnerDelay: Duration
+    /// Once shown, the spinner stays at least this long (no flicker).
+    private let spinnerMinimumVisible: Duration = .milliseconds(300)
+    private var spinnerShownAt: ContinuousClock.Instant?
+    private var spinnerHideToken = 0
     /// When the current screen became still (K10). Reset on a screen change.
     private var slideEnded: (screen: OnboardingScreen, at: Date)?
     private var lastContext: OnboardingUsageContext?
@@ -149,6 +169,9 @@ final class OnboardingFlowStore: ObservableObject {
     private let presentPaywall: (OnboardingPaywallEntry) -> Void
     /// Sends the ad "tutorial complete". Tests record it.
     private let adTutorial: () -> Void
+    /// Fetches the album list in the background, once the flow is done.
+    /// Tests record it.
+    private let albumPrewarm: () -> Void
     /// Set by `PermissionGateView`: was the feed under the onboarding already
     /// dealt? Read once, when the first-run flow ends. nil = no feed to read.
     var feedReadiness: (() -> (mode: Usage.Mode, ready: Bool)?)?
@@ -163,7 +186,10 @@ final class OnboardingFlowStore: ObservableObject {
          videoCounter: (() async -> Int)? = nil,
          presentPaywall: ((OnboardingPaywallEntry) -> Void)? = nil,
          adTutorial: (() -> Void)? = nil,
-         videoCountTimeout: Duration = .seconds(3)) {
+         videoCountTimeout: Duration = OnboardingFlowStore.defaultVideoCountTimeout,
+         spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay,
+         albumPrewarm: (() -> Void)? = nil,
+         feedGate: FeedStartGate? = nil) {
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
             unlock: Entitlements.shared.access.unlockKnowledge,
@@ -185,6 +211,7 @@ final class OnboardingFlowStore: ObservableObject {
         self.holdReleaseDelay = holdReleaseDelay
         self.slideFallbackDelay = slideFallbackDelay
         self.videoCountTimeout = videoCountTimeout
+        self.spinnerDelay = spinnerDelay
         // A test store never reads the real library; it counts 0 unless the
         // test passes a counter.
         self.videoCounter = videoCounter
@@ -196,6 +223,10 @@ final class OnboardingFlowStore: ObservableObject {
             }
         }
         self.adTutorial = adTutorial ?? { AdEvents.shared.tutorialCompleted() }
+        self.feedGate = feedGate ?? (inputs != nil ? FeedStartGate() : FeedStartGate.shared)
+        // A test store never touches the real album list.
+        self.albumPrewarm = albumPrewarm
+            ?? (inputs != nil ? {} : { AlbumListCache.shared.prewarm() })
         let savedStage = defaults.string(forKey: Self.stageKey).flatMap(OnboardingStage.init(rawValue:))
         // F3, once per install, BEFORE the first launch step: the first-payment
         // seed waits for this key (`FirstPayment.seedIfNeeded`).
@@ -213,6 +244,7 @@ final class OnboardingFlowStore: ObservableObject {
             walkthroughCounted: Self.loadWalkthroughCounted(defaults))
         let effects = OnboardingFlow.reduce(&initial, .launched)
         self.state = initial
+        self.feedGate.set(initial.feedMayStart)
         run(effects)
         noteStill(initial, oldScreen: nil, wasTransitioning: true)
         pushContext()
@@ -319,27 +351,76 @@ final class OnboardingFlowStore: ObservableObject {
 
     /// A count that does not answer within `videoCountTimeout` counts as 0
     /// (the walk-through is skipped, the flow goes on); its late answer is
-    /// ignored.
+    /// ignored. A spinner shows if the wait passes `spinnerDelay`.
     private func requestVideoCount() {
         countToken += 1
         countInFlight = true
         let token = countToken
         let counter = videoCounter
+        let started = ContinuousClock.now
+        // A replay that ends during the count writes no count analytics.
+        let isReplay = state.isReplay
         Task { [weak self] in
             let n = await counter()
-            self?.deliverCount(n, token: token)
+            self?.deliverCount(n, token: token, timedOut: false, since: started, isReplay: isReplay)
         }
         let timeout = videoCountTimeout
         Task { [weak self] in
             try? await Task.sleep(for: timeout)
-            self?.deliverCount(0, token: token)
+            self?.deliverCount(0, token: token, timedOut: true, since: started, isReplay: isReplay)
+        }
+        let delay = spinnerDelay
+        Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, token == self.countToken, self.countInFlight else { return }
+            self.showSpinner()
         }
     }
 
-    private func deliverCount(_ n: Int, token: Int) {
+    private func deliverCount(_ n: Int, token: Int, timedOut: Bool, since started: ContinuousClock.Instant, isReplay: Bool) {
         guard token == countToken, countInFlight else { return }
         countInFlight = false
+        hideSpinner()
+        #if DEBUG
+        let took = started.duration(to: .now).components
+        DiagnosticsLog.shared.log("OnboardingTiming", "video_count_\(n)_ms_\(Int(took.seconds) * 1000 + Int(took.attoseconds / 1_000_000_000_000_000))_timedOut_\(timedOut)")
+        #endif
+        // A replay counts nothing.
+        if !isReplay {
+            if timedOut {
+                analytics.track(.walkthroughCountTimedOut)
+            } else {
+                let elapsed = started.duration(to: .now).components
+                let ms = Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000)
+                analytics.track(.walkthroughCountMs(ms))
+            }
+        }
         send(.videosCounted(n))
+    }
+
+    private func showSpinner() {
+        spinnerHideToken += 1
+        spinnerShownAt = ContinuousClock.now
+        withAnimation(.easeInOut(duration: 0.25)) { isCountSpinnerVisible = true }
+        UIAccessibility.post(notification: .announcement, argument: "Loading")
+    }
+
+    /// Hides the spinner, but not before it has been up for the minimum time.
+    private func hideSpinner() {
+        guard isCountSpinnerVisible else { return }
+        spinnerHideToken += 1
+        let token = spinnerHideToken
+        let shown = spinnerShownAt.map { $0.duration(to: .now) } ?? spinnerMinimumVisible
+        let remaining = spinnerMinimumVisible - shown
+        if remaining <= .zero {
+            withAnimation(.easeInOut(duration: 0.25)) { isCountSpinnerVisible = false }
+            return
+        }
+        Task { [weak self] in
+            try? await Task.sleep(for: remaining)
+            guard let self, token == self.spinnerHideToken else { return }
+            withAnimation(.easeInOut(duration: 0.25)) { self.isCountSpinnerVisible = false }
+        }
     }
 
     /// Settings: replay the whole onboarding, then come back to Settings.
@@ -417,12 +498,22 @@ final class OnboardingFlowStore: ObservableObject {
             case .tutorialCompleted:
                 adTutorial()
             case .finished(let replay):
+                // The first-run overlay is leaving: the album list may load now.
+                albumPrewarm()
+                #if DEBUG
+                DiagnosticsLog.shared.log("OnboardingTiming", "flow_finished_replay_\(replay)_feedReady_\(feedReadiness?().map { String($0.ready) } ?? "nil")")
+                #endif
                 // The overlay leaves and the feed hold lifts through `state`.
                 // A first run also records whether the feed was ready.
                 if !replay, let reading = feedReadiness?() {
                     Usage.shared.onboardingFeedRevealed(mode: reading.mode, ready: reading.ready)
                 }
             case .track(let event):
+                #if DEBUG
+                if case .walkthroughStartMs(let ms) = event {
+                    DiagnosticsLog.shared.log("OnboardingTiming", "walkthrough_first_frame_ms_\(ms)")
+                }
+                #endif
                 analytics.track(event)
             }
         }

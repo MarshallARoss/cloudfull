@@ -14,24 +14,40 @@ import UIKit
 /// Library reads for the walk-through. Both run off the main actor.
 enum WalkthroughLibrary {
 
-    /// How many videos the library holds.
+    #if DEBUG
+    /// How many local checks the last `candidates()` ran (Debug timing line).
+    nonisolated(unsafe) static var debugLastChecked = 0
+    #endif
+
+    /// How many videos the library holds, up to 3. The walk-through needs
+    /// only "3 or more", so Photos stops looking after 3.
     nonisolated static func videoCount() async -> Int {
-        await Task.detached(priority: .utility) {
-            PHAsset.fetchAssets(with: .video, options: nil).count
+        await Task.detached(priority: .userInitiated) {
+            let options = PHFetchOptions()
+            options.fetchLimit = 3
+            return PHAsset.fetchAssets(with: .video, options: options).count
         }.value
     }
 
-    /// A random sample of up to `sample` distinct videos, each marked
-    /// local or not, plus the favorite videos (newest first, at most 5) and
-    /// the newest video, so the picker can choose video 3 from the whole
-    /// library, not only from the sample.
-    nonisolated static func candidates(sample: Int = 24) async -> [WalkthroughPicker.Candidate] {
+    /// A random sample of up to `sample` distinct videos from the newest
+    /// `newestPool` videos, plus the favorite videos (newest first, at most
+    /// 5). Local availability is checked only as far as
+    /// `WalkthroughPicker.resolveLocal` needs (3 local videos, at most 8
+    /// checks); every other candidate is marked not local. The newest video is always in the
+    /// sample (index 0 is always taken), so the picker can choose video 3
+    /// from it. Photos reads only the newest `newestPool` videos, never
+    /// the whole library.
+    nonisolated static func candidates(sample: Int = 24, newestPool: Int = 50) async -> [WalkthroughPicker.Candidate] {
         await Task.detached(priority: .userInitiated) {
-            let result = PHAsset.fetchAssets(with: .video, options: nil)
+            let newestFirst = PHFetchOptions()
+            newestFirst.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+            newestFirst.fetchLimit = newestPool
+            let result = PHAsset.fetchAssets(with: .video, options: newestFirst)
             let total = result.count
             guard total > 0 else { return [] }
             let wanted = min(sample, total)
-            var indexes = Set<Int>()
+            // Index 0 is the newest video: always a candidate (video 3 falls back to it).
+            var indexes: Set<Int> = [0]
             while indexes.count < wanted {
                 indexes.insert(Int.random(in: 0..<total))
             }
@@ -40,12 +56,6 @@ enum WalkthroughLibrary {
                 let asset = result.object(at: index)
                 assets[asset.localIdentifier] = asset
             }
-            let newestFirst = PHFetchOptions()
-            newestFirst.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-            newestFirst.fetchLimit = 1
-            if let newest = PHAsset.fetchAssets(with: .video, options: newestFirst).firstObject {
-                assets[newest.localIdentifier] = newest
-            }
             let favorites = PHFetchOptions()
             favorites.predicate = NSPredicate(format: "favorite == YES")
             favorites.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
@@ -53,14 +63,22 @@ enum WalkthroughLibrary {
             PHAsset.fetchAssets(with: .video, options: favorites).enumerateObjects { asset, _, _ in
                 assets[asset.localIdentifier] = asset
             }
-            return assets.values.map { asset in
+            // No local check yet: each one costs about 58 ms (it reads the
+            // asset's resources). `resolveLocal` checks only as many as
+            // the picker needs.
+            let unchecked = assets.values.map { asset in
                 WalkthroughPicker.Candidate(
-                    id: asset.localIdentifier,
-                    isLocal: PhotoLibraryService.isOriginalLocallyAvailable(asset: asset),
-                    isFavorite: asset.isFavorite,
-                    created: asset.creationDate
-                )
+                    id: asset.localIdentifier, isLocal: false,
+                    isFavorite: asset.isFavorite, created: asset.creationDate)
             }
+            var rng = SystemRandomNumberGenerator()
+            let resolved = WalkthroughPicker.resolveLocal(unchecked, using: &rng) { id in
+                assets[id].map { PhotoLibraryService.isOriginalLocallyAvailable(asset: $0) } ?? false
+            }
+            #if DEBUG
+            WalkthroughLibrary.debugLastChecked = resolved.checked
+            #endif
+            return resolved.candidates
         }.value
     }
 }
@@ -69,9 +87,38 @@ enum WalkthroughLibrary {
 enum WalkthroughPicker {
     struct Candidate: Equatable, Sendable {
         let id: String
-        let isLocal: Bool
+        var isLocal: Bool
         var isFavorite = false
         var created: Date? = nil
+    }
+
+    /// Marks which candidates are local, checking as few as possible. The
+    /// featured candidate (video 3) is never checked: it plays third whether
+    /// or not it is local. The other candidates are checked one at a time, in
+    /// random order, until `needed` local ones are found (videos 1 and 2,
+    /// plus one local spare for a replacement) or `maxChecks` checks ran.
+    /// Candidates not checked keep `isLocal == false`. The cap matters when
+    /// most videos live only in iCloud ("Optimize iPhone Storage"): each
+    /// check costs about 58 ms, so a library with few local videos must not
+    /// check every candidate. `checked` is how many times `isLocal` was called.
+    static func resolveLocal<R: RandomNumberGenerator>(
+        _ c: [Candidate], needed: Int = 3, maxChecks: Int = 8,
+        using rng: inout R, isLocal: (String) -> Bool
+    ) -> (candidates: [Candidate], checked: Int) {
+        let third = featured(c)
+        var result = c.map { Candidate(id: $0.id, isLocal: false, isFavorite: $0.isFavorite, created: $0.created) }
+        let order = c.indices.filter { c[$0].id != third?.id }.shuffled(using: &rng)
+        var found = 0
+        var checked = 0
+        for index in order {
+            if found >= needed || checked >= maxChecks { break }
+            checked += 1
+            if isLocal(c[index].id) {
+                result[index].isLocal = true
+                found += 1
+            }
+        }
+        return (result, checked)
     }
 
     /// Video 3 (the Keep and Share videos): a favorite video (the newest
@@ -148,6 +195,9 @@ enum WalkthroughPoster {
     nonisolated static func stream(for id: String, pixelSize: CGSize) -> AsyncStream<UIImage> {
         AsyncStream { continuation in
             let request = PosterRequestBox()
+            #if DEBUG
+            let requested = ContinuousClock.now
+            #endif
             let task = Task.detached(priority: .userInitiated) {
                 guard let asset = PhotoLibraryService.fetchAsset(id) else {
                     continuation.finish()
@@ -163,6 +213,10 @@ enum WalkthroughPoster {
                 ) { image, info in
                     if let image { continuation.yield(image) }
                     let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
+                    #if DEBUG
+                    let inCloud = (info?[PHImageResultIsInCloudKey] as? Bool) ?? false
+                    DiagnosticsLog.shared.log("OnboardingTiming", "poster_frame_\(id.prefix(8))_hasImage_\(image != nil)_degraded_\(degraded)_inCloud_\(inCloud)_ms_\(WalkthroughMedia.ms(since: requested))")
+                    #endif
                     if !degraded { continuation.finish() }
                 }
                 request.set(requestID)
@@ -269,6 +323,16 @@ final class WalkthroughMedia: ObservableObject {
     /// `PlayerPageView.swift`).
     nonisolated static let workQueue = DispatchQueue(label: "com.cloudfull.walkthrough-player-work", qos: .userInitiated)
 
+    #if DEBUG
+    /// Whole milliseconds since `start` (Debug timing lines only).
+    nonisolated static func ms(since start: ContinuousClock.Instant) -> Int {
+        let d = start.duration(to: .now).components
+        return Int(d.seconds) * 1000 + Int(d.attoseconds / 1_000_000_000_000_000)
+    }
+    /// When the current `performLoad` began (Debug timing lines only).
+    private var loadStartedAt = ContinuousClock.now
+    #endif
+
     private let source: WalkthroughMediaSource
     private let rank: @Sendable ([WalkthroughPicker.Candidate]) -> [String]
 
@@ -296,8 +360,8 @@ final class WalkthroughMedia: ObservableObject {
     /// - Parameters:
     ///   - source: the PhotoKit calls (fakes in tests).
     ///   - rank: orders the sampled candidates, best first. The default is
-    ///     `WalkthroughPicker.choose` over all of them (local first,
-    ///     shuffled).
+    ///     `WalkthroughPicker.choose` over all of them (the candidates found
+    ///     local by the capped check first, shuffled; the rest after them).
     init(
         source: WalkthroughMediaSource = .live,
         rank: @escaping @Sendable ([WalkthroughPicker.Candidate]) -> [String] = { candidates in
@@ -394,11 +458,21 @@ final class WalkthroughMedia: ObservableObject {
     }
 
     private func performLoad() async {
+        #if DEBUG
+        loadStartedAt = ContinuousClock.now
+        #endif
         if ids.isEmpty {
             let candidates = await source.candidates()
+            #if DEBUG
+            DiagnosticsLog.shared.log("OnboardingTiming", "candidates_ms_\(Self.ms(since: loadStartedAt))_count_\(candidates.count)_checked_\(WalkthroughLibrary.debugLastChecked)_local_\(candidates.filter(\.isLocal).count)")
+            #endif
             guard ids.isEmpty, !Task.isCancelled else { return }
             pool = rank(candidates)
             ids = Array(pool.prefix(3))
+            #if DEBUG
+            let chosen = Dictionary(candidates.map { ($0.id, $0.isLocal) }, uniquingKeysWith: { a, _ in a })
+            DiagnosticsLog.shared.log("OnboardingTiming", "chosen_local_" + ids.map { String(chosen[$0] ?? false) }.joined(separator: "_"))
+            #endif
             used = Set(ids)
             refreshBinBytes()
         } else if binTask == nil, binBytes == 0 {
@@ -417,6 +491,9 @@ final class WalkthroughMedia: ObservableObject {
                 if Task.isCancelled { return }
                 let id = ids[i]
                 let result = await buildPlayer(for: id)
+                #if DEBUG
+                DiagnosticsLog.shared.log("OnboardingTiming", "player_slot\(i)_built_ms_\(Self.ms(since: loadStartedAt))")
+                #endif
                 if Task.isCancelled {
                     // A cancelled request returns nil: not a dead video.
                     if case .player(let built) = result { Self.workQueue.async { built.discard() } }
@@ -460,8 +537,15 @@ final class WalkthroughMedia: ObservableObject {
         let id = ids[i]
         posterTasks[i]?.cancel()
         let stream = source.poster(id, Self.posterPixelSize)
+        #if DEBUG
+        let posterRequested = ContinuousClock.now
+        let startedAt = loadStartedAt
+        #endif
         posterTasks[i] = Task { [weak self] in
             for await image in stream {
+                #if DEBUG
+                DiagnosticsLog.shared.log("OnboardingTiming", "poster_slot\(i)_received_ms_\(Self.ms(since: posterRequested))_sinceLoadStart_\(Self.ms(since: startedAt))")
+                #endif
                 // Cut down off the main actor: an aspect-fill frame of a
                 // landscape video is about 2736 x 1539 (17 MB decoded).
                 let small = await Task.detached(priority: .userInitiated) {
@@ -614,6 +698,9 @@ final class WalkthroughMedia: ObservableObject {
     func setReady(_ isReady: Bool, page: Int) {
         guard ready.indices.contains(page), ready[page] != isReady else { return }
         ready[page] = isReady
+        #if DEBUG
+        DiagnosticsLog.shared.log("OnboardingTiming", "slot\(page)_readyForDisplay_\(isReady)_sinceLoadStart_ms_\(Self.ms(since: loadStartedAt))")
+        #endif
     }
 
     /// Plays only this page and pauses the others. A player that is not

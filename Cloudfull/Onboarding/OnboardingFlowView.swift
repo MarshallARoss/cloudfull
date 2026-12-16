@@ -27,6 +27,8 @@ struct OnboardingFlowView: View {
     /// The person already has access (a subscription, a purchase, legacy):
     /// the last button says "Continue" instead of "The money part".
     let alreadyPaid: Bool
+    /// The video count is slow: show a spinner on the sky.
+    let showsSpinner: Bool
     let onButton: (OnboardingButton, OnboardingScreen) -> Void
     let onSlideFinished: (OnboardingScreen?) -> Void
     /// Reports from the walk-through screen.
@@ -58,6 +60,7 @@ struct OnboardingFlowView: View {
 
     init(screen: OnboardingScreen?, isBusy: Bool, isCompact: Bool,
          alreadyPaid: Bool = false,
+         showsSpinner: Bool = false,
          onButton: @escaping (OnboardingButton, OnboardingScreen) -> Void,
          onSlideFinished: @escaping (OnboardingScreen?) -> Void,
          onWalkthrough: @escaping (WalkthroughReport) -> Void) {
@@ -65,6 +68,7 @@ struct OnboardingFlowView: View {
         self.isBusy = isBusy
         self.isCompact = isCompact
         self.alreadyPaid = alreadyPaid
+        self.showsSpinner = showsSpinner
         self.onButton = onButton
         self.onSlideFinished = onSlideFinished
         self.onWalkthrough = onWalkthrough
@@ -89,6 +93,12 @@ struct OnboardingFlowView: View {
                         .allowsHitTesting(displayed == screen)
                         .transition(slide)
                 }
+            }
+            if showsSpinner, displayed == nil {
+                ProgressView()
+                    .controlSize(.large)
+                    .accessibilityLabel("Loading")
+                    .transition(.opacity)
             }
         }
         .environment(\.onboardingCompact, isCompact)
