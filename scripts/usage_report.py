@@ -365,7 +365,7 @@ def print_onboarding_funnel(S, C):
         if any(k.startswith(NEW_KEYS) for r in rs for k in r["counts"]):
             for r in rs: N.update(r["counts"])
     OB = (("welcome", ("continue",)), ("whatItDoes", ("continue",)), ("howItWorks", ("continue",)),
-          ("allowAccess", ("continue",)), ("walkthrough", ("continue",)), ("notifications", ("enableNotifications", "skip")),
+          ("allowAccess", ("continue",)), ("walkthrough", ("continue", "skip")), ("notifications", ("enableNotifications", "skip")),
           ("subscribe", ("subscribeNow", "tryItFirst", "continue")))
     for s, buttons in OB:
         sh = C.get(f"onboarding.screen.{s}.shown", 0)
@@ -472,7 +472,7 @@ APP_STORE_LAUNCH = "2026-10-29"
 # screen, `AdNetwork`, `PaywallClose` plus `leftApp`, `PaywallLink`, and the `firstEver` words),
 # for the exact checks below.
 SCREEN_BUTTONS = {"welcome": ("continue",), "whatItDoes": ("continue",), "howItWorks": ("continue",), "allowAccess": ("continue",),
-                  "walkthrough": ("continue",), "notifications": ("enableNotifications", "skip"),
+                  "walkthrough": ("continue", "skip"), "notifications": ("enableNotifications", "skip"),
                   "subscribe": ("subscribeNow", "tryItFirst", "continue")}
 ONBOARDING_SCREENS = tuple(SCREEN_BUTTONS)
 AD_NETWORKS = ("meta", "google", "tiktok")
@@ -493,7 +493,9 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"onboarding\.walkthrough\.step\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.leftAppAt\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.tapDuringPlay\." + _alt(WT_STEPS),
-    r"onboarding\.walkthrough\." + _alt(("secondsToContinue", "timedContinue", "mediaFailed", "shareOpened")),
+    r"onboarding\.walkthrough\." + _alt(("secondsToContinue", "timedContinue", "mediaFailed", "shareOpened", "skip")),
+    r"onboarding\.walkthrough\.skipAt\." + _alt(WT_STEPS + ("none",)),
+    r"onboarding\.walkthrough\.shareLink\." + _alt(("shown", "tap")),
     r"onboarding\.walkthrough\.share\." + _alt(WT_SHARE_TARGETS),
     r"onboarding\.resumedAt\." + _alt(("photos", "walkthrough", "notifications", "subscribe")),
     r"paywall\." + _alt(("dismissed", "quickDismiss", "returnedTo", "scrolled")) + r"\.from\." + _SRC,
@@ -872,7 +874,14 @@ def onboarding_change(S, asof=None):
         r = next((r for r in _by_start(rs) if r["counts"].get("onboarding.screen.walkthrough.shown", 0) > 0), None)
         return r is not None and r["facts"].get("reduceMotion") in ("1", "true")
     O["walk"] = {
-        "n": len(wt), "noContinue": sum(1 for rs in wt if not has_in(rs, "onboarding.screen.walkthrough.continue")),
+        # A Skip tap leaves on purpose (the next screen follows): not a drop-out.
+        "n": len(wt), "noContinue": sum(1 for rs in wt if not has_in(rs, "onboarding.screen.walkthrough.continue")
+                                         and not has_in(rs, "onboarding.walkthrough.skip")),
+        "skipped": sum(1 for rs in wt if has_in(rs, "onboarding.walkthrough.skip")),
+        "skipAt": {s: sum(1 for rs in wt if has_in(rs, f"onboarding.walkthrough.skipAt.{s}")) for s in WT_STEPS + ("none",)},
+        "skipSeconds": [v for v in (install_fact_int(rs, "onboarding.walkthrough.skipSeconds") for rs in wt) if v is not None],
+        "linkShown": sum(1 for rs in wt if has_in(rs, "onboarding.walkthrough.shareLink.shown")),
+        "linkTap": sum(1 for rs in wt if has_in(rs, "onboarding.walkthrough.shareLink.tap")),
         "reached": {s: sum(1 for rs in wt if has_in(rs, f"onboarding.walkthrough.step.{s}")) for s in WT_ORDER},
         "last": stepLast,
         "leftAt": {s: count_in([r for rs in wt for r in rs], f"onboarding.walkthrough.leftAppAt.{s}") for s in WT_ORDER},
@@ -885,7 +894,8 @@ def onboarding_change(S, asof=None):
         "countMs": [v for v in (install_fact_int(rs, "walkthrough.countMs") for rs in by.values()) if v is not None],
         "videosFound": collections.Counter(v for v in (install_fact(rs, "walkthrough.videosFound") for rs in by.values()) if v is not None),
         "reduceMotion": {"n": sum(1 for rs in wt if rm(rs)),
-                         "noContinue": sum(1 for rs in wt if rm(rs) and not has_in(rs, "onboarding.screen.walkthrough.continue")),
+                         "noContinue": sum(1 for rs in wt if rm(rs) and not has_in(rs, "onboarding.screen.walkthrough.continue")
+                                                          and not has_in(rs, "onboarding.walkthrough.skip")),
                          "secondsToEnd": [v for v in (install_fact_int(rs, "walkthrough.secondsToEnd") for rs in wt if rm(rs)) if v is not None]},
         "continueSeconds": count_in([r for rs in wt for r in rs], "onboarding.walkthrough.secondsToContinue"),
         "continueTimed": count_in([r for rs in wt for r in rs], "onboarding.walkthrough.timedContinue"),
@@ -1007,6 +1017,10 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
         print("  walk-through last step reached (installs): " + "  ".join(f"{s}={K['last'].get(s, 0)}" for s in WT_ORDER + ("none",)))
         print("  walk-through left the app at (counts): " + "  ".join(f"{s}={K['leftAt'][s]}" for s in WT_ORDER))
         print("  walk-through taps while it plays (counts): " + "  ".join(f"{s}={K['taps'][s]}" for s in WT_STEPS))
+        skipAt = "  ".join(f"{s}={n}" for s, n in K["skipAt"].items() if n)
+        print(f"  walk-through Skip: {_ratio(K['skipped'], K['n'])} of the installs that saw it   at: " + (skipAt or "n/a")
+              + f"   avg seconds in: {avg_of(K['skipSeconds'], ' s')}   (onboarding.walkthrough.skipSeconds)")
+        print(f"  walk-through share link (Share with a friend): shown to {K['linkShown']} installs   tapped by {_ratio(K['linkTap'], K['linkShown'])}")
         shares = {t: n for t, n in K["share"].items() if n}
         print(f"  walk-through real share sheet: opened {K['shareOpened']}   went to: " + ("  ".join(f"{t}={n}" for t, n in sorted(shares.items(), key=lambda kv: -kv[1])) if shares else "n/a"))
         ct = K["continueTimed"]

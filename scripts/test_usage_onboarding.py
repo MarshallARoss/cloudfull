@@ -740,7 +740,7 @@ class Scope(unittest.TestCase):
 class UnreadCheck(unittest.TestCase):
     # Wrong names in the exact families (screens, buttons, sources, networks, paywall time and leaves).
     # `walkthrough.skip` and `welcome.unlocked` are real words on the wrong screen.
-    WRONG_EXACT = ("onboarding.screen.walkthru.shown", "onboarding.screen.walkthrough.skip", "onboarding.screen.walkthrough.leftApps",
+    WRONG_EXACT = ("onboarding.screen.walkthru.shown", "onboarding.screen.walkthrough.leftApps",
                    "onboarding.screen.subscribe.contine", "onboarding.screen.subscribe.continue.quik", "onboarding.screen.welcome.unlocked",
                    "onboarding.screen.notifications.continue",
                    "paywall.shown.onboardingEnds", "purchase.monthly.from.onboardingEnds", "purchase.yearly.from.keep", "ads.sent.firebase.paid",
@@ -898,6 +898,32 @@ class Trails(unittest.TestCase):
         other = sess("bbbbbb222", facts={"onboarding.trail": "welcome@0>autoSkip.notifications@3"}, at="2026-12-11T10:00:00.000Z")
         rows = U.trail_lines([new, old, none, other])
         self.assertEqual(rows, [("ABCDEF", "welcome 0s > left 5s"), ("BBBBBB", "welcome 0s > autoSkip.notifications 3s")])
+
+    def test_skip_is_not_a_drop_out_and_gets_its_own_lines(self):
+        shown = {"onboarding.screen.walkthrough.shown": 1}
+        skipper = sess("sk1", app=NEW, counts={**shown, "onboarding.screen.walkthrough.skip": 1, "onboarding.walkthrough.skip": 1,
+                                                "onboarding.walkthrough.skipAt.keep": 1, "onboarding.screen.notifications.shown": 1},
+                       facts={"onboardingFlowVersion": "2", "onboarding.walkthrough.skipSeconds": "17"})
+        quitter = sess("qt1", app=NEW, counts=dict(shown), facts={"onboardingFlowVersion": "2"})
+        finisher = sess("fn1", app=NEW, counts={**shown, "onboarding.screen.walkthrough.continue": 1,
+                                                "onboarding.walkthrough.shareLink.shown": 1, "onboarding.walkthrough.shareLink.tap": 1},
+                        facts={"onboardingFlowVersion": "2"})
+        W = U.onboarding_change([skipper, quitter, finisher])["walk"]
+        self.assertEqual((W["n"], W["noContinue"], W["skipped"]), (3, 1, 1), "only the quitter dropped out")
+        self.assertEqual(W["skipAt"]["keep"], 1)
+        self.assertEqual(W["skipSeconds"], [17])
+        self.assertEqual((W["linkShown"], W["linkTap"]), (1, 1))
+        out = printed([skipper, quitter, finisher])
+        self.assertIn("left before Continue 1/3", line(out, "  walk-through: shown to"))
+        self.assertIn("avg seconds in: 17.0 s (of 1)", line(out, "  walk-through Skip:"))
+        self.assertIn("tapped by 1/1", line(out, "  walk-through share link"))
+
+    def test_skip_keys_match_the_known_patterns(self):
+        for key in ("onboarding.screen.walkthrough.skip", "onboarding.screen.walkthrough.skip.quick", "onboarding.walkthrough.skip",
+                    "onboarding.walkthrough.skipAt.keep", "onboarding.walkthrough.skipAt.none",
+                    "onboarding.walkthrough.shareLink.shown", "onboarding.walkthrough.shareLink.tap"):
+            self.assertTrue(any(p.match(key) for p in U.ONBOARDING_KEY_PATTERNS), key)
+        self.assertFalse(any(p.match("onboarding.walkthrough.skipAt.end") for p in U.ONBOARDING_KEY_PATTERNS))
 
     def test_trails_are_not_flagged_as_an_unread_fact(self):
         self.assertIn("onboarding.trail", source_of("usage_report.py"))
