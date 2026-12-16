@@ -34,25 +34,36 @@ struct WalkthroughPickerTests {
         (0..<n).map { C(id: "v\($0)", isLocal: false, created: date($0)) }   // v(n-1) is the newest
     }
 
-    @Test("resolveLocal stops after 2 local videos")
+    @Test("resolveLocal stops after 3 local videos (2 plus one spare)")
     func resolveStopsAfterTwoLocals() {
         var calls: [String] = []
         var rng = SplitMix64(seed: 3)
         let r = WalkthroughPicker.resolveLocal(Self.pool(20), using: &rng) { id in calls.append(id); return true }
-        #expect(calls.count == 2)
-        #expect(r.checked == 2)
-        #expect(r.candidates.filter(\.isLocal).count == 2)
+        #expect(calls.count == 3)
+        #expect(r.checked == 3)
+        #expect(r.candidates.filter(\.isLocal).count == 3)
         #expect(r.candidates.count == 20)
     }
 
-    @Test("resolveLocal checks every other candidate when fewer than 2 are local")
+    @Test("resolveLocal checks every other candidate when fewer than 3 are local and the pool is small")
     func resolveChecksAllWhenFewLocals() {
         var calls = 0
         var rng = SplitMix64(seed: 4)
-        let r = WalkthroughPicker.resolveLocal(Self.pool(10), using: &rng) { id in calls += 1; return id == "v3" }
-        #expect(calls == 9, "all but the featured one")
-        #expect(r.checked == 9)
+        let r = WalkthroughPicker.resolveLocal(Self.pool(8), using: &rng) { id in calls += 1; return id == "v3" }
+        #expect(calls == 7, "all but the featured one")
+        #expect(r.checked == 7)
         #expect(r.candidates.filter(\.isLocal).map(\.id) == ["v3"])
+    }
+
+    @Test("resolveLocal makes at most 8 checks when nothing is local (27 remote candidates)")
+    func resolveCapsChecks() {
+        var calls = 0
+        var rng = SplitMix64(seed: 8)
+        let r = WalkthroughPicker.resolveLocal(Self.pool(27), using: &rng) { _ in calls += 1; return false }
+        #expect(calls == 8)
+        #expect(r.checked == 8)
+        #expect(r.candidates.count == 27)
+        #expect(r.candidates.allSatisfy { !$0.isLocal })
     }
 
     @Test("resolveLocal never checks the featured candidate")
@@ -60,9 +71,9 @@ struct WalkthroughPickerTests {
         for seed in 1...20 {
             var calls: [String] = []
             var rng = SplitMix64(seed: UInt64(seed))
-            _ = WalkthroughPicker.resolveLocal(Self.pool(10), using: &rng) { id in calls.append(id); return false }
-            #expect(!calls.contains("v9"), "v9 is the newest, so it is the featured one")
-            #expect(calls.count == 9)
+            _ = WalkthroughPicker.resolveLocal(Self.pool(8), using: &rng) { id in calls.append(id); return false }
+            #expect(!calls.contains("v7"), "v7 is the newest, so it is the featured one")
+            #expect(calls.count == 7)
         }
         // A favorite is the featured one.
         var withFavorite = Self.pool(6)
@@ -81,13 +92,14 @@ struct WalkthroughPickerTests {
         #expect(r.checked == 0)
     }
 
-    @Test("resolveLocal feeds choose: the 2 local ones become videos 1 and 2")
+    @Test("resolveLocal feeds choose: videos 1 and 2 are local ones")
     func resolveThenChoose() {
         var rng = SplitMix64(seed: 7)
         let r = WalkthroughPicker.resolveLocal(Self.pool(30), using: &rng) { _ in true }
         let locals = Set(r.candidates.filter(\.isLocal).map(\.id))
         let chosen = WalkthroughPicker.choose(r.candidates, using: &rng)
-        #expect(Set(chosen.prefix(2)) == locals)
+        #expect(locals.count == 3)
+        #expect(Set(chosen.prefix(2)).isSubset(of: locals))
         #expect(chosen[2] == "v29")
     }
 

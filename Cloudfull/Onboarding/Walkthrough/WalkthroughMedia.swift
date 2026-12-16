@@ -30,8 +30,10 @@ enum WalkthroughLibrary {
     }
 
     /// A random sample of up to `sample` distinct videos from the newest
-    /// `newestPool` videos, each marked local or not, plus the favorite
-    /// videos (newest first, at most 5). The newest video is always in the
+    /// `newestPool` videos, plus the favorite videos (newest first, at most
+    /// 5). Local availability is checked only as far as
+    /// `WalkthroughPicker.resolveLocal` needs (3 local videos, at most 8
+    /// checks); every other candidate is marked not local. The newest video is always in the
     /// sample (index 0 is always taken), so the picker can choose video 3
     /// from it. Photos reads only the newest `newestPool` videos, never
     /// the whole library.
@@ -93,12 +95,15 @@ enum WalkthroughPicker {
     /// Marks which candidates are local, checking as few as possible. The
     /// featured candidate (video 3) is never checked: it plays third whether
     /// or not it is local. The other candidates are checked one at a time, in
-    /// random order, until `needed` local ones are found (videos 1 and 2).
-    /// Candidates not checked keep `isLocal == false`. With fewer than
-    /// `needed` local videos every other candidate gets checked, as before.
-    /// `checked` is how many times `isLocal` was called.
+    /// random order, until `needed` local ones are found (videos 1 and 2,
+    /// plus one local spare for a replacement) or `maxChecks` checks ran.
+    /// Candidates not checked keep `isLocal == false`. The cap matters when
+    /// most videos live only in iCloud ("Optimize iPhone Storage"): each
+    /// check costs about 58 ms, so a library with few local videos must not
+    /// check every candidate. `checked` is how many times `isLocal` was called.
     static func resolveLocal<R: RandomNumberGenerator>(
-        _ c: [Candidate], needed: Int = 2, using rng: inout R, isLocal: (String) -> Bool
+        _ c: [Candidate], needed: Int = 3, maxChecks: Int = 8,
+        using rng: inout R, isLocal: (String) -> Bool
     ) -> (candidates: [Candidate], checked: Int) {
         let third = featured(c)
         var result = c.map { Candidate(id: $0.id, isLocal: false, isFavorite: $0.isFavorite, created: $0.created) }
@@ -106,7 +111,7 @@ enum WalkthroughPicker {
         var found = 0
         var checked = 0
         for index in order {
-            if found >= needed { break }
+            if found >= needed || checked >= maxChecks { break }
             checked += 1
             if isLocal(c[index].id) {
                 result[index].isLocal = true
@@ -355,8 +360,8 @@ final class WalkthroughMedia: ObservableObject {
     /// - Parameters:
     ///   - source: the PhotoKit calls (fakes in tests).
     ///   - rank: orders the sampled candidates, best first. The default is
-    ///     `WalkthroughPicker.choose` over all of them (local first,
-    ///     shuffled).
+    ///     `WalkthroughPicker.choose` over all of them (the candidates found
+    ///     local by the capped check first, shuffled; the rest after them).
     init(
         source: WalkthroughMediaSource = .live,
         rank: @escaping @Sendable ([WalkthroughPicker.Candidate]) -> [String] = { candidates in
@@ -465,7 +470,7 @@ final class WalkthroughMedia: ObservableObject {
             pool = rank(candidates)
             ids = Array(pool.prefix(3))
             #if DEBUG
-            let chosen = Dictionary(uniqueKeysWithValues: candidates.map { ($0.id, $0.isLocal) })
+            let chosen = Dictionary(candidates.map { ($0.id, $0.isLocal) }, uniquingKeysWith: { a, _ in a })
             DiagnosticsLog.shared.log("OnboardingTiming", "chosen_local_" + ids.map { String(chosen[$0] ?? false) }.joined(separator: "_"))
             #endif
             used = Set(ids)
