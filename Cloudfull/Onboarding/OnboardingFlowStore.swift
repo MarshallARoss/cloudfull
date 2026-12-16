@@ -35,6 +35,9 @@ struct NoOpOnboardingAnalytics: OnboardingAnalyticsSink {
 struct OnboardingUsageContext: Equatable {
     var screen: OnboardingScreen?
     var isReplay: Bool
+    /// True only while a Settings replay runs (`isReplay` is also true for a
+    /// finished person). The trail ignores a replay.
+    var isReplayRun = false
     var busy: OnboardingBusy?
     /// When the slide to `screen` ended (or the screen showed with no
     /// slide). Nil while it slides.
@@ -327,6 +330,7 @@ final class OnboardingFlowStore: ObservableObject {
             // A finished person (stage done) who resets Photos privacy sees only
             // Allow access: that is not "left the app during onboarding".
             isReplay: state.isReplay || state.stage == .done,
+            isReplayRun: state.isReplay,
             busy: state.busy,
             slideEndedAt: slideEnded.flatMap { $0.screen == state.screen ? $0.at : nil },
             walkthroughStep: state.walkthroughStep)

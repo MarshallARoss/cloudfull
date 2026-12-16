@@ -64,7 +64,7 @@ struct OnboardingTrailTests {
     @Test("The trail stops at 120 tokens and ends with the truncation mark")
     func capAndTruncation() {
         var trail = OnboardingTrail(startedAt: t0)
-        for i in 0..<300 { trail.add("wt.tap.delete", at: at(Double(i))) }
+        for i in 0..<300 { trail.add("w\(i)", at: at(Double(i))) }
         #expect(trail.tokens.count == OnboardingTrail.maxTokens)
         #expect(trail.tokens.last == OnboardingTrail.truncationMark)
         #expect(!trail.isOpen)
@@ -74,11 +74,34 @@ struct OnboardingTrailTests {
         #expect(trail.line.count <= 4919)
     }
 
+    @Test("The same word repeated back to back is one token with a count, so taps cannot burn the cap")
+    func repeatedWordsCollapse() {
+        var trail = OnboardingTrail(startedAt: t0)
+        trail.add("walkthrough", at: at(0))
+        for i in 0..<12 { trail.add("wt.tap.delete", at: at(20 + Double(i))) }
+        #expect(trail.tokens == ["walkthrough@0", "wt.tap.delete*12@20"])
+        trail.add("wt.tap.keep", at: at(40))
+        trail.add("wt.tap.delete", at: at(41))
+        #expect(Array(trail.tokens.suffix(2)) == ["wt.tap.keep@40", "wt.tap.delete@41"], "another word ends the run")
+        for i in 0..<500 { trail.add("wt.tap.share", at: at(50 + Double(i))) }
+        #expect(trail.isOpen, "500 identical taps do not hit the cap")
+        #expect(trail.tokens.last == "wt.tap.share*500@50")
+    }
+
+    @Test("A second leave stamp for the same leave adds nothing")
+    func leaveOnce() {
+        var trail = OnboardingTrail(startedAt: t0)
+        trail.add("welcome", at: at(0))
+        trail.sessionEnded(at: at(5))
+        trail.sessionEnded(at: at(9))
+        #expect(trail.tokens == ["welcome@0", "left@5"])
+    }
+
     @Test("The longest possible token line stays under the stated maximum")
     func maximumLength() {
         var trail = OnboardingTrail(startedAt: t0)
         let longest = String(repeating: "a", count: 60)   // cleaned to 28 characters
-        for _ in 0..<200 { trail.add(longest, at: at(99_999_999)) }
+        for i in 0..<200 { trail.add(longest + String(i), at: at(99_999_999)) }
         #expect(trail.line.count <= 4919)
         #expect(trail.line.count <= OnboardingTrail.hardMaxCharacters)
     }
@@ -189,7 +212,7 @@ struct OnboardingTrailTests {
         let words = line.split(separator: ">").map { String($0.split(separator: "@")[0]) }
         #expect(words == ["welcome", "welcome.continue", "photos.full", "wt.delete", "wt.skip.delete",
                           "paywall.keep", "plan.monthly", "cancelled", "paywallClose.dismissed", "completed"])
-        #expect(usage.installFact("onboarding.trail") == line, "an install fact: every later session carries it")
+        #expect(usage.onboardingTrailLine == line, "the stored trail is the line the session carries")
     }
 
     @Test("Usage: swipes and actions count only after completion, and collapse")
@@ -198,13 +221,40 @@ struct OnboardingTrailTests {
         usage.track(.screenShown(.welcome))
         usage.swipe(mode: .videos, up: false)
         usage.action(.delete, source: .rail, mode: .videos)
-        #expect(usage.installFact("onboarding.trail")?.contains("swipe") == false, "before completion")
+        #expect(usage.onboardingTrailLine?.contains("swipe") == false, "before completion")
         usage.track(.completed)
         for _ in 0..<5 { usage.swipe(mode: .videos, up: false) }
         usage.action(.delete, source: .rail, mode: .videos)
         usage.modeSwitch(to: .photos, via: .chin)
-        let words = (usage.installFact("onboarding.trail") ?? "").split(separator: ">").map { String($0.split(separator: "@")[0]) }
+        let words = (usage.onboardingTrailLine ?? "").split(separator: ">").map { String($0.split(separator: "@")[0]) }
         #expect(words == ["welcome", "completed", "swipe*5", "delete", "mode.photos"])
+    }
+
+    @Test("Usage: a Settings replay adds nothing to the trail; a skip before any step is wt.skip.none")
+    func usageReplayAndSkipNone() {
+        let usage = makeUsage()
+        usage.track(.screenShown(.welcome))
+        usage.track(.walkthroughSkip(nil))
+        usage.contextChanged(OnboardingUsageContext(screen: .walkthrough, isReplay: true, isReplayRun: true, busy: nil, slideEndedAt: nil, walkthroughStep: nil))
+        usage.track(.screenShown(.notifications))
+        usage.paywallShown(.settings)
+        usage.purchase(.monthly, .started)
+        usage.paywallClosed(.dismissed)
+        let words = (usage.onboardingTrailLine ?? "").split(separator: ">").map { String($0.split(separator: "@")[0]) }
+        #expect(words == ["welcome", "wt.skip.none"], "nothing from the replay")
+    }
+
+    @Test("Usage: the trail is written to disk in the save loop and at the end of a session, not once per event")
+    func usagePersistsOffTheEventPath() {
+        let defaults = throwawayDefaults()
+        let usage = makeUsage(defaults)
+        usage.track(.screenShown(.welcome))
+        usage.track(.screenLeft(.welcome, via: .continue))
+        #expect(defaults.data(forKey: "usage.onboardingTrail") == nil, "no write per event")
+        usage.endSession(by: "background")
+        #expect(defaults.data(forKey: "usage.onboardingTrail") != nil, "written when the session ends")
+        let again = makeUsage(defaults)
+        #expect(again.onboardingTrailLine?.hasPrefix("welcome@0>welcome.continue@") == true)
     }
 
     @Test("Usage: a feed event never starts a trail for an install that has none")
@@ -213,7 +263,7 @@ struct OnboardingTrailTests {
         usage.swipe(mode: .videos, up: false)
         usage.action(.keep, source: .rail, mode: .videos)
         usage.paywallShown(.keep)
-        #expect(usage.installFact("onboarding.trail") == nil)
+        #expect(usage.onboardingTrailLine == nil)
     }
 
     @Test("Usage: a relaunch continues the same trail and the first feed session ends it")
@@ -226,18 +276,22 @@ struct OnboardingTrailTests {
         let second = makeUsage(defaults)
         second.beginSession(cold: true)
         second.track(.walkthroughStep(.keep))
-        #expect(second.installFact("onboarding.trail")?.contains("walkthrough") == true)
+        #expect(second.onboardingTrailLine?.contains("walkthrough") == true)
         second.track(.completed)
         second.swipe(mode: .videos, up: false)
         second.endSession(by: "background")
-        let line = second.installFact("onboarding.trail") ?? ""
+        let line = second.onboardingTrailLine ?? ""
         let words = line.split(separator: ">").map { String($0.split(separator: "@")[0]) }
         #expect(words == ["welcome", "resumedAt.walkthrough", "left", "back", "wt.keep", "completed", "swipe", "left"])
+        // Every session of the install carries the trail so far.
+        let carrier = makeUsage(defaults)
+        carrier.appOpened(cold: true, defaultTab: "videos", openMuted: false, liveDefaultOn: false, reminderOn: false, reminderHour: nil)
+        #expect(carrier.current.facts["onboarding.trail"] == line)
         // Stopped: a third session adds nothing.
         let third = makeUsage(defaults)
         third.beginSession(cold: true)
         third.swipe(mode: .videos, up: false)
         third.paywallShown(.keep)
-        #expect(third.installFact("onboarding.trail") == line)
+        #expect(third.onboardingTrailLine == line)
     }
 }

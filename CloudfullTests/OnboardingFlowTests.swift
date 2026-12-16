@@ -1051,6 +1051,7 @@ struct OnboardingFlowTests {
     @Test("Skip before the end: the skip keys, leaves like Continue, never the tutorial ad event")
     func walkthroughSkip() {
         var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        sim.send(.slideFinished(.walkthrough))
         sim.send(.walkthrough(.started(firstFrameMs: 420)))
         sim.send(.walkthrough(.stepReached(.delete)))
         sim.send(.walkthrough(.stepReached(.shrink)))
@@ -1072,6 +1073,7 @@ struct OnboardingFlowTests {
         counter.value = 3
         let skipped = countingStore(stage: "walkthrough", photos: .full, counter: counter, adTutorial: { tutorials += 1 })
         #expect(await pollUntil { skipped.state.screen == .walkthrough })
+        skipped.send(.slideFinished(.walkthrough))
         skipped.send(.walkthrough(.started(firstFrameMs: 300)))
         skipped.send(.walkthrough(.skipped(secondsFromFirstFrame: 5)))
         #expect(skipped.state.stage == .notifications)
@@ -1085,13 +1087,31 @@ struct OnboardingFlowTests {
         #expect(tutorials == 1, "Continue adds nothing")
     }
 
-    @Test("Skip before the first frame has no seconds and counts at the first step; skip after the end is ignored")
+    @Test("Skip while the screen is still sliding in is ignored, like a tap; the same skip after the slide counts")
+    func walkthroughSkipWaitsForTheSlide() {
+        var sim = Sim(stage: .done, photos: .full, videos: 3)
+        sim.send(.replayRequested)
+        for screen in [OnboardingScreen.welcome, .whatItDoes, .howItWorks, .allowAccess] {
+            sim.send(.slideFinished(screen)); sim.send(.tapped(.continue, on: screen))
+        }
+        #expect(sim.s.screen == .walkthrough)
+        #expect(sim.s.isTransitioning, "the slide into the walk-through is running")
+        sim.send(.walkthrough(.skipped(secondsFromFirstFrame: nil)))
+        #expect(sim.s.screen == .walkthrough, "dropped during the slide")
+        sim.send(.slideFinished(.walkthrough))
+        sim.send(.walkthrough(.skipped(secondsFromFirstFrame: nil)))
+        #expect(sim.s.screen == .notifications)
+    }
+
+    @Test("Skip before the first frame has no seconds and counts as no step; skip after the end is ignored")
     func walkthroughSkipEdges() {
         var early = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        early.send(.slideFinished(.walkthrough))
         early.send(.walkthrough(.skipped(secondsFromFirstFrame: nil)))
-        #expect(early.lastTracks.contains(.walkthroughSkip(.delete)))
+        #expect(early.lastTracks.contains(.walkthroughSkip(nil)), "no step yet: skipAt.none")
         #expect(!early.tracks.contains { if case .walkthroughSkipSeconds = $0 { true } else { false } })
         var late = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        late.send(.slideFinished(.walkthrough))
         late.send(.walkthrough(.started(firstFrameMs: 300)))
         late.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
         late.send(.walkthrough(.skipped(secondsFromFirstFrame: 26)))
@@ -1107,6 +1127,7 @@ struct OnboardingFlowTests {
             sim.send(.slideFinished(screen)); sim.send(.tapped(.continue, on: screen))
         }
         #expect(sim.s.screen == .walkthrough)
+        sim.send(.slideFinished(.walkthrough))
         let before = sim.tracks.count
         sim.send(.walkthrough(.skipped(secondsFromFirstFrame: 3)))
         #expect(sim.s.screen == .notifications)

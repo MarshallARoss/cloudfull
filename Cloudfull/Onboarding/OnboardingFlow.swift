@@ -217,8 +217,9 @@ enum OnboardingAnalyticsEvent: Equatable {
     case walkthroughSecondsToEnd(Int)
     /// K11: the stage a launch resumed at.
     case resumedAt(OnboardingStage)
-    /// The person tapped Skip on the walk-through (the step shown at the tap).
-    case walkthroughSkip(WalkthroughStep)
+    /// The person tapped Skip on the walk-through (the step shown at the tap;
+    /// nil: no step had started yet, the videos were still loading).
+    case walkthroughSkip(WalkthroughStep?)
     /// Whole seconds from the first frame to the Skip tap.
     case walkthroughSkipSeconds(Int)
     /// The end was reached with the "Share with a friend" link visible.
@@ -507,9 +508,10 @@ private struct Machine {
         case .skipped(let seconds):
             // Skip exists only before the end. It leaves like Continue does,
             // but it never ends the demo: no `end`, no F7, no ad event.
-            guard !s.walkthroughEnded, s.busy == nil else { return }
+            // The same guards as a tap: nothing while busy or sliding.
+            guard !s.walkthroughEnded, s.busy == nil, !s.isTransitioning else { return }
             if counts {
-                track(.walkthroughSkip(s.walkthroughStep ?? .delete))
+                track(.walkthroughSkip(s.walkthroughStep))
                 if s.walkthroughStartedThisRun, let seconds { track(.walkthroughSkipSeconds(seconds)) }
                 leave(.walkthrough, .skip)
             }

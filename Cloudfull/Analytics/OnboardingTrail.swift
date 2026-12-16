@@ -16,7 +16,8 @@ import Foundation
 /// A token is a fixed word (`welcome.continue`, `wt.skip.keep`, `paid`),
 /// then `@`, then the whole seconds since the onboarding started. A run of
 /// swipes is one token with a count (`swipe*14`), with the time of the
-/// first swipe. A token never holds an asset id, a file name, text typed
+/// first swipe. Any word repeated back to back collapses the same way
+/// (`wt.tap.delete*12@20`), so repeated taps cannot use up the cap. A token never holds an asset id, a file name, text typed
 /// by the person, or a place: every word comes from an enum's raw value,
 /// and `clean` removes anything else.
 ///
@@ -46,9 +47,11 @@ struct OnboardingTrail: Codable, Equatable {
     /// The moment of the first token. Every token's seconds count from it.
     let startedAt: Date
     private(set) var tokens: [String] = []
-    /// More than 0: the last token is a swipe run of this many swipes.
-    private(set) var swipeRun = 0
-    private var swipeRunSeconds = 0
+    /// The word of the last token and how often it repeated back to back
+    /// (1 for a single token), with the seconds of its first occurrence.
+    private var lastWord: String?
+    private var lastCount = 0
+    private var lastSeconds = 0
     /// The app left the foreground and has not come back yet.
     private(set) var awaitingReturn = false
     /// Sessions that began after the onboarding completed.
@@ -78,11 +81,21 @@ struct OnboardingTrail: Codable, Equatable {
         min(Self.maxSeconds, max(0, Int(date.timeIntervalSince(startedAt))))
     }
 
-    /// Appends one token. Does nothing once stopped.
+    /// Appends one token, or grows the run when the same word repeats back
+    /// to back (`word*3@<first seconds>`). Does nothing once stopped.
     mutating func add(_ word: String, at date: Date) {
         guard phase != .stopped else { return }
-        swipeRun = 0
-        append("\(Self.clean(word))@\(seconds(at: date))")
+        let cleaned = Self.clean(word)
+        if lastWord == cleaned, lastCount > 0, !tokens.isEmpty {
+            lastCount = min(lastCount + 1, 9999)
+            tokens[tokens.count - 1] = "\(cleaned)*\(lastCount)@\(lastSeconds)"
+            return
+        }
+        lastSeconds = seconds(at: date)
+        append("\(cleaned)@\(lastSeconds)")
+        // The cap may have replaced the token with the truncation mark.
+        lastWord = tokens.last == "\(cleaned)@\(lastSeconds)" ? cleaned : nil
+        lastCount = lastWord == nil ? 0 : 1
     }
 
     /// Appends a swipe, or grows the swipe run that is the last token.
@@ -90,14 +103,7 @@ struct OnboardingTrail: Codable, Equatable {
     mutating func addSwipe(at date: Date) {
         guard phase == .post else { return }
         feedTokensSinceCompletion += 1
-        if swipeRun > 0, !tokens.isEmpty {
-            swipeRun = min(swipeRun + 1, 9999)
-            tokens[tokens.count - 1] = "swipe*\(swipeRun)@\(swipeRunSeconds)"
-            return
-        }
-        swipeRunSeconds = seconds(at: date)
-        append("swipe@\(swipeRunSeconds)")
-        swipeRun = tokens.last == "swipe@\(swipeRunSeconds)" ? 1 : 0
+        add("swipe", at: date)
     }
 
     /// Appends an action or mode token. Only after the onboarding completed.
@@ -131,7 +137,8 @@ struct OnboardingTrail: Codable, Equatable {
     /// first session with feed use (or the first session that began after
     /// the completion) ends the trail here.
     mutating func sessionEnded(at date: Date) {
-        guard phase != .stopped else { return }
+        // A second call for the same leave (the flush stamps it first) adds nothing.
+        guard phase != .stopped, !awaitingReturn else { return }
         add("left", at: date)
         awaitingReturn = true
         if phase == .post, sessionsSinceCompletion > 0 || feedTokensSinceCompletion > 0 {
@@ -168,7 +175,7 @@ extension OnboardingTrail {
         case .walkthroughMediaFailed: return "wt.mediaFailed"
         case .walkthroughShareOpened: return "wt.shareOpened"
         case .walkthroughShare(let target): return "wt.share.\(target.rawValue)"
-        case .walkthroughSkip(let step): return "wt.skip.\(step.rawValue)"
+        case .walkthroughSkip(let step): return "wt.skip.\(step?.rawValue ?? "none")"
         case .walkthroughShareLinkShown: return "wt.linkShown"
         case .walkthroughShareLinkTap: return "wt.linkTap"
         case .walkthroughCountTimedOut: return "countTimeout"

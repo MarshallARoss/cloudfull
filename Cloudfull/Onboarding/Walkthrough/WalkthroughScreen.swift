@@ -165,6 +165,9 @@ enum WalkthroughLaunch {
 /// not loop. The sky is drawn by the flow, not here.
 struct WalkthroughScreen: View {
     let isBusy: Bool
+    /// The slide into this screen has not finished: Skip waits (the flow
+    /// drops a skip during the slide, as it drops a tap).
+    var isTransitioning = false
     let onButton: (OnboardingButton) -> Void
     let onEvent: (WalkthroughReport) -> Void
     #if DEBUG
@@ -173,19 +176,23 @@ struct WalkthroughScreen: View {
     let previewTime: Double?
 
     init(isBusy: Bool,
+         isTransitioning: Bool = false,
          onButton: @escaping (OnboardingButton) -> Void,
          onEvent: @escaping (WalkthroughReport) -> Void,
          previewTime: Double? = nil) {
         self.isBusy = isBusy
+        self.isTransitioning = isTransitioning
         self.onButton = onButton
         self.onEvent = onEvent
         self.previewTime = previewTime
     }
     #else
     init(isBusy: Bool,
+         isTransitioning: Bool = false,
          onButton: @escaping (OnboardingButton) -> Void,
          onEvent: @escaping (WalkthroughReport) -> Void) {
         self.isBusy = isBusy
+        self.isTransitioning = isTransitioning
         self.onButton = onButton
         self.onEvent = onEvent
     }
@@ -338,7 +345,7 @@ struct WalkthroughScreen: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .disabled(isBusy)
+                    .disabled(isBusy || isTransitioning)
                     .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                     .accessibilityIdentifier("onboarding_walkthrough_skip")
                     .transition(.opacity)
@@ -355,7 +362,8 @@ struct WalkthroughScreen: View {
     /// after the end and never opens the sheet by itself.
     private var shareLinkRow: some View {
         ZStack {
-            if state.continueShown {
+            // Needs video 3: with fewer than 3 videos there is nothing to share.
+            if state.continueShown, media.ids.count >= 3 {
                 Button { tapShareLink() } label: {
                     Label("Share with a friend", systemImage: "square.and.arrow.up")
                         .font(.body)
@@ -376,7 +384,9 @@ struct WalkthroughScreen: View {
     /// Skip: stops the demo (clock, players, a running share) and leaves like
     /// Continue. It never counts as the end.
     private func skip() {
-        guard frozenTime == nil, !state.continueShown else { return }
+        // The button is disabled while busy or sliding, and the flow drops a skip then too:
+        // the demo is stopped only here, once the tap can be accepted.
+        guard frozenTime == nil, !state.continueShown, !isBusy, !isTransitioning else { return }
         let seconds = firstFrameAt.map { Int((ContinuousClock.now - $0).components.seconds) }
         paused = true
         runID += 1
@@ -390,9 +400,7 @@ struct WalkthroughScreen: View {
 
     /// Opens the app's real share sheet for video 3.
     private func tapShareLink() {
-        guard state.continueShown else { return }
-        onEvent(.shareLinkTapped)
-        guard media.ids.indices.contains(2) else { return }
+        guard state.continueShown, media.ids.indices.contains(2) else { return }
         let run = runID
         let handlers = ShareCoordinator.WalkthroughShareHandlers(
             opened: {
@@ -404,7 +412,10 @@ struct WalkthroughScreen: View {
                 guard run == runID else { return }
                 if let target { onEvent(.shareFinished(target)) }
             })
-        shareCoordinator.beginWalkthroughShare(assetID: media.ids[2], handlers: handlers)
+        // Counted only when the share really starts.
+        if shareCoordinator.beginWalkthroughShare(assetID: media.ids[2], handlers: handlers) {
+            onEvent(.shareLinkTapped)
+        }
     }
 
     /// Moves VoiceOver to `Continue` at the end, on the next main-queue turn

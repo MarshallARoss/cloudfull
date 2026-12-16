@@ -710,10 +710,21 @@ final class Usage {
         return trailState
     }
 
-    /// Changes the trail and stores it, as the install fact `onboarding.trail`
-    /// (written into the open session now and into every later one). A
-    /// trail starts only when `starts` is true, never from a feed event.
-    private func trailChange(starts: Bool = false, at date: Date = Date(), _ body: (inout OnboardingTrail) -> Void) {
+    /// The trail line so far (nil: this install has no trail).
+    var onboardingTrailLine: String? { trail.flatMap { $0.tokens.isEmpty ? nil : $0.line } }
+    private var trailDirty = false
+
+    /// Changes the trail. The new line goes into the open session's facts as
+    /// `onboarding.trail` now (in memory), and every later session gets it
+    /// from `appOpened`. The trail itself is written to UserDefaults by the
+    /// session's save loop (at most 2 s later), when the app goes to the
+    /// background and when a session ends, never once per event. A kill
+    /// therefore loses at most the tokens of the last 2 seconds. A trail
+    /// starts only when `starts` is true, never from a feed event, and a
+    /// Settings replay adds nothing (`ignoresReplay`).
+    private func trailChange(starts: Bool = false, at date: Date = Date(), ignoresReplay: Bool = true,
+                             _ body: (inout OnboardingTrail) -> Void) {
+        if ignoresReplay, onboardingContext?.isReplayRun == true { return }
         var next: OnboardingTrail
         if let existing = trail { next = existing } else if starts { next = OnboardingTrail(startedAt: date) } else { return }
         guard next.isOpen else { return }
@@ -721,8 +732,14 @@ final class Usage {
         body(&next)
         guard next != before || trailState == nil else { return }
         trailState = next
-        if let data = try? JSONEncoder().encode(next) { defaults.set(data, forKey: Self.trailKey) }
-        setInstallFact("onboarding.trail", next.line)
+        trailDirty = true
+        set("onboarding.trail", next.line)
+    }
+    /// Writes the trail to UserDefaults if it changed since the last write.
+    private func persistTrail() {
+        guard trailDirty, let trailState else { return }
+        trailDirty = false
+        if let data = try? JSONEncoder().encode(trailState) { defaults.set(data, forKey: Self.trailKey) }
     }
     /// A token for an event that happens in the onboarding or the feed after it.
     private func trailAdd(_ word: String, at date: Date = Date()) {
@@ -1098,6 +1115,9 @@ final class Usage {
         if let stored = AppleAdsFacts.stored(in: defaults) { appleAdsFacts(stored) }
         for (key, value) in adFacts { set(key, value) }
         for (key, value) in installFacts { set(key, value) }
+        // Every session of the install carries the trail so far (it is kept in its own
+        // defaults key, not in `installFacts`, so an event does not rewrite that dictionary).
+        if let line = onboardingTrailLine { set("onboarding.trail", line) }
         set("defaultTabSetting", defaultTab)
         set("openMutedSetting", openMuted ? "1" : "0")
         set("liveDefaultSetting", liveDefaultOn ? "1" : "0")
@@ -1277,7 +1297,7 @@ final class Usage {
         current = Self.freshSession(install: current.install, cold: cold)
         if let carried { current.counts = carried.counts; current.facts = carried.facts }
         let beginning = Date()
-        trailChange(at: beginning) { $0.sessionBegan(at: beginning) }
+        trailChange(at: beginning, ignoresReplay: false) { $0.sessionBegan(at: beginning) }
         // A cold first launch shows the first onboarding screen (or a gate)
         // before the first `.active`, so the clocks started in the carried
         // provisional session. Keep them there. Clearing them lost
@@ -1408,7 +1428,8 @@ final class Usage {
     func endSession(by: String) {
         guard current.endedAt == nil else { return }
         let ending = Date()
-        trailChange(at: ending) { $0.sessionEnded(at: ending) }
+        trailChange(at: ending, ignoresReplay: false) { $0.sessionEnded(at: ending) }
+        persistTrail()
         creditModeSeconds()
         // If a pose is pending, commit it at its own start time first —
         // otherwise the next session starts on an old pose. Then credit
@@ -1573,6 +1594,7 @@ final class Usage {
     private func saveNow() {
         guard current.endedAt == nil else { return }
         current.lastSeenAt = Date()
+        persistTrail()
         if let data = try? JSONEncoder().encode(current) {
             defaults.set(data, forKey: Self.currentKey)
         }
@@ -1604,6 +1626,11 @@ final class Usage {
     /// A failure is silent. The next call tries again, so a phone that is
     /// not signed in to iCloud never uploads.
     func flush() {
+        // The `left` token is stamped now, at the background moment, not after the
+        // detached reads below (`endSession` adds none then). Written to disk at once.
+        let leaving = Date()
+        trailChange(at: leaving, ignoresReplay: false) { $0.sessionEnded(at: leaving) }
+        persistTrail()
         paywallLeftApp()   // before the session is sealed below
         onboardingLeftApp()
         #if DEBUG
@@ -1937,7 +1964,7 @@ extension Usage: OnboardingAnalyticsSink {
         case .resumedAt(let stage): bump("onboarding.resumedAt.\(stage.rawValue)", userEvent: false)
         case .walkthroughSkip(let step):
             bump("onboarding.walkthrough.skip")
-            bump("onboarding.walkthrough.skipAt.\(step.rawValue)", userEvent: false)
+            bump("onboarding.walkthrough.skipAt.\(step?.rawValue ?? "none")", userEvent: false)
         case .walkthroughSkipSeconds(let n): set("onboarding.walkthrough.skipSeconds", String(max(0, n)))
         case .walkthroughShareLinkShown: bump("onboarding.walkthrough.shareLink.shown", userEvent: false)
         case .walkthroughShareLinkTap: bump("onboarding.walkthrough.shareLink.tap")
