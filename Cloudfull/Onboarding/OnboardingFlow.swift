@@ -487,7 +487,7 @@ private struct Machine {
                 s.walkthroughCounted.shareWritten = true
                 track(.walkthroughShare(target))
             }
-        case .ended(let seconds):
+        case .ended(let seconds, let linkVisible):
             guard !s.walkthroughEnded else { return }
             s.walkthroughEnded = true
             s.walkthroughStep = .end
@@ -499,7 +499,7 @@ private struct Machine {
                 fx.append(.tutorialCompleted)
             }
             // The "Share with a friend" link shows with Continue.
-            track(.walkthroughShareLinkShown)
+            if linkVisible { track(.walkthroughShareLinkShown) }
             // F7: once per install, and only from a real first frame.
             if s.walkthroughStartedThisRun, !s.walkthroughCounted.endWritten {
                 s.walkthroughCounted.endWritten = true

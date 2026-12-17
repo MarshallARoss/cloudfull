@@ -580,9 +580,9 @@ final class Usage {
         if productID.hasPrefix(StoreProducts.lifetimePrefix) { return .lifetime }
         return nil
     }
-    func purchase(_ product: PurchaseProduct, _ outcome: PurchaseOutcome, from source: Entitlements.PaywallSource? = nil, tier: String? = nil) {
+    func purchase(_ product: PurchaseProduct, _ outcome: PurchaseOutcome, from source: Entitlements.PaywallSource? = nil, tier: String? = nil, isTrial: Bool = false) {
         // The plan tap and the Apple sheet open at the same moment: `started`.
-        trailAdd(outcome == .started ? "plan.\(product.rawValue)" : (outcome == .success ? "paid" : outcome.rawValue))
+        trailAdd(outcome == .started ? "plan.\(product.rawValue)" : (outcome == .success ? (isTrial ? "trial" : "paid") : outcome.rawValue))
         bump("purchase.\(product.rawValue).\(outcome.rawValue)")
         // The same outcome, split by the product's price tier, so a price
         // test can be filtered by plan and tier. The line above stays the

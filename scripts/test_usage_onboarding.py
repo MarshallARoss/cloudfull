@@ -610,7 +610,7 @@ class Cohorts(unittest.TestCase):
         quit_early = sess("q", app=NEW, facts=F2, counts={"onboarding.shown": 1})
         skipped = sess("s", app=NEW, facts=F2, counts={"onboarding.shown": 1, "onboarding.autoSkip.walkthrough": 1})
         T = U.onboarding_change([quit_early, skipped])["teach"]
-        self.assertEqual(T["flow 2 walk-through skipped"]["n"], 1)
+        self.assertEqual(T["flow 2 walk-through auto-skipped (fewer than 3 videos)"]["n"], 1)
         self.assertEqual(T["flow 2"]["n"], 2)
 
     def test_a_1_5_install_is_left_out_of_flows_and_the_paywall(self):
@@ -914,7 +914,7 @@ class Trails(unittest.TestCase):
         self.assertEqual(W["skipSeconds"], [17])
         self.assertEqual((W["linkShown"], W["linkTap"]), (1, 1))
         out = printed([skipper, quitter, finisher])
-        self.assertIn("left before Continue 1/3", line(out, "  walk-through: shown to"))
+        self.assertIn("left before Continue (not counting Skip) 1/3", line(out, "  walk-through: shown to"))
         self.assertIn("avg seconds in: 17.0 s (of 1)", line(out, "  walk-through Skip:"))
         self.assertIn("tapped by 1/1", line(out, "  walk-through share link"))
 

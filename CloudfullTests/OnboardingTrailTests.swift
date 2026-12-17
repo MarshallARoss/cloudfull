@@ -71,7 +71,7 @@ struct OnboardingTrailTests {
         let before = trail.line
         trail.add("more", at: at(500))
         #expect(trail.line == before, "nothing is added after the cap")
-        #expect(trail.line.count <= 4919)
+        #expect(trail.line.count <= 5999)
     }
 
     @Test("The same word repeated back to back is one token with a count, so taps cannot burn the cap")
@@ -100,9 +100,9 @@ struct OnboardingTrailTests {
     @Test("The longest possible token line stays under the stated maximum")
     func maximumLength() {
         var trail = OnboardingTrail(startedAt: t0)
-        let longest = String(repeating: "a", count: 60)   // cleaned to 28 characters
+        let longest = String(repeating: "a", count: 60)   // cleaned to 36 characters
         for i in 0..<200 { trail.add(longest + String(i), at: at(99_999_999)) }
-        #expect(trail.line.count <= 4919)
+        #expect(trail.line.count <= 5999)
         #expect(trail.line.count <= OnboardingTrail.hardMaxCharacters)
     }
 

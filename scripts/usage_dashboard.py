@@ -949,7 +949,7 @@ def build_onboarding_change(M, S, OS=None, asof=None, scope=None, cut_from=None)
     <div class="panel">
       <h3>The walk-through, step by step</h3>
       <div class="tablewrap"><table><thead><tr><th>Step</th><th>Reached (installs)</th><th>Last one reached (installs)</th><th>Left the app here (count)</th></tr></thead><tbody>{step_rows}</tbody></table></div>
-      <p>Shown to {K["n"]} installs. {K["noContinue"]} left before Continue ({esc(usage_report.pct(K["noContinue"], K["n"]))}). Planned length {usage_report.WT_PLANNED_SECONDS} s; real length on average {esc(usage_report.avg_of(K["secondsToEnd"], " s"))}.</p>
+      <p>Shown to {K["n"]} installs. {K["noContinue"]} left before Continue, not counting Skip ({esc(usage_report.pct(K["noContinue"], K["n"]))}). {K["skipped"]} tapped Skip ({esc(usage_report.pct(K["skipped"], K["n"]))}, onboarding.walkthrough.skip). Planned length {usage_report.WT_PLANNED_SECONDS} s; real length on average {esc(usage_report.avg_of(K["secondsToEnd"], " s"))}.</p>
     </div>"""
     else:
         walk_html = f'<div class="panel"><h3>The walk-through, step by step</h3><p>{NO_DATA}. Nobody has seen it yet.</p></div>'
@@ -974,7 +974,7 @@ def build_onboarding_change(M, S, OS=None, asof=None, scope=None, cut_from=None)
       <h3>Does the walk-through cost paywall views?</h3>
       <div class="tablewrap"><table><thead><tr><th>Group</th><th>Reached the paywall</th></tr></thead><tbody>
         <tr><td>Flow 2, walk-through shown</td><td>{pc(c["withWalkReached"], c["withWalk"])}</td></tr>
-        <tr><td>Flow 2, walk-through skipped</td><td>{pc(c["skipWalkReached"], c["skipWalk"])}</td></tr>
+        <tr><td>Flow 2, walk-through auto-skipped (fewer than 3 videos)</td><td>{pc(c["skipWalkReached"], c["skipWalk"])}</td></tr>
         <tr><td>Flow 1, last old screen shown or skipped as unlocked</td><td>{pc(c["f1reached"], c["f1past"])}</td></tr>
       </tbody></table></div>
       <p>Phones with fewer than 3 videos skip the walk-through, so the two flow 2 groups are not a random split. A person who is unlocked already skips the last screen in both flows and counts as reached.</p>
@@ -1457,7 +1457,7 @@ def build_phone_table(S, M):
         rows.append(("row", k, [with_mb(k, v) for v in count_phone_vals[k]], with_mb(k, count_all_vals[k])))
 
     rows.append(("group", "Facts"))
-    fact_keys = sorted({k for r in S for k in r["facts"]})
+    fact_keys = sorted({k for r in S for k in r["facts"]} - {"onboarding.trail"})
     for k in fact_keys:
         rows.append(("row", k, [facts_val(g, k) for g in phone_groups], facts_val(S, k)))
 

@@ -1134,6 +1134,15 @@ struct OnboardingFlowTests {
         #expect(sim.tracks.count == before)
     }
 
+    @Test("shareLink.shown counts only when the link was on screen")
+    func shareLinkShownOnlyWhenVisible() {
+        var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        sim.send(.walkthrough(.started(firstFrameMs: 300)))
+        sim.send(.walkthrough(.ended(secondsFromFirstFrame: 25, linkVisible: false)))
+        #expect(!sim.tracks.contains(.walkthroughShareLinkShown), "no link on screen, no count")
+        #expect(sim.tracks.contains(.walkthroughStep(.end)), "the end still counts")
+    }
+
     @Test("The share link: shown with the end, a tap counts only after the end, and the tutorial event fires once, at the end")
     func walkthroughShareLink() {
         var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
@@ -1919,6 +1928,28 @@ struct OnboardingFlowTests {
         _ = store(stage: "notifications", photos: .full) { notStarted += 1 }
         _ = store(stage: "done", photos: .full) { notStarted += 1 }
         #expect(notStarted == 0, "no count, no prefetch")
+    }
+
+    @Test("A replay starts the candidate prefetch for full access only (the guard in requestVideoCount)")
+    func replayPrefetchFullOnly() async {
+        func replayStarts(photos: PhotosAccess) -> Int {
+            var starts = 0
+            let d = throwawayDefaults()
+            d.set("done", forKey: OnboardingFlowStore.stageKey)
+            let c = SlowCounter()
+            let store = OnboardingFlowStore(
+                defaults: d, analytics: NoOpOnboardingAnalytics(),
+                inputs: .init(photos: photos, unlock: .locked, testShortcut: false, stageOverride: nil),
+                hold: FeedHold(), holdReleaseDelay: .zero,
+                videoCounter: { await c.count() }, presentPaywall: { _ in }, adTutorial: {},
+                candidatesPrefetch: { starts += 1 })
+            store.send(.replayRequested)
+            return starts
+        }
+        // Fails when `if state.photos == .full` is removed from requestVideoCount():
+        // a replay reaches that call with limited access too.
+        #expect(replayStarts(photos: .full) == 1, "a full-access replay starts one prefetch")
+        #expect(replayStarts(photos: .limited) == 0, "a limited-access replay starts none")
     }
 
     @Test("A relaunch counts nothing twice: K1 steps, the end, F2, F7 and the ad event once per install")

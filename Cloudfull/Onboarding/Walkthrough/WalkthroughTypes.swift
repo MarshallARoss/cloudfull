@@ -54,7 +54,8 @@ enum WalkthroughReport: Equatable, Sendable {
     /// The real share sheet closed or finished on a target (K31).
     case shareFinished(Usage.ShareTarget)
     case mediaFailed
-    case ended(secondsFromFirstFrame: Int)
+    /// `linkVisible`: the "Share with a friend" link is on screen (3 videos).
+    case ended(secondsFromFirstFrame: Int, linkVisible: Bool = true)
     /// The demo started again at video 1 after the app came back.
     case restarted
     /// At the 3 s deadline video 1 has no frame and no poster (an

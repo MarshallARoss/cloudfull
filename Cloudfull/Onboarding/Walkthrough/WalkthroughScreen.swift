@@ -28,8 +28,11 @@ enum WalkthroughLayout {
     /// The least space kept between the card and `Continue`.
     static let cardBottomGap: CGFloat = 16
     /// The row above `Continue` that holds the "Share with a friend" link
-    /// (empty until the end, so the card never moves).
-    static let shareLinkRowHeight: CGFloat = 44
+    /// (empty until the end, so the card never moves). Layout height 32 pt;
+    /// the button inside keeps a 44 pt tap area that overhangs the row by 6 pt
+    /// above and below (into the gap above the card's bottom margin and above
+    /// Continue), so the card keeps full size on the 402 x 874 mock-up phone.
+    static let shareLinkRowHeight: CGFloat = 32
 
     /// Space under the region top that is not the card: the gap above it and
     /// the gap below it.
@@ -72,8 +75,11 @@ enum WalkthroughLayout {
 
     /// True when a page shows the system spinner on its fill: no poster and
     /// no video frame yet, and the delay passed (no flash on a fast phone).
-    static func showsWaitSpinner(hasPoster: Bool, isReady: Bool, delayElapsed: Bool) -> Bool {
-        !hasPoster && !isReady && delayElapsed
+    /// A slot that settled with nothing (dead pick, or fewer than 3 ids)
+    /// never shows it: nothing is coming.
+    static func showsWaitSpinner(hasPoster: Bool, isReady: Bool, delayElapsed: Bool,
+                                 isSettledEmpty: Bool = false) -> Bool {
+        !hasPoster && !isReady && delayElapsed && !isSettledEmpty
     }
 
     /// The halo band outside every ring border.
@@ -381,6 +387,7 @@ struct WalkthroughScreen: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .padding(.vertical, -6)   // 44 pt tap area inside a 32 pt row
                 .disabled(isBusy)
                 .dynamicTypeSize(...DynamicTypeSize.accessibility2)
                 .accessibilityIdentifier("onboarding_walkthrough_share_link")
@@ -557,7 +564,7 @@ struct WalkthroughScreen: View {
         }
         // The real time since the first frame, stalls included (F7).
         let seconds = (clock.now - firstFrame).components.seconds
-        onEvent(.ended(secondsFromFirstFrame: Int(seconds)))
+        onEvent(.ended(secondsFromFirstFrame: Int(seconds), linkVisible: media.ids.count >= 3))
     }
 
     /// Stops this view's own load, so a slow PhotoKit request does not

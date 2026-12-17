@@ -100,13 +100,17 @@ struct WalkthroughCard: View {
     private func video(_ i: Int) -> some View {
         ZStack {
             Self.pageFills[i]
-            WaitSpinner(hasPoster: media.posters[i] != nil, isReady: media.ready[i])
             if let player = media.players[i] {
                 PlayerLayerView(player: player,
                                 onReadyForDisplay: { media.setReady($0, page: i) },
                                 attach: true,
                                 fillsScreen: true)
             }
+            // Above the (black) player layer, below the poster: the poster
+            // still covers it, and `showsWaitSpinner` decides alone.
+            WaitSpinner(hasPoster: media.posters[i] != nil,
+                        isReady: media.ready[i],
+                        isSettledEmpty: media.settledEmpty(slot: i))
             if let poster = media.posters[i] {
                 // Shown until the layer has a frame, then it fades away (as
                 // `PlayerPageView` does). The video is never scaled here.
@@ -517,11 +521,13 @@ private extension View {
 private struct WaitSpinner: View {
     let hasPoster: Bool
     let isReady: Bool
+    /// The slot has no video and none is coming (dead pick, or no id).
+    let isSettledEmpty: Bool
     @State private var delayElapsed = false
 
     var body: some View {
         ZStack {
-            if WalkthroughLayout.showsWaitSpinner(hasPoster: hasPoster, isReady: isReady, delayElapsed: delayElapsed) {
+            if WalkthroughLayout.showsWaitSpinner(hasPoster: hasPoster, isReady: isReady, delayElapsed: delayElapsed, isSettledEmpty: isSettledEmpty) {
                 ProgressView()
                     .controlSize(.large)
                     .transition(.opacity)
@@ -530,7 +536,7 @@ private struct WaitSpinner: View {
         }
         .animation(.easeOut(duration: 0.2), value: hasPoster || isReady)
         .task {
-            try? await Task.sleep(for: WalkthroughLayout.waitSpinnerDelay)
+            guard (try? await Task.sleep(for: WalkthroughLayout.waitSpinnerDelay)) != nil else { return }
             withAnimation(.easeIn(duration: 0.2)) { delayElapsed = true }
         }
     }

@@ -54,12 +54,26 @@ struct WalkthroughPrefetchTests {
         #expect(counter.value == 2, "a replay reads again")
     }
 
-    @Test("A walk-through that never starts the prefetch (limited or denied) starts no read")
-    func noStartNoRead() {
+    @Test("The 120 s rule: a read 119 s old is reused, a read 120 s old starts a new one")
+    func maxAgeRule() async {
+        final class Clock: @unchecked Sendable {
+            var now = ContinuousClock.now
+        }
+        let clock = Clock()
         let counter = Counter()
-        let p = prefetch(counter)
-        #expect(!p.isStarted)
-        #expect(counter.value == 0)
+        let p = WalkthroughCandidatesPrefetch(
+            fetch: { counter.hit(); return [] },
+            now: { clock.now })
+        p.start()
+        #expect(p.runs == 1)
+        clock.now = clock.now.advanced(by: .seconds(119))
+        _ = await p.take()
+        #expect(p.runs == 1, "119 s: the started read is reused")
+        p.start()
+        #expect(p.runs == 2)
+        clock.now = clock.now.advanced(by: .seconds(120))
+        _ = await p.take()
+        #expect(p.runs == 3, "120 s: a new read starts")
     }
 
     @Test("The wait spinner shows only with no poster and no frame, after the delay")
@@ -69,5 +83,6 @@ struct WalkthroughPrefetchTests {
         #expect(WalkthroughLayout.showsWaitSpinner(hasPoster: false, isReady: false, delayElapsed: true))
         #expect(!WalkthroughLayout.showsWaitSpinner(hasPoster: true, isReady: false, delayElapsed: true), "the poster covers the fill")
         #expect(!WalkthroughLayout.showsWaitSpinner(hasPoster: false, isReady: true, delayElapsed: true), "a frame covers the fill")
+        #expect(!WalkthroughLayout.showsWaitSpinner(hasPoster: false, isReady: false, delayElapsed: true, isSettledEmpty: true), "a dead or empty slot never spins")
     }
 }

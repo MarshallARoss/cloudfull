@@ -28,9 +28,9 @@ import Foundation
 /// background), or at `maxTokens` tokens, whichever comes first. A trail
 /// that hit the cap ends with the token `trunc`.
 ///
-/// Size: a token word is at most 28 characters, the seconds at most 7
-/// digits, a swipe count at most 4 digits, so a token is at most 40
-/// characters. 120 tokens and 119 separators make at most 4,919
+/// Size: a token word is at most 36 characters, the seconds at most 7
+/// digits, a run count at most 4 digits (`*9999`), so a token is at most
+/// 49 characters. 120 tokens and 119 separators make at most 5,999
 /// characters. `line` never exceeds `hardMaxCharacters`.
 struct OnboardingTrail: Codable, Equatable {
     enum Phase: String, Codable { case onboarding, post, stopped }
@@ -38,9 +38,9 @@ struct OnboardingTrail: Codable, Equatable {
     /// At most this many tokens, the `trunc` mark included.
     static let maxTokens = 120
     static let truncationMark = "trunc"
-    /// A guard above the proven maximum (4,919): the line is cut here at worst.
+    /// A guard above the proven maximum (5,999): the line is cut here at worst.
     static let hardMaxCharacters = 6000
-    static let maxWordLength = 28
+    static let maxWordLength = 36
     static let maxSeconds = 9_999_999
 
     private(set) var phase: Phase = .onboarding

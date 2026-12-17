@@ -658,7 +658,7 @@ final class Entitlements: ObservableObject {
             // revocation. (`product.purchase()` results are
             // not delivered here, so this never double counts.)
             if transaction.reason == .purchase, transaction.revocationDate == nil, let kind = Usage.purchaseProduct(for: transaction.productID) {
-                Usage.shared.purchase(kind, .success, tier: StoreProducts.tier(of: transaction.productID))
+                Usage.shared.purchase(kind, .success, tier: StoreProducts.tier(of: transaction.productID), isTrial: transaction.offer?.type == .introductory)
                 Usage.shared.purchaseElsewhere(kind, owner: Self.purchaseOwner(
                     isFamilyShared: transaction.ownershipType != .purchased,
                     token: transaction.appAccountToken,
@@ -800,7 +800,7 @@ final class Entitlements: ObservableObject {
                     apply(proven)
                 }
                 await refresh()
-                Usage.shared.purchase(kind, .success, from: purchaseSource, tier: StoreProducts.tier(of: product.id))
+                Usage.shared.purchase(kind, .success, from: purchaseSource, tier: StoreProducts.tier(of: product.id), isTrial: transaction.offer?.type == .introductory)
                 if kind == .lifetime, transaction.revocationDate == nil, let wasTrial = monthlyAtPurchaseStart {
                     if wasTrial { Usage.shared.lifetimeFromTrial() } else { Usage.shared.lifetimeFromMonthly() }
                 }

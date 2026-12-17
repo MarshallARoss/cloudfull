@@ -394,7 +394,7 @@ def print_onboarding_funnel(S, C):
     resumedAt = {k[len("onboarding.resumedAt."):]: n for k, n in C.items() if k.startswith("onboarding.resumedAt.")}
     if resumedAt: print("  resumed at stage: " + "  ".join(f"{k}={n}" for k, n in sorted(resumedAt.items())))
     wtSkip = C.get('onboarding.autoSkip.walkthrough', 0)
-    print(f"  auto-skipped: " + (f"walkthrough={wtSkip} " if wtSkip else "") + f"notifications={C.get('onboarding.autoSkip.notifications', 0)} subscribe={C.get('onboarding.autoSkip.subscribe', 0)}  resumed={C.get('onboarding.resumed', 0)}  completed={N.get('onboarding.completed', 0)}")
+    print(f"  auto-skipped: " + (f"walk-through auto-skipped (fewer than 3 videos)={wtSkip} " if wtSkip else "") + f"notifications={C.get('onboarding.autoSkip.notifications', 0)} subscribe={C.get('onboarding.autoSkip.subscribe', 0)}  resumed={C.get('onboarding.resumed', 0)}  completed={N.get('onboarding.completed', 0)}")
     for m in ("videos", "photos"):
         r, l = C.get(f"onboarding.feedRevealed.{m}.ready", 0), C.get(f"onboarding.feedRevealed.{m}.loading", 0)
         if r + l: print(f"  feed at reveal ({m}): ready={r} loading={l} ({pct(r, r + l)} ready)")
@@ -925,7 +925,7 @@ def onboarding_change(S, asof=None):
            ("shrink sheets", ("shrink.sheet",)), ("keeps", ("action.videos.keep", "action.photos.keep")))
     groups = {"flow 1": flows["1"], "flow 2": f2,
               "flow 2 walk-through shown": [rs for rs in f2 if has_in(rs, "onboarding.screen.walkthrough.shown")],
-              "flow 2 walk-through skipped": [rs for rs in f2 if has_in(rs, "onboarding.autoSkip.walkthrough")]}
+              "flow 2 walk-through auto-skipped (fewer than 3 videos)": [rs for rs in f2 if has_in(rs, "onboarding.autoSkip.walkthrough")]}
     O["teach"] = {g: {"n": sum(1 for rs in L if day0(rs)), **{label: sum(1 for rs in L if day0_use(rs, keys)) for label, keys in use}} for g, L in groups.items()}
     O["teachLabels"] = [label for label, _ in use]
     # Payers and ad events (G1, K24, V5, K28, K29).
@@ -1012,7 +1012,7 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
     if not K["n"]:
         print("  walk-through: n/a (no installs have seen it yet)")
     else:
-        print(f"  walk-through: shown to {K['n']} installs   left before Continue {_ratio(K['noContinue'], K['n'])}   media failed (count) {K['mediaFailed']}   avg start {avg_of(K['startMs'], ' ms')}")
+        print(f"  walk-through: shown to {K['n']} installs   left before Continue (not counting Skip) {_ratio(K['noContinue'], K['n'])}   media failed (count) {K['mediaFailed']}   avg start {avg_of(K['startMs'], ' ms')}")
         print("  walk-through reached (installs): " + "  ".join(f"{s}={K['reached'][s]}" for s in WT_ORDER))
         print("  walk-through last step reached (installs): " + "  ".join(f"{s}={K['last'].get(s, 0)}" for s in WT_ORDER + ("none",)))
         print("  walk-through left the app at (counts): " + "  ".join(f"{s}={K['leftAt'][s]}" for s in WT_ORDER))
@@ -1032,7 +1032,7 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
     cms = sorted(O["walk"]["countMs"])
     print(f"  walk-through video count: timed out (5 s limit) on {O['walk']['countTimedOut']} installs   answered in median " + (f"{cms[len(cms)//2]} ms, max {cms[-1]} ms (of {len(cms)})" if cms else "n/a"))
     c = O["cost"]
-    print(f"  paywall views, flow 2: reached the onboarding paywall {_ratio(c['reached'], c['past'])}   with the walk-through {_ratio(c['withWalkReached'], c['withWalk'])}   walk-through skipped {_ratio(c['skipWalkReached'], c['skipWalk'])}   flow 1 reference (last old screen shown, or skipped as unlocked) {_ratio(c['f1reached'], c['f1past'])}")
+    print(f"  paywall views, flow 2: reached the onboarding paywall {_ratio(c['reached'], c['past'])}   with the walk-through {_ratio(c['withWalkReached'], c['withWalk'])}   walk-through auto-skipped (fewer than 3 videos) {_ratio(c['skipWalkReached'], c['skipWalk'])}   flow 1 reference (last old screen shown, or skipped as unlocked) {_ratio(c['f1reached'], c['f1past'])}")
     T = O["teach"]
     for g, row in T.items():
         if not row["n"]: continue

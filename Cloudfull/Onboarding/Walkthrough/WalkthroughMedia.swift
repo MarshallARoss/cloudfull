@@ -192,11 +192,14 @@ final class WalkthroughCandidatesPrefetch {
     private let fetch: @Sendable () async -> [WalkthroughPicker.Candidate]
     private var task: Task<[WalkthroughPicker.Candidate], Never>?
     private var startedAt: ContinuousClock.Instant?
+    private let now: () -> ContinuousClock.Instant
     /// How many reads ran (tests).
     private(set) var runs = 0
 
-    init(fetch: @escaping @Sendable () async -> [WalkthroughPicker.Candidate] = { await WalkthroughLibrary.candidates() }) {
+    init(fetch: @escaping @Sendable () async -> [WalkthroughPicker.Candidate] = { await WalkthroughLibrary.candidates() },
+         now: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now }) {
         self.fetch = fetch
+        self.now = now
     }
 
     /// True while a started read waits to be taken.
@@ -204,9 +207,9 @@ final class WalkthroughCandidatesPrefetch {
 
     /// Begins the read, once. A second call while one is waiting does nothing.
     func start() {
-        if let startedAt, task != nil, startedAt.duration(to: .now) < Self.maxAge { return }
+        if let startedAt, task != nil, startedAt.duration(to: now()) < Self.maxAge { return }
         runs += 1
-        startedAt = .now
+        startedAt = now()
         let fetch = fetch
         task = Task(priority: .userInitiated) { await fetch() }
     }
@@ -214,7 +217,7 @@ final class WalkthroughCandidatesPrefetch {
     /// The answer of the started read, or of a fresh one. The read is
     /// forgotten: the next walk-through (a replay) reads again.
     func take() async -> [WalkthroughPicker.Candidate] {
-        if task == nil || (startedAt.map { $0.duration(to: .now) >= Self.maxAge } ?? true) { start() }
+        if task == nil || (startedAt.map { $0.duration(to: now()) >= Self.maxAge } ?? true) { start() }
         guard let task else { return await fetch() }
         self.task = nil
         startedAt = nil
@@ -413,7 +416,9 @@ final class WalkthroughMedia: ObservableObject {
     /// Slots that already used their one replacement.
     private var replaced: Set<Int> = []
     /// Slots whose replacement also failed. A restart does not retry them.
-    private var deadSlots: Set<Int> = []
+    /// True once the ids are chosen (they may be fewer than 3).
+    @Published private(set) var loadSettled = false
+    @Published private(set) var deadSlots: Set<Int> = []
     /// Slots `release(page:)` freed since the last `load()` call. A player
     /// that arrives for one of them is dropped.
     private var released: Set<Int> = []
@@ -519,6 +524,13 @@ final class WalkthroughMedia: ObservableObject {
         }
     }
 
+    /// True when the slot has no video and none is coming: its pick and its
+    /// spare both failed, or the load settled with fewer ids than this slot.
+    func settledEmpty(slot i: Int) -> Bool {
+        if deadSlots.contains(i) { return true }
+        return loadSettled && !ids.indices.contains(i)
+    }
+
     /// A slot that should have a player and has none.
     private var needsPass: Bool {
         guard !ids.isEmpty else { return false }
@@ -549,6 +561,7 @@ final class WalkthroughMedia: ObservableObject {
             // A cancelled load may have stopped the first read.
             refreshBinBytes()
         }
+        loadSettled = true
 
         if Task.isCancelled { return }
         for i in ids.indices where posters[i] == nil {
