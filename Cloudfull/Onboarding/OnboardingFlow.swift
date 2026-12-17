@@ -217,6 +217,15 @@ enum OnboardingAnalyticsEvent: Equatable {
     case walkthroughSecondsToEnd(Int)
     /// K11: the stage a launch resumed at.
     case resumedAt(OnboardingStage)
+    /// The person tapped Skip on the walk-through (the step shown at the tap;
+    /// nil: no step had started yet, the videos were still loading).
+    case walkthroughSkip(WalkthroughStep?)
+    /// Whole seconds from the first frame to the Skip tap.
+    case walkthroughSkipSeconds(Int)
+    /// The end was reached with the "Share with a friend" link visible.
+    case walkthroughShareLinkShown
+    /// The person tapped the "Share with a friend" link.
+    case walkthroughShareLinkTap
     /// The video count did not answer in time (the walk-through is skipped).
     case walkthroughCountTimedOut
     /// Milliseconds the video count took to answer.
@@ -478,7 +487,7 @@ private struct Machine {
                 s.walkthroughCounted.shareWritten = true
                 track(.walkthroughShare(target))
             }
-        case .ended(let seconds):
+        case .ended(let seconds, let linkVisible):
             guard !s.walkthroughEnded else { return }
             s.walkthroughEnded = true
             s.walkthroughStep = .end
@@ -489,11 +498,33 @@ private struct Machine {
                 track(.walkthroughStep(.end))
                 fx.append(.tutorialCompleted)
             }
+            // The "Share with a friend" link shows with Continue.
+            if linkVisible { track(.walkthroughShareLinkShown) }
             // F7: once per install, and only from a real first frame.
             if s.walkthroughStartedThisRun, !s.walkthroughCounted.endWritten {
                 s.walkthroughCounted.endWritten = true
                 track(.walkthroughSecondsToEnd(seconds))
             }
+        case .skipped(let seconds):
+            // Skip exists only before the end. It leaves like Continue does,
+            // but it never ends the demo: no `end`, no F7, no ad event.
+            // The same guards as a tap: nothing while busy or sliding.
+            guard !s.walkthroughEnded, s.busy == nil, !s.isTransitioning else { return }
+            if counts {
+                track(.walkthroughSkip(s.walkthroughStep))
+                if s.walkthroughStartedThisRun, let seconds { track(.walkthroughSkipSeconds(seconds)) }
+                leave(.walkthrough, .skip)
+            }
+            resetWalkthrough()
+            if s.isReplay {
+                show(.notifications)
+            } else {
+                setStage(.notifications)
+                routePostPhotos()
+            }
+        case .shareLinkTapped:
+            guard s.walkthroughEnded else { return }
+            if counts { track(.walkthroughShareLinkTap) }
         case .restarted:
             // After the end the view keeps Continue up and never restarts.
             guard !s.walkthroughEnded else { return }

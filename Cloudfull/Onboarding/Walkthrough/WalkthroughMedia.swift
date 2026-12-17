@@ -39,11 +39,17 @@ enum WalkthroughLibrary {
     /// the whole library.
     nonisolated static func candidates(sample: Int = 24, newestPool: Int = 50) async -> [WalkthroughPicker.Candidate] {
         await Task.detached(priority: .userInitiated) {
+            #if DEBUG
+            let begun = ContinuousClock.now
+            #endif
             let newestFirst = PHFetchOptions()
             newestFirst.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
             newestFirst.fetchLimit = newestPool
             let result = PHAsset.fetchAssets(with: .video, options: newestFirst)
             let total = result.count
+            #if DEBUG
+            DiagnosticsLog.shared.log("OnboardingTiming", "candidates_newest_fetch_ms_\(WalkthroughMedia.ms(since: begun))_count_\(total)")
+            #endif
             guard total > 0 else { return [] }
             let wanted = min(sample, total)
             // Index 0 is the newest video: always a candidate (video 3 falls back to it).
@@ -52,10 +58,17 @@ enum WalkthroughLibrary {
                 indexes.insert(Int.random(in: 0..<total))
             }
             var assets: [String: PHAsset] = [:]
+            #if DEBUG
+            let objectsStart = ContinuousClock.now
+            #endif
             for index in indexes.sorted() {
                 let asset = result.object(at: index)
                 assets[asset.localIdentifier] = asset
             }
+            #if DEBUG
+            DiagnosticsLog.shared.log("OnboardingTiming", "candidates_objects_ms_\(WalkthroughMedia.ms(since: objectsStart))_n_\(assets.count)")
+            let favoritesStart = ContinuousClock.now
+            #endif
             let favorites = PHFetchOptions()
             favorites.predicate = NSPredicate(format: "favorite == YES")
             favorites.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
@@ -63,6 +76,9 @@ enum WalkthroughLibrary {
             PHAsset.fetchAssets(with: .video, options: favorites).enumerateObjects { asset, _, _ in
                 assets[asset.localIdentifier] = asset
             }
+            #if DEBUG
+            DiagnosticsLog.shared.log("OnboardingTiming", "candidates_favorites_ms_\(WalkthroughMedia.ms(since: favoritesStart))_total_\(assets.count)")
+            #endif
             // No local check yet: each one costs about 58 ms (it reads the
             // asset's resources). `resolveLocal` checks only as many as
             // the picker needs.
@@ -73,10 +89,18 @@ enum WalkthroughLibrary {
             }
             var rng = SystemRandomNumberGenerator()
             let resolved = WalkthroughPicker.resolveLocal(unchecked, using: &rng) { id in
-                assets[id].map { PhotoLibraryService.isOriginalLocallyAvailable(asset: $0) } ?? false
+                #if DEBUG
+                let checkStart = ContinuousClock.now
+                #endif
+                let local = assets[id].map { PhotoLibraryService.isOriginalLocallyAvailable(asset: $0) } ?? false
+                #if DEBUG
+                DiagnosticsLog.shared.log("OnboardingTiming", "local_check_ms_\(WalkthroughMedia.ms(since: checkStart))_local_\(local)")
+                #endif
+                return local
             }
             #if DEBUG
             WalkthroughLibrary.debugLastChecked = resolved.checked
+            DiagnosticsLog.shared.log("OnboardingTiming", "candidates_total_ms_\(WalkthroughMedia.ms(since: begun))_checked_\(resolved.checked)")
             #endif
             return resolved.candidates
         }.value
@@ -152,6 +176,55 @@ enum WalkthroughPicker {
 }
 
 
+/// Runs `WalkthroughLibrary.candidates()` early, at the Photos grant, in
+/// parallel with the 3-video count, so the walk-through finds the answer
+/// ready. `start()` begins the work once (only for full access: the store
+/// calls it only then). `take()` hands the walk-through that same task's
+/// answer and forgets it, or runs a fresh read when nothing was started
+/// (or the answer is too old: the library may have changed).
+@MainActor
+final class WalkthroughCandidatesPrefetch {
+    static let shared = WalkthroughCandidatesPrefetch()
+
+    /// An answer older than this is read again.
+    static let maxAge: Duration = .seconds(120)
+
+    private let fetch: @Sendable () async -> [WalkthroughPicker.Candidate]
+    private var task: Task<[WalkthroughPicker.Candidate], Never>?
+    private var startedAt: ContinuousClock.Instant?
+    private let now: () -> ContinuousClock.Instant
+    /// How many reads ran (tests).
+    private(set) var runs = 0
+
+    init(fetch: @escaping @Sendable () async -> [WalkthroughPicker.Candidate] = { await WalkthroughLibrary.candidates() },
+         now: @escaping () -> ContinuousClock.Instant = { ContinuousClock.now }) {
+        self.fetch = fetch
+        self.now = now
+    }
+
+    /// True while a started read waits to be taken.
+    var isStarted: Bool { task != nil }
+
+    /// Begins the read, once. A second call while one is waiting does nothing.
+    func start() {
+        if let startedAt, task != nil, startedAt.duration(to: now()) < Self.maxAge { return }
+        runs += 1
+        startedAt = now()
+        let fetch = fetch
+        task = Task(priority: .userInitiated) { await fetch() }
+    }
+
+    /// The answer of the started read, or of a fresh one. The read is
+    /// forgotten: the next walk-through (a replay) reads again.
+    func take() async -> [WalkthroughPicker.Candidate] {
+        if task == nil || (startedAt.map { $0.duration(to: now()) >= Self.maxAge } ?? true) { start() }
+        guard let task else { return await fetch() }
+        self.task = nil
+        startedAt = nil
+        return await task.value
+    }
+}
+
 /// The PhotoKit calls `WalkthroughMedia.load()` makes. `live` calls
 /// PhotoKit; unit tests pass fakes.
 struct WalkthroughMediaSource: Sendable {
@@ -166,7 +239,7 @@ struct WalkthroughMediaSource: Sendable {
     var playerItem: @Sendable (_ id: String) async -> AVPlayerItem?
 
     static let live = WalkthroughMediaSource(
-        candidates: { await WalkthroughLibrary.candidates() },
+        candidates: { await WalkthroughCandidatesPrefetch.shared.take() },
         binBytes: { ids in
             await Task.detached(priority: .userInitiated) {
                 ids.reduce(Int64(0)) { sum, id in
@@ -343,7 +416,9 @@ final class WalkthroughMedia: ObservableObject {
     /// Slots that already used their one replacement.
     private var replaced: Set<Int> = []
     /// Slots whose replacement also failed. A restart does not retry them.
-    private var deadSlots: Set<Int> = []
+    /// True once the ids are chosen (they may be fewer than 3).
+    @Published private(set) var loadSettled = false
+    @Published private(set) var deadSlots: Set<Int> = []
     /// Slots `release(page:)` freed since the last `load()` call. A player
     /// that arrives for one of them is dropped.
     private var released: Set<Int> = []
@@ -449,6 +524,13 @@ final class WalkthroughMedia: ObservableObject {
         }
     }
 
+    /// True when the slot has no video and none is coming: its pick and its
+    /// spare both failed, or the load settled with fewer ids than this slot.
+    func settledEmpty(slot i: Int) -> Bool {
+        if deadSlots.contains(i) { return true }
+        return loadSettled && !ids.indices.contains(i)
+    }
+
     /// A slot that should have a player and has none.
     private var needsPass: Bool {
         guard !ids.isEmpty else { return false }
@@ -479,6 +561,7 @@ final class WalkthroughMedia: ObservableObject {
             // A cancelled load may have stopped the first read.
             refreshBinBytes()
         }
+        loadSettled = true
 
         if Task.isCancelled { return }
         for i in ids.indices where posters[i] == nil {

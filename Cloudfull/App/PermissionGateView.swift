@@ -87,6 +87,7 @@ struct PermissionGateView: View {
                     OnboardingFlowView(
                         screen: onboarding.state.screen,
                         isBusy: onboarding.state.busy != nil,
+                        isTransitioning: onboarding.state.isTransitioning,
                         isCompact: isCompact,
                         alreadyPaid: entitlements.access.isUnlockedForOnboarding,
                         showsSpinner: onboarding.isCountSpinnerVisible,

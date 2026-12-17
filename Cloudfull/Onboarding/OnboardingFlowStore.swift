@@ -35,6 +35,9 @@ struct NoOpOnboardingAnalytics: OnboardingAnalyticsSink {
 struct OnboardingUsageContext: Equatable {
     var screen: OnboardingScreen?
     var isReplay: Bool
+    /// True only while a Settings replay runs (`isReplay` is also true for a
+    /// finished person). The trail ignores a replay.
+    var isReplayRun = false
     var busy: OnboardingBusy?
     /// When the slide to `screen` ended (or the screen showed with no
     /// slide). Nil while it slides.
@@ -172,6 +175,9 @@ final class OnboardingFlowStore: ObservableObject {
     /// Fetches the album list in the background, once the flow is done.
     /// Tests record it.
     private let albumPrewarm: () -> Void
+    /// Starts the walk-through's candidate read, at the same moment as the
+    /// video count (only with full access). Tests record it.
+    private let candidatesPrefetch: () -> Void
     /// Set by `PermissionGateView`: was the feed under the onboarding already
     /// dealt? Read once, when the first-run flow ends. nil = no feed to read.
     var feedReadiness: (() -> (mode: Usage.Mode, ready: Bool)?)?
@@ -189,6 +195,7 @@ final class OnboardingFlowStore: ObservableObject {
          videoCountTimeout: Duration = OnboardingFlowStore.defaultVideoCountTimeout,
          spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay,
          albumPrewarm: (() -> Void)? = nil,
+         candidatesPrefetch: (() -> Void)? = nil,
          feedGate: FeedStartGate? = nil) {
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
@@ -225,6 +232,8 @@ final class OnboardingFlowStore: ObservableObject {
         self.adTutorial = adTutorial ?? { AdEvents.shared.tutorialCompleted() }
         self.feedGate = feedGate ?? (inputs != nil ? FeedStartGate() : FeedStartGate.shared)
         // A test store never touches the real album list.
+        self.candidatesPrefetch = candidatesPrefetch
+            ?? (inputs != nil ? {} : { WalkthroughCandidatesPrefetch.shared.start() })
         self.albumPrewarm = albumPrewarm
             ?? (inputs != nil ? {} : { AlbumListCache.shared.prewarm() })
         let savedStage = defaults.string(forKey: Self.stageKey).flatMap(OnboardingStage.init(rawValue:))
@@ -327,6 +336,7 @@ final class OnboardingFlowStore: ObservableObject {
             // A finished person (stage done) who resets Photos privacy sees only
             // Allow access: that is not "left the app during onboarding".
             isReplay: state.isReplay || state.stage == .done,
+            isReplayRun: state.isReplay,
             busy: state.busy,
             slideEndedAt: slideEnded.flatMap { $0.screen == state.screen ? $0.at : nil },
             walkthroughStep: state.walkthroughStep)
@@ -353,6 +363,9 @@ final class OnboardingFlowStore: ObservableObject {
     /// (the walk-through is skipped, the flow goes on); its late answer is
     /// ignored. A spinner shows if the wait passes `spinnerDelay`.
     private func requestVideoCount() {
+        // The walk-through's candidate read starts with the count, in parallel.
+        // Only here: the count is requested for full access only.
+        if state.photos == .full { candidatesPrefetch() }
         countToken += 1
         countInFlight = true
         let token = countToken

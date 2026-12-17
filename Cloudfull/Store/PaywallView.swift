@@ -239,12 +239,12 @@ struct PaywallView: View {
             entitlements.dismissPaywall()
             Usage.shared.paywallLink(.close)
         } label: {
+            // Subtle X (owner's pick "J", 2026-12-16): same size, weight and color as light secondary text; full 44 pt tap target.
             Image(systemName: "xmark")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(OnboardingStyle.navy)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(OnboardingStyle.navy.opacity(0.55))
                 .frame(width: 44, height: 44)   // the 44 pt minimum tap target
-                .background(Circle().fill(Color.white.opacity(0.7)))
-                .contentShape(Circle())
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("paywall_close")

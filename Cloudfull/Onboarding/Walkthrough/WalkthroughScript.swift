@@ -52,7 +52,9 @@ enum WalkBeat: Equatable, Sendable {
     case binSheet(open: Bool)
     case binItemsCleared
     case modeExpand(Bool)
-    /// The app's real share sheet appears (the view presents it).
+    /// The end of the demo: the card dims (`shareSheetOpen`) and the view
+    /// shows Continue and the share link. The name is from the old design,
+    /// which presented the share sheet here.
     case presentShare
     case keepFill
 }
@@ -112,8 +114,9 @@ enum WalkthroughScript {
         (20.35, .spotlight(.keep, on: true)),
         (20.90, .press(.keep)),
         (21.00, .keepFill),
-        // Share: the last beat. The real share sheet shows here and the
-        // timeline stops; the view reports the end when it closes.
+        // Share: the last beat. The demo ends here: the view shows Continue and
+        // the "Share with a friend" link, and the timeline stops. Nothing
+        // opens the share sheet by itself.
         (22.20, .step(.share)),
         (23.10, .ring(.share)),
         (23.10, .spotlight(.share, on: true)),

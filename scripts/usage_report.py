@@ -365,7 +365,7 @@ def print_onboarding_funnel(S, C):
         if any(k.startswith(NEW_KEYS) for r in rs for k in r["counts"]):
             for r in rs: N.update(r["counts"])
     OB = (("welcome", ("continue",)), ("whatItDoes", ("continue",)), ("howItWorks", ("continue",)),
-          ("allowAccess", ("continue",)), ("walkthrough", ("continue",)), ("notifications", ("enableNotifications", "skip")),
+          ("allowAccess", ("continue",)), ("walkthrough", ("continue", "skip")), ("notifications", ("enableNotifications", "skip")),
           ("subscribe", ("subscribeNow", "tryItFirst", "continue")))
     for s, buttons in OB:
         sh = C.get(f"onboarding.screen.{s}.shown", 0)
@@ -394,7 +394,7 @@ def print_onboarding_funnel(S, C):
     resumedAt = {k[len("onboarding.resumedAt."):]: n for k, n in C.items() if k.startswith("onboarding.resumedAt.")}
     if resumedAt: print("  resumed at stage: " + "  ".join(f"{k}={n}" for k, n in sorted(resumedAt.items())))
     wtSkip = C.get('onboarding.autoSkip.walkthrough', 0)
-    print(f"  auto-skipped: " + (f"walkthrough={wtSkip} " if wtSkip else "") + f"notifications={C.get('onboarding.autoSkip.notifications', 0)} subscribe={C.get('onboarding.autoSkip.subscribe', 0)}  resumed={C.get('onboarding.resumed', 0)}  completed={N.get('onboarding.completed', 0)}")
+    print(f"  auto-skipped: " + (f"walk-through auto-skipped (fewer than 3 videos)={wtSkip} " if wtSkip else "") + f"notifications={C.get('onboarding.autoSkip.notifications', 0)} subscribe={C.get('onboarding.autoSkip.subscribe', 0)}  resumed={C.get('onboarding.resumed', 0)}  completed={N.get('onboarding.completed', 0)}")
     for m in ("videos", "photos"):
         r, l = C.get(f"onboarding.feedRevealed.{m}.ready", 0), C.get(f"onboarding.feedRevealed.{m}.loading", 0)
         if r + l: print(f"  feed at reveal ({m}): ready={r} loading={l} ({pct(r, r + l)} ready)")
@@ -472,7 +472,7 @@ APP_STORE_LAUNCH = "2026-10-29"
 # screen, `AdNetwork`, `PaywallClose` plus `leftApp`, `PaywallLink`, and the `firstEver` words),
 # for the exact checks below.
 SCREEN_BUTTONS = {"welcome": ("continue",), "whatItDoes": ("continue",), "howItWorks": ("continue",), "allowAccess": ("continue",),
-                  "walkthrough": ("continue",), "notifications": ("enableNotifications", "skip"),
+                  "walkthrough": ("continue", "skip"), "notifications": ("enableNotifications", "skip"),
                   "subscribe": ("subscribeNow", "tryItFirst", "continue")}
 ONBOARDING_SCREENS = tuple(SCREEN_BUTTONS)
 AD_NETWORKS = ("meta", "google", "tiktok")
@@ -493,7 +493,9 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"onboarding\.walkthrough\.step\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.leftAppAt\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.tapDuringPlay\." + _alt(WT_STEPS),
-    r"onboarding\.walkthrough\." + _alt(("secondsToContinue", "timedContinue", "mediaFailed", "shareOpened")),
+    r"onboarding\.walkthrough\." + _alt(("secondsToContinue", "timedContinue", "mediaFailed", "shareOpened", "skip")),
+    r"onboarding\.walkthrough\.skipAt\." + _alt(WT_STEPS + ("none",)),
+    r"onboarding\.walkthrough\.shareLink\." + _alt(("shown", "tap")),
     r"onboarding\.walkthrough\.share\." + _alt(WT_SHARE_TARGETS),
     r"onboarding\.resumedAt\." + _alt(("photos", "walkthrough", "notifications", "subscribe")),
     r"paywall\." + _alt(("dismissed", "quickDismiss", "returnedTo", "scrolled")) + r"\.from\." + _SRC,
@@ -605,6 +607,28 @@ def valid_dsi(r):
     writes -1 when it has no value)."""
     d = r.get("daysSinceInstall")
     return d if isinstance(d, int) and not isinstance(d, bool) and d >= 0 else None
+
+def format_trail(raw):
+    """Pure. One install's `onboarding.trail` fact (tokens `name@seconds` joined by `>`, a swipe run
+    `swipe*14@31`, a cap mark `trunc`) as one arrow line: `welcome 0s > welcome.continue 4s > swipe*14 31s`."""
+    out = []
+    for token in raw.split(">"):
+        if not token: continue
+        name, _, secs = token.partition("@")
+        out.append(f"{name} {secs}s" if secs.isdigit() else name)
+    return " > ".join(out)
+
+def trail_lines(sessions):
+    """Pure. One (install, line) per install that has an `onboarding.trail` fact: the newest session
+    that carries it (the trail only grows), the install id cut to 6 characters like the other blocks,
+    sorted by the install's first session."""
+    by = collections.defaultdict(list)
+    for r in sessions: by[r["install"]].append(r)
+    rows = []
+    for install, rs in by.items():
+        raw = install_fact(rs, "onboarding.trail")
+        if raw: rows.append((min(r.get("startedAt") or "" for r in rs), install[:6].upper(), format_trail(raw)))
+    return [(i, line) for _, i, line in sorted(rows)]
 
 def _by_start(rs): return sorted(rs, key=lambda r: r.get("startedAt") or "")
 
@@ -850,7 +874,14 @@ def onboarding_change(S, asof=None):
         r = next((r for r in _by_start(rs) if r["counts"].get("onboarding.screen.walkthrough.shown", 0) > 0), None)
         return r is not None and r["facts"].get("reduceMotion") in ("1", "true")
     O["walk"] = {
-        "n": len(wt), "noContinue": sum(1 for rs in wt if not has_in(rs, "onboarding.screen.walkthrough.continue")),
+        # A Skip tap leaves on purpose (the next screen follows): not a drop-out.
+        "n": len(wt), "noContinue": sum(1 for rs in wt if not has_in(rs, "onboarding.screen.walkthrough.continue")
+                                         and not has_in(rs, "onboarding.walkthrough.skip")),
+        "skipped": sum(1 for rs in wt if has_in(rs, "onboarding.walkthrough.skip")),
+        "skipAt": {s: sum(1 for rs in wt if has_in(rs, f"onboarding.walkthrough.skipAt.{s}")) for s in WT_STEPS + ("none",)},
+        "skipSeconds": [v for v in (install_fact_int(rs, "onboarding.walkthrough.skipSeconds") for rs in wt) if v is not None],
+        "linkShown": sum(1 for rs in wt if has_in(rs, "onboarding.walkthrough.shareLink.shown")),
+        "linkTap": sum(1 for rs in wt if has_in(rs, "onboarding.walkthrough.shareLink.tap")),
         "reached": {s: sum(1 for rs in wt if has_in(rs, f"onboarding.walkthrough.step.{s}")) for s in WT_ORDER},
         "last": stepLast,
         "leftAt": {s: count_in([r for rs in wt for r in rs], f"onboarding.walkthrough.leftAppAt.{s}") for s in WT_ORDER},
@@ -863,7 +894,8 @@ def onboarding_change(S, asof=None):
         "countMs": [v for v in (install_fact_int(rs, "walkthrough.countMs") for rs in by.values()) if v is not None],
         "videosFound": collections.Counter(v for v in (install_fact(rs, "walkthrough.videosFound") for rs in by.values()) if v is not None),
         "reduceMotion": {"n": sum(1 for rs in wt if rm(rs)),
-                         "noContinue": sum(1 for rs in wt if rm(rs) and not has_in(rs, "onboarding.screen.walkthrough.continue")),
+                         "noContinue": sum(1 for rs in wt if rm(rs) and not has_in(rs, "onboarding.screen.walkthrough.continue")
+                                                          and not has_in(rs, "onboarding.walkthrough.skip")),
                          "secondsToEnd": [v for v in (install_fact_int(rs, "walkthrough.secondsToEnd") for rs in wt if rm(rs)) if v is not None]},
         "continueSeconds": count_in([r for rs in wt for r in rs], "onboarding.walkthrough.secondsToContinue"),
         "continueTimed": count_in([r for rs in wt for r in rs], "onboarding.walkthrough.timedContinue"),
@@ -893,7 +925,7 @@ def onboarding_change(S, asof=None):
            ("shrink sheets", ("shrink.sheet",)), ("keeps", ("action.videos.keep", "action.photos.keep")))
     groups = {"flow 1": flows["1"], "flow 2": f2,
               "flow 2 walk-through shown": [rs for rs in f2 if has_in(rs, "onboarding.screen.walkthrough.shown")],
-              "flow 2 walk-through skipped": [rs for rs in f2 if has_in(rs, "onboarding.autoSkip.walkthrough")]}
+              "flow 2 walk-through auto-skipped (fewer than 3 videos)": [rs for rs in f2 if has_in(rs, "onboarding.autoSkip.walkthrough")]}
     O["teach"] = {g: {"n": sum(1 for rs in L if day0(rs)), **{label: sum(1 for rs in L if day0_use(rs, keys)) for label, keys in use}} for g, L in groups.items()}
     O["teachLabels"] = [label for label, _ in use]
     # Payers and ad events (G1, K24, V5, K28, K29).
@@ -980,11 +1012,15 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
     if not K["n"]:
         print("  walk-through: n/a (no installs have seen it yet)")
     else:
-        print(f"  walk-through: shown to {K['n']} installs   left before Continue {_ratio(K['noContinue'], K['n'])}   media failed (count) {K['mediaFailed']}   avg start {avg_of(K['startMs'], ' ms')}")
+        print(f"  walk-through: shown to {K['n']} installs   left before Continue (not counting Skip) {_ratio(K['noContinue'], K['n'])}   media failed (count) {K['mediaFailed']}   avg start {avg_of(K['startMs'], ' ms')}")
         print("  walk-through reached (installs): " + "  ".join(f"{s}={K['reached'][s]}" for s in WT_ORDER))
         print("  walk-through last step reached (installs): " + "  ".join(f"{s}={K['last'].get(s, 0)}" for s in WT_ORDER + ("none",)))
         print("  walk-through left the app at (counts): " + "  ".join(f"{s}={K['leftAt'][s]}" for s in WT_ORDER))
         print("  walk-through taps while it plays (counts): " + "  ".join(f"{s}={K['taps'][s]}" for s in WT_STEPS))
+        skipAt = "  ".join(f"{s}={n}" for s, n in K["skipAt"].items() if n)
+        print(f"  walk-through Skip: {_ratio(K['skipped'], K['n'])} of the installs that saw it   at: " + (skipAt or "n/a")
+              + f"   avg seconds in: {avg_of(K['skipSeconds'], ' s')}   (onboarding.walkthrough.skipSeconds)")
+        print(f"  walk-through share link (Share with a friend): shown to {K['linkShown']} installs   tapped by {_ratio(K['linkTap'], K['linkShown'])}")
         shares = {t: n for t, n in K["share"].items() if n}
         print(f"  walk-through real share sheet: opened {K['shareOpened']}   went to: " + ("  ".join(f"{t}={n}" for t, n in sorted(shares.items(), key=lambda kv: -kv[1])) if shares else "n/a"))
         ct = K["continueTimed"]
@@ -996,7 +1032,7 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
     cms = sorted(O["walk"]["countMs"])
     print(f"  walk-through video count: timed out (5 s limit) on {O['walk']['countTimedOut']} installs   answered in median " + (f"{cms[len(cms)//2]} ms, max {cms[-1]} ms (of {len(cms)})" if cms else "n/a"))
     c = O["cost"]
-    print(f"  paywall views, flow 2: reached the onboarding paywall {_ratio(c['reached'], c['past'])}   with the walk-through {_ratio(c['withWalkReached'], c['withWalk'])}   walk-through skipped {_ratio(c['skipWalkReached'], c['skipWalk'])}   flow 1 reference (last old screen shown, or skipped as unlocked) {_ratio(c['f1reached'], c['f1past'])}")
+    print(f"  paywall views, flow 2: reached the onboarding paywall {_ratio(c['reached'], c['past'])}   with the walk-through {_ratio(c['withWalkReached'], c['withWalk'])}   walk-through auto-skipped (fewer than 3 videos) {_ratio(c['skipWalkReached'], c['skipWalk'])}   flow 1 reference (last old screen shown, or skipped as unlocked) {_ratio(c['f1reached'], c['f1past'])}")
     T = O["teach"]
     for g, row in T.items():
         if not row["n"]: continue
@@ -1228,6 +1264,9 @@ def main():
     ap.add_argument("--since", help="YYYY-MM (or YYYY-MM-DD). Read every month from here through --month, keep sessions from this day on. "
                                     "Without it, only --month is read, as before. The onboarding change block needs --since 2026-12 "
                                     "(flow 1 began with 1.2 on 2026-12-07).")
+    ap.add_argument("--trails", action="store_true",
+                    help="Print one arrow line per install from the `onboarding.trail` fact (every onboarding tap and wait, then the "
+                         "first feed session) and nothing else.")
     a = ap.parse_args()
     if a.since:
         raw = [r for m in month_range(a.since, a.month) for r in fetch(a.env, m)]
@@ -1246,6 +1285,11 @@ def main():
     if a.channel and reassigned:
         print(f"  note: {reassigned} session(s) with installChannel unknown counted as {a.channel} (same install or ad gate)")
     if not S: sys.exit(f"no UsageSession records for {period} in {a.env}" + (f" with installChannel {a.channel}" if a.channel else ""))
+    if a.trails:
+        rows = trail_lines(S)
+        print(f"Onboarding trails · {period} · {a.env}" + (f" · {a.channel}" if a.channel else "") + f" · {len(rows)} installs with a trail")
+        for install, text in rows: print(f"  {install}  {text}")
+        return
     # Every key with an `@` is a Duo pose twin of a plain key already in
     # `counts` — split out so the existing totals and `startswith` scans
     # below never see it. See `Usage.bump`'s own `poseTwin` doc comment.

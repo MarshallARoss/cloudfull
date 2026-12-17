@@ -23,6 +23,8 @@ import SwiftUI
 struct OnboardingFlowView: View {
     let screen: OnboardingScreen?
     let isBusy: Bool
+    /// The slide into the current screen has not finished (the walk-through's Skip waits).
+    let isTransitioning: Bool
     let isCompact: Bool
     /// The person already has access (a subscription, a purchase, legacy):
     /// the last button says "Continue" instead of "The money part".
@@ -58,7 +60,7 @@ struct OnboardingFlowView: View {
         return (new, drifts(from: last, to: new) ? moves + 1 : moves)
     }
 
-    init(screen: OnboardingScreen?, isBusy: Bool, isCompact: Bool,
+    init(screen: OnboardingScreen?, isBusy: Bool, isTransitioning: Bool = false, isCompact: Bool,
          alreadyPaid: Bool = false,
          showsSpinner: Bool = false,
          onButton: @escaping (OnboardingButton, OnboardingScreen) -> Void,
@@ -66,6 +68,7 @@ struct OnboardingFlowView: View {
          onWalkthrough: @escaping (WalkthroughReport) -> Void) {
         self.screen = screen
         self.isBusy = isBusy
+        self.isTransitioning = isTransitioning
         self.isCompact = isCompact
         self.alreadyPaid = alreadyPaid
         self.showsSpinner = showsSpinner
@@ -124,7 +127,7 @@ struct OnboardingFlowView: View {
         case .whatItDoes: WhatItDoesScreen(isBusy: isBusy, onButton: tap)
         case .howItWorks: HowItWorksScreen(isBusy: isBusy, onButton: tap)
         case .allowAccess: AllowAccessScreen(isBusy: isBusy, onButton: tap)
-        case .walkthrough: WalkthroughScreen(isBusy: isBusy, onButton: tap, onEvent: onWalkthrough)
+        case .walkthrough: WalkthroughScreen(isBusy: isBusy, isTransitioning: isTransitioning, onButton: tap, onEvent: onWalkthrough)
         case .notifications: DailyCleanUpScreen(isBusy: isBusy, onButton: tap)
         case .subscribe: SubscribeOrTryScreen(isBusy: isBusy, alreadyPaid: alreadyPaid, onButton: tap)
         }

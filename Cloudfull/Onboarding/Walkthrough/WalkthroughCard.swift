@@ -106,6 +106,11 @@ struct WalkthroughCard: View {
                                 attach: true,
                                 fillsScreen: true)
             }
+            // Above the (black) player layer, below the poster: the poster
+            // still covers it, and `showsWaitSpinner` decides alone.
+            WaitSpinner(hasPoster: media.posters[i] != nil,
+                        isReady: media.ready[i],
+                        isSettledEmpty: media.settledEmpty(slot: i))
             if let poster = media.posters[i] {
                 // Shown until the layer has a frame, then it fades away (as
                 // `PlayerPageView` does). The video is never scaled here.
@@ -504,6 +509,35 @@ private extension View {
             modifier(card.press(target))
         } else {
             self
+        }
+    }
+}
+
+
+/// The system spinner on a page that has neither a poster nor a frame, so
+/// the card never shows a bare grey fill. It shows after
+/// `WalkthroughLayout.waitSpinnerDelay` and fades out when the first poster
+/// (or frame) arrives.
+private struct WaitSpinner: View {
+    let hasPoster: Bool
+    let isReady: Bool
+    /// The slot has no video and none is coming (dead pick, or no id).
+    let isSettledEmpty: Bool
+    @State private var delayElapsed = false
+
+    var body: some View {
+        ZStack {
+            if WalkthroughLayout.showsWaitSpinner(hasPoster: hasPoster, isReady: isReady, delayElapsed: delayElapsed, isSettledEmpty: isSettledEmpty) {
+                ProgressView()
+                    .controlSize(.large)
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: hasPoster || isReady)
+        .task {
+            guard (try? await Task.sleep(for: WalkthroughLayout.waitSpinnerDelay)) != nil else { return }
+            withAnimation(.easeIn(duration: 0.2)) { delayElapsed = true }
         }
     }
 }

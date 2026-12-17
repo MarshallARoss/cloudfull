@@ -328,10 +328,13 @@ final class ShareCoordinator: ObservableObject {
     /// line), with no paywall gate, no usage key of the feed's share, and no
     /// "Add to album" activity. `handlers` hear when the sheet shows and
     /// when the share ends.
-    func beginWalkthroughShare(assetID: String, handlers: WalkthroughShareHandlers) {
-        guard probeState == .idle else { return }
+    /// Returns true when the share started, false when another share is running.
+    @discardableResult
+    func beginWalkthroughShare(assetID: String, handlers: WalkthroughShareHandlers) -> Bool {
+        guard probeState == .idle else { return false }
         walkthroughHandlers = handlers
         beginShare(assetID: assetID)
+        return true
     }
 
     /// `ActivityViewControllerHost` calls this when UIKit has really

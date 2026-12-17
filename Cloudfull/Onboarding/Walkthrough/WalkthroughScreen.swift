@@ -27,6 +27,12 @@ enum WalkthroughLayout {
     static let cardTop: CGFloat = 12
     /// The least space kept between the card and `Continue`.
     static let cardBottomGap: CGFloat = 16
+    /// The row above `Continue` that holds the "Share with a friend" link
+    /// (empty until the end, so the card never moves). Layout height 32 pt;
+    /// the button inside keeps a 44 pt tap area that overhangs the row by 6 pt
+    /// above and below (into the gap above the card's bottom margin and above
+    /// Continue), so the card keeps full size on the 402 x 874 mock-up phone.
+    static let shareLinkRowHeight: CGFloat = 32
 
     /// Space under the region top that is not the card: the gap above it and
     /// the gap below it.
@@ -64,6 +70,18 @@ enum WalkthroughLayout {
         }
     }
 
+    /// How long a page may show only its grey fill before the wait spinner shows.
+    static let waitSpinnerDelay: Duration = .milliseconds(500)
+
+    /// True when a page shows the system spinner on its fill: no poster and
+    /// no video frame yet, and the delay passed (no flash on a fast phone).
+    /// A slot that settled with nothing (dead pick, or fewer than 3 ids)
+    /// never shows it: nothing is coming.
+    static func showsWaitSpinner(hasPoster: Bool, isReady: Bool, delayElapsed: Bool,
+                                 isSettledEmpty: Bool = false) -> Bool {
+        !hasPoster && !isReady && delayElapsed && !isSettledEmpty
+    }
+
     /// The halo band outside every ring border.
     static let halo: CGFloat = 8
 
@@ -84,7 +102,7 @@ enum WalkthroughLayout {
     /// The region height the view's column leaves on a screen at the
     /// default text size: the input the tests give `cardScale(regionHeight:regionWidth:)`.
     static func regionHeight(screenHeight: CGFloat, safeTop: CGFloat, safeBottom: CGFloat) -> CGFloat {
-        let continueInset = OnboardingStyle.buttonHeight + 16
+        let continueInset = OnboardingStyle.buttonHeight + 16 + shareLinkRowHeight
         let content = screenHeight - safeTop - safeBottom - continueInset
         return content - mascotTop - mascotHeight - pillTop - pillHeight
     }
@@ -156,11 +174,15 @@ enum WalkthroughLaunch {
 // MARK: - Screen
 
 /// Onboarding step 5: a watch-only demo with the person's own videos. It
-/// plays once (about 24 s) and ends with the app's real share sheet for
-/// video 3. When the person shares or closes the sheet, `Continue` shows.
-/// It does not loop. The sky is drawn by the flow, not here.
+/// plays once (about 24 s). A light `Skip` shows from the start; at the end
+/// `Continue` and a "Share with a friend" link show. The link opens the
+/// app's real share sheet for video 3; nothing opens it by itself. It does
+/// not loop. The sky is drawn by the flow, not here.
 struct WalkthroughScreen: View {
     let isBusy: Bool
+    /// The slide into this screen has not finished: Skip waits (the flow
+    /// drops a skip during the slide, as it drops a tap).
+    var isTransitioning = false
     let onButton: (OnboardingButton) -> Void
     let onEvent: (WalkthroughReport) -> Void
     #if DEBUG
@@ -169,19 +191,23 @@ struct WalkthroughScreen: View {
     let previewTime: Double?
 
     init(isBusy: Bool,
+         isTransitioning: Bool = false,
          onButton: @escaping (OnboardingButton) -> Void,
          onEvent: @escaping (WalkthroughReport) -> Void,
          previewTime: Double? = nil) {
         self.isBusy = isBusy
+        self.isTransitioning = isTransitioning
         self.onButton = onButton
         self.onEvent = onEvent
         self.previewTime = previewTime
     }
     #else
     init(isBusy: Bool,
+         isTransitioning: Bool = false,
          onButton: @escaping (OnboardingButton) -> Void,
          onEvent: @escaping (WalkthroughReport) -> Void) {
         self.isBusy = isBusy
+        self.isTransitioning = isTransitioning
         self.onButton = onButton
         self.onEvent = onEvent
     }
@@ -205,12 +231,11 @@ struct WalkthroughScreen: View {
     @State private var resumeAfterEnd = false
     /// The pending release of the page that scrolled away.
     @State private var releaseTask: Task<Void, Never>?
-    /// The share path of the app, used once at the last beat.
+    /// The share path of the app, used when the person taps "Share with a friend".
     @StateObject private var shareCoordinator = ShareCoordinator()
-    /// True from the share beat until the share ends (the sheet may open the
-    /// person's other app; that is not a pause of the demo).
-    @State private var share = WalkthroughShareProgress()
-    @State private var shareFallbackTask: Task<Void, Never>?
+    /// When the first frame played (the clock of the Skip seconds). Nil
+    /// until then.
+    @State private var firstFrameAt: ContinuousClock.Instant?
 
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -271,9 +296,6 @@ struct WalkthroughScreen: View {
             media.cancelAndRelease()
             releaseTask?.cancel()
             releaseTask = nil
-            shareFallbackTask?.cancel()
-            shareFallbackTask = nil
-            share.finished()
             shareCoordinator.cancelShare()
         }
     }
@@ -302,33 +324,114 @@ struct WalkthroughScreen: View {
 
     // MARK: Continue
 
-    /// Always the height of the button, so nothing moves when it appears.
+    /// Always the height of the link row plus the button, so nothing moves
+    /// when they appear. Before the end the button's slot holds a light
+    /// `Skip`; at the end it holds `Continue`, and the row above it holds
+    /// the "Share with a friend" link.
     private var continueArea: some View {
-        ZStack {
-            Text("Continue")
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: OnboardingStyle.buttonHeight)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-                .hidden()
-                .accessibilityHidden(true)
-            // VoiceOver: Continue from the start; the demo still plays.
-            if state.continueShown || voiceOver {
-                Button("Continue") { onButton(.continue) }
-                    .buttonStyle(SkyPrimaryButtonStyle())
-                    .disabled(isBusy)
-                    .accessibilityIdentifier("onboarding_walkthrough_continue")
-                    .accessibilityFocused($continueFocused)
-                    .onAppear { focusContinueIfEnded() }
-                    .onChange(of: state.continueShown) { _, shown in
-                        if shown { focusContinueIfEnded() }
+        VStack(spacing: 0) {
+            shareLinkRow
+            ZStack {
+                Text("Continue")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: OnboardingStyle.buttonHeight)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    .hidden()
+                    .accessibilityHidden(true)
+                // VoiceOver: Continue from the start; the demo still plays.
+                if state.continueShown || voiceOver {
+                    Button("Continue") { onButton(.continue) }
+                        .buttonStyle(SkyPrimaryButtonStyle())
+                        .disabled(isBusy)
+                        .accessibilityIdentifier("onboarding_walkthrough_continue")
+                        .accessibilityFocused($continueFocused)
+                        .onAppear { focusContinueIfEnded() }
+                        .onChange(of: state.continueShown) { _, shown in
+                            if shown { focusContinueIfEnded() }
+                        }
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 16)))
+                } else {
+                    // From the first frame to the end. VoiceOver has Continue instead.
+                    Button { skip() } label: {
+                        Text("Skip")
+                            .font(.body)
+                            .foregroundStyle(OnboardingStyle.navy.opacity(0.6))
+                            .frame(minWidth: 88, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 16)))
+                    .buttonStyle(.plain)
+                    .disabled(isBusy || isTransitioning)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                    .accessibilityIdentifier("onboarding_walkthrough_skip")
+                    .transition(.opacity)
+                }
             }
         }
         .padding(.horizontal, OnboardingStyle.columnInset)
         .frame(maxWidth: OnboardingStyle.maxColumnWidth)
         .frame(maxWidth: .infinity)
         .padding(.bottom, 16)
+    }
+
+    /// The light "Share with a friend" link above Continue. It shows only
+    /// after the end and never opens the sheet by itself.
+    private var shareLinkRow: some View {
+        ZStack {
+            // Needs video 3: with fewer than 3 videos there is nothing to share.
+            if state.continueShown, media.ids.count >= 3 {
+                Button { tapShareLink() } label: {
+                    Label("Share with a friend", systemImage: "square.and.arrow.up")
+                        .font(.body)
+                        .foregroundStyle(OnboardingStyle.navy.opacity(0.6))
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.vertical, -6)   // 44 pt tap area inside a 32 pt row
+                .disabled(isBusy)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                .accessibilityIdentifier("onboarding_walkthrough_share_link")
+                .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: WalkthroughLayout.shareLinkRowHeight)
+    }
+
+    /// Skip: stops the demo (clock, players, a running share) and leaves like
+    /// Continue. It never counts as the end.
+    private func skip() {
+        // The button is disabled while busy or sliding, and the flow drops a skip then too:
+        // the demo is stopped only here, once the tap can be accepted.
+        guard frozenTime == nil, !state.continueShown, !isBusy, !isTransitioning else { return }
+        let seconds = firstFrameAt.map { Int((ContinuousClock.now - $0).components.seconds) }
+        paused = true
+        runID += 1
+        releaseTask?.cancel()
+        releaseTask = nil
+        stopLoading()
+        media.pauseAll()
+        shareCoordinator.cancelShare()
+        onEvent(.skipped(secondsFromFirstFrame: seconds))
+    }
+
+    /// Opens the app's real share sheet for video 3.
+    private func tapShareLink() {
+        guard state.continueShown, media.ids.indices.contains(2) else { return }
+        let run = runID
+        let handlers = ShareCoordinator.WalkthroughShareHandlers(
+            opened: {
+                // Called when UIKit has really presented the sheet.
+                guard run == runID else { return }
+                onEvent(.shareOpened)
+            },
+            finished: { target in
+                guard run == runID else { return }
+                if let target { onEvent(.shareFinished(target)) }
+            })
+        // Counted only when the share really starts.
+        if shareCoordinator.beginWalkthroughShare(assetID: media.ids[2], handlers: handlers) {
+            onEvent(.shareLinkTapped)
+        }
     }
 
     /// Moves VoiceOver to `Continue` at the end, on the next main-queue turn
@@ -362,6 +465,7 @@ struct WalkthroughScreen: View {
             withTransaction(t) { state = WalkState() }
             epoch += 1
         }
+        firstFrameAt = nil
         if voiceOver { onEvent(.continueAvailable) }
         // A restart ALWAYS calls `media.load()`: it waits for a pass that
         // still runs, then rebuilds the players that were released.
@@ -398,6 +502,7 @@ struct WalkthroughScreen: View {
         // thread stalls at a beat, every later beat moves by the same amount,
         // so a ring and its press keep their spacing.
         let firstFrame = clock.now
+        firstFrameAt = firstFrame
         var start = firstFrame
         for entry in WalkthroughScript.beats {
             let due = start + .seconds(entry.at)
@@ -443,48 +548,12 @@ struct WalkthroughScreen: View {
             // The real feed pauses the video under the Bin.
             if open { media.pauseAll() } else { media.play(page: state.page) }
         case .presentShare:
-            presentShare(firstFrame: firstFrame, clock: clock, run: run)
+            // The end of the demo: Continue and the share link show. The
+            // sheet opens only when the person taps the link.
+            if frozenTime == nil { finishWalkthrough(firstFrame: firstFrame, clock: clock) }
         default:
             break
         }
-    }
-
-    /// The last beat: the app's real share sheet for video 3, with the
-    /// signature line, no paywall gate and none of the feed's usage keys.
-    /// The person's share or close ends the walk-through. A frozen still
-    /// presents nothing.
-    private func presentShare(firstFrame: ContinuousClock.Instant, clock: ContinuousClock, run: Int) {
-        guard frozenTime == nil else { return }
-        share.begin()
-        // A slow iCloud download must not hold `Continue` back for ever.
-        shareFallbackTask?.cancel()
-        shareFallbackTask = Task {
-            do { try await Task.sleep(for: .seconds(10)) } catch { return }
-            guard run == runID, share.fallbackFired() else { return }
-            finishWalkthrough(firstFrame: firstFrame, clock: clock)
-        }
-        let handlers = ShareCoordinator.WalkthroughShareHandlers(
-            opened: {
-                // Called when UIKit has really presented the sheet.
-                guard run == runID else { return }
-                share.sheetPresented()
-                shareFallbackTask?.cancel()
-                shareFallbackTask = nil
-                onEvent(.shareOpened)
-            },
-            finished: { target in
-                guard run == runID else { return }
-                shareFallbackTask?.cancel()
-                shareFallbackTask = nil
-                share.finished()
-                if let target { onEvent(.shareFinished(target)) }
-                finishWalkthrough(firstFrame: firstFrame, clock: clock)
-            })
-        guard media.ids.indices.contains(2) else {
-            handlers.finished(nil)
-            return
-        }
-        shareCoordinator.beginWalkthroughShare(assetID: media.ids[2], handlers: handlers)
     }
 
     /// Shows `Continue` and reports the end once (the flow ignores a second).
@@ -492,11 +561,10 @@ struct WalkthroughScreen: View {
         guard !state.continueShown else { return }
         withAnimation(WalkthroughScript.continueAnimation(reduceMotion: reduceMotion)) {
             state.continueShown = true
-            state.shareSheetOpen = false
         }
         // The real time since the first frame, stalls included (F7).
         let seconds = (clock.now - firstFrame).components.seconds
-        onEvent(.ended(secondsFromFirstFrame: Int(seconds)))
+        onEvent(.ended(secondsFromFirstFrame: Int(seconds), linkVisible: media.ids.count >= 3))
     }
 
     /// Stops this view's own load, so a slow PhotoKit request does not
@@ -522,9 +590,6 @@ struct WalkthroughScreen: View {
     /// After the end, the end stays (Continue up) and nothing restarts.
     private func handle(_ phase: ScenePhase) {
         guard frozenTime == nil else { return }
-        // The share sheet may hand the person to another app and back. The
-        // demo stays at its end then: no restart, no reset.
-        if share.active || (state.shareSheetOpen && !state.continueShown) { return }
         switch phase {
         case .background where state.continueShown:
             media.pauseAll()
@@ -556,31 +621,6 @@ struct WalkthroughScreen: View {
             break
         }
     }
-}
-
-// MARK: - Share progress (pure)
-
-/// Where the walk-through's real share is. The 10 s fallback stays armed
-/// until UIKit really presents the sheet or the share ends, so a failed
-/// presentation never leaves a sighted person without `Continue`.
-struct WalkthroughShareProgress: Equatable {
-    /// True from the share beat until the share ends or the fallback fires
-    /// (the demo's players must pause again on a trip to the background).
-    private(set) var active = false
-    private(set) var fallbackArmed = false
-
-    mutating func begin() { active = true; fallbackArmed = true }
-    /// UIKit presented the sheet.
-    mutating func sheetPresented() { fallbackArmed = false }
-    /// The 10 s timer ended. True: show `Continue` now.
-    mutating func fallbackFired() -> Bool {
-        guard fallbackArmed else { return false }
-        fallbackArmed = false
-        active = false
-        return true
-    }
-    /// The share ended (shared, closed, or failed).
-    mutating func finished() { fallbackArmed = false; active = false }
 }
 
 // MARK: - Pill

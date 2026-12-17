@@ -1048,6 +1048,120 @@ struct OnboardingFlowTests {
         #expect(granted.s.screen == .notifications)
     }
 
+    @Test("Skip before the end: the skip keys, leaves like Continue, never the tutorial ad event")
+    func walkthroughSkip() {
+        var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        sim.send(.slideFinished(.walkthrough))
+        sim.send(.walkthrough(.started(firstFrameMs: 420)))
+        sim.send(.walkthrough(.stepReached(.delete)))
+        sim.send(.walkthrough(.stepReached(.shrink)))
+        sim.send(.walkthrough(.skipped(secondsFromFirstFrame: 6)))
+        #expect(sim.lastTracks.contains(.walkthroughSkip(.shrink)), "the step at the tap")
+        #expect(sim.lastTracks.contains(.walkthroughSkipSeconds(6)))
+        #expect(sim.lastTracks.contains(.screenLeft(.walkthrough, via: .skip)))
+        #expect(sim.s.stage == .notifications, "the same next stage as Continue")
+        #expect(sim.s.screen == .notifications)
+        #expect(!sim.all.contains(.tutorialCompleted), "Skip is not a watched-to-the-end tutorial")
+        #expect(!sim.tracks.contains(.walkthroughStep(.end)))
+        #expect(!sim.tracks.contains { if case .walkthroughSecondsToEnd = $0 { true } else { false } })
+    }
+
+    @Test("The ad event 'tutorial complete' never fires on Skip, and fires once when the demo reaches its end")
+    func tutorialAdEventOnlyAtEnd() async {
+        var tutorials = 0
+        let counter = SlowCounter()
+        counter.value = 3
+        let skipped = countingStore(stage: "walkthrough", photos: .full, counter: counter, adTutorial: { tutorials += 1 })
+        #expect(await pollUntil { skipped.state.screen == .walkthrough })
+        skipped.send(.slideFinished(.walkthrough))
+        skipped.send(.walkthrough(.started(firstFrameMs: 300)))
+        skipped.send(.walkthrough(.skipped(secondsFromFirstFrame: 5)))
+        #expect(skipped.state.stage == .notifications)
+        #expect(tutorials == 0)
+        let watched = countingStore(stage: "walkthrough", photos: .full, counter: counter, adTutorial: { tutorials += 1 })
+        #expect(await pollUntil { watched.state.screen == .walkthrough })
+        watched.send(.walkthrough(.started(firstFrameMs: 300)))
+        watched.send(.walkthrough(.ended(secondsFromFirstFrame: 25)))
+        #expect(tutorials == 1)
+        watched.send(.tapped(.continue, on: .walkthrough))
+        #expect(tutorials == 1, "Continue adds nothing")
+    }
+
+    @Test("Skip while the screen is still sliding in is ignored, like a tap; the same skip after the slide counts")
+    func walkthroughSkipWaitsForTheSlide() {
+        var sim = Sim(stage: .done, photos: .full, videos: 3)
+        sim.send(.replayRequested)
+        for screen in [OnboardingScreen.welcome, .whatItDoes, .howItWorks, .allowAccess] {
+            sim.send(.slideFinished(screen)); sim.send(.tapped(.continue, on: screen))
+        }
+        #expect(sim.s.screen == .walkthrough)
+        #expect(sim.s.isTransitioning, "the slide into the walk-through is running")
+        sim.send(.walkthrough(.skipped(secondsFromFirstFrame: nil)))
+        #expect(sim.s.screen == .walkthrough, "dropped during the slide")
+        sim.send(.slideFinished(.walkthrough))
+        sim.send(.walkthrough(.skipped(secondsFromFirstFrame: nil)))
+        #expect(sim.s.screen == .notifications)
+    }
+
+    @Test("Skip before the first frame has no seconds and counts as no step; skip after the end is ignored")
+    func walkthroughSkipEdges() {
+        var early = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        early.send(.slideFinished(.walkthrough))
+        early.send(.walkthrough(.skipped(secondsFromFirstFrame: nil)))
+        #expect(early.lastTracks.contains(.walkthroughSkip(nil)), "no step yet: skipAt.none")
+        #expect(!early.tracks.contains { if case .walkthroughSkipSeconds = $0 { true } else { false } })
+        var late = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        late.send(.slideFinished(.walkthrough))
+        late.send(.walkthrough(.started(firstFrameMs: 300)))
+        late.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
+        late.send(.walkthrough(.skipped(secondsFromFirstFrame: 26)))
+        #expect(late.last.isEmpty, "Skip is gone after the end")
+        #expect(late.s.screen == .walkthrough)
+    }
+
+    @Test("A replay skip leaves to notifications and counts nothing")
+    func walkthroughSkipReplay() {
+        var sim = Sim(stage: .done, photos: .full, videos: 3)
+        sim.send(.replayRequested)
+        for screen in [OnboardingScreen.welcome, .whatItDoes, .howItWorks, .allowAccess] {
+            sim.send(.slideFinished(screen)); sim.send(.tapped(.continue, on: screen))
+        }
+        #expect(sim.s.screen == .walkthrough)
+        sim.send(.slideFinished(.walkthrough))
+        let before = sim.tracks.count
+        sim.send(.walkthrough(.skipped(secondsFromFirstFrame: 3)))
+        #expect(sim.s.screen == .notifications)
+        #expect(sim.tracks.count == before)
+    }
+
+    @Test("shareLink.shown counts only when the link was on screen")
+    func shareLinkShownOnlyWhenVisible() {
+        var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        sim.send(.walkthrough(.started(firstFrameMs: 300)))
+        sim.send(.walkthrough(.ended(secondsFromFirstFrame: 25, linkVisible: false)))
+        #expect(!sim.tracks.contains(.walkthroughShareLinkShown), "no link on screen, no count")
+        #expect(sim.tracks.contains(.walkthroughStep(.end)), "the end still counts")
+    }
+
+    @Test("The share link: shown with the end, a tap counts only after the end, and the tutorial event fires once, at the end")
+    func walkthroughShareLink() {
+        var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
+        sim.send(.walkthrough(.started(firstFrameMs: 300)))
+        sim.send(.walkthrough(.shareLinkTapped))
+        #expect(sim.last.isEmpty, "no link before the end")
+        sim.send(.walkthrough(.ended(secondsFromFirstFrame: 25)))
+        #expect(sim.tracks.filter { $0 == .walkthroughShareLinkShown }.count == 1)
+        sim.send(.walkthrough(.shareLinkTapped))
+        #expect(sim.lastTracks == [.walkthroughShareLinkTap])
+        sim.send(.walkthrough(.shareOpened))
+        sim.send(.walkthrough(.shareFinished(.messages)))
+        #expect(sim.tracks.contains(.walkthroughShareOpened))
+        #expect(sim.tracks.contains(.walkthroughShare(.messages)))
+        sim.tap(.continue)
+        #expect(sim.s.screen == .notifications)
+        #expect(sim.all.filter { $0 == .tutorialCompleted }.count == 1)
+    }
+
     @Test("Walk-through reports: K1, K2, K5, F2, F7 on a first run; the end once; tutorialCompleted once")
     func walkthroughReportsFirstRun() {
         var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
@@ -1063,7 +1177,8 @@ struct OnboardingFlowTests {
         sim.send(.walkthrough(.stepReached(.end)))
         #expect(sim.last.isEmpty, "end comes from ended only")
         sim.send(.walkthrough(.ended(secondsFromFirstFrame: 27)))
-        #expect(sim.last == [.track(.walkthroughStep(.end)), .tutorialCompleted, .track(.walkthroughSecondsToEnd(27))])
+        #expect(sim.last == [.track(.walkthroughStep(.end)), .tutorialCompleted,
+                             .track(.walkthroughShareLinkShown), .track(.walkthroughSecondsToEnd(27))])
         sim.send(.walkthrough(.ended(secondsFromFirstFrame: 30)))
         #expect(sim.last.isEmpty, "a second end is ignored")
         sim.send(.walkthrough(.tapDuringPlay(.keep)))
@@ -1089,7 +1204,8 @@ struct OnboardingFlowTests {
         sim.send(.walkthrough(.shareFinished(.cancelled)))
         #expect(sim.lastTracks == [.walkthroughShare(.cancelled)])
         sim.send(.walkthrough(.ended(secondsFromFirstFrame: 25)))
-        #expect(sim.last == [.track(.walkthroughStep(.end)), .tutorialCompleted, .track(.walkthroughSecondsToEnd(25))])
+        #expect(sim.last == [.track(.walkthroughStep(.end)), .tutorialCompleted,
+                             .track(.walkthroughShareLinkShown), .track(.walkthroughSecondsToEnd(25))])
         sim.send(.walkthrough(.shareFinished(.messages)))
         #expect(sim.last.isEmpty, "a second result is not counted")
         #expect(sim.s.walkthroughCounted.shareOpenedWritten && sim.s.walkthroughCounted.shareWritten)
@@ -1360,7 +1476,7 @@ struct OnboardingFlowTests {
         var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
         sim.send(.walkthrough(.mediaFailed))   // the poster path: no .started
         sim.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
-        #expect(sim.lastTracks == [.walkthroughStep(.end)])
+        #expect(sim.lastTracks == [.walkthroughStep(.end), .walkthroughShareLinkShown])
         #expect(sim.last.contains(.tutorialCompleted))
         #expect(!sim.s.walkthroughCounted.endWritten)
     }
@@ -1783,6 +1899,57 @@ struct OnboardingFlowTests {
         #expect(!TrashService.skipsEmptyBinReads(deckPrimesResolver: true, binIsEmpty: false), "rows: unchanged")
         #expect(!TrashService.skipsEmptyBinReads(deckPrimesResolver: false, binIsEmpty: true), "photo feed still primes")
         #expect(!TrashService.skipsEmptyBinReads(deckPrimesResolver: false, binIsEmpty: false))
+    }
+
+    @Test("The candidate prefetch starts with the video count, only for full access at stage walkthrough")
+    func candidatesPrefetchWithCount() async {
+        func store(stage: String?, photos: PhotosAccess, _ starts: @escaping () -> Void) -> OnboardingFlowStore {
+            let d = throwawayDefaults()
+            if let stage { d.set(stage, forKey: OnboardingFlowStore.stageKey) }
+            let c = SlowCounter()
+            return OnboardingFlowStore(
+                defaults: d, analytics: NoOpOnboardingAnalytics(),
+                inputs: .init(photos: photos, unlock: .locked, testShortcut: false, stageOverride: nil),
+                hold: FeedHold(), holdReleaseDelay: .zero,
+                videoCounter: { await c.count() }, presentPaywall: { _ in }, adTutorial: {},
+                candidatesPrefetch: starts)
+        }
+        var full = 0
+        let a = store(stage: "walkthrough", photos: .full) { full += 1 }
+        _ = a
+        #expect(full == 1, "once, with the count, for full access")
+        var limited = 0
+        _ = store(stage: "walkthrough", photos: .limited) { limited += 1 }
+        #expect(limited == 0, "never for limited")
+        var denied = 0
+        _ = store(stage: "walkthrough", photos: .denied) { denied += 1 }
+        #expect(denied == 0, "never for denied")
+        var notStarted = 0
+        _ = store(stage: "notifications", photos: .full) { notStarted += 1 }
+        _ = store(stage: "done", photos: .full) { notStarted += 1 }
+        #expect(notStarted == 0, "no count, no prefetch")
+    }
+
+    @Test("A replay starts the candidate prefetch for full access only (the guard in requestVideoCount)")
+    func replayPrefetchFullOnly() async {
+        func replayStarts(photos: PhotosAccess) -> Int {
+            var starts = 0
+            let d = throwawayDefaults()
+            d.set("done", forKey: OnboardingFlowStore.stageKey)
+            let c = SlowCounter()
+            let store = OnboardingFlowStore(
+                defaults: d, analytics: NoOpOnboardingAnalytics(),
+                inputs: .init(photos: photos, unlock: .locked, testShortcut: false, stageOverride: nil),
+                hold: FeedHold(), holdReleaseDelay: .zero,
+                videoCounter: { await c.count() }, presentPaywall: { _ in }, adTutorial: {},
+                candidatesPrefetch: { starts += 1 })
+            store.send(.replayRequested)
+            return starts
+        }
+        // Fails when `if state.photos == .full` is removed from requestVideoCount():
+        // a replay reaches that call with limited access too.
+        #expect(replayStarts(photos: .full) == 1, "a full-access replay starts one prefetch")
+        #expect(replayStarts(photos: .limited) == 0, "a limited-access replay starts none")
     }
 
     @Test("A relaunch counts nothing twice: K1 steps, the end, F2, F7 and the ad event once per install")

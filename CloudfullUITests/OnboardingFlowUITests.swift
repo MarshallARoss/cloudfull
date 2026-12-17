@@ -81,30 +81,21 @@ final class OnboardingFlowUITests: FeedUITestCase {
             || app.otherElements["share_sheet"].exists
     }
 
-    /// The walk-through ends with the REAL share sheet (about 24 s in). Waits
-    /// up to 40 s for it after `Continue` is not there yet, closes it, and
-    /// waits for the walk-through's own Continue.
-    private func closeWalkthroughShareSheet(file: StaticString = #filePath, line: UInt = #line) {
+    /// The demo ends by itself (about 24 s in): `Continue` shows, with the
+    /// "Share with a friend" link above it. Nothing opens the share sheet
+    /// by itself. Waits up to 70 s for `Continue`.
+    private func waitForWalkthroughEnd(file: StaticString = #filePath, line: UInt = #line) {
         let next = app.buttons["onboarding_walkthrough_continue"]
-        XCTAssertTrue(waitFor(timeout: 70) { self.shareSheetIsUp || next.exists },
-                      "the real share sheet did not appear", file: file, line: line)
-        XCTAssertFalse(next.exists, "Continue showed before the share sheet closed", file: file, line: line)
-        for attempt in 0..<4 where !next.exists {
-            let close = app.buttons["Close"]
-            if close.exists && close.isHittable {
-                close.tap()
-            } else if attempt % 2 == 0 {
-                // The dimmed backdrop above the page sheet.
-                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)).tap()
-            } else {
-                app.swipeDown()
-            }
-            if next.waitForExistence(timeout: 6) { break }
-        }
+        XCTAssertTrue(waitFor(timeout: 70) { next.exists },
+                      "Continue did not show at the end of the demo", file: file, line: line)
+        XCTAssertFalse(shareSheetIsUp, "the share sheet opened by itself", file: file, line: line)
+        XCTAssertTrue(app.buttons["onboarding_walkthrough_share_link"].waitForExistence(timeout: 5),
+                      "the Share with a friend link did not show with Continue", file: file, line: line)
+        XCTAssertFalse(app.buttons["onboarding_walkthrough_skip"].exists, "Skip is still there at the end", file: file, line: line)
     }
 
-    /// The walk-through, when it shows: waits for the real share sheet (about
-    /// 24 s in), closes it, then taps its own Continue. Returns false when the walk-through did not
+    /// The walk-through, when it shows: waits for its end (about 24 s in),
+    /// then taps its own Continue. Returns false when the walk-through did not
     /// show (fewer than 3 videos in the library).
     @discardableResult
     private func playWalkthroughIfShown(shotName: String? = nil, file: StaticString = #filePath, line: UInt = #line) -> Bool {
@@ -117,7 +108,7 @@ final class OnboardingFlowUITests: FeedUITestCase {
         }
         waitForScreen("onboarding_title_walkthrough", file: file, line: line)
         if let shotName { shot(shotName) }
-        closeWalkthroughShareSheet(file: file, line: line)
+        waitForWalkthroughEnd(file: file, line: line)
         let next = app.buttons["onboarding_walkthrough_continue"]
         XCTAssertTrue(next.waitForExistence(timeout: 10), "the walk-through Continue did not appear", file: file, line: line)
         next.tap()
@@ -280,7 +271,9 @@ final class OnboardingFlowUITests: FeedUITestCase {
 
     // MARK: C: the Settings replay shows all the screens
 
-    func testC_SettingsReplayShowsAllScreens() throws {
+    /// From a launched feed to the first replay screen: opens Settings and
+    /// taps "Show onboarding again".
+    private func startSettingsReplay() {
         launch(resettingState: true)
         XCTAssertNotNil(centeredPage(timeout: 30), "No feed before opening Settings")
         // Chin nav to Settings, as M11Tests.testSettingsOpensFromChinNav does.
@@ -302,6 +295,10 @@ final class OnboardingFlowUITests: FeedUITestCase {
         XCTAssertTrue(replay.waitForExistence(timeout: 5), "settings_reset_onboarding not found")
         XCTAssertFalse(app.buttons["Show welcome screen"].exists, "The old Show welcome screen button is still there")
         replay.tap()
+    }
+
+    func testC_SettingsReplayShowsAllScreens() throws {
+        startSettingsReplay()
 
         waitForScreen("onboarding_title_welcome")
         tapContinue()
@@ -333,6 +330,39 @@ final class OnboardingFlowUITests: FeedUITestCase {
         XCTAssertTrue(titles().isEmpty)
         Thread.sleep(forTimeInterval: 0.5)
         shot("8-replay-back-in-settings")
+    }
+
+    // MARK: C2: Skip on the walk-through
+
+    func testC2_SkipOnTheWalkthroughLandsOnNotifications() throws {
+        startSettingsReplay()
+        waitForScreen("onboarding_title_welcome")
+        tapContinue()
+        waitForScreen("onboarding_title_whatItDoes")
+        tapContinue()
+        waitForScreen("onboarding_title")
+        tapContinue()
+        waitForScreen("onboarding_title_allowAccess")
+        tapContinue()   // Photos is full: just goes on, no iOS alert
+        waitForScreen("onboarding_title_walkthrough")
+        let skip = app.buttons["onboarding_walkthrough_skip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5), "Skip is not on the walk-through")
+        XCTAssertFalse(app.buttons["onboarding_walkthrough_continue"].exists, "Continue shows before the end")
+        // Mid-demo.
+        Thread.sleep(forTimeInterval: 4)
+        skip.tap()
+        waitForScreen("onboarding_title_notifications")
+        XCTAssertFalse(shareSheetIsUp, "Skip must not open the share sheet")
+        shot("c2-after-skip")
+        app.buttons["onboarding_skip"].tap()
+        waitForScreen("onboarding_title_subscribe")
+        tapSubscribeContinue()
+        if element("paywall_root").waitForExistence(timeout: 3) {
+            let close = element("paywall_close")
+            XCTAssertTrue(close.waitForExistence(timeout: 5))
+            close.tap()
+        }
+        XCTAssertTrue(element("settings_root").waitForExistence(timeout: 10), "Settings did not come back after the replay")
     }
 
     // MARK: D: the shortcut every other UI test uses still works on fresh permissions
