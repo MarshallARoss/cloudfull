@@ -406,6 +406,21 @@ def print_onboarding_funnel(S, C):
         if n: print(f"  installs that saw {s}: {n}")
     print()
 
+def hard_paywall_lines(C):
+    """Pure. The "Hard paywall (1.3.3)" block as a list of lines, from the summed counts C. Empty when the
+    hard paywall never showed and never failed open (older builds)."""
+    shown = C.get("paywall.hard.shown", 0)
+    failOpen = C.get("access.hardGate.unknownFailOpen", 0)
+    if not shown and not failOpen: return []
+    reasons = "  ".join(f"{r}={C.get('paywall.hard.reason.' + r, 0)}" for r in HARD_REASONS if C.get("paywall.hard.reason." + r, 0))
+    return ["Hard paywall (1.3.3)",
+            f"  shown={shown}" + (f"  reason: {reasons}" if reasons else ""),
+            f"  trial started={C.get('paywall.hard.trialStarted', 0)} ({pct(C.get('paywall.hard.trialStarted', 0), shown)})  "
+            f"monthly bought={C.get('paywall.hard.monthlyBought', 0)}  lifetime bought={C.get('paywall.hard.lifetimeBought', 0)} ({pct(C.get('paywall.hard.lifetimeBought', 0), shown)})  "
+            f"restore={C.get('paywall.hard.restored', 0)}  left the app={C.get('paywall.hard.leftApp', 0)}",
+            f"  fail-open (gate due, no verified fact, stayed soft)={failOpen}",
+            ""]
+
 KNOWN_CHANNELS = ("appStore", "testFlight", "debug")
 
 def resolve_channels(sessions):
@@ -459,7 +474,7 @@ WT_SHARE_TARGETS = ("messages", "mail", "save", "airDrop", "copy", "album", "can
                     "notes", "files", "print", "reminders", "shortcuts", "markup", "other")
 # Every paywall source (Ent `PaywallSource`). Equal to SOURCES in main() and to
 # usage_dashboard.PAYWALL_SOURCES (a test checks both).
-ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd")
+ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd", "hardGate")
 # US list price of each plan (N10): Lifetime one time; Monthly one time plus each renewal.
 LIST_PRICE = {"monthly": 2.99, "lifetime": 9.99}
 # N10 counts a purchase or a renewal only in a session with daysSinceInstall 0 to 30 ("at day 30").
@@ -478,6 +493,8 @@ ONBOARDING_SCREENS = tuple(SCREEN_BUTTONS)
 AD_NETWORKS = ("meta", "google", "tiktok")
 PAYWALL_CLOSES = ("dismissed", "purchased", "restored", "unlockedElsewhere", "leftApp")
 PAYWALL_LINKS = ("terms", "privacy", "support", "supportPage", "restore", "close", "tryAgain")
+HARD_OUTCOMES = ("shown", "trialStarted", "monthlyBought", "lifetimeBought", "restored", "leftApp")
+HARD_REASONS = ("neverPaid", "trialExpired")
 DAYS_TO_FIRST_FACTS = ("delete", "keep", "binEmpty", "paywall", "purchase", "paid", "paywallAfterOnboarding")
 
 def _alt(xs): return "(?:" + "|".join(re.escape(x) for x in xs) + ")"
@@ -490,6 +507,10 @@ _SRC, _P = _alt(ALL_SOURCES), _alt(PLAN_NAMES)
 _SCR = _alt(ONBOARDING_SCREENS)
 ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"walkthrough\.countTimedOut",
+    # Hard paywall (1.3.3)
+    r"paywall\.hard\." + _alt(HARD_OUTCOMES),
+    r"paywall\.hard\.reason\." + _alt(HARD_REASONS),
+    r"access\.hardGate\.unknownFailOpen",
     r"onboarding\.walkthrough\.step\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.leftAppAt\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.tapDuringPlay\." + _alt(WT_STEPS),
@@ -1412,6 +1433,7 @@ def main():
     print()
 
     print_onboarding_funnel(S, C)
+    for line in hard_paywall_lines(C): print(line)
 
 
     print("Waiting")
@@ -1602,7 +1624,7 @@ def main():
     else:
         byInstall = collections.defaultdict(list)
         for r in SENT: byInstall[r["install"]].append(r)
-        PRODUCTS, SOURCES = ("monthly", "lifetime"), ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding", "onboardingEnd")
+        PRODUCTS, SOURCES = ("monthly", "lifetime"), ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding", "onboardingEnd", "hardGate")
         def hasCount(rs, key): return any(r["counts"].get(key, 0) > 0 for r in rs)
         def hasPrefix(rs, prefix): return any(k.startswith(prefix) and v > 0 for r in rs for k, v in r["counts"].items())
         def hasPurchaseSuccess(rs): return any(k.startswith("purchase.") and k.endswith(".success") and v > 0 for r in rs for k, v in r["counts"].items())

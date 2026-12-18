@@ -175,3 +175,67 @@ enum AccessResolver {
         return .locked
     }
 }
+
+/// What the app does about the paywall for one resolved `Access`.
+enum PaywallMode: String, Equatable {
+    /// No paywall cover. Every rail tap works.
+    case full
+    /// The 1.3.2 behavior: a locked action raises a paywall that has a close button.
+    case softPaywall
+    /// A cover with no close button, over the whole app.
+    case hardPaywall
+}
+
+/// The one rule for the hard paywall (1.3.3). Pure and free of StoreKit, so a unit test can hand it
+/// plain values.
+///
+/// The hard paywall shows only to a person who is PROVEN to have never paid: the access is
+/// `.locked`, this launch read a verified app transaction (`factsSettled`), and no paid record
+/// exists (`everPaid`). Every doubt falls the other way. A legacy, paid, Family Sharing, trial,
+/// lifetime or unknown answer never gets the hard paywall.
+enum AccessGate {
+    static func decide(access: Access, everPaid: Bool, factsSettled: Bool) -> PaywallMode {
+        switch access {
+        case .locked:
+            // A lapsed payer keeps the soft paywall with its close button.
+            if everPaid { return .softPaywall }
+            // No verified fact yet (offline, unverified, slow): fail open, as 1.3.2 did.
+            return factsSettled ? .hardPaywall : .softPaywall
+        case .unknown, .fork, .legacy, .lifetime, .monthly:
+            return .full
+        #if DEBUG
+        case .debugUnlocked:
+            return .full
+        #endif
+        }
+    }
+
+    /// The reason a hard paywall shows, for the usage record: a trial that ended unpaid, or never paid.
+    static func hardReason(trialExpiredUnpaid: Bool) -> String {
+        trialExpiredUnpaid ? "trialExpired" : "neverPaid"
+    }
+
+    /// What the monthly subscription's own latest status says about payment history.
+    /// `everPaid`: it was paid at least once and is not active now. A trial that ended
+    /// without a charge is NOT paid. `trialExpiredUnpaid` marks that trial case.
+    /// An active subscription says nothing here (the resolver handles it).
+    static func lapse(state: RenewalState, latestIsFreeTrial: Bool) -> (everPaid: Bool, trialExpiredUnpaid: Bool) {
+        switch state {
+        case .subscribed, .inGracePeriod:
+            return (false, false)
+        case .expired:
+            return latestIsFreeTrial ? (false, true) : (true, false)
+        case .inBillingRetryPeriod, .revoked:
+            return (true, false)
+        }
+    }
+
+    /// True when the access itself proves a payment (or an earlier paid purchase).
+    static func provesPayment(_ access: Access) -> Bool {
+        switch access {
+        case .lifetime, .legacy: return true
+        case .monthly(_, let isTrial, _, _): return !isTrial
+        default: return false
+        }
+    }
+}

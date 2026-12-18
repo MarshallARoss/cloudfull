@@ -929,6 +929,37 @@ class Trails(unittest.TestCase):
         self.assertIn("onboarding.trail", source_of("usage_report.py"))
 
 
+class HardPaywallBlock(unittest.TestCase):
+    """The "Hard paywall (1.3.3)" block of usage_report."""
+
+    def test_block_is_empty_without_hard_keys(self):
+        self.assertEqual(U.hard_paywall_lines({"paywall.shown.onboardingEnd": 5}), [])
+
+    def test_block_prints_every_count(self):
+        C = {"paywall.hard.shown": 10, "paywall.hard.reason.neverPaid": 8, "paywall.hard.reason.trialExpired": 2,
+             "paywall.hard.trialStarted": 3, "paywall.hard.lifetimeBought": 1, "paywall.hard.restored": 1,
+             "paywall.hard.leftApp": 4, "access.hardGate.unknownFailOpen": 2}
+        text = "\n".join(U.hard_paywall_lines(C))
+        self.assertIn("Hard paywall (1.3.3)", text)
+        self.assertIn("shown=10", text)
+        self.assertIn("neverPaid=8", text)
+        self.assertIn("trial started=3 (30%)", text)
+        self.assertIn("lifetime bought=1 (10%)", text)
+        self.assertIn("restore=1", text)
+        self.assertIn("left the app=4", text)
+        self.assertIn("fail-open (gate due, no verified fact, stayed soft)=2", text)
+
+    def test_block_shows_with_only_a_fail_open(self):
+        self.assertTrue(U.hard_paywall_lines({"access.hardGate.unknownFailOpen": 1}))
+
+    def test_new_keys_count_as_read(self):
+        for key in ("paywall.hard.shown", "paywall.hard.trialStarted", "paywall.hard.monthlyBought",
+                    "paywall.hard.lifetimeBought", "paywall.hard.restored", "paywall.hard.leftApp",
+                    "paywall.hard.reason.neverPaid", "paywall.hard.reason.trialExpired",
+                    "access.hardGate.unknownFailOpen", "paywall.shown.hardGate", "purchase.monthly.from.hardGate"):
+            self.assertTrue(U.is_onboarding_key(key), key)
+        self.assertFalse(U.is_onboarding_key("paywall.hard.reason.other"))
+
 
 if __name__ == "__main__":
     unittest.main()

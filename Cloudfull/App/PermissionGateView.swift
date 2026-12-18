@@ -223,6 +223,10 @@ struct PermissionGateView: View {
                 }
             }
         }
+        // The hard paywall (1.3.3): re-checked whenever a fact it depends on changes.
+        .onChange(of: entitlements.gate, initial: true) { _, _ in enforceHardGate() }
+        .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
+        .onChange(of: overlayUp) { _, _ in enforceHardGate() }
         .onChange(of: entitlements.access, initial: true) { _, access in
             onboarding.send(.accessKnown(access.unlockKnowledge))
             // The paywall request can clear in the same turn it was raised
@@ -235,6 +239,7 @@ struct PermissionGateView: View {
         // The paywall cover cleared (bought, or closed with its button).
         // The flow ignores this unless it waits for the paywall.
         .onChange(of: entitlements.paywallRequest) { old, new in
+            if old != nil, new == nil { enforceHardGate() }
             if old != nil, new == nil {
                 // Send the live Photos answer first, so the order of the two
                 // onChange handlers cannot decide whether the flow finishes.
@@ -256,6 +261,13 @@ struct PermissionGateView: View {
         .task(id: library.authStatus) {
             await CloudKeyBackfillLauncher.shared.runIfNeeded(container: modelContext.container)
         }
+    }
+
+    /// Raises the hard paywall when the person is proven never-paid. Needs authorized photo
+    /// access (the feed is what it covers) and no onboarding screen up (the flow raises its own
+    /// paywall at its end).
+    private func enforceHardGate() {
+        entitlements.enforceHardGate(canPresent: library.authStatus == .authorized && !overlayUp)
     }
 
     // MARK: - States

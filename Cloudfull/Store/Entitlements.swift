@@ -44,6 +44,9 @@ final class Entitlements: ObservableObject {
         /// The paywall that "Keep the best" Continue raises for every new person (V4). `onboarding`
         /// keeps its old meaning, the opt-in "Subscribe now".
         case onboardingEnd
+        /// The hard paywall (1.3.3), raised on its own when a settled never-paid person has no
+        /// other paywall up. New key family: `paywall.shown.hardGate`, `purchase.<product>.from.hardGate`.
+        case hardGate
         var id: String { rawValue }
     }
 
@@ -77,6 +80,19 @@ final class Entitlements: ObservableObject {
     @Published private(set) var canMakePayments: Bool
     @Published private(set) var isRestoring = false
     @Published private(set) var productsLoadFailed = false
+    /// True once this process read a verified app transaction: the first fact the hard paywall
+    /// trusts. Offline, unverified or slow keeps it false, and the paywall stays soft (fail open).
+    @Published private(set) var factsSettled = false
+    /// Paid at least once (a paid monthly, lifetime, legacy, or a lapsed paid subscription).
+    /// Saved on the phone, so a lapsed payer keeps the soft paywall. Never reset by a refresh.
+    @Published private(set) var everPaid = false
+    /// The latest monthly status is a free trial that ended with no charge.
+    @Published private(set) var trialExpiredUnpaid = false
+    /// What the app does about the paywall now. See `AccessGate`.
+    var gate: PaywallMode { AccessGate.decide(access: access, everPaid: everPaid, factsSettled: factsSettled) }
+    static let everPaidKey = "store.everPaid.v1"
+    private let defaults: UserDefaults
+    private var countedFailOpen = false
     /// Set by `require(_:_:)` or `presentPaywall(from:)`; cleared by
     /// `dismissPaywall()`, or automatically once `access` becomes
     /// unlocked.
@@ -268,7 +284,10 @@ final class Entitlements: ObservableObject {
 
     /// Designated initializer, for tests to inject a fake `source`. Use
     /// `Entitlements.shared` everywhere else.
-    init(source: StoreFactsSource, now: @escaping () -> Date = Date.init, transactionUsage: TransactionUsage? = nil) {
+    init(source: StoreFactsSource, now: @escaping () -> Date = Date.init, transactionUsage: TransactionUsage? = nil,
+         defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        everPaid = defaults.bool(forKey: Self.everPaidKey)
         self.source = source
         self.now = now
         self.transactionUsage = transactionUsage ?? .live
@@ -361,6 +380,8 @@ final class Entitlements: ObservableObject {
                 monthlyProductID = nil
                 lifetimeProductID = nil
                 provenProductID = nil
+                factsSettled = true   // a fixed test value counts as an answer
+                if token == "lapsed" { everPaid = true }
                 apply(overridden, cache: false)
                 await loadProductsIfNeeded()
                 await refreshSubscriptionDerivedState()
@@ -381,6 +402,7 @@ final class Entitlements: ObservableObject {
         // is the one place that asks Apple again, with a sign-in if needed.
         let appTx = await source.appTransaction()
         logInstallFactsIfNeeded(appTx)
+        if let appTx, appTx.isVerified { factsSettled = true }
         // `appTx` was read from StoreKit just now, not from the saved cache
         // (`lastAppTx`), so it can tell the usage log where this copy came from.
         // Compiled in every configuration; a Debug build never reads the
@@ -453,6 +475,7 @@ final class Entitlements: ObservableObject {
         apply(resolved)
 
         await refreshSubscriptionDerivedState()
+        noteFailOpenIfNeeded()
         // The facts below can change without the access kind changing
         // (a cancel in iOS Settings, a day passing), and a cold launch
         // records the session before this first refresh is done. So they
@@ -469,6 +492,7 @@ final class Entitlements: ObservableObject {
         // `.unknown` is "no facts yet", not a settled unlock.
         let wasSettledUnlock = access.isUnlocked && access != .unknown
         if access != newAccess { access = newAccess }   // `@Published` fires on every assignment; skip the no-ops
+        if AccessGate.provesPayment(newAccess), !everPaid { setEverPaid() }
         // Once, at the first settled access: an install from before this build that already paid is
         // marked, so the ad event `Paid` never fires for it.
         FirstPayment.shared.seedIfNeeded(access: newAccess)
@@ -520,8 +544,40 @@ final class Entitlements: ObservableObject {
             return renewalInfo.willAutoRenew
         }
         if hasLiveSubscription != liveNow { hasLiveSubscription = liveNow }
+        noteLapse(statuses)
         let eligibleNow = await source.isEligibleForIntroOffer(monthlyProduct)
         if isEligibleForTrial != eligibleNow { isEligibleForTrial = eligibleNow }
+    }
+
+    private func setEverPaid() {
+        everPaid = true
+        defaults.set(true, forKey: Self.everPaidKey)
+    }
+
+    /// Reads the payment history from the monthly product's own statuses: a subscription that was
+    /// paid and lapsed makes `everPaid`; a trial that ended with no charge sets `trialExpiredUnpaid`.
+    private func noteLapse(_ statuses: [Product.SubscriptionInfo.Status]) {
+        guard !statuses.contains(where: { $0.state == .subscribed || $0.state == .inGracePeriod }) else {
+            if trialExpiredUnpaid { trialExpiredUnpaid = false }
+            return
+        }
+        var expiredTrial = false
+        for status in statuses {
+            let latest = status.transaction.unsafePayloadValue
+            let isFreeTrial = latest.offer?.type == .introductory && latest.offer?.paymentMode == .freeTrial
+            let lapse = AccessGate.lapse(state: Self.map(status.state), latestIsFreeTrial: isFreeTrial)
+            if lapse.everPaid, !everPaid { setEverPaid() }
+            if lapse.trialExpiredUnpaid { expiredTrial = true }
+        }
+        if trialExpiredUnpaid != expiredTrial { trialExpiredUnpaid = expiredTrial }
+    }
+
+    /// Once per process: the person looks never-paid but this launch has no verified fact, so the
+    /// hard paywall did not show. Counted so the report can say how often the gate failed open.
+    private func noteFailOpenIfNeeded() {
+        guard !countedFailOpen, !factsSettled, !everPaid, access == .locked else { return }
+        countedFailOpen = true
+        Usage.shared.hardGateFailOpen()
     }
 
     /// Fills in a monthly `EntitlementFact`'s renewal state, grace-period
@@ -581,9 +637,29 @@ final class Entitlements: ObservableObject {
         purchasedThisVisit = false
         purchaseInFlight = false
         deadEndsThisVisit = []
-        Usage.shared.paywallShown(source)
+        Usage.shared.paywallShown(source, hardReason: hardReasonNow)
         AdEvents.shared.paywallShown()
         paywallRequest = source
+    }
+
+    /// The hard paywall (1.3.3). Raises the cover on its own when the person is proven never-paid,
+    /// no other paywall is up, photo access is `.authorized`, and no onboarding screen is up.
+    /// Called by `PermissionGateView` whenever one of those facts changes. Does nothing otherwise.
+    func enforceHardGate(canPresent: Bool) {
+        guard canPresent, gate == .hardPaywall, paywallRequest == nil else { return }
+        purchasedThisVisit = false
+        purchaseInFlight = false
+        deadEndsThisVisit = []
+        // No ad paywall event here: this cover re-raises on its own (after a failed
+        // restore, a relaunch, a photo-access return), and each raise would send another ad event.
+        Usage.shared.paywallShown(.hardGate, hardReason: hardReasonNow)
+        paywallRequest = .hardGate
+    }
+
+    /// The reason to record when the paywall raised now is a hard one (also the onboarding-end
+    /// paywall), else `nil`.
+    private var hardReasonNow: String? {
+        gate == .hardPaywall ? AccessGate.hardReason(trialExpiredUnpaid: trialExpiredUnpaid) : nil
     }
 
     func dismissPaywall() {
@@ -628,7 +704,7 @@ final class Entitlements: ObservableObject {
         // Not `access.isUnlocked`: that is true for `.unknown`, which would mark
         // the visit alreadyUnlocked and leave it untimed. Screen 6 shows only
         // when the person is not settled-unlocked.
-        Usage.shared.paywallShown(.onboardingEnd, alreadyUnlocked: access.isUnlockedForOnboarding)
+        Usage.shared.paywallShown(.onboardingEnd, alreadyUnlocked: access.isUnlockedForOnboarding, hardReason: hardReasonNow)
         AdEvents.shared.paywallShown()
         paywallRequest = .onboardingEnd
     }
@@ -973,7 +1049,7 @@ final class Entitlements: ObservableObject {
         switch token {
         case "auto", "real": return nil
         case "unknown": return .unknown
-        case "none": return .locked
+        case "none", "lapsed": return .locked
         case "trial": return .monthly(expiresAt: now.addingTimeInterval(7 * 86_400), isTrial: true, willAutoRenew: true, inGracePeriod: false)
         case "monthly": return .monthly(expiresAt: now.addingTimeInterval(30 * 86_400), isTrial: false, willAutoRenew: true, inGracePeriod: false)
         case "lifetime": return .lifetime

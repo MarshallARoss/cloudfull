@@ -460,7 +460,8 @@ final class Usage {
     /// and `presentPaywall` both call this before showing it.
     /// `alreadyUnlocked` is true for a Settings visit by someone who has
     /// access already: that visit is not timed.
-    func paywallShown(_ source: Entitlements.PaywallSource, alreadyUnlocked: Bool = false, at: Date = Date()) {
+    func paywallShown(_ source: Entitlements.PaywallSource, alreadyUnlocked: Bool = false, hardReason: String? = nil, at: Date = Date()) {
+        hardPaywallVisit = false   // set again below when this raise is a hard one
         // A paywall re-presented while a timed clock runs keeps its start.
         if paywallTimed, paywallClock != nil, !alreadyUnlocked {
             // keep the running clock
@@ -489,6 +490,28 @@ final class Usage {
         if paywallDismissedThisSession {
             bump("paywall.reopened")
         }
+        if let hardReason { hardPaywallShown(reason: hardReason) }
+    }
+    // Hard paywall (1.3.3). New keys only.
+    /// A hard paywall was raised (also the onboarding-end paywall when it is a hard one).
+    /// `reason` is `neverPaid` or `trialExpired`.
+    private func hardPaywallShown(reason: String) {
+        hardPaywallVisit = true
+        bump("paywall.hard.shown", userEvent: false, poseTwin: false)
+        bump("paywall.hard.reason.\(reason)", userEvent: false, poseTwin: false)
+        trailAdd("paywall.hard")
+    }
+    /// The hard paywall was due but this launch had no verified fact, so it stayed soft. Once per process.
+    func hardGateFailOpen() {
+        bump("access.hardGate.unknownFailOpen", userEvent: false, poseTwin: false)
+        trailAdd("hardGate.failOpen")
+    }
+    /// How a hard paywall visit ended: `trialStarted`, `monthlyBought`, `lifetimeBought`, `restored`, `leftApp`.
+    private func hardOutcome(_ word: String) {
+        guard hardPaywallVisit else { return }
+        bump("paywall.hard.\(word)", userEvent: false, poseTwin: false)
+        // The visit's end is counted once. A close comes first, so the visit flag lives until the next raise.
+        if word != "leftApp" { hardPaywallVisit = false }
     }
     /// `source` is the paywall that was up: `Entitlements.dismissPaywall` reads it before it clears
     /// the request, because this runs after the close.
@@ -569,6 +592,7 @@ final class Usage {
             if let source = paywallSourceNow { bump("paywall.leftApp.from.\(source.rawValue)", userEvent: false) }
         }
         paywallVisitLeftApp = true
+        hardOutcome("leftApp")
         paywallLinkMarker = nil
         paywallClock = nil
         paywallAwaitingReturn = true
@@ -589,6 +613,7 @@ final class Usage {
         // unchanged total.
         if let tier { bump("purchase.\(product.rawValue).\(tier).\(outcome.rawValue)") }
         if outcome == .success {
+            hardOutcome(product == .lifetime ? "lifetimeBought" : (isTrial ? "trialStarted" : "monthlyBought"))
             firstEver("purchase")
             // Which locked action the buyer had tapped when the paywall
             // rose, so "which action converts?" has an answer.
@@ -621,7 +646,10 @@ final class Usage {
     /// A purchase was completed by redeeming an App Store offer code.
     /// Never the code itself.
     func purchaseViaOfferCode() { bump("purchase.viaOfferCode") }
-    func restore(_ outcome: RestoreOutcome) { bump("restore.\(outcome.rawValue)") }
+    func restore(_ outcome: RestoreOutcome) {
+        bump("restore.\(outcome.rawValue)")
+        if outcome == .restored { hardOutcome("restored") }
+    }
     func manageSubscriptionOpened() { bump("manageSubscriptionOpened") }
 
     // Renewals, refunds and the app's own ad measurement. Counts and fixed-set facts only: never a
@@ -1225,6 +1253,8 @@ final class Usage {
     /// How many times the paywall has been raised this session, for
     /// `paywall.shownInSession` and `paywall.reopened`.
     private var paywallShownThisSession = 0
+    /// True while the paywall visit in progress is a hard one (1.3.3). Cleared when the visit closes.
+    private var hardPaywallVisit = false
     /// True from the first `paywall.dismissed` of this session onward.
     private var paywallDismissedThisSession = false
     private let defaults: UserDefaults
