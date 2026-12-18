@@ -46,7 +46,7 @@ final class M12PaywallTests: FeedUITestCase {
     // MARK: - 1. Locked scroll is free; the first rail tap gates
 
     func testLockedScrollIsFreeAndFirstRailTapShowsPaywall() throws {
-        launch(resettingState: true, extraArguments: ["-cloudfull-access=none"])
+        launch(resettingState: true, extraArguments: ["-cloudfull-access=lapsed"])
 
         guard let first = centeredPage(timeout: 20) else {
             XCTFail("No centered page_ element found at start")
@@ -90,7 +90,7 @@ final class M12PaywallTests: FeedUITestCase {
     // MARK: - 2. Every rail action gates under locked access
 
     func testLockedEveryRailButtonGates() throws {
-        launch(resettingState: true, extraArguments: ["-cloudfull-access=none"])
+        launch(resettingState: true, extraArguments: ["-cloudfull-access=lapsed"])
 
         guard var current = centeredPage(timeout: 20) else {
             XCTFail("No centered page_ element found at start")
@@ -201,7 +201,7 @@ final class M12PaywallTests: FeedUITestCase {
 
         app.terminate()
         XCTAssertEqual(app.state, .notRunning, "App did not terminate before the locked relaunch")
-        launch(resettingState: false, extraArguments: ["-cloudfull-access=none"])
+        launch(resettingState: false, extraArguments: ["-cloudfull-access=lapsed"])
 
         XCTAssertNotNil(centeredPage(timeout: 20), "Feed did not come back after the locked relaunch")
         XCTAssertTrue(
@@ -275,7 +275,7 @@ final class M12PaywallTests: FeedUITestCase {
 
     func testSettingsRowsPerState() throws {
         assertSettingsRows(
-            accessToken: "none",
+            accessToken: "lapsed",
             mustExist: ["settings_access_status", "settings_unlock", "settings_restore", "settings_terms"],
             mustNotExist: ["settings_manage_subscription", "settings_buy_lifetime"]
         )
@@ -298,7 +298,7 @@ final class M12PaywallTests: FeedUITestCase {
     // MARK: - 6. Locked photo keep and double-tap-to-keep both gate
 
     func testLockedPhotoKeepAndDoubleTapGate() throws {
-        launch(resettingState: true, extraArguments: ["-cloudfull-access=none"])
+        launch(resettingState: true, extraArguments: ["-cloudfull-access=lapsed"])
 
         selectChinNavTab("chin_nav_photos")
         XCTAssertTrue(waitFor(timeout: 10) { self.snapshotExists("mode_photos") }, "mode_photos did not appear after switching to Photos")
@@ -318,7 +318,7 @@ final class M12PaywallTests: FeedUITestCase {
     // MARK: - 7. Locked video double-tap-to-keep gates
 
     func testLockedVideoDoubleTapGates() throws {
-        launch(resettingState: true, extraArguments: ["-cloudfull-access=none"])
+        launch(resettingState: true, extraArguments: ["-cloudfull-access=lapsed"])
 
         guard centeredPage(timeout: 20) != nil else {
             XCTFail("No centered page_ element found at start")
@@ -340,7 +340,7 @@ final class M12PaywallTests: FeedUITestCase {
     // MARK: - 8. Settings' own Unlock row opens the paywall
 
     func testSettingsUnlockOpensPaywall() throws {
-        launch(resettingState: true, extraArguments: ["-cloudfull-access=none"])
+        launch(resettingState: true, extraArguments: ["-cloudfull-access=lapsed"])
 
         selectChinNavTab("chin_nav_settings")
         XCTAssertTrue(waitFor(timeout: 10) { self.snapshotExists("mode_settings") }, "mode_settings did not appear")
@@ -365,7 +365,7 @@ final class M12PaywallTests: FeedUITestCase {
     /// the price-prominence check.
     func testPaywallAtLargestAccessibilityTextSize() throws {
         launch(resettingState: true, extraArguments: [
-            "-cloudfull-access=none",
+            "-cloudfull-access=lapsed",
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
         ])
         XCTAssertNotNil(centeredPage(timeout: 10), "No centered feed page")

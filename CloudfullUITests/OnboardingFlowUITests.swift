@@ -131,7 +131,7 @@ final class OnboardingFlowUITests: FeedUITestCase {
     func testA_FullFlowOnFreshPermissions() throws {
         // Fresh Photos state. `-cloudfull-reset-deck-state` is NOT passed: it takes the test shortcut.
         app.resetAuthorizationStatus(for: .photos)
-        app.launchArguments = ["-cloudfull-access=none"]
+        app.launchArguments = ["-cloudfull-access=lapsed"]
         app.launch()
 
         waitForScreen("onboarding_title_welcome", timeout: 15)
@@ -238,7 +238,7 @@ final class OnboardingFlowUITests: FeedUITestCase {
     // MARK: B: Continue on "Keep the best" hands over to the loaded feed
 
     func testB_SubscribeContinueHandsOverToLoadedFeed() throws {
-        app.launchArguments = ["-cloudfull-onboarding-stage=subscribe", "-cloudfull-access=none"]
+        app.launchArguments = ["-cloudfull-onboarding-stage=subscribe", "-cloudfull-access=lapsed"]
         app.launch()
         if element("onboarding_title_welcome").waitForExistence(timeout: 3) {
             throw XCTSkip("Photos not authorized; run testA first")
@@ -384,5 +384,49 @@ final class OnboardingFlowUITests: FeedUITestCase {
         XCTAssertFalse(element("onboarding_title_walkthrough").exists, "the walk-through showed under the shortcut")
         XCTAssertFalse(element("onboarding_title_notifications").exists, "screen 5 showed under the shortcut")
         XCTAssertFalse(element("onboarding_title_subscribe").exists, "screen 6 showed under the shortcut")
+    }
+
+    // MARK: H: the hard paywall (1.3.3). `-cloudfull-access=none` is a never-paid person.
+
+    func testH1_OnboardingEndPaywallIsHardWithNoClose() throws {
+        app.launchArguments = ["-cloudfull-onboarding-stage=subscribe", "-cloudfull-access=none"]
+        app.launch()
+        if element("onboarding_title_welcome").waitForExistence(timeout: 3) {
+            throw XCTSkip("Photos not authorized; run testA first")
+        }
+        waitForScreen("onboarding_title_subscribe", timeout: 15)
+        tapSubscribeContinue()
+        XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 10), "The paywall did not open from screen 6")
+        Thread.sleep(forTimeInterval: 1.0)
+        shot("H1-hard-paywall-onboarding")
+        XCTAssertEqual(element("paywall_title").label, "Try & Buy Cloudfull")
+        XCTAssertTrue(element("paywall_monthly").exists && element("paywall_lifetime").exists && element("paywall_restore").exists)
+        XCTAssertFalse(element("paywall_close").exists, "the hard paywall has a close button")
+        // Still up after a wait: nothing closes it.
+        Thread.sleep(forTimeInterval: 2.0)
+        XCTAssertTrue(element("paywall_root").exists)
+    }
+
+    func testH2_ExistingFreeUserGetsTheHardPaywallOverTheFeed() throws {
+        launch(resettingState: true, extraArguments: ["-cloudfull-access=none"])
+        XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 20), "The hard paywall did not rise on its own")
+        Thread.sleep(forTimeInterval: 1.0)
+        shot("H2-hard-paywall-feed")
+        XCTAssertEqual(element("paywall_title").label, "Try & Buy Cloudfull")
+        XCTAssertFalse(element("paywall_close").exists, "the hard paywall has a close button")
+        // No trial in the test store: "Subscribe" on the primary button, the lifetime line with "Buy now".
+        XCTAssertTrue(app.buttons["Subscribe"].exists || element("paywall_monthly_button").exists)
+        XCTAssertTrue(element("paywall_terms_text").exists)
+        XCTAssertTrue(element("paywall_lifetime_button").exists)
+        XCTAssertFalse(element("paywall_trial_primary").exists, "trial wording shows with no introductory offer")
+    }
+
+    func testH3_LapsedPaidPersonKeepsTheCloseButton() throws {
+        launch(resettingState: true, extraArguments: ["-cloudfull-access=lapsed"])
+        XCTAssertNotNil(centeredPage(timeout: 20), "A lapsed payer must reach the feed")
+        XCTAssertFalse(element("paywall_root").exists, "a lapsed payer got a paywall with no rail tap")
+        app.buttons["rail_like"].tap()
+        XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 5))
+        XCTAssertTrue(element("paywall_close").waitForExistence(timeout: 5), "the soft paywall lost its close button")
     }
 }
