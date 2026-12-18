@@ -107,4 +107,76 @@ struct PaywallLayoutTests {
         #expect(whole.height > one * 2.5)
         #expect(whole.height < one * 3.5)
     }
+
+    // MARK: - 1.3.3 hard paywall layout (402 x 874 and 375 pt, no orphan words)
+
+    @Test("The new body is two lines at 402 pt, each line has more than 2 words")
+    func newBodyTwoLinesNoOrphan() {
+        let lines = PaywallMetrics.bodyBreaks.components(separatedBy: "\n")
+        #expect(lines.count == 2)
+        for line in lines { #expect(line.split(separator: " ").count > 2) }
+        let whole = size(SkyBodyText(text: PaywallCopy.body, forcedBreaks: PaywallMetrics.bodyBreaks,
+                                     narrowBreaks: PaywallMetrics.bodyNarrowBreaks).frame(width: column), width: column)
+        #expect(whole.height > lineHeight(.body.leading(.tight)) * 1.5)
+        #expect(whole.height < lineHeight(.body.leading(.tight)) * 2.5)
+    }
+
+    @Test("The caption: broken versions equal the copy and no line holds 1 or 2 words")
+    func captionBreaksEqualCopy() {
+        for broken in [PaywallMetrics.captionBreaks, PaywallMetrics.captionNarrowBreaks] {
+            #expect(broken.replacingOccurrences(of: "\n", with: " ") == PaywallCopy.monthlyCaption)
+            for line in broken.components(separatedBy: "\n") { #expect(line.split(separator: " ").count > 2) }
+        }
+    }
+
+    @Test("402 pt: the caption takes two lines, and the two lines are even (the second is at least 60% of the first)")
+    func captionTwoLinesWide() {
+        let width = column - 2 * PaywallMetrics.cardPadding
+        let s = size(PaywallCaptionText().frame(width: width), width: width)
+        let one = lineHeight(.caption2)
+        #expect(s.height > one * 1.5)
+        #expect(s.height < one * 2.5)
+        let lines = PaywallMetrics.captionBreaks.components(separatedBy: "\n")
+        let w = lines.map { size(Text($0).font(.caption2).fixedSize(), width: nil).width }
+        #expect(w.allSatisfy { $0 <= width }, "widths \(w) of \(width)")
+        #expect(w[1] >= w[0] * 0.6)
+    }
+
+    @Test("375 pt: the caption takes three lines, none cut")
+    func captionThreeLinesNarrow() {
+        let width = narrowColumn - 2 * PaywallMetrics.cardPadding
+        let s = size(PaywallCaptionText().frame(width: width), width: width)
+        let one = lineHeight(.caption2)
+        #expect(s.height > one * 2.5)
+        #expect(s.height < one * 3.5)
+        for line in PaywallMetrics.captionNarrowBreaks.components(separatedBy: "\n") {
+            #expect(size(Text(line).font(.caption2).fixedSize(), width: nil).width <= width)
+        }
+    }
+
+    @Test("The hard title fits one line at 402 and 375 pt, and stays one line at a large text size")
+    func hardTitleOneLine() {
+        let natural = size(Text(PaywallCopy.hardTitle).font(.system(size: 32, weight: .black)).tracking(-0.8).fixedSize(), width: nil)
+        #expect(natural.width <= narrowColumn)
+        let big = UIHostingController(rootView: Text(PaywallCopy.hardTitle)
+            .font(.system(size: 52, weight: .black)).tracking(-0.8)
+            .lineLimit(1).minimumScaleFactor(0.5).fixedSize(horizontal: false, vertical: true)
+            .frame(width: narrowColumn))
+        let h = big.sizeThatFits(in: CGSize(width: narrowColumn, height: .greatestFiniteMagnitude)).height
+        #expect(h < 52 * 1.5)
+    }
+
+    @Test("The price line fits one line at 402 pt with a 7-day trial (at 375 pt it drops under the trial, no orphan)")
+    func priceLineOneLine() {
+        func lineWidth() -> CGFloat {
+            let host = UIHostingController(rootView: HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text("7 days free").font(.system(size: 32, weight: .bold))
+                Text(" then ").font(.subheadline.weight(.semibold))
+                Text("$2.99").font(.system(size: 32, weight: .bold)).monospacedDigit()
+                Text("/month").font(.subheadline.weight(.medium))
+            }.fixedSize().environment(\.dynamicTypeSize, .large))
+            return host.sizeThatFits(in: CGSize(width: 10_000, height: 10_000)).width
+        }
+        #expect(lineWidth() <= column - 2 * PaywallMetrics.cardPadding)
+    }
 }

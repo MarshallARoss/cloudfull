@@ -16,18 +16,12 @@ enum PaywallCopy {
     // MARK: - Paywall body
 
     static let title = "Purchase Cloudfull"
-    static let body = "Subscribe or buy to delete, keep, share, organize your media, shrink videos, and more."
+    /// The hard paywall's title (1.3.3, owner's words). One line.
+    static let hardTitle = "Try & Buy Cloudfull"
+    static let body = "Subscribe or buy to delete, keep, share, organize, shrink videos, and more."
 
-    // MARK: - Product captions
+    // MARK: - Product wording
 
-    /// Two `%@` slots: the trial length ("7 days"), then the localized
-    /// price ("$2.99"). Only used if Apple ever reports an introductory
-    /// offer; there is none today (owner, 2026-11-04).
-    static let subscribeLabel = "%@ free, then %@ a month. Cancel or purchase anytime."
-    /// Shown under the price when there is no introductory offer (today,
-    /// always). No slot: the price sits above it in big type.
-    static let subscribeNoTrialLabel = "Cancel or purchase anytime."   // owner, 2026-11-04; no price slot, the price sits above in big type
-    static let buyLabel = "Buy forever now."
     /// The small label above each card's price, and the word after it.
     static let monthlyEyebrow = "Monthly"
     static let monthlyPeriod = "per month"
@@ -36,7 +30,28 @@ enum PaywallCopy {
     /// The purchase buttons inside the cards. The price sits above them,
     /// bigger, so neither says "free".
     static let subscribeButton = "Subscribe"
-    static let buyButton = "Buy once"
+    /// Lifetime is one text line above the trial button (1.3.3). One `%@` slot: the localized price.
+    static let lifetimeLine = "Lifetime: %@ one payment. "
+    /// The tappable, bold, underlined word at the end of the lifetime line.
+    static let lifetimeBuyNow = "Buy now"
+    /// While the lifetime product has not loaded.
+    static let lifetimePricePlaceholder = "—"
+
+    // MARK: - 1.3.3 trial wording (the trial length and the price always come from the product)
+
+    /// One `%@` slot: the trial length as an adjective ("7-day"). The monthly button when the person can take the trial.
+    static let trialButton = "Start %@ free trial"
+    /// One `%@` slot: the trial length ("7 days"). The big bold part of the monthly line.
+    static let trialPrimary = "%@ free"
+    /// The small gray word between the trial and the price: "7 days free then $2.99/month".
+    static let trialThenWord = " then "
+    /// The small gray word after the monthly price.
+    static let perMonthSuffix = "/month"
+    /// Two `%@` slots: the trial length, then the price. The bold line of the Apple-safe layout
+    /// (the price stays the biggest text on the card, App Review guideline 3.1.2).
+    static let trialSafeLine = "%@ free, then %@ a month."
+    /// Under the monthly line, left aligned, on every paywall (owner's words, 2026-12-18).
+    static let monthlyCaption = "Cancel or purchase anytime. Your subscription funds updates and new features. Thanks for supporting a small business."
 
     // MARK: - Terms footnote
 
