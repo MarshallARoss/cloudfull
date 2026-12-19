@@ -712,6 +712,30 @@ extension EntitlementsStoreKitTests {
         #expect(store.restartForHardGate() == false)
     }
 
+    @Test("Family Sharing: a shared plan that was revoked (the organizer stopped sharing) is a refund-like revocation: never paid, hard paywall")
+    func revokedFamilySharedPlanIsNeverPaid() async {
+        defer { tearDown() }
+        // The only payment-type transaction in the history is the shared plan, now revoked.
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        fake.historyAllRefunded = true
+        // A status of `.revoked` does not mark a person as paid either.
+        #expect(AccessGate.lapse(state: .revoked, latestIsFreeTrial: false) == (everPaid: false, trialExpiredUnpaid: false))
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true }, pathKnown: { true })
+        await e.refresh()
+        await e.refresh()
+        #expect(e.access == .locked)
+        #expect(e.everPaid == false)
+        #expect(e.gate == .hardPaywall)
+        // Even with an old saved paid record, the clean online read of "all revoked" voids it.
+        let d = freshDefaults(); d.set(true, forKey: Entitlements.everPaidKey)
+        let saved = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true }, pathKnown: { true })
+        await saved.refresh()
+        await saved.refresh()
+        #expect(saved.everPaid == false)
+        #expect(saved.gate == .hardPaywall)
+    }
+
     @Test("4: a saved paid record clears when a clean online read finds only refunded payments; never on an empty or offline read")
     func paidRecordClearsWhenAllRefunded() async {
         defer { tearDown() }
