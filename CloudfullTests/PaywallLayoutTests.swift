@@ -166,17 +166,15 @@ struct PaywallLayoutTests {
         #expect(h < 52 * 1.5)
     }
 
-    @Test("The price line fits one line at 402 pt with a 7-day trial (at 375 pt it drops under the trial, no orphan)")
+    @Test("The price line is ONE line at 402 and 375 pt (it scales down, never wraps) with a 7-day trial")
     func priceLineOneLine() {
-        func lineWidth() -> CGFloat {
-            let host = UIHostingController(rootView: HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Text("7 days free").font(.system(size: 32, weight: .bold))
-                Text(" then ").font(.subheadline.weight(.semibold))
-                Text("$2.99").font(.system(size: 32, weight: .bold)).monospacedDigit()
-                Text("/month").font(.subheadline.weight(.medium))
-            }.fixedSize().environment(\.dynamicTypeSize, .large))
-            return host.sizeThatFits(in: CGSize(width: 10_000, height: 10_000)).width
+        func bigText(_ s: String) -> Text { Text(s).font(.system(size: 32, weight: .bold)).monospacedDigit() }
+        func smallText(_ s: String, _ w: Font.Weight) -> Text { Text(s).font(.subheadline.weight(w)) }
+        for width in [column - 2 * PaywallMetrics.cardPadding, narrowColumn - 2 * PaywallMetrics.cardPadding] {
+            let line = Text("\(bigText("7 days free"))\(smallText(" then ", .semibold))\(bigText("$2.99"))\(smallText("/month", .medium))")
+            let view = line.lineLimit(1).minimumScaleFactor(0.5).frame(width: width)
+            let h = size(view, width: width).height
+            #expect(h < 32 * 1.6, "price line wrapped at \(width) pt: height \(h)")
         }
-        #expect(lineWidth() <= column - 2 * PaywallMetrics.cardPadding)
     }
 }

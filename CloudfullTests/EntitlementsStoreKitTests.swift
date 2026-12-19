@@ -862,9 +862,14 @@ final class FakeStoreFactsSource: StoreFactsSource {
         return await live.currentEntitlements().filter { !hiddenProductIDs.contains($0.productID) }
     }
 
-    func subscriptionStatuses(for product: Product) async -> [Product.SubscriptionInfo.Status] {
-        await live.subscriptionStatuses(for: product)
+    /// Makes `subscriptionStatuses` throw, like a StoreKit error.
+    var statusesError: Error?
+    func subscriptionStatuses(for product: Product) async throws -> [Product.SubscriptionInfo.Status] {
+        if let statusesError { throw statusesError }
+        return try await live.subscriptionStatuses(for: product)
     }
+
+    func hasEverPaid() async -> Bool { await live.hasEverPaid() }
 
     func products() async throws -> [Product] {
         if let productsOverride { return try await productsOverride() }

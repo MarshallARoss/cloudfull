@@ -194,11 +194,14 @@ enum PaywallMode: String, Equatable {
 /// exists (`everPaid`). Every doubt falls the other way. A legacy, paid, Family Sharing, trial,
 /// lifetime or unknown answer never gets the hard paywall.
 enum AccessGate {
-    static func decide(access: Access, everPaid: Bool, factsSettled: Bool) -> PaywallMode {
+    static func decide(access: Access, everPaid: Bool, factsSettled: Bool, deadEnd: Bool = false) -> PaywallMode {
         switch access {
         case .locked:
             // A lapsed payer keeps the soft paywall with its close button.
             if everPaid { return .softPaywall }
+            // A person who cannot buy right now (plans not loaded, payments off, Ask to Buy pending)
+            // keeps the close button.
+            if deadEnd { return .softPaywall }
             // No verified fact yet (offline, unverified, slow): fail open, as 1.3.2 did.
             return factsSettled ? .hardPaywall : .softPaywall
         case .unknown, .fork, .legacy, .lifetime, .monthly:

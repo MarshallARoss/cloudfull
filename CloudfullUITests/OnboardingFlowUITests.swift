@@ -395,10 +395,17 @@ final class OnboardingFlowUITests: FeedUITestCase {
             throw XCTSkip("Photos not authorized; run testA first")
         }
         waitForScreen("onboarding_title_subscribe", timeout: 15)
+        let onboardingFrame = app.buttons["onboarding_subscribe_continue"].frame
         tapSubscribeContinue()
         XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 10), "The paywall did not open from screen 6")
         Thread.sleep(forTimeInterval: 1.0)
         shot("H1-hard-paywall-onboarding")
+        // The trial button sits exactly where the onboarding primary button was.
+        let trialFrame = element("paywall_monthly_button").frame
+        XCTAssertEqual(trialFrame.minX, onboardingFrame.minX, accuracy: 1.0, "trial button x \(trialFrame) vs onboarding \(onboardingFrame)")
+        XCTAssertEqual(trialFrame.maxY, onboardingFrame.maxY, accuracy: 1.0, "trial button bottom \(trialFrame) vs onboarding \(onboardingFrame)")
+        XCTAssertEqual(trialFrame.width, onboardingFrame.width, accuracy: 1.0)
+        XCTAssertEqual(trialFrame.height, onboardingFrame.height, accuracy: 1.0)
         XCTAssertEqual(element("paywall_title").label, "Try & Buy Cloudfull")
         XCTAssertTrue(element("paywall_monthly").exists && element("paywall_lifetime").exists && element("paywall_restore").exists)
         XCTAssertFalse(element("paywall_close").exists, "the hard paywall has a close button")
@@ -417,7 +424,7 @@ final class OnboardingFlowUITests: FeedUITestCase {
         // No trial in the test store: "Subscribe" on the primary button, the lifetime line with "Buy now".
         XCTAssertTrue(app.buttons["Subscribe"].exists || element("paywall_monthly_button").exists)
         XCTAssertTrue(element("paywall_terms_text").exists)
-        XCTAssertTrue(element("paywall_lifetime_button").exists)
+        XCTAssertTrue(element("paywall_lifetime").exists)
         XCTAssertFalse(element("paywall_trial_primary").exists, "trial wording shows with no introductory offer")
     }
 
