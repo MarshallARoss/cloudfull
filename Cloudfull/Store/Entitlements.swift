@@ -7,8 +7,26 @@
 //
 
 import Foundation
+import Network
 import StoreKit
 import os
+
+/// What `Transaction.all` says about payment. A trial start is neither. A refunded (revoked)
+/// payment is not a payment, but it is remembered so a saved paid record can be cleared when every
+/// payment was refunded.
+struct PaymentHistory: Equatable {
+    /// Any lifetime transaction, or any monthly transaction that is not a free-trial start, and not revoked.
+    var hasPayment = false
+    /// At least one such transaction exists, and every one of them was the person's own refund.
+    var hasRefundedPayment = false
+    /// No payment exists, and a Family Sharing transaction was revoked (the sharing ended).
+    var hasFamilyEnded = false
+    static let empty = PaymentHistory()
+}
+
+extension StoreFactsSource {
+    func hasEverPaid() async -> Bool { await paymentHistory().hasPayment }
+}
 
 /// Everything `Entitlements` needs from StoreKit, behind one protocol so a
 /// test can hand it fixtures instead of talking to the real store.
@@ -16,7 +34,12 @@ import os
 protocol StoreFactsSource {
     func appTransaction() async -> AppTransactionFacts?
     func currentEntitlements() async -> [EntitlementFact]
-    func subscriptionStatuses(for product: Product) async -> [Product.SubscriptionInfo.Status]
+    /// Throws when StoreKit could not answer. An empty array is a real answer (never subscribed).
+    func subscriptionStatuses(for product: Product) async throws -> [Product.SubscriptionInfo.Status]
+    /// Reads `Transaction.all` (on the device, works offline): true when any lifetime transaction
+    /// exists, or any monthly transaction that is not a free-trial start. Survives a reinstall and a
+    /// new phone, because Apple keeps the history for the Apple ID.
+    func paymentHistory() async -> PaymentHistory
     func products() async throws -> [Product]
     var canMakePayments: Bool { get }
     /// `AppStore.sync()`: asks Apple for the user's purchases, and may show
@@ -44,6 +67,13 @@ final class Entitlements: ObservableObject {
         /// The paywall that "Keep the best" Continue raises for every new person (V4). `onboarding`
         /// keeps its old meaning, the opt-in "Subscribe now".
         case onboardingEnd
+        /// The hard paywall (1.3.3), raised on its own when a settled never-paid person has no
+        /// other paywall up. New key family: `paywall.shown.hardGate`, `purchase.<product>.from.hardGate`.
+        case hardGate
+        /// The paywall at the end of the onboarding that a never-paid person sees again at a cold launch.
+        /// New key family (`paywall.shown.hardReplay`, `purchase.<product>.from.hardReplay`), so the 1.2
+        /// `onboardingEnd` funnel keeps its meaning.
+        case hardReplay
         var id: String { rawValue }
     }
 
@@ -77,14 +107,95 @@ final class Entitlements: ObservableObject {
     @Published private(set) var canMakePayments: Bool
     @Published private(set) var isRestoring = false
     @Published private(set) var productsLoadFailed = false
-    /// Set by `require(_:_:)` or `presentPaywall(from:)`; cleared by
-    /// `dismissPaywall()`, or automatically once `access` becomes
-    /// unlocked.
+    /// The settled snapshot the hard paywall trusts. It becomes true only at the END of a refresh,
+    /// and only after two refreshes in a row each read everything cleanly (a verified app
+    /// transaction, the products, the subscription status, the payment history) and each found the
+    /// person locked with no paid record. A purchase that arrives late (Family Sharing, another
+    /// device, Ask to Buy, an offer code) therefore never meets the hard paywall. Offline, unverified
+    /// or slow keeps it false, and the paywall stays soft (fail open).
+    @Published private(set) var factsSettled = false
+    /// How many refreshes in a row ended settled, locked and unpaid.
+    private var lockedSettledRuns = 0
+    private var secondLookTask: Task<Void, Never>?
+    private var firstLockedLookAt: Date?
+    private var pathRetries = 0
+    /// Seconds between the first settled locked refresh and the second one that may settle the gate.
+    /// Two refreshes in the same moment (launch plus the first foreground) are one look, not two.
+    private let secondLookDelay: TimeInterval
+    /// The pause between the two forced looks of `settleNow` (a test sets 0).
+    private let forcedLookGap: TimeInterval
+    /// True when the network path is satisfied at this moment. StoreKit can answer from the device
+    /// cache while offline, so a look counts as clean only with a working path (fail open offline).
+    private let isOnline: () -> Bool
+    /// The process arguments (DEBUG `-cloudfull-access=` reads them). A test passes its own.
+    private let launchArguments: [String]
+    #if DEBUG
+    /// Set by a successful purchase or a restore during any DEBUG override: the override ends for the rest
+    /// of this process and the real resolver runs. The next launch with the argument starts as the token again.
+    private var overrideEndedByPurchase = false
+    /// `-cloudfull-access-flip-to-none-after=<seconds>`: a UI test makes the gate turn HARD while a sheet is open.
+    private var flippedToken: String?
+    #endif
+    /// False until the path monitor delivered its first answer. "No answer yet" is not offline.
+    private let pathKnown: () -> Bool
+    /// An Ask to Buy purchase is waiting for approval (saved on the phone until access unlocks).
+    @Published private(set) var askToBuyPending = false
+    /// The date the pending Ask to Buy was seen (saved on the phone). It expires after 48 hours.
+    static let askToBuyPendingKey = "store.askToBuyPending.v1"
+    static let askToBuyPendingLifetime: TimeInterval = 48 * 3600
+    /// The saved "never paid" verdict: written when the gate settles hard, cleared by any look that
+    /// finds a payment. It lets a cold launch start the onboarding again at once, before the feed shows.
+    /// It is NOT a lock: the paywall at the end of that onboarding uses the live gate.
+    static let neverPaidVerdictKey = "store.neverPaidVerdict.v1"
+    /// True at launch when a never-paid verdict is saved, or (DEBUG) the launch argument is `-cloudfull-access=none`.
+    static func neverPaidVerdictAtLaunch(defaults: UserDefaults = .standard, arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+        #if DEBUG
+        if arguments.contains(CloudfullApp.accessArgument + "none") { return true }
+        #endif
+        return defaults.bool(forKey: neverPaidVerdictKey)
+    }
+    private func saveVerdict() {
+        defaults.set(true, forKey: Self.neverPaidVerdictKey)
+        if !verdictSaved { verdictSaved = true }
+    }
+    private func clearVerdict() {
+        guard defaults.object(forKey: Self.neverPaidVerdictKey) != nil else { return }
+        defaults.removeObject(forKey: Self.neverPaidVerdictKey)
+        if verdictSaved { verdictSaved = false }
+        paymentFoundTick += 1
+    }
+    /// Counts each moment a payment was found (a paid record set, or a saved verdict cleared). The view
+    /// ends a restarted onboarding when it changes.
+    @Published private(set) var paymentFoundTick = 0
+    private var adHardGateShown = false
+    /// Paid at least once (a paid monthly, lifetime, legacy, or a lapsed paid subscription).
+    /// Saved on the phone, so a lapsed payer keeps the soft paywall. Never reset by a refresh.
+    @Published private(set) var everPaid = false
+    /// The latest monthly status is a free trial that ended with no charge.
+    @Published private(set) var trialExpiredUnpaid = false
+    /// What the app does about the paywall now. See `AccessGate`.
+    /// A saved never-paid verdict (a past settled look). Published so the gate re-reads it.
+    @Published private(set) var verdictSaved = false
+    var gate: PaywallMode {
+        AccessGate.decide(access: access, factsSettled: factsSettled, savedNeverPaidVerdict: verdictSaved)
+    }
+    /// What the last payment-history read said (read only for a person who looks locked). For the hard reason.
+    private var lastHistory = PaymentHistory.empty
+    static let everPaidKey = "store.everPaid.v1"
+    private let defaults: UserDefaults
+    private var countedFailOpen = false
+    /// True once a DEBUG access override ran: it owns `everPaid` in memory for the rest of the process.
+    private var overrideActive = false
+    /// The fixed DEBUG token of the running override (`none`, `lapsed`, ...), or nil.
+    private var overrideToken: String?
+    /// Set when a paywall is raised for a person the gate keeps out; cleared automatically once the gate
+    /// lets the person in (a purchase, a restore, a late entitlement) or by `clearPaywall()`. No close button
+    /// exists, so nothing else clears it.
     @Published private(set) var paywallRequest: PaywallSource? {
         didSet {
+            if oldValue == nil, paywallRequest != nil { paywallRaisedAt = now() }
             muteFeedWhilePaywallIsUp(wasUp: oldValue != nil, isUp: paywallRequest != nil)
-            // The one close hook for paywall timing. `dismissPaywall` marks
-            // a user close. Otherwise `currentCloseOutcome()` picks restored,
+            // The one close hook for paywall timing. `currentCloseOutcome()` picks restored,
             // purchased (done or in flight), unlockedElsewhere, or lost.
             if oldValue != nil, paywallRequest == nil {
                 let close = pendingPaywallClose ?? currentCloseOutcome()
@@ -92,7 +203,9 @@ final class Entitlements: ObservableObject {
                 if oldValue == .onboardingEnd {
                     Usage.shared.setInstallFact("onboardingPaywallResult", Self.onboardingPaywallResult(close, deadEnds: deadEndsAtClose))
                 }
-                Usage.shared.paywallClosed(close)
+                // A hard cover that never appeared was never counted as shown, so it has no close to count.
+                if !(oldValue == .hardGate && !hardCoverAppeared) { Usage.shared.paywallClosed(close) }
+                hardCoverAppeared = false
                 deadEndsThisVisit = []
                 pendingPaywallClose = nil
                 restoredWhilePaywallUp = false
@@ -102,6 +215,35 @@ final class Entitlements: ObservableObject {
         }
     }
     private var pendingPaywallClose: Usage.PaywallClose?
+    /// How many `PaywallView`s are on screen (+1 on appear, -1 on disappear). A late disappear from an old
+    /// instance cannot mark the live cover gone. `HardCoverGuard` leaves everything alone while it is above 0.
+    private var paywallOnScreenCount = 0
+    var paywallOnScreen: Bool { paywallOnScreenCount > 0 }
+    /// True from the moment the raised hard cover actually appeared until the request clears.
+    private var hardCoverAppeared = false
+    /// The paywall view appeared. The hard cover's `paywall.shown.hardGate` and the ad event are counted here,
+    /// once per raise, so a raise that never reached the screen counts nothing.
+    func paywallAppeared() {
+        paywallOnScreenCount += 1
+        guard paywallRequest == .hardGate, !hardCoverAppeared else { return }
+        hardCoverAppeared = true
+        Usage.shared.paywallShown(.hardGate, hardReason: hardReasonNow)
+        // The ad event goes once per process: this cover re-raises on its own, and each raise would send another.
+        if !adHardGateShown {
+            adHardGateShown = true
+            AdEvents.shared.paywallShown()
+        }
+    }
+    func paywallDisappeared() { paywallOnScreenCount = max(0, paywallOnScreenCount - 1) }
+    /// When the request was last raised. The cover can take several seconds to appear while the app starts
+    /// (the feed is loading), so the guard leaves a fresh request alone for 12 s.
+    private(set) var paywallRaisedAt: Date?
+    /// Seconds since the request was raised, or nil with none.
+    var paywallRaisedAgo: TimeInterval? { paywallRaisedAt.map { now().timeIntervalSince($0) } }
+    #if DEBUG
+    /// How many times the hard cover was raised by `enforceHardGate` in this process (a DEBUG UI probe reads it).
+    private(set) var hardRaiseCount = 0
+    #endif
     /// The dead ends the paywall showed in this visit (K20, F4). Cleared when a visit starts and ends.
     private var deadEndsThisVisit: Set<Usage.PaywallDeadEnd> = []
 
@@ -268,7 +410,24 @@ final class Entitlements: ObservableObject {
 
     /// Designated initializer, for tests to inject a fake `source`. Use
     /// `Entitlements.shared` everywhere else.
-    init(source: StoreFactsSource, now: @escaping () -> Date = Date.init, transactionUsage: TransactionUsage? = nil) {
+    init(source: StoreFactsSource, now: @escaping () -> Date = Date.init, transactionUsage: TransactionUsage? = nil,
+         defaults: UserDefaults = .standard, secondLookDelay: TimeInterval = 30, forcedLookGap: TimeInterval = 5,
+         isOnline: @escaping () -> Bool = { NetworkPath.shared.isSatisfied },
+         pathKnown: @escaping () -> Bool = { NetworkPath.shared.hasAnswer },
+         launchArguments: [String] = ProcessInfo.processInfo.arguments) {
+        self.launchArguments = launchArguments
+        self.isOnline = isOnline
+        self.pathKnown = pathKnown
+        self.defaults = defaults
+        self.secondLookDelay = secondLookDelay
+        self.forcedLookGap = forcedLookGap
+        everPaid = defaults.bool(forKey: Self.everPaidKey)
+        verdictSaved = defaults.bool(forKey: Self.neverPaidVerdictKey)
+        if let since = defaults.object(forKey: Self.askToBuyPendingKey) as? Date, now().timeIntervalSince(since) < Self.askToBuyPendingLifetime {
+            askToBuyPending = true
+        } else {
+            defaults.removeObject(forKey: Self.askToBuyPendingKey)   // none, or older than 48 hours
+        }
         self.source = source
         self.now = now
         self.transactionUsage = transactionUsage ?? .live
@@ -277,6 +436,16 @@ final class Entitlements: ObservableObject {
             access = cached.access
             lastAppTx = cached.appTx
         }
+        #if DEBUG
+        if let raw = launchArguments.first(where: { $0.hasPrefix("-cloudfull-access-flip-to-none-after=") }),
+           let seconds = Double(raw.split(separator: "=").last ?? "") {
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                self?.flippedToken = "none"
+                await self?.refresh()
+            }
+        }
+        #endif
         updatesTask = Task { [weak self] in
             for await update in Transaction.updates {
                 await self?.handle(update)
@@ -354,13 +523,30 @@ final class Entitlements: ObservableObject {
         // fixed value take the early returns here.
         var runRealResolverInXcode = false
         if StoreProducts.isOfficialBuild {
-            let token = Self.launchArgumentToken() ?? AccessOverride.shared.value.rawValue
+            var token = flippedToken ?? launchArgumentToken() ?? AccessOverride.shared.value.rawValue
+            if overrideEndedByPurchase { token = "real" }   // a purchase or restore ended the override
+            if debugAccessIsFixed(token) == false, overrideActive {
+                // Back from a fixed value to the real facts: the real saved paid record returns.
+                overrideActive = false
+                overrideToken = nil
+                everPaid = defaults.bool(forKey: Self.everPaidKey)
+                factsSettled = false
+                lockedSettledRuns = 0
+            }
             if token == "real" {
                 runRealResolverInXcode = true
             } else if let overridden = Self.debugAccess(for: token, now: now()) {
                 monthlyProductID = nil
                 lifetimeProductID = nil
                 provenProductID = nil
+                factsSettled = true   // a fixed test value counts as an answer
+                lockedSettledRuns = 2
+                // A fixed value is a person of its own, not the real owner of this phone: the paid
+                // record is exactly `lapsed`, in memory only. The saved record is never read or
+                // changed by an overridden run (`apply` with `cache: false` and `noteLapse` skip it).
+                overrideActive = true
+                overrideToken = token
+                everPaid = (token == "lapsed")
                 apply(overridden, cache: false)
                 await loadProductsIfNeeded()
                 await refreshSubscriptionDerivedState()
@@ -416,7 +602,7 @@ final class Entitlements: ObservableObject {
         #endif
 
         let entitlements = await enriched(source.currentEntitlements())
-        let monthlyFact = entitlements.first { $0.productID == StoreProducts.monthly }
+        let monthlyFact = entitlements.first { StoreProducts.isMonthly($0.productID) }
         monthlyOriginalPurchaseDate = monthlyFact?.originalPurchaseDate
         monthlyWillAutoRenew = monthlyFact?.willAutoRenew
         monthlyProductID = entitlements.first { $0.productID.hasPrefix(StoreProducts.monthlyPrefix) && $0.revocationDate == nil }?.productID
@@ -450,9 +636,22 @@ final class Entitlements: ObservableObject {
             if covered { provenPurchase = nil } else { resolved = proven.access }
         }
         lastAppTx = appTx
+        // The payment history is read BEFORE `apply`, so the paid record exists by the moment a lapsed
+        // payer's access turns locked. `Transaction.all` is on the device: it works offline and after a reinstall.
+        // Read only for a person who looks locked: a payer does not wait on `Transaction.all`.
+        let history = resolved == .locked ? await source.paymentHistory() : PaymentHistory.empty
+        lastHistory = history
+        if history.hasPayment, !everPaid {
+            setEverPaid()
+        } else if !history.hasPayment, history.hasRefundedPayment, everPaid, !overrideActive, isOnline(), pathKnown() {
+            // A clean, online read found paid transactions and every one was refunded: a saved paid
+            // record is void. Never cleared on an empty or failed read.
+            clearEverPaid()
+        }
         apply(resolved)
 
-        await refreshSubscriptionDerivedState()
+        let statusRead = await refreshSubscriptionDerivedState()
+        completeRun(appTx: appTx, statusRead: statusRead)
         // The facts below can change without the access kind changing
         // (a cancel in iOS Settings, a day passing), and a cold launch
         // records the session before this first refresh is done. So they
@@ -469,6 +668,13 @@ final class Entitlements: ObservableObject {
         // `.unknown` is "no facts yet", not a settled unlock.
         let wasSettledUnlock = access.isUnlocked && access != .unknown
         if access != newAccess { access = newAccess }   // `@Published` fires on every assignment; skip the no-ops
+        if newAccess.isUnlocked, newAccess != .unknown { rescueTask?.cancel(); rescueTask = nil }   // the gate is FULL: no rescue looks needed
+        if newAccess.isUnlocked, newAccess != .unknown, cache { clearVerdict() }   // a payment: the saved verdict is void
+        if newAccess.isUnlocked, newAccess != .unknown, askToBuyPending {
+            askToBuyPending = false
+            defaults.removeObject(forKey: Self.askToBuyPendingKey)
+        }
+        if AccessGate.provesPayment(newAccess), !everPaid, cache { setEverPaid() }   // `cache: false` is a DEBUG override, never a real payment
         // Once, at the first settled access: an install from before this build that already paid is
         // marked, so the ad event `Paid` never fires for it.
         FirstPayment.shared.seedIfNeeded(access: newAccess)
@@ -486,8 +692,16 @@ final class Entitlements: ObservableObject {
         if cache { saveCache() }
     }
 
+    /// True when no monthly product (neither the new nor the earlier one) is loaded while others are: the monthly
+    /// card shows Try Again, and a retry runs at +5 s and on every scene-active refresh. Lifetime stays buyable.
+    @Published private(set) var monthlyMissing = false
+    private var productRetries = 0
+    private var productRetryTask: Task<Void, Never>?
+
     private func loadProductsIfNeeded() async {
-        guard products.isEmpty else { return }
+        let haveMonthly = products.contains { StoreProducts.isMonthly($0.id) }
+        let haveLifetime = products.contains { StoreProducts.isLifetime($0.id) }
+        guard !(haveMonthly && haveLifetime) else { return }
         do {
             let loaded = try await source.products()
             if loaded.isEmpty {
@@ -501,16 +715,30 @@ final class Entitlements: ObservableObject {
             logger.error("Failed to load unlock products: \(error.localizedDescription, privacy: .public)")
             productsLoadFailed = true
         }
+        monthlyMissing = !products.isEmpty && !products.contains { StoreProducts.isMonthly($0.id) }
+        // A partial load (a plan missing) is retried a few times, so a card that came back late fills in.
+        let partial = !products.isEmpty && (monthlyMissing || !products.contains { StoreProducts.isLifetime($0.id) })
+        if partial, productRetries < 6, productRetryTask == nil {
+            productRetries += 1
+            productRetryTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard let self else { return }
+                self.productRetryTask = nil
+                await self.refresh()
+            }
+        }
     }
 
-    private func refreshSubscriptionDerivedState() async {
-        guard let monthlyProduct = products.first(where: { $0.id == StoreProducts.monthly }) else {
+    @discardableResult
+    private func refreshSubscriptionDerivedState() async -> Bool {
+        guard let monthlyProduct = monthlyStatusProduct else {
             subscriptionStatus = nil
             hasLiveSubscription = false
             isEligibleForTrial = false
-            return
+            return false   // the plans did not load: not a clean read
         }
-        let statuses = await source.subscriptionStatuses(for: monthlyProduct)
+        let statuses: [Product.SubscriptionInfo.Status]
+        do { statuses = try await source.subscriptionStatuses(for: monthlyProduct) } catch { return false }
         subscriptionStatus = statuses.first { $0.state == .subscribed || $0.state == .inGracePeriod } ?? statuses.first
         let liveNow = statuses.contains { status in
             if status.state == .subscribed || status.state == .inGracePeriod || status.state == .inBillingRetryPeriod {
@@ -520,8 +748,140 @@ final class Entitlements: ObservableObject {
             return renewalInfo.willAutoRenew
         }
         if hasLiveSubscription != liveNow { hasLiveSubscription = liveNow }
+        noteLapse(statuses)
         let eligibleNow = await source.isEligibleForIntroOffer(monthlyProduct)
         if isEligibleForTrial != eligibleNow { isEligibleForTrial = eligibleNow }
+        return true
+    }
+
+    /// The end of one refresh: the only place `factsSettled` can become true. See `factsSettled`.
+    private func completeRun(appTx: AppTransactionFacts?, statusRead: Bool) {
+        let cleanApartFromPath = appTx?.isVerified == true && statusRead && !productsLoadFailed
+            && monthlyStatusProduct != nil
+        let clean = cleanApartFromPath && isOnline()
+        if clean, access == .locked {
+            if lockedSettledRuns == 0 || firstLockedLookAt == nil {
+                lockedSettledRuns = 1
+                firstLockedLookAt = now()
+                scheduleSecondLook()
+            } else if forceSecondLook || now().timeIntervalSince(firstLockedLookAt ?? now()) >= secondLookDelay {
+                lockedSettledRuns += 1
+                if !factsSettled { factsSettled = true }
+                saveVerdict()
+            } else {
+                scheduleSecondLook()   // too soon: still the first look
+            }
+        } else if clean {
+            // A current plan: nothing to gate. Any look that finds a current plan clears the saved verdict.
+            lockedSettledRuns = 0
+            firstLockedLookAt = nil
+            if factsSettled { factsSettled = false }
+            clearVerdict()
+        } else if cleanApartFromPath, !pathKnown(), pathRetries < 5 {
+            // The path monitor has not answered yet (a cold launch): not offline, not a fail-open count.
+            // Look again soon.
+            lockedSettledRuns = 0
+            firstLockedLookAt = nil
+            pathRetries += 1   // at most 5 tries; then the fail-open branch below counts it
+            scheduleSecondLook(after: 2)
+        } else {
+            // Not a clean read: no change to the snapshot, but a person who would meet the hard
+            // paywall is counted once as failed open.
+            if access == .locked, !factsSettled, !verdictSaved { noteFailOpenIfNeeded() }
+            lockedSettledRuns = 0
+            firstLockedLookAt = nil
+        }
+    }
+
+    /// Asked by "The money part" when its wait starts: do the second look now instead of waiting for the
+    /// 30 s gap, so the facts settle within seconds. Two clean refreshes back to back.
+    func settleNow() async {
+        forceSecondLook = true
+        await refresh()
+        // A gap between the two looks (inside the 10 s money-part wait): an answer that lags a moment is seen.
+        try? await Task.sleep(nanoseconds: UInt64(forcedLookGap * 1_000_000_000))
+        await refresh()
+        forceSecondLook = false
+        // A verdict from a forced look gets rescue looks later: a clean read that finds a plan clears it.
+        rescueTask?.cancel()
+        rescueTask = Task { [weak self] in
+            for wait in [30.0, 90.0] {
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                if Task.isCancelled { return }
+                await self?.refresh()
+            }
+        }
+    }
+    private var rescueTask: Task<Void, Never>?
+    private var forceSecondLook = false
+
+    /// One more look a few seconds after the first settled locked refresh, so entitlements that arrive
+    /// late on a new phone are seen before the first hard raise.
+    private func scheduleSecondLook(after delay: TimeInterval? = nil) {
+        guard secondLookTask == nil else { return }
+        let wait = delay ?? secondLookDelay
+        secondLookTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000) + 50_000_000)
+            guard let self else { return }
+            self.secondLookTask = nil
+            await self.refresh()
+        }
+    }
+
+    /// The monthly product to read subscription status and trial eligibility from: the offered one, else any
+    /// earlier monthly product that loaded (same subscription group, so the same statuses).
+    /// The monthly plan the paywall sells: the new product when it loaded, else the earlier one (a new product can
+    /// be missing from the store for a while: not cleared for sale, not reviewed yet). The paywall must never be
+    /// left with no way to buy. Only when neither loads does the products-failed dead end show.
+    var offeredMonthlyID: String {
+        products.contains(where: { $0.id == StoreProducts.monthly }) || !products.contains(where: { $0.id == StoreProducts.legacyMonthly })
+            ? StoreProducts.monthly : StoreProducts.legacyMonthly
+    }
+    /// The lifetime unlock the paywall and Settings sell: the new product, else the earlier one.
+    var offeredLifetimeID: String {
+        products.contains(where: { $0.id == StoreProducts.lifetime }) || !products.contains(where: { $0.id == StoreProducts.legacyLifetime })
+            ? StoreProducts.lifetime : StoreProducts.legacyLifetime
+    }
+
+    private var monthlyStatusProduct: Product? {
+        products.first(where: { $0.id == offeredMonthlyID }) ?? products.first(where: { StoreProducts.isMonthly($0.id) })
+    }
+
+    private func setEverPaid() {
+        everPaid = true
+        defaults.set(true, forKey: Self.everPaidKey)
+    }
+
+    private func clearEverPaid() {
+        everPaid = false
+        defaults.removeObject(forKey: Self.everPaidKey)
+    }
+
+    /// Reads the payment history from the monthly product's own statuses: a subscription that was
+    /// paid and lapsed makes `everPaid`; a trial that ended with no charge sets `trialExpiredUnpaid`.
+    private func noteLapse(_ statuses: [Product.SubscriptionInfo.Status]) {
+        guard !overrideActive else { return }
+        guard !statuses.contains(where: { $0.state == .subscribed || $0.state == .inGracePeriod }) else {
+            if trialExpiredUnpaid { trialExpiredUnpaid = false }
+            return
+        }
+        var expiredTrial = false
+        for status in statuses {
+            let latest = status.transaction.unsafePayloadValue
+            let isFreeTrial = latest.offer?.type == .introductory && latest.offer?.paymentMode == .freeTrial
+            let lapse = AccessGate.lapse(state: Self.map(status.state), latestIsFreeTrial: isFreeTrial)
+            if lapse.everPaid, !everPaid { setEverPaid() }
+            if lapse.trialExpiredUnpaid { expiredTrial = true }
+        }
+        if trialExpiredUnpaid != expiredTrial { trialExpiredUnpaid = expiredTrial }
+    }
+
+    /// Once per process: the person looks never-paid but this launch has no verified fact, so the
+    /// hard paywall did not show. Counted so the report can say how often the gate failed open.
+    private func noteFailOpenIfNeeded() {
+        guard !countedFailOpen else { return }
+        countedFailOpen = true
+        Usage.shared.hardGateFailOpen()
     }
 
     /// Fills in a monthly `EntitlementFact`'s renewal state, grace-period
@@ -531,12 +891,12 @@ final class Entitlements: ObservableObject {
     /// subscription is mid-grace-period; only `Product.SubscriptionInfo.Status`
     /// can.
     private func enriched(_ facts: [EntitlementFact]) async -> [EntitlementFact] {
-        guard let monthlyProduct = products.first(where: { $0.id == StoreProducts.monthly }) else { return facts }
-        guard facts.contains(where: { $0.productID == StoreProducts.monthly }) else { return facts }
-        let statuses = await source.subscriptionStatuses(for: monthlyProduct)
+        guard let monthlyProduct = monthlyStatusProduct else { return facts }
+        guard facts.contains(where: { StoreProducts.isMonthly($0.productID) }) else { return facts }
+        let statuses = (try? await source.subscriptionStatuses(for: monthlyProduct)) ?? []
         guard let status = statuses.first(where: { $0.state == .subscribed || $0.state == .inGracePeriod }) ?? statuses.first else { return facts }
         return facts.map { fact in
-            guard fact.productID == StoreProducts.monthly else { return fact }
+            guard StoreProducts.isMonthly(fact.productID) else { return fact }
             var enrichedFact = fact
             enrichedFact.renewalState = Self.map(status.state)
             if case .verified(let renewalInfo) = status.renewalInfo {
@@ -571,66 +931,66 @@ final class Entitlements: ObservableObject {
 
     // MARK: - Paywall
 
-    /// Runs `action` when unlocked; otherwise records the source and
-    /// raises the paywall.
+    /// Runs `action` for a person the gate lets in (FULL). There is no soft paywall from 1.3.3 on: a person
+    /// the gate keeps out (HARD) sits behind the cover, so no rail tap reaches here; if one ever does, it does nothing.
+    /// `source` is kept so the call sites stay as they were.
     func require(_ source: PaywallSource, _ action: () -> Void) {
-        if access.isUnlocked {
-            action()
-            return
-        }
+        guard gate == .full else { return }
+        action()
+    }
+
+    /// The hard paywall (1.3.3). Raises the cover on its own when the person is proven never-paid,
+    /// no other paywall is up, photo access is `.authorized`, and no onboarding screen is up.
+    /// Called by `PermissionGateView` whenever one of those facts changes. Does nothing otherwise.
+    func enforceHardGate(canPresent: Bool) {
+        guard canPresent, gate == .hardPaywall, paywallRequest == nil else { return }
         purchasedThisVisit = false
         purchaseInFlight = false
         deadEndsThisVisit = []
-        Usage.shared.paywallShown(source)
-        AdEvents.shared.paywallShown()
-        paywallRequest = source
+        #if DEBUG
+        hardRaiseCount += 1
+        #endif
+        paywallRequest = .hardGate
     }
 
-    func dismissPaywall() {
-        holdsPaywallForPrompt = false
-        if paywallRequest != nil { pendingPaywallClose = .dismissed }
-        let source = paywallRequest   // read before it is cleared: the close hook ends the visit's source
-        paywallRequest = nil
-        pendingPaywallClose = nil
-        Usage.shared.paywallDismissed(from: source)
+    /// The reason to record when the paywall raised now is a hard one (also the onboarding-end
+    /// paywall), else `nil`.
+    var hardReasonNow: String? {
+        guard gate == .hardPaywall else { return nil }
+        return AccessGate.hardReason(trialExpiredUnpaid: trialExpiredUnpaid, refunded: lastHistory.hasRefundedPayment,
+                                     familyEnded: lastHistory.hasFamilyEnded, lapsed: everPaid)
     }
 
     /// Drops the cover without counting a user dismissal: after the
     /// cancel-your-trial prompt is answered, or when the screen under
     /// the cover goes away (photo access lost).
     func clearPaywall() {
+        #if DEBUG
+        if paywallRequest != nil { logger.notice("clearPaywall from: \(Thread.callStackSymbols.dropFirst().prefix(4).joined(separator: " | "), privacy: .public)") }
+        #endif
         holdsPaywallForPrompt = false
         paywallRequest = nil
-    }
-
-    /// The Settings entry point: raises the paywall with no unlocked
-    /// check, since Settings shows it on request even to an already
-    /// unlocked user (to manage or upgrade).
-    func presentPaywall(from source: PaywallSource) {
-        purchasedThisVisit = false
-        purchaseInFlight = false
-        deadEndsThisVisit = []
-        Usage.shared.paywallShown(source, alreadyUnlocked: access.isUnlocked)
-        AdEvents.shared.paywallShown()
-        paywallRequest = source
     }
 
     /// The Continue on "Keep the best", the last onboarding screen: every new
     /// person sees this paywall. Source `onboardingEnd` (V4); the old source
     /// `onboarding` (the opt-in "Subscribe now") keeps its meaning and is no
-    /// longer raised. The same as `presentPaywall(from:)` (it sends the ad
-    /// `paywallShown` event too); the only difference is the
-    /// `alreadyUnlocked` value, which comes from `isUnlockedForOnboarding`.
-    func presentOnboardingPaywall() {
+    /// longer raised. It sends the ad `paywallShown` event too. The
+    /// `alreadyUnlocked` value comes from `isUnlockedForOnboarding`.
+    func presentOnboardingPaywall(source: PaywallSource = .onboardingEnd) {
         purchasedThisVisit = false
         purchaseInFlight = false
         deadEndsThisVisit = []
         // Not `access.isUnlocked`: that is true for `.unknown`, which would mark
         // the visit alreadyUnlocked and leave it untimed. Screen 6 shows only
         // when the person is not settled-unlocked.
-        Usage.shared.paywallShown(.onboardingEnd, alreadyUnlocked: access.isUnlockedForOnboarding)
-        AdEvents.shared.paywallShown()
-        paywallRequest = .onboardingEnd
+        Usage.shared.paywallShown(source, alreadyUnlocked: access.isUnlockedForOnboarding, hardReason: hardReasonNow)
+        // The ad event goes once per process for the repeated paywall of a restarted onboarding.
+        if source != .hardReplay || !adHardGateShown {
+            if source == .hardReplay { adHardGateShown = true }
+            AdEvents.shared.paywallShown()
+        }
+        paywallRequest = source
     }
 
     // MARK: - Transaction.updates
@@ -727,9 +1087,20 @@ final class Entitlements: ObservableObject {
         purchaseSource = paywallRequest
         Usage.shared.purchaseStarted(kind, from: purchaseSource)
         Usage.shared.purchase(kind, .started, tier: StoreProducts.tier(of: product.id))
-        AdEvents.shared.checkoutStarted(kind, price: product.price, currencyCode: product.priceFormatStyle.currencyCode)
+        AdEvents.shared.checkoutStarted(kind, price: Self.checkoutPrice(product: product, trialEligible: isEligibleForTrial), currencyCode: product.priceFormatStyle.currencyCode)
         beginPurchaseAttempt()
         holdsPaywallForPrompt = kind == .lifetime && hasLiveSubscription
+    }
+
+    /// The value sent with the ad checkout event. A free trial start charges nothing, so it is 0, never
+    /// the monthly price (owner rule: no money value when no money is charged).
+    static func checkoutPrice(product: Product, trialEligible: Bool) -> Decimal {
+        checkoutPrice(isMonthly: Usage.purchaseProduct(for: product.id) == .monthly,
+                      hasFreeTrialOffer: product.subscription?.introductoryOffer?.paymentMode == .freeTrial,
+                      trialEligible: trialEligible, price: product.price)
+    }
+    static func checkoutPrice(isMonthly: Bool, hasFreeTrialOffer: Bool, trialEligible: Bool, price: Decimal) -> Decimal {
+        isMonthly && hasFreeTrialOffer && trialEligible ? 0 : price
     }
 
     /// Processes the outcome of a `product.purchase()` call the caller
@@ -773,10 +1144,12 @@ final class Entitlements: ObservableObject {
                 // Not under `-cloudfull-access=`: the launch argument wins
                 // over the stored override anyway, so a flip would change
                 // nothing now and only surprise the next launch.
-                if Self.launchArgumentToken() == nil,
+                if launchArgumentToken() == nil,
                    AccessOverride.shared.value != .auto, AccessOverride.shared.value != .real {
                     AccessOverride.shared.value = .real
                 }
+                // A launch-argument override or a stored one: a real purchase ends it for this process.
+                overrideEndedByPurchase = true
                 #endif
                 // Checked before `refresh()`: the refresh unlocks access,
                 // and the unlock drops the paywall cover unless the hold
@@ -817,6 +1190,8 @@ final class Entitlements: ObservableObject {
                 releasePurchaseAttempt()
                 return .userCancelled
             case .pending:
+                askToBuyPending = true
+                defaults.set(now(), forKey: Self.askToBuyPendingKey)
                 Usage.shared.purchase(kind, .pending, tier: StoreProducts.tier(of: product.id))
                 Usage.shared.purchaseOutcomeFrom(kind, "pendingFrom", purchaseSource)
                 releasePurchaseAttempt()
@@ -845,12 +1220,23 @@ final class Entitlements: ObservableObject {
     /// (bought earlier, independent of this purchase) is still set to
     /// renew, so the caller can prompt to cancel it.
     private func hasAutoRenewingMonthlySubscription() async -> Bool {
-        guard let monthlyProduct = products.first(where: { $0.id == StoreProducts.monthly }) else { return false }
-        let statuses = await source.subscriptionStatuses(for: monthlyProduct)
+        guard let monthlyProduct = monthlyStatusProduct else { return false }
+        let statuses = (try? await source.subscriptionStatuses(for: monthlyProduct)) ?? []
         return statuses.contains { status in
             guard case .verified(let renewalInfo) = status.renewalInfo else { return false }
             return renewalInfo.willAutoRenew
         }
+    }
+
+    /// Settings "Buy Lifetime": Apple's own purchase sheet straight away, no paywall screen. A person who has
+    /// the monthly plan is FULL, so no paywall ever shows for them. Returns nil when the product is not loaded.
+    func buyLifetimeDirectly(_ purchase: (Product) async throws -> Product.PurchaseResult) async -> PurchaseOutcome? {
+        guard let product = products.first(where: { $0.id == offeredLifetimeID }) else { return nil }
+        purchaseStarted(product)
+        purchaseSource = .settings   // the direct Apple sheet from Settings: `purchase.lifetime.from.settings`
+        let result: Result<Product.PurchaseResult, Error>
+        do { result = .success(try await purchase(product)) } catch { result = .failure(error) }
+        return await handlePurchase(product, result)
     }
 
     // MARK: - Restore
@@ -882,6 +1268,14 @@ final class Entitlements: ObservableObject {
             Usage.shared.restoreFrom(.failed, restoreSource)
             return .failed
         }
+        #if DEBUG
+        // A restore ends a LOCKING DEBUG override (none, lapsed, unknown) for this process: the real facts
+        // then decide. An unlocking token (lifetime, legacy, ...) already unlocks, and tests use it to stand in for a restore.
+        let currentToken = launchArgumentToken() ?? AccessOverride.shared.value.rawValue
+        if let fixed = Self.debugAccess(for: currentToken, now: now()), !fixed.isUnlocked || fixed == .unknown {
+            overrideEndedByPurchase = true
+        }
+        #endif
         if lastAppTx == nil || lastAppTx?.isVerified == false {
             // The one call that may show an App Store sign-in sheet; it
             // runs only here, on the user's own Restore tap.
@@ -911,7 +1305,7 @@ final class Entitlements: ObservableObject {
     /// Read from the loaded monthly product, not hard-coded. See the
     /// comment on `StoreProducts`.
     var subscriptionGroupID: String? {
-        products.first { $0.id == StoreProducts.monthly }?.subscription?.subscriptionGroupID
+        monthlyStatusProduct?.subscription?.subscriptionGroupID
     }
 
     /// Days since the monthly plan was first bought, or `nil` without one.
@@ -964,16 +1358,18 @@ final class Entitlements: ObservableObject {
     #if DEBUG
     /// The token after `-cloudfull-access=`, when the launch argument is
     /// present. Applies to this launch only; never persisted.
-    private static func launchArgumentToken() -> String? {
-        guard let raw = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix(CloudfullApp.accessArgument) }) else { return nil }
+    private func launchArgumentToken() -> String? {
+        guard let raw = launchArguments.first(where: { $0.hasPrefix(CloudfullApp.accessArgument) }) else { return nil }
         return String(raw.dropFirst(CloudfullApp.accessArgument.count))
     }
+
+    private func debugAccessIsFixed(_ token: String) -> Bool { Self.debugAccess(for: token, now: now()) != nil }
 
     private static func debugAccess(for token: String, now: Date) -> Access? {
         switch token {
         case "auto", "real": return nil
         case "unknown": return .unknown
-        case "none": return .locked
+        case "none", "lapsed": return .locked
         case "trial": return .monthly(expiresAt: now.addingTimeInterval(7 * 86_400), isTrial: true, willAutoRenew: true, inGracePeriod: false)
         case "monthly": return .monthly(expiresAt: now.addingTimeInterval(30 * 86_400), isTrial: false, willAutoRenew: true, inGracePeriod: false)
         case "lifetime": return .lifetime
@@ -1058,9 +1454,34 @@ struct LiveStoreFactsSource: StoreFactsSource {
         return facts
     }
 
-    func subscriptionStatuses(for product: Product) async -> [Product.SubscriptionInfo.Status] {
+    func subscriptionStatuses(for product: Product) async throws -> [Product.SubscriptionInfo.Status] {
         guard let subscriptionInfo = product.subscription else { return [] }
-        return (try? await subscriptionInfo.status) ?? []
+        return try await subscriptionInfo.status
+    }
+
+    func paymentHistory() async -> PaymentHistory {
+        var paid = false
+        var refunded = false
+        var familyEnded = false
+        for await result in Transaction.all {
+            guard case .verified(let transaction) = result else { continue }
+            let isLifetime = transaction.productID.hasPrefix(StoreProducts.lifetimePrefix)
+            var isPaidMonthly = false
+            if transaction.productID.hasPrefix(StoreProducts.monthlyPrefix) {
+                let isFreeTrial = transaction.offer?.type == .introductory && transaction.offer?.paymentMode == .freeTrial
+                isPaidMonthly = !isFreeTrial
+            }
+            guard isLifetime || isPaidMonthly else { continue }
+            // A revoked transaction is not a payment: an own refund, or a Family Sharing plan that ended.
+            if transaction.revocationDate == nil {
+                paid = true
+            } else if transaction.ownershipType == .familyShared {
+                familyEnded = true
+            } else {
+                refunded = true
+            }
+        }
+        return PaymentHistory(hasPayment: paid, hasRefundedPayment: refunded && !paid, hasFamilyEnded: familyEnded && !paid)
     }
 
     func products() async throws -> [Product] {
@@ -1080,4 +1501,27 @@ struct LiveStoreFactsSource: StoreFactsSource {
         default: return .other
         }
     }
+}
+
+
+/// One shared network path monitor. `isSatisfied` is false until the first path update arrives, so
+/// "no answer yet" counts as offline (the hard paywall then waits: fail open).
+final class NetworkPath: @unchecked Sendable {
+    static let shared = NetworkPath()
+    private let monitor = NWPathMonitor()
+    private let lock = NSLock()
+    private var satisfied = false
+    private var answered = false
+    private init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            self.lock.lock(); self.satisfied = path.status == .satisfied; self.answered = true; self.lock.unlock()
+        }
+        monitor.start(queue: DispatchQueue(label: "com.cloudfull.networkpath"))
+    }
+    var isSatisfied: Bool { lock.lock(); defer { lock.unlock() }; return satisfied }
+    /// True once the first path update arrived.
+    var hasAnswer: Bool { lock.lock(); defer { lock.unlock() }; return answered }
+    /// Starts the monitor. Called at app start so the first answer is in by the first refresh.
+    func start() {}
 }

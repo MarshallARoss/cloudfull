@@ -21,12 +21,22 @@ enum StoreProducts {
     /// Every lifetime product ID starts with this prefix.
     static let lifetimePrefix = "com.cloudfull.app.unlock.lifetime."
 
-    /// Auto-renewable, one month, in the subscription group "Cloudfull
-    /// Unlock". It has no free introductory offer.
-    static let monthly = "com.cloudfull.app.unlock.monthly.299"
-    /// Non-consumable. Unlocks the app once, for good.
-    static let lifetime = "com.cloudfull.app.unlock.lifetime.999"
-    static let unlockIDs: Set<String> = [monthly, lifetime]
+    /// The monthly plan the paywall OFFERS (1.3.3): $1.00 a month, with a 7-day free trial introductory offer,
+    /// in the subscription group "Cloudfull Unlock".
+    static let monthly = "com.cloudfull.app.unlock.monthly.100"
+    /// The lifetime unlock the paywall and Settings OFFER (1.3.3): $10.00, non-consumable.
+    static let lifetime = "com.cloudfull.app.unlock.lifetime.1000"
+    /// The earlier plans, no longer offered but recognized forever: a person who has one keeps access. The
+    /// resolver, the payment history, Family Sharing, restore and analytics treat any `unlock.monthly.*` as
+    /// monthly and any `unlock.lifetime.*` as lifetime (by prefix).
+    static let legacyMonthly = "com.cloudfull.app.unlock.monthly.299"
+    static let legacyLifetime = "com.cloudfull.app.unlock.lifetime.999"
+    /// Every unlock product the app loads and matches: the two offered and the two earlier ones.
+    static let unlockIDs: Set<String> = [monthly, lifetime, legacyMonthly, legacyLifetime]
+    /// The product ID of a monthly plan (any price), by prefix.
+    static func isMonthly(_ productID: String) -> Bool { productID.hasPrefix(monthlyPrefix) }
+    /// The product ID of a lifetime unlock (any price), by prefix.
+    static func isLifetime(_ productID: String) -> Bool { productID.hasPrefix(lifetimePrefix) }
 
     /// The price tier of an unlock product: the last dot-separated part of
     /// its ID, for example `com.cloudfull.app.unlock.monthly.299` → `299`.

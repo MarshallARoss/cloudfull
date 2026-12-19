@@ -107,4 +107,89 @@ struct PaywallLayoutTests {
         #expect(whole.height > one * 2.5)
         #expect(whole.height < one * 3.5)
     }
+
+    // MARK: - 1.3.3 hard paywall layout (402 x 874 and 375 pt, no orphan words)
+
+    @Test("The new body is two lines at 402 pt, each line has more than 2 words")
+    func newBodyTwoLinesNoOrphan() {
+        let lines = PaywallMetrics.bodyBreaks.components(separatedBy: "\n")
+        #expect(lines.count == 2)
+        for line in lines { #expect(line.split(separator: " ").count > 2) }
+        let whole = size(SkyBodyText(text: PaywallCopy.body, forcedBreaks: PaywallMetrics.bodyBreaks,
+                                     narrowBreaks: PaywallMetrics.bodyNarrowBreaks).frame(width: column), width: column)
+        #expect(whole.height > lineHeight(.body.leading(.tight)) * 1.5)
+        #expect(whole.height < lineHeight(.body.leading(.tight)) * 2.5)
+    }
+
+    @Test("The caption: broken versions equal the copy and no line holds 1 or 2 words")
+    func captionBreaksEqualCopy() {
+        for broken in [PaywallMetrics.captionBreaks, PaywallMetrics.captionNarrowBreaks] {
+            #expect(broken.replacingOccurrences(of: "\n", with: " ") == PaywallCopy.monthlyCaption)
+            for line in broken.components(separatedBy: "\n") { #expect(line.split(separator: " ").count > 2) }
+        }
+    }
+
+    @Test("402 pt: the caption takes two lines, and the two lines are even (the second is at least 60% of the first)")
+    func captionTwoLinesWide() {
+        let width = column - 2 * PaywallMetrics.cardPadding
+        let s = size(PaywallCaptionText().frame(width: width), width: width)
+        let one = lineHeight(.caption2)
+        #expect(s.height > one * 1.5)
+        #expect(s.height < one * 2.5)
+        let lines = PaywallMetrics.captionBreaks.components(separatedBy: "\n")
+        let w = lines.map { size(Text($0).font(.caption2).fixedSize(), width: nil).width }
+        #expect(w.allSatisfy { $0 <= width }, "widths \(w) of \(width)")
+        #expect(w[1] >= w[0] * 0.6)
+    }
+
+    @Test("375 pt: the caption takes three lines, none cut")
+    func captionThreeLinesNarrow() {
+        let width = narrowColumn - 2 * PaywallMetrics.cardPadding
+        let s = size(PaywallCaptionText().frame(width: width), width: width)
+        let one = lineHeight(.caption2)
+        #expect(s.height > one * 2.5)
+        #expect(s.height < one * 3.5)
+        for line in PaywallMetrics.captionNarrowBreaks.components(separatedBy: "\n") {
+            #expect(size(Text(line).font(.caption2).fixedSize(), width: nil).width <= width)
+        }
+    }
+
+    @Test("The hard title fits one line at 402 and 375 pt, and stays one line at a large text size")
+    func hardTitleOneLine() {
+        let natural = size(Text(PaywallCopy.hardTitle).font(.system(size: 32, weight: .black)).tracking(-0.8).fixedSize(), width: nil)
+        #expect(natural.width <= narrowColumn)
+        let big = UIHostingController(rootView: Text(PaywallCopy.hardTitle)
+            .font(.system(size: 52, weight: .black)).tracking(-0.8)
+            .lineLimit(1).minimumScaleFactor(0.5).fixedSize(horizontal: false, vertical: true)
+            .frame(width: narrowColumn))
+        let h = big.sizeThatFits(in: CGSize(width: narrowColumn, height: .greatestFiniteMagnitude)).height
+        #expect(h < 52 * 1.5)
+    }
+
+    @Test("The price line is ONE line at 402 and 375 pt (it scales down, never wraps) with a 7-day trial")
+    func priceLineOneLine() {
+        func bigText(_ s: String) -> Text { Text(s).font(.system(size: 32, weight: .bold)).monospacedDigit() }
+        func smallText(_ s: String, _ w: Font.Weight) -> Text { Text(s).font(.subheadline.weight(w)) }
+        for width in [column - 2 * PaywallMetrics.cardPadding, narrowColumn - 2 * PaywallMetrics.cardPadding] {
+            let line = Text("\(bigText("7 days free"))\(smallText(" then ", .semibold))\(bigText("$2.99"))\(smallText("/month", .medium))")
+            let view = line.lineLimit(1).minimumScaleFactor(0.5).frame(width: width)
+            let h = size(view, width: width).height
+            #expect(h < 32 * 1.6, "price line wrapped at \(width) pt: height \(h)")
+        }
+    }
+
+    @Test("The new prices fit: \"7 days free then $1.00/month\" stays one line at 402 and 375 pt; \"Lifetime: $10.00 one payment. Buy now\" fits one line at 375 pt")
+    func newPricesFit() {
+        func bigText(_ s: String) -> Text { Text(s).font(.system(size: 32, weight: .bold)).monospacedDigit() }
+        func smallText(_ s: String, _ w: Font.Weight) -> Text { Text(s).font(.subheadline.weight(w)) }
+        for width in [column - 2 * PaywallMetrics.cardPadding, narrowColumn - 2 * PaywallMetrics.cardPadding] {
+            let line = Text("\(bigText("7 days free"))\(smallText(" then ", .semibold))\(bigText("$1.00"))\(smallText("/month", .medium))")
+            let h = size(line.lineLimit(1).minimumScaleFactor(0.5).frame(width: width), width: width).height
+            #expect(h < 32 * 1.6, "price line wrapped at \(width) pt: height \(h)")
+        }
+        let lifetime = Text(String(format: PaywallCopy.lifetimeLine, "$10.00").trimmingCharacters(in: .whitespaces) + "\u{00A0}" + PaywallCopy.lifetimeBuyNow)
+            .font(.subheadline)
+        let h = size(lifetime.frame(width: narrowColumn), width: narrowColumn).height
+        #expect(h < lineHeight(.subheadline) * 1.5, "the lifetime line wrapped at 375 pt")
+    }
 }

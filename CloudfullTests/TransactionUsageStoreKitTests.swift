@@ -58,13 +58,13 @@ extension EntitlementsStoreKitTests {
         let entitlements = Entitlements(source: FakeStoreFactsSource(), transactionUsage: makeCounter(kinds))
         await entitlements.refresh()
 
-        _ = try await session.buyProduct(identifier: StoreProducts.monthly, options: ownToken)
-        let first = try await latest(StoreProducts.monthly)
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyMonthly, options: ownToken)
+        let first = try await latest(StoreProducts.legacyMonthly)
         await entitlements.handle(first)
         #expect(kinds.kinds.isEmpty)   // control: the purchase itself is not a renewal
 
-        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
-        let renewal = try await latest(StoreProducts.monthly) { $0.reason == .renewal }
+        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.legacyMonthly)
+        let renewal = try await latest(StoreProducts.legacyMonthly) { $0.reason == .renewal }
         await entitlements.handle(renewal)
         await entitlements.handle(renewal)   // the listener may deliver it too: still one
         #expect(kinds.kinds == [.renewal(tier: "299")])
@@ -77,17 +77,17 @@ extension EntitlementsStoreKitTests {
         let entitlements = Entitlements(source: FakeStoreFactsSource(), transactionUsage: makeCounter(kinds))
         await entitlements.refresh()
 
-        _ = try await session.buyProduct(identifier: StoreProducts.lifetime, options: ownToken)
-        let bought = try await latest(StoreProducts.lifetime)
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyLifetime, options: ownToken)
+        let bought = try await latest(StoreProducts.legacyLifetime)
         await entitlements.handle(bought)
         #expect(kinds.kinds.isEmpty)
 
-        guard let record = session.allTransactions().first(where: { $0.productIdentifier == StoreProducts.lifetime }) else {
+        guard let record = session.allTransactions().first(where: { $0.productIdentifier == StoreProducts.legacyLifetime }) else {
             Issue.record("No test transaction for the lifetime unlock")
             return
         }
         try session.refundTransaction(identifier: record.identifier)
-        let revoked = try await latest(StoreProducts.lifetime) { $0.revocationDate != nil }
+        let revoked = try await latest(StoreProducts.legacyLifetime) { $0.revocationDate != nil }
         await entitlements.handle(revoked)
         await entitlements.handle(revoked)
         #expect(kinds.kinds == [.refund(product: .lifetime, tier: "999")])
@@ -101,13 +101,13 @@ extension EntitlementsStoreKitTests {
         let entitlements = Entitlements(source: fake, transactionUsage: makeCounter(kinds))
         await entitlements.refresh()
 
-        _ = try await session.buyProduct(identifier: StoreProducts.lifetime)
-        await entitlements.handle(try await latest(StoreProducts.lifetime))
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyLifetime)
+        await entitlements.handle(try await latest(StoreProducts.legacyLifetime))
         // A tip is a consumable: the listener may finish it before a lookup, so use the bought transaction.
         let tip = try await session.buyProduct(identifier: TipJar.productIDs[0])
         await entitlements.handle(.verified(tip))
         _ = await entitlements.restore()
-        await entitlements.handle(try await latest(StoreProducts.lifetime))   // a restore hands it back
+        await entitlements.handle(try await latest(StoreProducts.legacyLifetime))   // a restore hands it back
         try await Task.sleep(nanoseconds: 500_000_000)   // let the listener deliver what it will
         #expect(kinds.kinds.isEmpty)
     }
@@ -118,9 +118,9 @@ extension EntitlementsStoreKitTests {
         let kinds = UsageKinds()
         let entitlements = Entitlements(source: FakeStoreFactsSource(), transactionUsage: makeCounter(kinds))
         await entitlements.refresh()
-        _ = try await session.buyProduct(identifier: StoreProducts.monthly)   // no appAccountToken
-        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
-        let renewal = try await latest(StoreProducts.monthly) { $0.reason == .renewal }
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyMonthly)   // no appAccountToken
+        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.legacyMonthly)
+        let renewal = try await latest(StoreProducts.legacyMonthly) { $0.reason == .renewal }
         await entitlements.handle(renewal)
         await entitlements.handle(renewal)
         #expect(kinds.kinds == [.renewalNoToken])
@@ -129,9 +129,9 @@ extension EntitlementsStoreKitTests {
     @Test("A renewal handed to finishUnfinished is counted, once, also when handle sees it too")
     func unfinishedRenewalCounted() async throws {
         defer { tearDown() }
-        _ = try await session.buyProduct(identifier: StoreProducts.monthly, options: ownToken)
-        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
-        let renewal = try await latest(StoreProducts.monthly) { $0.reason == .renewal }
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyMonthly, options: ownToken)
+        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.legacyMonthly)
+        let renewal = try await latest(StoreProducts.legacyMonthly) { $0.reason == .renewal }
         // The instance is made after the renewal, and the call below runs before its listener can
         // start (no suspension in between), so only this path can count it.
         let kinds = UsageKinds()
@@ -147,7 +147,7 @@ extension EntitlementsStoreKitTests {
         defer { tearDown() }
         let entitlements = Entitlements(source: FakeStoreFactsSource(), transactionUsage: makeCounter(UsageKinds()))
         await entitlements.refresh()
-        _ = try await session.buyProduct(identifier: StoreProducts.monthly)
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyMonthly)
         await pollRefresh(entitlements) { entitlements.access.isUnlocked && entitlements.inGracePeriod == false }
         #expect(entitlements.inGracePeriod == false)
         // The fact is read right after this instance's own refresh, with no suspension between, so
@@ -157,7 +157,7 @@ extension EntitlementsStoreKitTests {
 
         session.billingGracePeriodIsEnabled = true
         session.shouldEnterBillingRetryOnRenewal = true
-        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
+        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.legacyMonthly)
         await pollRefresh(entitlements) { entitlements.inGracePeriod == true }
         #expect(entitlements.inGracePeriod == true)
         await entitlements.refresh()

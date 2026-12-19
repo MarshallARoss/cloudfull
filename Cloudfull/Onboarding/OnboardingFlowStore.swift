@@ -170,6 +170,10 @@ final class OnboardingFlowStore: ObservableObject {
     private let videoCounter: () async -> Int
     /// Raises the paywall for an entry. Tests record it.
     private let presentPaywall: (OnboardingPaywallEntry) -> Void
+    /// How long "The money part" waits for the settled facts before the person stays FULL.
+    private let factsWait: Duration
+    /// Asked when the wait starts: look at the facts again at once (the live store asks `Entitlements.settleNow()`).
+    private let settleFacts: () async -> Void
     /// Sends the ad "tutorial complete". Tests record it.
     private let adTutorial: () -> Void
     /// Fetches the album list in the background, once the flow is done.
@@ -181,6 +185,8 @@ final class OnboardingFlowStore: ObservableObject {
     /// Set by `PermissionGateView`: was the feed under the onboarding already
     /// dealt? Read once, when the first-run flow ends. nil = no feed to read.
     var feedReadiness: (() -> (mode: Usage.Mode, ready: Bool)?)?
+    /// True when the saved stage at launch was `done` (a restart for the hard paywall needs that).
+    private var launchStageWasDone = false
 
     init(defaults: UserDefaults = .standard,
          analytics: OnboardingAnalyticsSink? = nil,
@@ -196,7 +202,12 @@ final class OnboardingFlowStore: ObservableObject {
          spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay,
          albumPrewarm: (() -> Void)? = nil,
          candidatesPrefetch: (() -> Void)? = nil,
-         feedGate: FeedStartGate? = nil) {
+         feedGate: FeedStartGate? = nil,
+         neverPaidVerdict: Bool? = nil,
+         factsWait: Duration = .seconds(10),
+         settleFacts: (() async -> Void)? = nil) {
+        self.factsWait = factsWait
+        self.settleFacts = settleFacts ?? (inputs != nil ? {} : { await Entitlements.shared.settleNow() })
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
             unlock: Entitlements.shared.access.unlockKnowledge,
@@ -226,7 +237,7 @@ final class OnboardingFlowStore: ObservableObject {
         self.presentPaywall = presentPaywall ?? { entry in
             switch entry {
             case .onboardingEnd: Entitlements.shared.presentOnboardingPaywall()
-            case .settings: Entitlements.shared.presentPaywall(from: .settings)
+            case .hardReplay: Entitlements.shared.presentOnboardingPaywall(source: .hardReplay)
             }
         }
         self.adTutorial = adTutorial ?? { AdEvents.shared.tutorialCompleted() }
@@ -252,6 +263,27 @@ final class OnboardingFlowStore: ObservableObject {
             videosFound: facts.videosFound,
             walkthroughCounted: Self.loadWalkthroughCounted(defaults))
         let effects = OnboardingFlow.reduce(&initial, .launched)
+        // A saved never-paid verdict at a cold launch of a finished person with full Photos: the onboarding
+        // starts again at once, before the feed shows. This is not a lock (the paywall at its end uses the
+        // live gate), and a look that finds a payment clears the verdict and ends it.
+        launchStageWasDone = savedStage == .done
+        let verdict = neverPaidVerdict ?? (inputs == nil ? Entitlements.neverPaidVerdictAtLaunch(defaults: defaults) : false)
+        if verdict, launchStageWasDone, !Self.hardReplayStartedThisProcess {
+            let started = OnboardingFlow.reduce(&initial, .hardGateRestart)
+            if initial.hardReplay {
+                Self.hardReplayStartedThisProcess = true
+                self.state = initial
+                self.feedGate.set(initial.feedMayStart)
+                run(effects)
+                run(started)
+                noteStill(initial, oldScreen: nil, wasTransitioning: true)
+                pushContext()
+                self.hold.set(initial.holdsFeed)
+                if inputs == nil { refreshNotificationStatus() }
+                requestVideoCountIfNeeded()
+                return
+            }
+        }
         self.state = initial
         self.feedGate.set(initial.feedMayStart)
         run(effects)
@@ -439,6 +471,20 @@ final class OnboardingFlowStore: ObservableObject {
     /// Settings: replay the whole onboarding, then come back to Settings.
     func startReplay() { send(.replayRequested) }
 
+    /// Cold launches only: the hard paywall rule holds (never paid, facts settled), so the onboarding
+    /// shows again from the first page and ends on the hard paywall. Once per process, never on a
+    /// return from the background. `PermissionGateView` calls it when the gate turns hard. Returns
+    /// true when the overlay was started.
+    static var hardReplayStartedThisProcess = false
+    @discardableResult
+    func restartForHardGate() -> Bool {
+        guard launchStageWasDone, !Self.hardReplayStartedThisProcess, !state.isReplay else { return false }
+        send(.hardGateRestart)
+        guard state.isReplay, state.hardReplay else { return false }
+        Self.hardReplayStartedThisProcess = true
+        return true
+    }
+
     /// Reads the iOS notification answer and sends it when it changed.
     func refreshNotificationStatus() {
         Task {
@@ -508,6 +554,14 @@ final class OnboardingFlowStore: ObservableObject {
                 }
             case .presentPaywall(let entry):
                 presentPaywall(entry)
+            case .waitForFacts:
+                let settle = settleFacts
+                Task { await settle() }
+                let wait = factsWait
+                Task { [weak self] in
+                    try? await Task.sleep(for: wait)
+                    self?.send(.factsWaitTimedOut)
+                }
             case .tutorialCompleted:
                 adTutorial()
             case .finished(let replay):

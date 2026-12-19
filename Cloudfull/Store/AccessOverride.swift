@@ -33,6 +33,9 @@ final class AccessOverride: ObservableObject {
         /// `Cloudfull.storekit`.
         case real
         case unknown, none, trial, monthly, lifetime, legacy
+        /// Locked, but paid once before: the soft paywall with its close button (1.3.3).
+        /// `none` is now a never-paid person, who gets the hard paywall.
+        case lapsed
     }
 
     @Published var value: Value {

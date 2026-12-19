@@ -223,6 +223,21 @@ struct PermissionGateView: View {
                 }
             }
         }
+        // The hard paywall (1.3.3): re-checked whenever a fact it depends on changes.
+        .onChange(of: entitlements.gate, initial: true) { _, gate in
+            onboarding.send(.gateChanged(isHard: gate == .hardPaywall))
+            enforceHardGate()
+        }
+        .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
+        // While the gate is HARD, look every second for a sheet that opened (or closed) under the cover.
+        .onReceive(HardCoverGuard.ticker) { _ in
+            if entitlements.gate == .hardPaywall { enforceHardGate() }
+        }
+        // A payment found while a restarted onboarding is up: it ends at once.
+        .onChange(of: entitlements.paymentFoundTick) { _, _ in
+            if onboarding.state.hardReplay { onboarding.send(.hardReplayVoided) }
+        }
+        .onChange(of: overlayUp) { _, _ in enforceHardGate() }
         .onChange(of: entitlements.access, initial: true) { _, access in
             onboarding.send(.accessKnown(access.unlockKnowledge))
             // The paywall request can clear in the same turn it was raised
@@ -235,6 +250,7 @@ struct PermissionGateView: View {
         // The paywall cover cleared (bought, or closed with its button).
         // The flow ignores this unless it waits for the paywall.
         .onChange(of: entitlements.paywallRequest) { old, new in
+            if old != nil, new == nil { enforceHardGate() }
             if old != nil, new == nil {
                 // Send the live Photos answer first, so the order of the two
                 // onChange handlers cannot decide whether the flow finishes.
@@ -256,6 +272,34 @@ struct PermissionGateView: View {
         .task(id: library.authStatus) {
             await CloudKeyBackfillLauncher.shared.runIfNeeded(container: modelContext.container)
         }
+    }
+
+    /// Raises the hard paywall when the person is proven never-paid. Needs authorized photo
+    /// access (the feed is what it covers) and no onboarding screen up (the flow raises its own
+    /// paywall at its end).
+    private func enforceHardGate() {
+        let canPresent = library.authStatus == .authorized && !overlayUp
+        // A sheet or cover from a screen below blocks the paywall cover, or a raise was lost: fix it first.
+        switch HardCoverGuard.action(gateHard: entitlements.gate == .hardPaywall && canPresent,
+                                     requested: entitlements.paywallRequest != nil,
+                                     onScreen: entitlements.paywallOnScreen,
+                                     raisedAgo: entitlements.paywallRaisedAgo,
+                                     sheetOpen: HardCoverGuard.sheetIsOpen()) {
+        case .closeSheetsAndRaise:
+            entitlements.clearPaywall()
+            HardCoverGuard.closeSheets { [self] in
+                entitlements.enforceHardGate(canPresent: library.authStatus == .authorized && !overlayUp)
+            }
+            return
+        case .raiseAgain:
+            entitlements.clearPaywall()
+        case .none:
+            break
+        }
+        // A cold launch of a never-paid person shows the onboarding again; its last screen raises the hard paywall.
+        if canPresent, entitlements.gate == .hardPaywall, entitlements.paywallRequest == nil,
+           onboarding.restartForHardGate() { return }
+        entitlements.enforceHardGate(canPresent: canPresent)
     }
 
     // MARK: - States
@@ -297,11 +341,10 @@ struct PermissionGateView: View {
             // sits before the paywall cover below, so the cover is unaffected.
             .accessibilityHidden(overlayUp)
             // The paywall. It covers both feeds, every Duo pose, and
-            // Settings — whichever rail tap, or Settings row, raised it.
+            // Settings, for a person the gate keeps out (HARD) only.
             // It also presents above the onboarding overlay (screen 6).
-            // A full-screen cover has no swipe; the close button calls
-            // `dismissPaywall()` itself. The setter only covers a
-            // system-driven dismissal. A move from locked to unlocked
+            // A full-screen cover has no swipe and the paywall has no close
+            // button, so nothing dismisses it. A move from locked to unlocked
             // clears `paywallRequest` (`Entitlements.apply`), which drops
             // this cover the same way, unless a hold keeps it up for the
             // cancel-your-trial prompt or the restore alert. A refresh
@@ -315,13 +358,9 @@ struct PermissionGateView: View {
     /// `.fullScreenCover(item:)` above.
     private var paywallBinding: Binding<Entitlements.PaywallSource?> {
         Binding(
-            // `.emptyBin` is presented by `TrashView` itself: the bin is a
-            // sheet, and a cover from here cannot appear above it.
-            get: { entitlements.paywallRequest == .emptyBin ? nil : entitlements.paywallRequest },
-            // Idempotent: the close button already set the request to nil
-            // and counted the dismissal, so a setter call that follows it
-            // must not count a second one.
-            set: { if $0 == nil, entitlements.paywallRequest != nil { entitlements.dismissPaywall() } }
+            get: { entitlements.paywallRequest },
+            // No close path exists: only an unlock (or lost photo access) clears the request.
+            set: { _ in }
         )
     }
 

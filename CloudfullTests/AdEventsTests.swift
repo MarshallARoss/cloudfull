@@ -329,7 +329,7 @@ struct AdEventsTests {
         let entitlements = try String(contentsOf: app.appendingPathComponent("Store/Entitlements.swift"), encoding: .utf8)
         let tips = try String(contentsOf: app.appendingPathComponent("Settings/TipJar.swift"), encoding: .utf8)
         #expect(!tips.contains("AdEvents"))
-        #expect(entitlements.components(separatedBy: "AdEvents.shared.").count - 1 == 9)
+        #expect(entitlements.components(separatedBy: "AdEvents.shared.").count - 1 == 8)   // 1.3.3: the rail and Settings paywall raises are gone (-2); the hard cover adds one paywallShown, once per process (adHardGateShown), not a money event
         let start = try #require(entitlements.range(of: "func restore() async -> RestoreOutcome"))
         let tail = entitlements[start.upperBound...]
         let end = tail.range(of: "\n    }\n")?.upperBound ?? tail.endIndex

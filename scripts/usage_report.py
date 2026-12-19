@@ -406,6 +406,22 @@ def print_onboarding_funnel(S, C):
         if n: print(f"  installs that saw {s}: {n}")
     print()
 
+def hard_paywall_lines(C):
+    """Pure. The "Hard paywall (1.3.3)" block as a list of lines, from the summed counts C. Empty when the
+    hard paywall never showed and never failed open (older builds)."""
+    shown = C.get("paywall.hard.shown", 0)
+    failOpen = C.get("access.hardGate.unknownFailOpen", 0)
+    replay = C.get("onboarding.replay", 0)
+    if not shown and not failOpen and not replay: return []
+    reasons = "  ".join(f"{r}={C.get('paywall.hard.reason.' + r, 0)}" for r in HARD_REASONS if C.get("paywall.hard.reason." + r, 0))
+    return ["Hard paywall (1.3.3)",
+            f"  shown={shown}" + (f"  reason: {reasons}" if reasons else ""),
+            f"  trial started={C.get('paywall.hard.trialStarted', 0)} ({pct(C.get('paywall.hard.trialStarted', 0), shown)})  "
+            f"monthly bought={C.get('paywall.hard.monthlyBought', 0)}  lifetime bought={C.get('paywall.hard.lifetimeBought', 0)} ({pct(C.get('paywall.hard.lifetimeBought', 0), shown)})  "
+            f"restore={C.get('paywall.hard.restored', 0)}  left the app={C.get('paywall.hard.leftApp', 0)}",
+            f"  fail-open (gate due, no verified fact, stayed FULL)={failOpen}   onboarding shown again at a cold launch={replay}",
+            ""]
+
 KNOWN_CHANNELS = ("appStore", "testFlight", "debug")
 
 def resolve_channels(sessions):
@@ -459,9 +475,14 @@ WT_SHARE_TARGETS = ("messages", "mail", "save", "airDrop", "copy", "album", "can
                     "notes", "files", "print", "reminders", "shortcuts", "markup", "other")
 # Every paywall source (Ent `PaywallSource`). Equal to SOURCES in main() and to
 # usage_dashboard.PAYWALL_SOURCES (a test checks both).
-ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd")
+ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd", "hardGate", "hardReplay")
 # US list price of each plan (N10): Lifetime one time; Monthly one time plus each renewal.
-LIST_PRICE = {"monthly": 2.99, "lifetime": 9.99}
+# US price of each unlock product by plan and price tier (the last part of the product id). Since 1.3.3 the paywall
+# offers monthly.100 and lifetime.1000; monthly.299 and lifetime.999 stay for the people who bought them.
+TIER_PRICE = {"monthly": {"100": 1.00, "299": 2.99}, "lifetime": {"1000": 10.00, "999": 9.99}}
+# Price tiers the report saw in the data that TIER_PRICE does not know. Their money is NOT guessed: it is left out
+# and the report prints a warning (a new product needs a line in TIER_PRICE).
+UNKNOWN_TIERS = set()
 # N10 counts a purchase or a renewal only in a session with daysSinceInstall 0 to 30 ("at day 30").
 MONEY_DAYS = 30
 # Flow 1 began on the day 1.2 went live. A pull that starts later cuts flow 1.
@@ -478,6 +499,8 @@ ONBOARDING_SCREENS = tuple(SCREEN_BUTTONS)
 AD_NETWORKS = ("meta", "google", "tiktok")
 PAYWALL_CLOSES = ("dismissed", "purchased", "restored", "unlockedElsewhere", "leftApp")
 PAYWALL_LINKS = ("terms", "privacy", "support", "supportPage", "restore", "close", "tryAgain")
+HARD_OUTCOMES = ("shown", "trialStarted", "monthlyBought", "lifetimeBought", "restored", "leftApp")
+HARD_REASONS = ("neverPaid", "trialExpired", "lapsed", "refunded", "familyEnded")
 DAYS_TO_FIRST_FACTS = ("delete", "keep", "binEmpty", "paywall", "purchase", "paid", "paywallAfterOnboarding")
 
 def _alt(xs): return "(?:" + "|".join(re.escape(x) for x in xs) + ")"
@@ -490,6 +513,11 @@ _SRC, _P = _alt(ALL_SOURCES), _alt(PLAN_NAMES)
 _SCR = _alt(ONBOARDING_SCREENS)
 ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"walkthrough\.countTimedOut",
+    # Hard paywall (1.3.3)
+    r"paywall\.hard\." + _alt(HARD_OUTCOMES),
+    r"paywall\.hard\.reason\." + _alt(HARD_REASONS),
+    r"access\.hardGate\.unknownFailOpen",
+    r"onboarding\.replay",
     r"onboarding\.walkthrough\.step\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.leftAppAt\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.tapDuringPlay\." + _alt(WT_STEPS),
@@ -680,21 +708,44 @@ def _money_30(rs, flow):
     """Pure. N10 for one install: list-price money in its first 30 days (analytics list, N10).
     Only sessions with `daysSinceInstall` 0 to MONEY_DAYS count. Capped at one purchase per plan
     (flow 2: the first plan paid only, see below):
-    Lifetime $9.99 if bought; Monthly $2.99 x (1 + `renewal.monthly.299` in those sessions) if bought.
+    Lifetime at its tier price if bought (1000 = $10.00, 999 = $9.99); Monthly at its tier price (100 = $1.00,
+    299 = $2.99) once, plus `renewal.monthly.<tier>` renewals over all tiers at each tier's price, if bought.
     Flow 1: a purchase counts only in a 1.2 session (`purchase.lifetime.999.success`,
     `purchase.monthly.299.success`). Flow 2: `firstPaid.<p>` only (N10): a listener success from
     another device of the same buyer is not money. A flow-2 buyer of Monthly then Lifetime holds
     `firstPaid.monthly` only, so the Lifetime is not added (the list's rule).
     Both flows use the same window, so the older flow gets no extra renewals."""
     w = [r for r in rs if valid_dsi(r) is not None and valid_dsi(r) <= MONEY_DAYS]
-    if flow == "1":
-        w12 = [r for r in w if is_app_12(r)]
-        life, monthly = has_in(w12, "purchase.lifetime.999.success"), has_in(w12, "purchase.monthly.299.success")
-    else:
-        life, monthly = has_in(w, "firstPaid.lifetime"), has_in(w, "firstPaid.monthly")
-    # The app writes `renewal.monthly` and, with the price tier, `renewal.monthly.299` (Usage.swift);
-    # N10 names the tier key.
-    return (LIST_PRICE["lifetime"] if life else 0.0) + (LIST_PRICE["monthly"] * (1 + count_in(w, "renewal.monthly.299")) if monthly else 0.0)
+    w12 = [r for r in w if is_app_12(r)]
+    def tiers_bought(plan):
+        """The tiers of `plan` bought in the window, by the flow's own key (flow 1: purchase.<plan>.<tier>.success
+        in a 1.2 session; flow 2: firstPaid.<plan>.<tier>, else the plan key alone with the earlier tier)."""
+        found = []
+        for tier in TIER_PRICE[plan]:
+            key = f"purchase.{plan}.{tier}.success" if flow == "1" else f"firstPaid.{plan}.{tier}"
+            if has_in(w12 if flow == "1" else w, key): found.append(tier)
+        if not found and flow != "1" and has_in(w, f"firstPaid.{plan}"):
+            found.append("299" if plan == "monthly" else "999")   # an install from before the tier keys
+        return found
+    import re as _re
+    for r in w:
+        for k in r["counts"]:
+            m = _re.fullmatch(r"(?:purchase\.(monthly|lifetime)\.(\d+)\.success|firstPaid\.(monthly|lifetime)\.(\d+)|renewal\.(monthly)\.(\d+))", k)
+            if m:
+                plan = m.group(1) or m.group(3) or m.group(5)
+                tier = m.group(2) or m.group(4) or m.group(6)
+                if tier not in TIER_PRICE[plan]: UNKNOWN_TIERS.add(f"{plan}.{tier}")
+    life = tiers_bought("lifetime")
+    monthly = tiers_bought("monthly")
+    total = 0.0
+    if life:
+        total += max(TIER_PRICE["lifetime"][t] for t in life)           # one lifetime purchase at most
+    if monthly:
+        total += max(TIER_PRICE["monthly"][t] for t in monthly)         # the first month at the tier bought
+        # Each renewal at its own tier (the app writes `renewal.monthly.<tier>`), over all tiers.
+        for tier, price in TIER_PRICE["monthly"].items():
+            total += price * count_in(w, f"renewal.monthly.{tier}")
+    return total
 
 def _within_7(d): return d is not None and 0 <= d <= 6
 
@@ -798,7 +849,7 @@ def money_per_100(P):
 
 def money_rule():
     """Pure. The N10 rule in plain words, for the report and the dashboard."""
-    return (f"Lifetime ${LIST_PRICE['lifetime']} one time, Monthly ${LIST_PRICE['monthly']} one time plus each renewal, "
+    return ("Lifetime one time ($10.00 tier 1000, $9.99 tier 999), Monthly one time ($1.00 tier 100, $2.99 tier 299) plus each renewal at its tier, "
             f"each only when it happened on day 0 to {MONEY_DAYS} after the install; flow 2 counts the first plan paid only")
 
 def onboarding_change(S, asof=None):
@@ -983,6 +1034,9 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
         if f == "1": print(f"  flow 1 opted in on the old last screen (purchase from onboarding): {_ratio(P['optIn'], P['n'])}")
         print(f"  flow {f}: list-price money in the first {MONEY_DAYS} days per 100 installs: {money_per_100(P)} (installs {MONEY_DAYS}+ days old only: {P['mature30']}, payers counted: {P['moneyPayers']}; "
               f"{money_rule()}; US list price, not proceeds)")
+    if UNKNOWN_TIERS:
+        print("  WARNING: unknown price tier(s) in the data: " + ", ".join(sorted(UNKNOWN_TIERS))
+              + " (plan.tier). Their money is NOT counted; add the tier to TIER_PRICE in usage_report.py.")
     print("  limits: " + limits_text(O, scope))
     W = O["paywall"]
     dn, dp = W["results"].get("dismissedNoPlans", 0), W["results"].get("dismissedPending", 0)
@@ -1412,6 +1466,7 @@ def main():
     print()
 
     print_onboarding_funnel(S, C)
+    for line in hard_paywall_lines(C): print(line)
 
 
     print("Waiting")
@@ -1602,7 +1657,7 @@ def main():
     else:
         byInstall = collections.defaultdict(list)
         for r in SENT: byInstall[r["install"]].append(r)
-        PRODUCTS, SOURCES = ("monthly", "lifetime"), ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding", "onboardingEnd")
+        PRODUCTS, SOURCES = ("monthly", "lifetime"), ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding", "onboardingEnd", "hardGate", "hardReplay")
         def hasCount(rs, key): return any(r["counts"].get(key, 0) > 0 for r in rs)
         def hasPrefix(rs, prefix): return any(k.startswith(prefix) and v > 0 for r in rs for k, v in r["counts"].items())
         def hasPurchaseSuccess(rs): return any(k.startswith("purchase.") and k.endswith(".success") and v > 0 for r in rs for k, v in r["counts"].items())

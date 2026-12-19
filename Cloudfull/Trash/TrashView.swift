@@ -149,16 +149,6 @@ struct TrashView: View {
         // makes a new `TrashView` each time. It checks which queued assets
         // still exist in the library immediately.
         .task { await trashService.refreshLiveness() }
-        // The Empty Bin paywall. This bin is itself a sheet, so the root
-        // cover in `PermissionGateView` cannot appear above it; this
-        // view presents that one source itself, and the root cover skips
-        // it. Same `PaywallView`, same dismissal.
-        .fullScreenCover(item: Binding(
-            get: { entitlements.paywallRequest == .emptyBin ? Entitlements.PaywallSource.emptyBin : nil },
-            set: { if $0 == nil, entitlements.paywallRequest != nil { entitlements.dismissPaywall() } }
-        )) { source in
-            PaywallView(source: source)
-        }
     }
 
     /// A `false` result means the restore save failed, so the row is still

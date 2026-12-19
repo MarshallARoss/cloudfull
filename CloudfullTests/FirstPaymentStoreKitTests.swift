@@ -145,7 +145,7 @@ extension EntitlementsStoreKitTests {
         let counts = { (key: String) in Usage.shared.current.counts[key] ?? 0 }
         let paid = counts("firstPaid.lifetime")
         let fromSource = counts("firstPaid.lifetime.from.onboardingEnd")
-        entitlements.presentPaywall(from: .onboardingEnd)
+        entitlements.presentOnboardingPaywall()
         entitlements.purchaseStarted(lifetime)
         let bought = try await session.buyProduct(identifier: StoreProducts.lifetime)
         // The simulated store can lag a moment behind the purchase: wait for this transaction.
