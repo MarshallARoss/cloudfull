@@ -76,6 +76,21 @@
    "productID": "com.cloudfull.app.unlock.lifetime.1000",
    "referenceName": "Lifetime unlock $10",
    "type": "NonConsumable"
+  },
+  {
+   "displayPrice": "10.00",
+   "familyShareable": true,
+   "internalID": "F5D2A014",
+   "localizations": [
+    {
+     "description": "One payment, yours for good.",
+     "displayName": "Cloudfull Lifetime",
+     "locale": "en_US"
+    }
+   ],
+   "productID": "com.cloudfull.app.unlock.lifetime.1000b",
+   "referenceName": "Lifetime unlock $10 b",
+   "type": "NonConsumable"
   }
  ],
  "settings": {
@@ -187,6 +202,32 @@
      "productID": "com.cloudfull.app.unlock.monthly.100",
      "recurringSubscriptionPeriod": "P1M",
      "referenceName": "Monthly unlock $1",
+     "subscriptionGroupID": "21700001",
+     "type": "RecurringSubscription",
+     "winbackOffers": []
+    },
+    {
+     "adHocOffers": [],
+     "codeOffers": [],
+     "displayPrice": "1.00",
+     "familyShareable": true,
+     "groupNumber": 1,
+     "internalID": "F5D2A015",
+     "introductoryOffer": {
+      "internalID": "F5D2B015",
+      "paymentMode": "free",
+      "subscriptionPeriod": "P1W"
+     },
+     "localizations": [
+      {
+       "description": "Keep, delete, share and shrink.",
+       "displayName": "Cloudfull Monthly",
+       "locale": "en_US"
+      }
+     ],
+     "productID": "com.cloudfull.app.unlock.monthly.100b",
+     "recurringSubscriptionPeriod": "P1M",
+     "referenceName": "Monthly unlock $1 b",
      "subscriptionGroupID": "21700001",
      "type": "RecurringSubscription",
      "winbackOffers": []

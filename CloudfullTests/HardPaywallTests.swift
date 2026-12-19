@@ -62,12 +62,12 @@ struct AccessGateTests {
 
     @Test("FULL: every earlier plan stays recognized: monthly.299 and lifetime.999, active, in grace, trial; the new monthly.100 and lifetime.1000 too")
     func legacyAndNewProductsAreFull() {
-        for monthlyID in [StoreProducts.legacyMonthly, StoreProducts.monthly, "com.cloudfull.app.unlock.monthly.399"] {
+        for monthlyID in [StoreProducts.legacyMonthly, StoreProducts.previousMonthly, StoreProducts.monthly, "com.cloudfull.app.unlock.monthly.399"] {
             #expect(mode(resolve([fact(monthlyID, state: .subscribed)])) == .full, "\(monthlyID) active")
             #expect(mode(resolve([fact(monthlyID, state: .inGracePeriod)])) == .full, "\(monthlyID) grace")
             #expect(mode(resolve([fact(monthlyID, state: .subscribed, trial: true)])) == .full, "\(monthlyID) trial")
         }
-        for lifetimeID in [StoreProducts.legacyLifetime, StoreProducts.lifetime] {
+        for lifetimeID in [StoreProducts.legacyLifetime, StoreProducts.previousLifetime, StoreProducts.lifetime] {
             #expect(mode(resolve([fact(lifetimeID)])) == .full, "\(lifetimeID)")
         }
     }
@@ -80,23 +80,35 @@ struct AccessGateTests {
         #expect(mode(resolve([fact(StoreProducts.legacyLifetime, revoked: true)])) == .hardPaywall)
     }
 
-    @Test("The offered products are the new two; the earlier two are still loaded and matched; kinds and tiers come from the id prefix")
+    @Test("The offered products are monthly.100b and lifetime.1000b; the earlier four are still loaded and matched; kinds and tiers come from the id")
     @MainActor func offeredAndRecognizedProducts() {
-        #expect(StoreProducts.monthly == "com.cloudfull.app.unlock.monthly.100")
-        #expect(StoreProducts.lifetime == "com.cloudfull.app.unlock.lifetime.1000")
-        #expect(StoreProducts.unlockIDs == [StoreProducts.monthly, StoreProducts.lifetime, StoreProducts.legacyMonthly, StoreProducts.legacyLifetime])
-        for id in [StoreProducts.monthly, StoreProducts.legacyMonthly] {
-            #expect(Usage.purchaseProduct(for: id) == .monthly)
+        #expect(StoreProducts.monthly == "com.cloudfull.app.unlock.monthly.100b")
+        #expect(StoreProducts.lifetime == "com.cloudfull.app.unlock.lifetime.1000b")
+        #expect(StoreProducts.unlockIDs == [StoreProducts.monthly, StoreProducts.lifetime, StoreProducts.previousMonthly,
+                                            StoreProducts.previousLifetime, StoreProducts.legacyMonthly, StoreProducts.legacyLifetime])
+        #expect(StoreProducts.monthlyFallbackChain == ["com.cloudfull.app.unlock.monthly.100b", "com.cloudfull.app.unlock.monthly.100", "com.cloudfull.app.unlock.monthly.299"])
+        #expect(StoreProducts.lifetimeFallbackChain == ["com.cloudfull.app.unlock.lifetime.1000b", "com.cloudfull.app.unlock.lifetime.1000", "com.cloudfull.app.unlock.lifetime.999"])
+        for id in StoreProducts.monthlyFallbackChain {
+            #expect(Usage.purchaseProduct(for: id) == .monthly, "\(id)")
             #expect(StoreProducts.isMonthly(id) && !StoreProducts.isLifetime(id))
         }
-        for id in [StoreProducts.lifetime, StoreProducts.legacyLifetime] {
-            #expect(Usage.purchaseProduct(for: id) == .lifetime)
+        for id in StoreProducts.lifetimeFallbackChain {
+            #expect(Usage.purchaseProduct(for: id) == .lifetime, "\(id)")
             #expect(StoreProducts.isLifetime(id) && !StoreProducts.isMonthly(id))
         }
+        // Tiers are the price in cents; a replacement id's trailing letter is not part of the tier.
+        #expect(StoreProducts.tier(of: "com.cloudfull.app.unlock.monthly.100b") == "100")
+        #expect(StoreProducts.tier(of: "com.cloudfull.app.unlock.lifetime.1000b") == "1000")
         #expect(StoreProducts.tier(of: StoreProducts.monthly) == "100")
         #expect(StoreProducts.tier(of: StoreProducts.lifetime) == "1000")
+        #expect(StoreProducts.tier(of: StoreProducts.previousMonthly) == "100")
+        #expect(StoreProducts.tier(of: StoreProducts.previousLifetime) == "1000")
         #expect(StoreProducts.tier(of: StoreProducts.legacyMonthly) == "299")
         #expect(StoreProducts.tier(of: StoreProducts.legacyLifetime) == "999")
+        #expect(StoreProducts.tier(of: "com.cloudfull.app.unlock.monthly.") == nil)
+        #expect(StoreProducts.tier(of: "com.cloudfull.app.unlock.monthly.b100") == nil)
+        #expect(StoreProducts.tier(of: "com.cloudfull.app.unlock.monthly.100B") == nil)
+        #expect(StoreProducts.tier(of: "com.cloudfull.app.unlock.monthly.299x1") == nil)
     }
 
     @Test("FULL: cannot tell, with no saved verdict (offline, slow, unverified, plans failed): fail open")
@@ -921,7 +933,7 @@ extension EntitlementsStoreKitTests {
         #expect(e.gate == .full)
     }
 
-    @Test("The store loads all four unlock products; the new monthly has the 7-day free trial and the person is eligible")
+    @Test("The store loads all six unlock products; the new monthly has the 7-day free trial and the person is eligible")
     func productsLoadAndTrialOffer() async throws {
         defer { tearDown() }
         // A trial bought in an earlier test (the trial configuration) leaves the intro offer used for the group:
@@ -953,33 +965,32 @@ extension EntitlementsStoreKitTests {
         #expect(lifetime.displayPrice.contains("10.00"))
     }
 
-    @Test("If only the earlier products load, the paywall sells them; if nothing loads, the products-failed dead end shows (Try Again + Restore)")
+    @Test("Fallback chain: .100b, else .100, else .299 (and .1000b, .1000, .999); nothing loads => the products-failed dead end")
     func offersFallBackToEarlierProducts() async throws {
         defer { tearDown() }
-        let fake = FakeStoreFactsSource()
-        fake.appTransactionFacts = neverPaidTx
-        // Only monthly.299 and lifetime.999 come back (the new ones are not cleared for sale yet).
-        fake.productsOverride = { try await LiveStoreFactsSource().products().filter { $0.id == StoreProducts.legacyMonthly || $0.id == StoreProducts.legacyLifetime } }
-        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
-        await e.refresh()
-        #expect(e.productsLoadFailed == false)
-        #expect(e.offeredMonthlyID == StoreProducts.legacyMonthly)
-        #expect(e.offeredLifetimeID == StoreProducts.legacyLifetime)
-        // A plan with both loaded sells the new one.
-        let both = Entitlements(source: FakeStoreFactsSource(), defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
-        await both.refresh()
-        #expect(both.offeredMonthlyID == StoreProducts.monthly)
-        #expect(both.offeredLifetimeID == StoreProducts.lifetime)
-        // The earlier monthly has no trial offer: no trial wording, the plain "Subscribe" button.
-        let legacy = try #require(e.products.first { $0.id == e.offeredMonthlyID })
-        #expect(legacy.subscription?.introductoryOffer == nil)
-        // Nothing loads: the products-failed dead end (the paywall shows Try Again and Restore).
-        let none = FakeStoreFactsSource()
-        none.appTransactionFacts = neverPaidTx
-        none.productsOverride = { [] }
-        let n = Entitlements(source: none, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
-        await n.refresh()
-        #expect(n.productsLoadFailed)
+        func entitlements(loading ids: Set<String>?) async -> Entitlements {
+            let fake = FakeStoreFactsSource()
+            fake.appTransactionFacts = neverPaidTx
+            if let ids { fake.productsOverride = { try await LiveStoreFactsSource().products().filter { ids.contains($0.id) } } }
+            let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+            await e.refresh()
+            return e
+        }
+        let all = await entitlements(loading: nil)
+        #expect(all.offeredMonthlyID == StoreProducts.monthly)
+        #expect(all.offeredLifetimeID == StoreProducts.lifetime)
+        let withoutB = await entitlements(loading: [StoreProducts.previousMonthly, StoreProducts.previousLifetime,
+                                                    StoreProducts.legacyMonthly, StoreProducts.legacyLifetime])
+        #expect(withoutB.offeredMonthlyID == StoreProducts.previousMonthly)
+        #expect(withoutB.offeredLifetimeID == StoreProducts.previousLifetime)
+        let legacyOnly = await entitlements(loading: [StoreProducts.legacyMonthly, StoreProducts.legacyLifetime])
+        #expect(legacyOnly.productsLoadFailed == false)
+        #expect(legacyOnly.offeredMonthlyID == StoreProducts.legacyMonthly)
+        #expect(legacyOnly.offeredLifetimeID == StoreProducts.legacyLifetime)
+        let legacyMonthly = try #require(legacyOnly.products.first { $0.id == legacyOnly.offeredMonthlyID })
+        #expect(legacyMonthly.subscription?.introductoryOffer == nil)        // no trial wording for the earliest plan
+        let none = await entitlements(loading: [])
+        #expect(none.productsLoadFailed)
     }
 
     @Test("Partial load: only lifetime loads => the monthly card shows Try Again; a retry that returns the monthly product fills it")
@@ -1008,6 +1019,8 @@ extension EntitlementsStoreKitTests {
             (StoreProducts.monthly, { if case .monthly(_, let trial, _, _) = $0 { return trial } else { return false } }),
             (StoreProducts.legacyLifetime, { $0 == .lifetime }),
             (StoreProducts.lifetime, { $0 == .lifetime }),
+            (StoreProducts.previousMonthly, { if case .monthly(_, let trial, _, _) = $0 { return trial } else { return false } }),
+            (StoreProducts.previousLifetime, { $0 == .lifetime }),
         ]
         for (id, check) in cases {
             session.clearTransactions()

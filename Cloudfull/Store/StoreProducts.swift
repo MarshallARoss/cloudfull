@@ -21,18 +21,25 @@ enum StoreProducts {
     /// Every lifetime product ID starts with this prefix.
     static let lifetimePrefix = "com.cloudfull.app.unlock.lifetime."
 
-    /// The monthly plan the paywall OFFERS (1.3.3): $1.00 a month, with a 7-day free trial introductory offer,
-    /// in the subscription group "Cloudfull Unlock".
-    static let monthly = "com.cloudfull.app.unlock.monthly.100"
-    /// The lifetime unlock the paywall and Settings OFFER (1.3.3): $10.00, non-consumable.
-    static let lifetime = "com.cloudfull.app.unlock.lifetime.1000"
+    /// The monthly plan the paywall OFFERS (1.3.4): $1.00 a month, with a 7-day free trial introductory offer,
+    /// in the subscription group "Cloudfull Unlock". (`monthly.100` was created first but could not go to review, so
+    /// the offered product is its replacement `monthly.100b`; both price tiers read `100`.)
+    static let monthly = "com.cloudfull.app.unlock.monthly.100b"
+    /// The lifetime unlock the paywall and Settings OFFER (1.3.4): $10.00, non-consumable (`lifetime.1000b`).
+    static let lifetime = "com.cloudfull.app.unlock.lifetime.1000b"
+    /// The first replacement-era products, offered only when the `b` ones did not load.
+    static let previousMonthly = "com.cloudfull.app.unlock.monthly.100"
+    static let previousLifetime = "com.cloudfull.app.unlock.lifetime.1000"
     /// The earlier plans, no longer offered but recognized forever: a person who has one keeps access. The
     /// resolver, the payment history, Family Sharing, restore and analytics treat any `unlock.monthly.*` as
     /// monthly and any `unlock.lifetime.*` as lifetime (by prefix).
     static let legacyMonthly = "com.cloudfull.app.unlock.monthly.299"
     static let legacyLifetime = "com.cloudfull.app.unlock.lifetime.999"
-    /// Every unlock product the app loads and matches: the two offered and the two earlier ones.
-    static let unlockIDs: Set<String> = [monthly, lifetime, legacyMonthly, legacyLifetime]
+    /// The order the paywall tries when a product did not load: the offered one, the first replacement, the earliest.
+    static let monthlyFallbackChain = [monthly, previousMonthly, legacyMonthly]
+    static let lifetimeFallbackChain = [lifetime, previousLifetime, legacyLifetime]
+    /// Every unlock product the app loads and matches.
+    static let unlockIDs: Set<String> = Set(monthlyFallbackChain + lifetimeFallbackChain)
     /// The product ID of a monthly plan (any price), by prefix.
     static func isMonthly(_ productID: String) -> Bool { productID.hasPrefix(monthlyPrefix) }
     /// The product ID of a lifetime unlock (any price), by prefix.
@@ -52,8 +59,11 @@ enum StoreProducts {
         } else {
             return nil
         }
-        guard !tail.isEmpty, tail.allSatisfy({ $0 >= "0" && $0 <= "9" }) else { return nil }
-        return String(tail)
+        // The price in cents, then optional lowercase letters (`100b`, a replacement product with the same price).
+        let digits = tail.prefix { $0 >= "0" && $0 <= "9" }
+        let letters = tail.dropFirst(digits.count)
+        guard !digits.isEmpty, letters.allSatisfy({ $0 >= "a" && $0 <= "z" }) else { return nil }
+        return String(digits)
     }
 
     // No hard-coded subscription group id here. The local

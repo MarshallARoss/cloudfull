@@ -834,13 +834,11 @@ final class Entitlements: ObservableObject {
     /// be missing from the store for a while: not cleared for sale, not reviewed yet). The paywall must never be
     /// left with no way to buy. Only when neither loads does the products-failed dead end show.
     var offeredMonthlyID: String {
-        products.contains(where: { $0.id == StoreProducts.monthly }) || !products.contains(where: { $0.id == StoreProducts.legacyMonthly })
-            ? StoreProducts.monthly : StoreProducts.legacyMonthly
+        StoreProducts.monthlyFallbackChain.first { id in products.contains { $0.id == id } } ?? StoreProducts.monthly
     }
-    /// The lifetime unlock the paywall and Settings sell: the new product, else the earlier one.
+    /// The lifetime unlock the paywall and Settings sell: the offered one, else the first earlier one that loaded.
     var offeredLifetimeID: String {
-        products.contains(where: { $0.id == StoreProducts.lifetime }) || !products.contains(where: { $0.id == StoreProducts.legacyLifetime })
-            ? StoreProducts.lifetime : StoreProducts.legacyLifetime
+        StoreProducts.lifetimeFallbackChain.first { id in products.contains { $0.id == id } } ?? StoreProducts.lifetime
     }
 
     private var monthlyStatusProduct: Product? {
