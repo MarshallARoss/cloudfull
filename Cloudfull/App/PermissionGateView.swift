@@ -226,6 +226,10 @@ struct PermissionGateView: View {
         // The hard paywall (1.3.3): re-checked whenever a fact it depends on changes.
         .onChange(of: entitlements.gate, initial: true) { _, _ in enforceHardGate() }
         .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
+        // A payment found while a restarted onboarding is up: it ends at once.
+        .onChange(of: entitlements.paymentFoundTick) { _, _ in
+            if onboarding.state.hardReplay { onboarding.send(.hardReplayVoided) }
+        }
         .onChange(of: overlayUp) { _, _ in enforceHardGate() }
         .onChange(of: entitlements.access, initial: true) { _, access in
             onboarding.send(.accessKnown(access.unlockKnowledge))

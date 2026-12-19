@@ -606,6 +606,188 @@ extension EntitlementsStoreKitTests {
         #expect(real.gate == .softPaywall)
     }
 
+    // MARK: - A purchase ends the override, and a real purchase ends the hard gate for good
+
+    private func latestVerified(_ id: String) async -> VerificationResult<StoreKit.Transaction>? {
+        for _ in 0..<50 {
+            if let latest = await Transaction.latest(for: id) { return latest }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        return nil
+    }
+
+    /// Buys `productID` in the StoreKit test session and feeds the result to `handlePurchase`.
+    private func buy(_ productID: String, _ e: Entitlements) async throws {
+        _ = try await session.buyProduct(identifier: productID)
+        let product = try #require(e.products.first { $0.id == productID })
+        let verification = try #require(await latestVerified(productID))
+        let outcome = await e.handlePurchase(product, .success(.success(verification)))
+        switch outcome {
+        case .success, .successCancelTrialPrompt: break
+        default: Issue.record("purchase outcome \(outcome)")
+        }
+    }
+
+    /// The gate stays `.full` across two more refreshes and the second look.
+    private func expectStaysFull(_ e: Entitlements) async {
+        #expect(e.gate == .full)
+        await e.refresh()
+        await e.refresh()
+        try? await Task.sleep(nanoseconds: 600_000_000)
+        await e.refresh()
+        #expect(e.gate == .full)
+        #expect(e.access != .locked)
+    }
+
+    @Test("(a) override none (launch argument), settled hard: a monthly purchase ends the override and stays unlocked")
+    func overrideNonePurchaseMonthly() async throws {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0.2, isOnline: { true },
+                             launchArguments: ["-cloudfull-access=none"])
+        await e.refresh()
+        #expect(e.gate == .hardPaywall)
+        try await buy(StoreProducts.monthly, e)
+        await expectStaysFull(e)
+    }
+
+    @Test("(b) override none: a lifetime purchase ends the override too; so does a restore")
+    func overrideNonePurchaseLifetimeAndRestore() async throws {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0.2, isOnline: { true },
+                             launchArguments: ["-cloudfull-access=none"])
+        await e.refresh()
+        #expect(e.gate == .hardPaywall)
+        try await buy(StoreProducts.lifetime, e)
+        await expectStaysFull(e)
+        #expect(e.access == .lifetime)
+
+        // A restore during a stored (not launch-argument) override.
+        session.clearTransactions()
+        _ = try await session.buyProduct(identifier: StoreProducts.monthly)
+        AccessOverride.shared.value = .none
+        let r = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0.2, isOnline: { true })
+        await r.refresh()
+        #expect(r.gate == .hardPaywall)
+        let outcome = await r.restore()
+        if case .restored = outcome {} else { Issue.record("restore outcome \(outcome)") }
+        await expectStaysFull(r)
+    }
+
+    @Test("(c) the real path, no override: never-paid and settled hard, then a purchase: unlocked for good, verdict cleared, replay ends, no replay at the next cold launch")
+    func realPurchaseEndsHardGateForGood() async throws {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let d = freshDefaults()
+        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0.2, isOnline: { true }, launchArguments: [])
+        await e.refresh()
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        await e.refresh()
+        #expect(e.gate == .hardPaywall)
+        #expect(d.bool(forKey: Entitlements.neverPaidVerdictKey))
+
+        // A restarted onboarding is up for this person (verdict saved at launch).
+        OnboardingFlowStore.hardReplayStartedThisProcess = false
+        defer { OnboardingFlowStore.hardReplayStartedThisProcess = false }
+        let dFlow = UserDefaults(suiteName: "HardPaywallTests.flow.\(UUID().uuidString)")!
+        dFlow.set("done", forKey: OnboardingFlowStore.stageKey)
+        let store = OnboardingFlowStore(
+            defaults: dFlow, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            videoCounter: { 0 }, presentPaywall: { _ in }, adTutorial: {}, candidatesPrefetch: {}, neverPaidVerdict: true)
+        #expect(store.state.hardReplay)
+
+        try await buy(StoreProducts.monthly, e)
+        store.send(.accessKnown(e.access.unlockKnowledge))   // what PermissionGateView sends
+        #expect(store.state.isReplay == false)
+        await expectStaysFull(e)
+        #expect(d.object(forKey: Entitlements.neverPaidVerdictKey) == nil)
+        #expect(!Entitlements.neverPaidVerdictAtLaunch(defaults: d, arguments: []), "the next cold launch does not replay")
+        OnboardingFlowStore.hardReplayStartedThisProcess = false
+        #expect(store.restartForHardGate() == false)
+    }
+
+    @Test("4: a saved paid record clears when a clean online read finds only refunded payments; never on an empty or offline read")
+    func paidRecordClearsWhenAllRefunded() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        // Empty history (nothing found, or a failed read): the record stays.
+        let d0 = freshDefaults(); d0.set(true, forKey: Entitlements.everPaidKey)
+        fake.hasEverPaidOverride = false
+        let empty = Entitlements(source: fake, defaults: d0, secondLookDelay: 0, isOnline: { true }, pathKnown: { true })
+        await empty.refresh()
+        #expect(empty.everPaid)
+        // Offline: the record stays, even with a refunded-only history.
+        fake.hasEverPaidOverride = nil
+        fake.historyAllRefunded = true
+        let d1 = freshDefaults(); d1.set(true, forKey: Entitlements.everPaidKey)
+        let offline = Entitlements(source: fake, defaults: d1, secondLookDelay: 0, isOnline: { false }, pathKnown: { true })
+        await offline.refresh()
+        #expect(offline.everPaid)
+        // Clean and online, every paid transaction refunded: the record is void.
+        let d2 = freshDefaults(); d2.set(true, forKey: Entitlements.everPaidKey)
+        let clean = Entitlements(source: fake, defaults: d2, secondLookDelay: 0, isOnline: { true }, pathKnown: { true })
+        await clean.refresh()
+        #expect(clean.everPaid == false)
+        #expect(d2.object(forKey: Entitlements.everPaidKey) == nil)
+        await clean.refresh()
+        #expect(clean.gate == .hardPaywall)
+    }
+
+    @Test("5: the path-unknown retry stops after 5 tries, then the look is a fail-open count")
+    func pathRetryIsBounded() async {
+        defer { tearDown() }
+        let key = "access.hardGate.unknownFailOpen"
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let before = Usage.shared.current.counts[key] ?? 0
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 30, isOnline: { false }, pathKnown: { false })
+        for _ in 0..<3 { await e.refresh() }      // the init refresh may add one more: at most 4 runs
+        #expect((Usage.shared.current.counts[key] ?? 0) == before)
+        for _ in 0..<5 { await e.refresh() }      // past 5 retries the look is a fail-open count, once
+        #expect((Usage.shared.current.counts[key] ?? 0) == before + 1)
+        #expect(e.gate != .hardPaywall)
+    }
+
+    @Test("7: only the fixed token none ignores dead ends")
+    func onlyNoneIgnoresDeadEnds() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        fake.canMakePaymentsOverride = false
+        AccessOverride.shared.value = .lapsed
+        let lapsed = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await lapsed.refresh()
+        #expect(lapsed.hasDeadEnd, "lapsed keeps dead ends")
+        AccessOverride.shared.value = .none
+        let none = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await none.refresh()
+        #expect(none.hasDeadEnd == false)
+    }
+
+    @Test("2: a payment found fires the tick that ends a restarted onboarding")
+    func paymentFoundTicks() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let d = freshDefaults()
+        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true })
+        await e.refresh(); await e.refresh()
+        #expect(d.bool(forKey: Entitlements.neverPaidVerdictKey))
+        let before = e.paymentFoundTick
+        fake.hasEverPaidOverride = true              // the history now shows a payment
+        await e.refresh()
+        #expect(e.everPaid)
+        #expect(e.paymentFoundTick > before)
+        #expect(d.object(forKey: Entitlements.neverPaidVerdictKey) == nil)
+    }
+
     @Test("The decision: a dead end is soft")
     func pureDeadEnd() {
         #expect(AccessGate.decide(access: .locked, everPaid: false, factsSettled: true, deadEnd: true) == .softPaywall)

@@ -188,6 +188,8 @@ enum OnboardingEvent: Equatable {
     case replayRequested
     /// A never-paid person at a cold launch (the gate is hard): the onboarding again, from the first page.
     case hardGateRestart
+    /// A payment was found (a paid record, a cleared verdict) while the restart is up: it ends at once.
+    case hardReplayVoided
     /// The store counted the videos in the library.
     case videosCounted(Int)
     /// A report from the walk-through view.
@@ -452,13 +454,14 @@ private struct Machine {
             s.isTransitioning = false   // the overlay is built with this screen: no slide runs
         case .hardGateRestart:
             // Only a person the first run is finished for, with full access, and no overlay up.
-            guard !s.isPresented(photos: s.photos), s.photos == .full, !s.testShortcut else { return }
+            guard !s.isPresented(photos: s.photos), s.photos == .full, !s.testShortcut, s.unlock != .unlocked else { return }
             s.isReplay = true
             s.hardReplay = true
             s.videosFound = nil
             s.screen = .welcome
             s.isTransitioning = false   // the overlay is built with this screen: no slide runs
-            track(.hardGateReplay)
+        case .hardReplayVoided:
+            if s.hardReplay { endReplay(completed: false) }
         case .videosCounted(let n):
             s.videosFound = n
             if s.isReplay {
@@ -745,6 +748,8 @@ private struct Machine {
                 endReplay()
             } else {
                 s.busy = .paywall
+                // `onboarding.replay` counts when the restart's paywall shows, not at the launch.
+                if s.hardReplay { track(.hardGateReplay) }
                 fx.append(.presentPaywall(s.hardReplay ? .hardReplay : .settings))
             }
         default:

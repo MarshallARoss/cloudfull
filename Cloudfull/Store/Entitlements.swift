@@ -11,6 +11,21 @@ import Network
 import StoreKit
 import os
 
+/// What `Transaction.all` says about payment. A trial start is neither. A refunded (revoked)
+/// payment is not a payment, but it is remembered so a saved paid record can be cleared when every
+/// payment was refunded.
+struct PaymentHistory: Equatable {
+    /// Any lifetime transaction, or any monthly transaction that is not a free-trial start, and not refunded.
+    var hasPayment = false
+    /// At least one such transaction exists, and every one of them was refunded.
+    var hasRefundedPayment = false
+    static let empty = PaymentHistory()
+}
+
+extension StoreFactsSource {
+    func hasEverPaid() async -> Bool { await paymentHistory().hasPayment }
+}
+
 /// Everything `Entitlements` needs from StoreKit, behind one protocol so a
 /// test can hand it fixtures instead of talking to the real store.
 /// `LiveStoreFactsSource` below is the only production implementation.
@@ -22,7 +37,7 @@ protocol StoreFactsSource {
     /// Reads `Transaction.all` (on the device, works offline): true when any lifetime transaction
     /// exists, or any monthly transaction that is not a free-trial start. Survives a reinstall and a
     /// new phone, because Apple keeps the history for the Apple ID.
-    func hasEverPaid() async -> Bool
+    func paymentHistory() async -> PaymentHistory
     func products() async throws -> [Product]
     var canMakePayments: Bool { get }
     /// `AppStore.sync()`: asks Apple for the user's purchases, and may show
@@ -101,12 +116,20 @@ final class Entitlements: ObservableObject {
     private var lockedSettledRuns = 0
     private var secondLookTask: Task<Void, Never>?
     private var firstLockedLookAt: Date?
+    private var pathRetries = 0
     /// Seconds between the first settled locked refresh and the second one that may settle the gate.
     /// Two refreshes in the same moment (launch plus the first foreground) are one look, not two.
     private let secondLookDelay: TimeInterval
     /// True when the network path is satisfied at this moment. StoreKit can answer from the device
     /// cache while offline, so a look counts as clean only with a working path (fail open offline).
     private let isOnline: () -> Bool
+    /// The process arguments (DEBUG `-cloudfull-access=` reads them). A test passes its own.
+    private let launchArguments: [String]
+    #if DEBUG
+    /// Set by a successful purchase or a restore during any DEBUG override: the override ends for the rest
+    /// of this process and the real resolver runs. The next launch with the argument starts as the token again.
+    private var overrideEndedByPurchase = false
+    #endif
     /// False until the path monitor delivered its first answer. "No answer yet" is not offline.
     private let pathKnown: () -> Bool
     /// An Ask to Buy purchase is waiting for approval (saved on the phone until access unlocks).
@@ -126,7 +149,14 @@ final class Entitlements: ObservableObject {
         return defaults.bool(forKey: neverPaidVerdictKey)
     }
     private func saveVerdict() { defaults.set(true, forKey: Self.neverPaidVerdictKey) }
-    private func clearVerdict() { if defaults.object(forKey: Self.neverPaidVerdictKey) != nil { defaults.removeObject(forKey: Self.neverPaidVerdictKey) } }
+    private func clearVerdict() {
+        guard defaults.object(forKey: Self.neverPaidVerdictKey) != nil else { return }
+        defaults.removeObject(forKey: Self.neverPaidVerdictKey)
+        paymentFoundTick += 1
+    }
+    /// Counts each moment a payment was found (a paid record set, or a saved verdict cleared). The view
+    /// ends a restarted onboarding when it changes.
+    @Published private(set) var paymentFoundTick = 0
     private var adHardGateShown = false
     /// Paid at least once (a paid monthly, lifetime, legacy, or a lapsed paid subscription).
     /// Saved on the phone, so a lapsed payer keeps the soft paywall. Never reset by a refresh.
@@ -138,9 +168,9 @@ final class Entitlements: ObservableObject {
     /// Ask to Buy purchase is pending. The paywall is then soft, with its close button.
     var hasDeadEnd: Bool {
         #if DEBUG
-        // A FIXED DEBUG override (`-cloudfull-access=none`) always shows the hard path: it ignores dead ends.
-        // Real users keep the fail-open rule.
-        if overrideActive { return false }
+        // ONLY the fixed DEBUG token `none` ignores dead ends, so a test launch always shows the hard path.
+        // Every other token, and every real person, keeps the fail-open rule.
+        if overrideToken == "none" { return false }
         #endif
         return productsLoadFailed || !canMakePayments || askToBuyPending
     }
@@ -150,6 +180,8 @@ final class Entitlements: ObservableObject {
     private var countedFailOpen = false
     /// True once a DEBUG access override ran: it owns `everPaid` in memory for the rest of the process.
     private var overrideActive = false
+    /// The fixed DEBUG token of the running override (`none`, `lapsed`, ...), or nil.
+    private var overrideToken: String?
     /// Set by `require(_:_:)` or `presentPaywall(from:)`; cleared by
     /// `dismissPaywall()`, or automatically once `access` becomes
     /// unlocked.
@@ -344,7 +376,9 @@ final class Entitlements: ObservableObject {
     init(source: StoreFactsSource, now: @escaping () -> Date = Date.init, transactionUsage: TransactionUsage? = nil,
          defaults: UserDefaults = .standard, secondLookDelay: TimeInterval = 30,
          isOnline: @escaping () -> Bool = { NetworkPath.shared.isSatisfied },
-         pathKnown: @escaping () -> Bool = { NetworkPath.shared.hasAnswer }) {
+         pathKnown: @escaping () -> Bool = { NetworkPath.shared.hasAnswer },
+         launchArguments: [String] = ProcessInfo.processInfo.arguments) {
+        self.launchArguments = launchArguments
         self.isOnline = isOnline
         self.pathKnown = pathKnown
         self.defaults = defaults
@@ -440,10 +474,12 @@ final class Entitlements: ObservableObject {
         // fixed value take the early returns here.
         var runRealResolverInXcode = false
         if StoreProducts.isOfficialBuild {
-            let token = Self.launchArgumentToken() ?? AccessOverride.shared.value.rawValue
+            var token = launchArgumentToken() ?? AccessOverride.shared.value.rawValue
+            if overrideEndedByPurchase { token = "real" }   // a purchase or restore ended the override
             if debugAccessIsFixed(token) == false, overrideActive {
                 // Back from a fixed value to the real facts: the real saved paid record returns.
                 overrideActive = false
+                overrideToken = nil
                 everPaid = defaults.bool(forKey: Self.everPaidKey)
                 factsSettled = false
                 lockedSettledRuns = 0
@@ -460,6 +496,7 @@ final class Entitlements: ObservableObject {
                 // record is exactly `lapsed`, in memory only. The saved record is never read or
                 // changed by an overridden run (`apply` with `cache: false` and `noteLapse` skip it).
                 overrideActive = true
+                overrideToken = token
                 everPaid = (token == "lapsed")
                 apply(overridden, cache: false)
                 await loadProductsIfNeeded()
@@ -553,8 +590,14 @@ final class Entitlements: ObservableObject {
         // The payment history is read BEFORE `apply`, so the paid record exists by the moment a lapsed
         // payer's access turns locked. `Transaction.all` is on the device: it works offline and after a reinstall.
         // Read only for a person who looks locked: a payer does not wait on `Transaction.all`.
-        let paidBefore = resolved == .locked ? await source.hasEverPaid() : false
-        if paidBefore, !everPaid { setEverPaid() }
+        let history = resolved == .locked ? await source.paymentHistory() : PaymentHistory.empty
+        if history.hasPayment, !everPaid {
+            setEverPaid()
+        } else if !history.hasPayment, history.hasRefundedPayment, everPaid, !overrideActive, isOnline(), pathKnown() {
+            // A clean, online read found paid transactions and every one was refunded: a saved paid
+            // record is void. Never cleared on an empty or failed read.
+            clearEverPaid()
+        }
         apply(resolved)
 
         let statusRead = await refreshSubscriptionDerivedState()
@@ -663,11 +706,12 @@ final class Entitlements: ObservableObject {
             firstLockedLookAt = nil
             if factsSettled { factsSettled = false }
             clearVerdict()
-        } else if cleanApartFromPath, !pathKnown() {
+        } else if cleanApartFromPath, !pathKnown(), pathRetries < 5 {
             // The path monitor has not answered yet (a cold launch): not offline, not a fail-open count.
             // Look again soon.
             lockedSettledRuns = 0
             firstLockedLookAt = nil
+            pathRetries += 1   // at most 5 tries; then the fail-open branch below counts it
             scheduleSecondLook(after: 2)
         } else {
             // Not a clean read: no change to the snapshot, but a person who would meet the hard
@@ -695,6 +739,12 @@ final class Entitlements: ObservableObject {
         everPaid = true
         defaults.set(true, forKey: Self.everPaidKey)
         clearVerdict()
+        paymentFoundTick += 1
+    }
+
+    private func clearEverPaid() {
+        everPaid = false
+        defaults.removeObject(forKey: Self.everPaidKey)
     }
 
     /// Reads the payment history from the monthly product's own statuses: a subscription that was
@@ -1020,10 +1070,12 @@ final class Entitlements: ObservableObject {
                 // Not under `-cloudfull-access=`: the launch argument wins
                 // over the stored override anyway, so a flip would change
                 // nothing now and only surprise the next launch.
-                if Self.launchArgumentToken() == nil,
+                if launchArgumentToken() == nil,
                    AccessOverride.shared.value != .auto, AccessOverride.shared.value != .real {
                     AccessOverride.shared.value = .real
                 }
+                // A launch-argument override or a stored one: a real purchase ends it for this process.
+                overrideEndedByPurchase = true
                 #endif
                 // Checked before `refresh()`: the refresh unlocks access,
                 // and the unlock drops the paywall cover unless the hold
@@ -1131,6 +1183,14 @@ final class Entitlements: ObservableObject {
             Usage.shared.restoreFrom(.failed, restoreSource)
             return .failed
         }
+        #if DEBUG
+        // A restore ends a LOCKING DEBUG override (none, lapsed, unknown) for this process: the real facts
+        // then decide. An unlocking token (lifetime, legacy, ...) already unlocks, and tests use it to stand in for a restore.
+        let currentToken = launchArgumentToken() ?? AccessOverride.shared.value.rawValue
+        if let fixed = Self.debugAccess(for: currentToken, now: now()), !fixed.isUnlocked || fixed == .unknown {
+            overrideEndedByPurchase = true
+        }
+        #endif
         if lastAppTx == nil || lastAppTx?.isVerified == false {
             // The one call that may show an App Store sign-in sheet; it
             // runs only here, on the user's own Restore tap.
@@ -1213,8 +1273,8 @@ final class Entitlements: ObservableObject {
     #if DEBUG
     /// The token after `-cloudfull-access=`, when the launch argument is
     /// present. Applies to this launch only; never persisted.
-    private static func launchArgumentToken() -> String? {
-        guard let raw = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix(CloudfullApp.accessArgument) }) else { return nil }
+    private func launchArgumentToken() -> String? {
+        guard let raw = launchArguments.first(where: { $0.hasPrefix(CloudfullApp.accessArgument) }) else { return nil }
         return String(raw.dropFirst(CloudfullApp.accessArgument.count))
     }
 
@@ -1314,17 +1374,22 @@ struct LiveStoreFactsSource: StoreFactsSource {
         return try await subscriptionInfo.status
     }
 
-    func hasEverPaid() async -> Bool {
+    func paymentHistory() async -> PaymentHistory {
+        var paid = false
+        var refunded = false
         for await result in Transaction.all {
-            // A refunded transaction is not a payment (owner: a person who got a refund did not pay).
-            guard case .verified(let transaction) = result, transaction.revocationDate == nil else { continue }
-            if transaction.productID.hasPrefix(StoreProducts.lifetimePrefix) { return true }
+            guard case .verified(let transaction) = result else { continue }
+            let isLifetime = transaction.productID.hasPrefix(StoreProducts.lifetimePrefix)
+            var isPaidMonthly = false
             if transaction.productID.hasPrefix(StoreProducts.monthlyPrefix) {
                 let isFreeTrial = transaction.offer?.type == .introductory && transaction.offer?.paymentMode == .freeTrial
-                if !isFreeTrial { return true }
+                isPaidMonthly = !isFreeTrial
             }
+            guard isLifetime || isPaidMonthly else { continue }
+            // A refunded transaction is not a payment (owner: a person who got a refund did not pay).
+            if transaction.revocationDate == nil { paid = true } else { refunded = true }
         }
-        return false
+        return PaymentHistory(hasPayment: paid, hasRefundedPayment: refunded && !paid)
     }
 
     func products() async throws -> [Product] {

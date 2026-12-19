@@ -2039,7 +2039,7 @@ struct OnboardingFlowTests {
         sim.send(.videosCounted(0))
         #expect(sim.s.isReplay && sim.s.hardReplay)
         #expect(sim.s.screen == .welcome)
-        #expect(sim.tracks == [.hardGateReplay])
+        #expect(sim.tracks.isEmpty, "nothing is counted at the launch: onboarding.replay counts when the end paywall shows")
         sim.tapAndSettle(.continue)
         #expect(sim.s.screen == .whatItDoes)
         sim.tapAndSettle(.continue)
@@ -2070,7 +2070,22 @@ struct OnboardingFlowTests {
         sim.send(.accessKnown(.unlocked))
         #expect(!sim.s.isReplay && !sim.s.hardReplay)
         #expect(sim.s.screen == nil)
-        #expect(sim.tracks == [.hardGateReplay])
+        #expect(sim.tracks.isEmpty, "an ended restart that never reached the paywall counts nothing")
+    }
+
+    @Test("Hard restart: voided at once when a paid record appears or a verdict clears; refused for an unlocked person")
+    func hardGateRestartVoidedAndGuard() {
+        var sim = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .locked)
+        sim.send(.hardGateRestart)
+        sim.send(.videosCounted(0))
+        sim.tapAndSettle(.continue)
+        sim.send(.hardReplayVoided)
+        #expect(!sim.s.isReplay && !sim.s.hardReplay && sim.s.screen == nil)
+        sim.send(.hardReplayVoided)   // nothing running: no effect
+        #expect(!sim.s.isReplay)
+        var paid = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .unlocked)
+        paid.send(.hardGateRestart)
+        #expect(!paid.s.isReplay, "an unlocked person never gets the restart")
     }
 
     @Test("Hard restart with 3 or more videos shows the walk-through, as the first run does")
