@@ -53,6 +53,10 @@ final class Entitlements: ObservableObject {
         /// The hard paywall (1.3.3), raised on its own when a settled never-paid person has no
         /// other paywall up. New key family: `paywall.shown.hardGate`, `purchase.<product>.from.hardGate`.
         case hardGate
+        /// The paywall at the end of the onboarding that a never-paid person sees again at a cold launch.
+        /// New key family (`paywall.shown.hardReplay`, `purchase.<product>.from.hardReplay`), so the 1.2
+        /// `onboardingEnd` funnel keeps its meaning.
+        case hardReplay
         var id: String { rawValue }
     }
 
@@ -103,11 +107,26 @@ final class Entitlements: ObservableObject {
     /// True when the network path is satisfied at this moment. StoreKit can answer from the device
     /// cache while offline, so a look counts as clean only with a working path (fail open offline).
     private let isOnline: () -> Bool
+    /// False until the path monitor delivered its first answer. "No answer yet" is not offline.
+    private let pathKnown: () -> Bool
     /// An Ask to Buy purchase is waiting for approval (saved on the phone until access unlocks).
     @Published private(set) var askToBuyPending = false
     /// The date the pending Ask to Buy was seen (saved on the phone). It expires after 48 hours.
     static let askToBuyPendingKey = "store.askToBuyPending.v1"
     static let askToBuyPendingLifetime: TimeInterval = 48 * 3600
+    /// The saved "never paid" verdict: written when the gate settles hard, cleared by any look that
+    /// finds a payment. It lets a cold launch start the onboarding again at once, before the feed shows.
+    /// It is NOT a lock: the paywall at the end of that onboarding uses the live gate.
+    static let neverPaidVerdictKey = "store.neverPaidVerdict.v1"
+    /// True at launch when a never-paid verdict is saved, or (DEBUG) the launch argument is `-cloudfull-access=none`.
+    static func neverPaidVerdictAtLaunch(defaults: UserDefaults = .standard, arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+        #if DEBUG
+        if arguments.contains(CloudfullApp.accessArgument + "none") { return true }
+        #endif
+        return defaults.bool(forKey: neverPaidVerdictKey)
+    }
+    private func saveVerdict() { defaults.set(true, forKey: Self.neverPaidVerdictKey) }
+    private func clearVerdict() { if defaults.object(forKey: Self.neverPaidVerdictKey) != nil { defaults.removeObject(forKey: Self.neverPaidVerdictKey) } }
     private var adHardGateShown = false
     /// Paid at least once (a paid monthly, lifetime, legacy, or a lapsed paid subscription).
     /// Saved on the phone, so a lapsed payer keeps the soft paywall. Never reset by a refresh.
@@ -317,12 +336,14 @@ final class Entitlements: ObservableObject {
     /// `Entitlements.shared` everywhere else.
     init(source: StoreFactsSource, now: @escaping () -> Date = Date.init, transactionUsage: TransactionUsage? = nil,
          defaults: UserDefaults = .standard, secondLookDelay: TimeInterval = 30,
-         isOnline: @escaping () -> Bool = { NetworkPath.shared.isSatisfied }) {
+         isOnline: @escaping () -> Bool = { NetworkPath.shared.isSatisfied },
+         pathKnown: @escaping () -> Bool = { NetworkPath.shared.hasAnswer }) {
         self.isOnline = isOnline
+        self.pathKnown = pathKnown
         self.defaults = defaults
         self.secondLookDelay = secondLookDelay
         everPaid = defaults.bool(forKey: Self.everPaidKey)
-        if let since = defaults.object(forKey: Self.askToBuyPendingKey) as? Date, Date().timeIntervalSince(since) < Self.askToBuyPendingLifetime {
+        if let since = defaults.object(forKey: Self.askToBuyPendingKey) as? Date, now().timeIntervalSince(since) < Self.askToBuyPendingLifetime {
             askToBuyPending = true
         } else {
             defaults.removeObject(forKey: Self.askToBuyPendingKey)   // none, or older than 48 hours
@@ -547,6 +568,7 @@ final class Entitlements: ObservableObject {
         // `.unknown` is "no facts yet", not a settled unlock.
         let wasSettledUnlock = access.isUnlocked && access != .unknown
         if access != newAccess { access = newAccess }   // `@Published` fires on every assignment; skip the no-ops
+        if newAccess.isUnlocked, newAccess != .unknown, cache { clearVerdict() }   // a payment: the saved verdict is void
         if newAccess.isUnlocked, newAccess != .unknown, askToBuyPending {
             askToBuyPending = false
             defaults.removeObject(forKey: Self.askToBuyPendingKey)
@@ -613,8 +635,9 @@ final class Entitlements: ObservableObject {
 
     /// The end of one refresh: the only place `factsSettled` can become true. See `factsSettled`.
     private func completeRun(appTx: AppTransactionFacts?, statusRead: Bool) {
-        let clean = appTx?.isVerified == true && statusRead && !productsLoadFailed && isOnline()
+        let cleanApartFromPath = appTx?.isVerified == true && statusRead && !productsLoadFailed
             && products.contains(where: { $0.id == StoreProducts.monthly })
+        let clean = cleanApartFromPath && isOnline()
         if clean, access == .locked, !everPaid {
             if lockedSettledRuns == 0 || firstLockedLookAt == nil {
                 lockedSettledRuns = 1
@@ -623,14 +646,22 @@ final class Entitlements: ObservableObject {
             } else if now().timeIntervalSince(firstLockedLookAt ?? now()) >= secondLookDelay {
                 lockedSettledRuns += 1
                 if !factsSettled { factsSettled = true }
+                saveVerdict()
             } else {
                 scheduleSecondLook()   // too soon: still the first look
             }
         } else if clean {
-            // Unlocked, or a paid record exists: nothing to gate.
+            // Unlocked, or a paid record exists: nothing to gate. Any look that finds a payment clears the verdict.
             lockedSettledRuns = 0
             firstLockedLookAt = nil
             if factsSettled { factsSettled = false }
+            clearVerdict()
+        } else if cleanApartFromPath, !pathKnown() {
+            // The path monitor has not answered yet (a cold launch): not offline, not a fail-open count.
+            // Look again soon.
+            lockedSettledRuns = 0
+            firstLockedLookAt = nil
+            scheduleSecondLook(after: 2)
         } else {
             // Not a clean read: no change to the snapshot, but a person who would meet the hard
             // paywall is counted once as failed open.
@@ -642,10 +673,11 @@ final class Entitlements: ObservableObject {
 
     /// One more look a few seconds after the first settled locked refresh, so entitlements that arrive
     /// late on a new phone are seen before the first hard raise.
-    private func scheduleSecondLook() {
+    private func scheduleSecondLook(after delay: TimeInterval? = nil) {
         guard secondLookTask == nil else { return }
+        let wait = delay ?? secondLookDelay
         secondLookTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64((self?.secondLookDelay ?? 0) * 1_000_000_000) + 50_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000) + 50_000_000)
             guard let self else { return }
             self.secondLookTask = nil
             await self.refresh()
@@ -655,6 +687,7 @@ final class Entitlements: ObservableObject {
     private func setEverPaid() {
         everPaid = true
         defaults.set(true, forKey: Self.everPaidKey)
+        clearVerdict()
     }
 
     /// Reads the payment history from the monthly product's own statuses: a subscription that was
@@ -805,16 +838,20 @@ final class Entitlements: ObservableObject {
     /// longer raised. The same as `presentPaywall(from:)` (it sends the ad
     /// `paywallShown` event too); the only difference is the
     /// `alreadyUnlocked` value, which comes from `isUnlockedForOnboarding`.
-    func presentOnboardingPaywall() {
+    func presentOnboardingPaywall(source: PaywallSource = .onboardingEnd) {
         purchasedThisVisit = false
         purchaseInFlight = false
         deadEndsThisVisit = []
         // Not `access.isUnlocked`: that is true for `.unknown`, which would mark
         // the visit alreadyUnlocked and leave it untimed. Screen 6 shows only
         // when the person is not settled-unlocked.
-        Usage.shared.paywallShown(.onboardingEnd, alreadyUnlocked: access.isUnlockedForOnboarding, hardReason: hardReasonNow)
-        AdEvents.shared.paywallShown()
-        paywallRequest = .onboardingEnd
+        Usage.shared.paywallShown(source, alreadyUnlocked: access.isUnlockedForOnboarding, hardReason: hardReasonNow)
+        // The ad event goes once per process for the repeated paywall of a restarted onboarding.
+        if source != .hardReplay || !adHardGateShown {
+            if source == .hardReplay { adHardGateShown = true }
+            AdEvents.shared.paywallShown()
+        }
+        paywallRequest = source
     }
 
     // MARK: - Transaction.updates
@@ -1264,7 +1301,7 @@ struct LiveStoreFactsSource: StoreFactsSource {
 
     func hasEverPaid() async -> Bool {
         for await result in Transaction.all {
-            guard case .verified(let transaction) = result, transaction.revocationDate == nil else { continue }   // a refund is not a payment
+            guard case .verified(let transaction) = result else { continue }   // a refunded payment still counts: anyone who ever paid keeps the soft paywall
             if transaction.productID.hasPrefix(StoreProducts.lifetimePrefix) { return true }
             if transaction.productID.hasPrefix(StoreProducts.monthlyPrefix) {
                 let isFreeTrial = transaction.offer?.type == .introductory && transaction.offer?.paymentMode == .freeTrial
@@ -1301,12 +1338,17 @@ final class NetworkPath: @unchecked Sendable {
     private let monitor = NWPathMonitor()
     private let lock = NSLock()
     private var satisfied = false
+    private var answered = false
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
-            self.lock.lock(); self.satisfied = path.status == .satisfied; self.lock.unlock()
+            self.lock.lock(); self.satisfied = path.status == .satisfied; self.answered = true; self.lock.unlock()
         }
         monitor.start(queue: DispatchQueue(label: "com.cloudfull.networkpath"))
     }
     var isSatisfied: Bool { lock.lock(); defer { lock.unlock() }; return satisfied }
+    /// True once the first path update arrived.
+    var hasAnswer: Bool { lock.lock(); defer { lock.unlock() }; return answered }
+    /// Starts the monitor. Called at app start so the first answer is in by the first refresh.
+    func start() {}
 }

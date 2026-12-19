@@ -121,6 +121,7 @@ struct CloudfullApp: App {
     #endif
 
     init() {
+        NetworkPath.shared.start()   // the path monitor answers before the first refresh looks at it
         // Copies `settings.openMuted` into `feed.isMuted` at every launch.
         // Do not rename the `feed.isMuted` key. Mute is per launch:
         // tap-to-mute works until the app quits. `settings.openMuted`

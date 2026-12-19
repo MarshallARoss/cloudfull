@@ -368,7 +368,7 @@ extension EntitlementsStoreKitTests {
         #expect(locked.hasEverPaidCalls >= 1)
     }
 
-    @Test("E: the history counts a paid renewal, not a refunded one, and not a trial start")
+    @Test("E (reverted): the history counts a paid renewal, also a refunded one, and not a trial start")
     func historyRules() async throws {
         let trialSession = try SKTestSession(configurationFileNamed: "CloudfullTrial")
         trialSession.disableDialogs = true
@@ -386,7 +386,7 @@ extension EntitlementsStoreKitTests {
         let renewal = try #require(trialSession.allTransactions().last(where: { $0.productIdentifier == StoreProducts.monthly }))
         try trialSession.refundTransaction(identifier: renewal.identifier)
         try await Task.sleep(nanoseconds: 500_000_000)
-        #expect(await LiveStoreFactsSource().hasEverPaid() == false)           // refunded: not a payment
+        #expect(await LiveStoreFactsSource().hasEverPaid())                    // refunded still counts: anyone who ever paid keeps the soft paywall
     }
 
     @Test("A: offline is not a clean look, even if StoreKit answered from its cache")
@@ -406,17 +406,87 @@ extension EntitlementsStoreKitTests {
         #expect(online.gate == .hardPaywall)
     }
 
-    @Test("C: a pending Ask to Buy expires after 48 hours")
+    @Test("C: a pending Ask to Buy expires after 48 hours, measured with the injected clock")
     func askToBuyExpires() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
         let d = freshDefaults()
-        d.set(Date().addingTimeInterval(-47 * 3600), forKey: Entitlements.askToBuyPendingKey)
-        let fresh = Entitlements(source: FakeStoreFactsSource(), defaults: d, secondLookDelay: 0, isOnline: { true })
+        d.set(t0, forKey: Entitlements.askToBuyPendingKey)
+        let fresh = Entitlements(source: FakeStoreFactsSource(), now: { t0.addingTimeInterval(47 * 3600) }, defaults: d, secondLookDelay: 0, isOnline: { true })
         #expect(fresh.askToBuyPending)
         let d2 = freshDefaults()
-        d2.set(Date().addingTimeInterval(-49 * 3600), forKey: Entitlements.askToBuyPendingKey)
-        let old = Entitlements(source: FakeStoreFactsSource(), defaults: d2, secondLookDelay: 0, isOnline: { true })
+        d2.set(t0, forKey: Entitlements.askToBuyPendingKey)
+        let old = Entitlements(source: FakeStoreFactsSource(), now: { t0.addingTimeInterval(49 * 3600) }, defaults: d2, secondLookDelay: 0, isOnline: { true })
         #expect(old.askToBuyPending == false)
         #expect(d2.object(forKey: Entitlements.askToBuyPendingKey) == nil)
+    }
+
+    @Test("Verdict: saved when the gate settles hard, cleared by a look that finds a payment")
+    func verdictSavedAndCleared() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let d = freshDefaults()
+        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true })
+        await e.refresh()
+        await e.refresh()
+        #expect(e.gate == .hardPaywall)
+        #expect(d.bool(forKey: Entitlements.neverPaidVerdictKey))
+        fake.appTransactionFacts = build17Tx          // a payment is found
+        await e.refresh()
+        #expect(d.object(forKey: Entitlements.neverPaidVerdictKey) == nil)
+        #expect(e.gate == .full)
+    }
+
+    @Test("Verdict: not saved by one look, by an offline look, or by an override")
+    func verdictNotSavedEarly() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let d = freshDefaults()
+        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 30, isOnline: { true })
+        await e.refresh()
+        #expect(d.object(forKey: Entitlements.neverPaidVerdictKey) == nil)
+        let d2 = freshDefaults()
+        let off = Entitlements(source: fake, defaults: d2, secondLookDelay: 0, isOnline: { false })
+        await off.refresh(); await off.refresh()
+        #expect(d2.object(forKey: Entitlements.neverPaidVerdictKey) == nil)
+        AccessOverride.shared.value = .none
+        let d3 = freshDefaults()
+        let o = Entitlements(source: fake, defaults: d3, secondLookDelay: 0, isOnline: { true })
+        await o.refresh()
+        #expect(o.gate == .hardPaywall)
+        #expect(d3.object(forKey: Entitlements.neverPaidVerdictKey) == nil, "a DEBUG override must not leave a verdict on the phone")
+    }
+
+    @Test("Path not known yet is not a fail-open count; a known offline path is")
+    func pathUnknownIsNotFailOpen() async {
+        defer { tearDown() }
+        let key = "access.hardGate.unknownFailOpen"
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let before = Usage.shared.current.counts[key] ?? 0
+        let unknown = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { false }, pathKnown: { false })
+        await unknown.refresh()
+        #expect((Usage.shared.current.counts[key] ?? 0) == before)
+        #expect(unknown.gate != .hardPaywall)
+        let offline = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { false }, pathKnown: { true })
+        await offline.refresh()
+        #expect((Usage.shared.current.counts[key] ?? 0) == before + 1)
+    }
+
+    @Test("The hard replay paywall has its own source and never writes the 1.2 onboarding paywall result")
+    func hardReplayPaywallSource() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await e.refresh()
+        e.presentOnboardingPaywall(source: .hardReplay)
+        #expect(e.paywallRequest == .hardReplay)
+        e.dismissPaywall()
+        #expect(Usage.shared.installFact("onboardingPaywallResult") == nil)
+        let key = "paywall.shown.hardReplay"
+        #expect((Usage.shared.current.counts[key] ?? 0) >= 1)
     }
 
     @Test("B: the production second look is 30 seconds")

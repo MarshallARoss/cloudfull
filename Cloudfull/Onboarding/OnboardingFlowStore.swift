@@ -181,6 +181,8 @@ final class OnboardingFlowStore: ObservableObject {
     /// Set by `PermissionGateView`: was the feed under the onboarding already
     /// dealt? Read once, when the first-run flow ends. nil = no feed to read.
     var feedReadiness: (() -> (mode: Usage.Mode, ready: Bool)?)?
+    /// True when the saved stage at launch was `done` (a restart for the hard paywall needs that).
+    private var launchStageWasDone = false
 
     init(defaults: UserDefaults = .standard,
          analytics: OnboardingAnalyticsSink? = nil,
@@ -196,7 +198,8 @@ final class OnboardingFlowStore: ObservableObject {
          spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay,
          albumPrewarm: (() -> Void)? = nil,
          candidatesPrefetch: (() -> Void)? = nil,
-         feedGate: FeedStartGate? = nil) {
+         feedGate: FeedStartGate? = nil,
+         neverPaidVerdict: Bool? = nil) {
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
             unlock: Entitlements.shared.access.unlockKnowledge,
@@ -226,6 +229,7 @@ final class OnboardingFlowStore: ObservableObject {
         self.presentPaywall = presentPaywall ?? { entry in
             switch entry {
             case .onboardingEnd: Entitlements.shared.presentOnboardingPaywall()
+            case .hardReplay: Entitlements.shared.presentOnboardingPaywall(source: .hardReplay)
             case .settings: Entitlements.shared.presentPaywall(from: .settings)
             }
         }
@@ -252,6 +256,27 @@ final class OnboardingFlowStore: ObservableObject {
             videosFound: facts.videosFound,
             walkthroughCounted: Self.loadWalkthroughCounted(defaults))
         let effects = OnboardingFlow.reduce(&initial, .launched)
+        // A saved never-paid verdict at a cold launch of a finished person with full Photos: the onboarding
+        // starts again at once, before the feed shows. This is not a lock (the paywall at its end uses the
+        // live gate), and a look that finds a payment clears the verdict and ends it.
+        launchStageWasDone = savedStage == .done
+        let verdict = neverPaidVerdict ?? (inputs == nil ? Entitlements.neverPaidVerdictAtLaunch(defaults: defaults) : false)
+        if verdict, launchStageWasDone, !Self.hardReplayStartedThisProcess {
+            let started = OnboardingFlow.reduce(&initial, .hardGateRestart)
+            if initial.hardReplay {
+                Self.hardReplayStartedThisProcess = true
+                self.state = initial
+                self.feedGate.set(initial.feedMayStart)
+                run(effects)
+                run(started)
+                noteStill(initial, oldScreen: nil, wasTransitioning: true)
+                pushContext()
+                self.hold.set(initial.holdsFeed)
+                if inputs == nil { refreshNotificationStatus() }
+                requestVideoCountIfNeeded()
+                return
+            }
+        }
         self.state = initial
         self.feedGate.set(initial.feedMayStart)
         run(effects)
@@ -446,7 +471,7 @@ final class OnboardingFlowStore: ObservableObject {
     static var hardReplayStartedThisProcess = false
     @discardableResult
     func restartForHardGate() -> Bool {
-        guard !Self.hardReplayStartedThisProcess, !state.isReplay else { return false }
+        guard launchStageWasDone, !Self.hardReplayStartedThisProcess, !state.isReplay else { return false }
         send(.hardGateRestart)
         guard state.isReplay, state.hardReplay else { return false }
         Self.hardReplayStartedThisProcess = true

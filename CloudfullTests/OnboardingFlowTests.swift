@@ -2053,8 +2053,24 @@ struct OnboardingFlowTests {
         #expect(sim.s.screen == .subscribe)
         sim.send(.slideFinished(sim.s.screen))
         sim.tap(.continue)
-        #expect(sim.last.contains(.presentPaywall(.onboardingEnd)), "the hard paywall, not the Settings one")
+        #expect(sim.last.contains(.presentPaywall(.hardReplay)), "its own paywall source, not the Settings one and not the 1.2 onboardingEnd one")
         #expect(sim.persists.isEmpty, "a restart never writes the stage")
+        sim.send(.paywallClosed)
+        #expect(!sim.s.isReplay)
+        #expect(sim.tracks == [.hardGateReplay], "a hard restart never counts replayFinished or any onboarding screen key")
+    }
+
+    @Test("Hard restart: a payment found while it is up ends it on any screen")
+    func hardGateRestartEndsOnPayment() {
+        var sim = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .locked)
+        sim.send(.hardGateRestart)
+        sim.send(.videosCounted(0))
+        sim.tapAndSettle(.continue)
+        #expect(sim.s.screen == .whatItDoes)
+        sim.send(.accessKnown(.unlocked))
+        #expect(!sim.s.isReplay && !sim.s.hardReplay)
+        #expect(sim.s.screen == nil)
+        #expect(sim.tracks == [.hardGateReplay])
     }
 
     @Test("Hard restart with 3 or more videos shows the walk-through, as the first run does")
@@ -2091,6 +2107,56 @@ struct OnboardingFlowTests {
         #expect(!replays(.locked, everPaid: true))                 // lapsed
         #expect(!replays(.locked, settled: false))                 // unsettled
         #expect(!replays(.unknown))
+    }
+
+    private func hardStore(stage: String?, photos: PhotosAccess = .full, verdict: Bool?) -> OnboardingFlowStore {
+        let d = throwawayDefaults()
+        if let stage { d.set(stage, forKey: OnboardingFlowStore.stageKey) }
+        return OnboardingFlowStore(
+            defaults: d, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: photos, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            videoCounter: { 0 }, presentPaywall: { _ in }, adTutorial: {},
+            candidatesPrefetch: {}, neverPaidVerdict: verdict)
+    }
+
+    @Test("A cold launch with a never-paid verdict and stage done shows Welcome at the first frame, before the feed")
+    func coldLaunchWithVerdictShowsWelcomeFirst() {
+        OnboardingFlowStore.hardReplayStartedThisProcess = false
+        defer { OnboardingFlowStore.hardReplayStartedThisProcess = false }
+        let store = hardStore(stage: "done", verdict: true)
+        #expect(store.state.screen == .welcome)
+        #expect(store.state.isReplay && store.state.hardReplay)
+        #expect(store.state.holdsFeed, "the feed stays held behind the onboarding")
+        #expect(!store.restartForHardGate(), "already started in this process")
+    }
+
+    @Test("No verdict, no restart at launch; a verdict alone does not restart a person who is mid first run or without full Photos")
+    func coldLaunchWithoutVerdict() {
+        OnboardingFlowStore.hardReplayStartedThisProcess = false
+        defer { OnboardingFlowStore.hardReplayStartedThisProcess = false }
+        #expect(hardStore(stage: "done", verdict: false).state.screen == nil)
+        #expect(hardStore(stage: "notifications", verdict: true).state.isReplay == false)
+        #expect(hardStore(stage: nil, verdict: true).state.isReplay == false, "a stage that was never saved is not done")
+        #expect(hardStore(stage: "done", photos: .limited, verdict: true).state.isReplay == false)
+        // The settled-gate restart also needs stage done at launch.
+        let mid = hardStore(stage: "subscribe", verdict: false)
+        #expect(!mid.restartForHardGate())
+        let done = hardStore(stage: "done", verdict: false)
+        #expect(done.restartForHardGate())
+    }
+
+    @Test("The launch verdict: saved verdict, or (DEBUG) -cloudfull-access=none; never from other access arguments")
+    func verdictAtLaunch() {
+        let d = throwawayDefaults()
+        #expect(!Entitlements.neverPaidVerdictAtLaunch(defaults: d, arguments: []))
+        #expect(!Entitlements.neverPaidVerdictAtLaunch(defaults: d, arguments: ["-cloudfull-access=lapsed"]))
+        #expect(!Entitlements.neverPaidVerdictAtLaunch(defaults: d, arguments: ["-cloudfull-access=legacy"]))
+        #if DEBUG
+        #expect(Entitlements.neverPaidVerdictAtLaunch(defaults: d, arguments: ["-cloudfull-access=none"]))
+        #endif
+        d.set(true, forKey: Entitlements.neverPaidVerdictKey)
+        #expect(Entitlements.neverPaidVerdictAtLaunch(defaults: d, arguments: []))
     }
 
     @Test("Hard restart: once per process, so a return from the background never repeats it")

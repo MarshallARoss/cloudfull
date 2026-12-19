@@ -56,6 +56,8 @@ enum UnlockKnowledge: Equatable {
 /// `settings` is the same button in a Settings replay.
 enum OnboardingPaywallEntry: Equatable {
     case onboardingEnd, settings
+    /// The paywall at the end of the onboarding that a never-paid person sees again at a cold launch.
+    case hardReplay
 }
 
 /// What the flow waits for. Taps are ignored while this is set.
@@ -386,11 +388,13 @@ private struct Machine {
     /// Ends a replay. `completed` is true only when a replay button ends it
     /// (counted as `onboardingReplay.finished`); a Photos drop is not a finish.
     mutating func endReplay(completed: Bool = true) {
+        let wasHard = s.hardReplay
         s.isReplay = false
         s.hardReplay = false
         clearScreen()
         s.busy = nil
-        if completed { track(.replayFinished) }
+        // A restart for the hard paywall is not a Settings replay: it never counts `onboardingReplay.finished`.
+        if completed, !wasHard { track(.replayFinished) }
         fx.append(.finished(replay: true))
     }
 
@@ -566,6 +570,12 @@ private struct Machine {
 
     mutating func accessKnown(_ k: UnlockKnowledge) {
         s.unlock = k
+        // A payment found while the restarted onboarding is up (a late entitlement, another device):
+        // the restart ends at once, on any screen.
+        if k == .unlocked, s.hardReplay {
+            endReplay(completed: false)
+            return
+        }
         // A settled unlock while the paywall from "Keep the best" is (or was
         // about to be) up: its close may never be reported (the request can
         // clear before the view sees it), so the unlock ends the flow here.
@@ -735,7 +745,7 @@ private struct Machine {
                 endReplay()
             } else {
                 s.busy = .paywall
-                fx.append(.presentPaywall(s.hardReplay ? .onboardingEnd : .settings))
+                fx.append(.presentPaywall(s.hardReplay ? .hardReplay : .settings))
             }
         default:
             break
