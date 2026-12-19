@@ -869,7 +869,14 @@ final class FakeStoreFactsSource: StoreFactsSource {
         return try await live.subscriptionStatuses(for: product)
     }
 
-    func hasEverPaid() async -> Bool { await live.hasEverPaid() }
+    /// Replaces the payment history when set. `hasEverPaidCalls` counts the reads.
+    var hasEverPaidOverride: Bool?
+    private(set) var hasEverPaidCalls = 0
+    func hasEverPaid() async -> Bool {
+        hasEverPaidCalls += 1
+        if let hasEverPaidOverride { return hasEverPaidOverride }
+        return await live.hasEverPaid()
+    }
 
     func products() async throws -> [Product] {
         if let productsOverride { return try await productsOverride() }

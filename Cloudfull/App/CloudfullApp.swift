@@ -159,6 +159,7 @@ struct CloudfullApp: App {
             UserDefaults.standard.removeObject(forKey: AccessOverride.storageKey)
             UserDefaults.standard.removeObject(forKey: Entitlements.cacheKey)
             UserDefaults.standard.removeObject(forKey: Entitlements.everPaidKey)
+            UserDefaults.standard.removeObject(forKey: Entitlements.askToBuyPendingKey)
         }
         // Rotate the keys here, before any view exists. The rotated rows
         // are then in place before `DeckViewModel.start()` deals the

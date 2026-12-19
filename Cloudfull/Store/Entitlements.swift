@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import Network
 import StoreKit
 import os
 
@@ -99,9 +100,14 @@ final class Entitlements: ObservableObject {
     /// Seconds between the first settled locked refresh and the second one that may settle the gate.
     /// Two refreshes in the same moment (launch plus the first foreground) are one look, not two.
     private let secondLookDelay: TimeInterval
+    /// True when the network path is satisfied at this moment. StoreKit can answer from the device
+    /// cache while offline, so a look counts as clean only with a working path (fail open offline).
+    private let isOnline: () -> Bool
     /// An Ask to Buy purchase is waiting for approval (saved on the phone until access unlocks).
     @Published private(set) var askToBuyPending = false
+    /// The date the pending Ask to Buy was seen (saved on the phone). It expires after 48 hours.
     static let askToBuyPendingKey = "store.askToBuyPending.v1"
+    static let askToBuyPendingLifetime: TimeInterval = 48 * 3600
     private var adHardGateShown = false
     /// Paid at least once (a paid monthly, lifetime, legacy, or a lapsed paid subscription).
     /// Saved on the phone, so a lapsed payer keeps the soft paywall. Never reset by a refresh.
@@ -310,11 +316,17 @@ final class Entitlements: ObservableObject {
     /// Designated initializer, for tests to inject a fake `source`. Use
     /// `Entitlements.shared` everywhere else.
     init(source: StoreFactsSource, now: @escaping () -> Date = Date.init, transactionUsage: TransactionUsage? = nil,
-         defaults: UserDefaults = .standard, secondLookDelay: TimeInterval = 4) {
+         defaults: UserDefaults = .standard, secondLookDelay: TimeInterval = 30,
+         isOnline: @escaping () -> Bool = { NetworkPath.shared.isSatisfied }) {
+        self.isOnline = isOnline
         self.defaults = defaults
         self.secondLookDelay = secondLookDelay
         everPaid = defaults.bool(forKey: Self.everPaidKey)
-        askToBuyPending = defaults.bool(forKey: Self.askToBuyPendingKey)
+        if let since = defaults.object(forKey: Self.askToBuyPendingKey) as? Date, Date().timeIntervalSince(since) < Self.askToBuyPendingLifetime {
+            askToBuyPending = true
+        } else {
+            defaults.removeObject(forKey: Self.askToBuyPendingKey)   // none, or older than 48 hours
+        }
         self.source = source
         self.now = now
         self.transactionUsage = transactionUsage ?? .live
@@ -512,7 +524,8 @@ final class Entitlements: ObservableObject {
         lastAppTx = appTx
         // The payment history is read BEFORE `apply`, so the paid record exists by the moment a lapsed
         // payer's access turns locked. `Transaction.all` is on the device: it works offline and after a reinstall.
-        let paidBefore = await source.hasEverPaid()
+        // Read only for a person who looks locked: a payer does not wait on `Transaction.all`.
+        let paidBefore = resolved == .locked ? await source.hasEverPaid() : false
         if paidBefore, !everPaid { setEverPaid() }
         apply(resolved)
 
@@ -600,7 +613,7 @@ final class Entitlements: ObservableObject {
 
     /// The end of one refresh: the only place `factsSettled` can become true. See `factsSettled`.
     private func completeRun(appTx: AppTransactionFacts?, statusRead: Bool) {
-        let clean = appTx?.isVerified == true && statusRead && !productsLoadFailed
+        let clean = appTx?.isVerified == true && statusRead && !productsLoadFailed && isOnline()
             && products.contains(where: { $0.id == StoreProducts.monthly })
         if clean, access == .locked, !everPaid {
             if lockedSettledRuns == 0 || firstLockedLookAt == nil {
@@ -1000,7 +1013,7 @@ final class Entitlements: ObservableObject {
                 return .userCancelled
             case .pending:
                 askToBuyPending = true
-                defaults.set(true, forKey: Self.askToBuyPendingKey)
+                defaults.set(now(), forKey: Self.askToBuyPendingKey)
                 Usage.shared.purchase(kind, .pending, tier: StoreProducts.tier(of: product.id))
                 Usage.shared.purchaseOutcomeFrom(kind, "pendingFrom", purchaseSource)
                 releasePurchaseAttempt()
@@ -1251,7 +1264,7 @@ struct LiveStoreFactsSource: StoreFactsSource {
 
     func hasEverPaid() async -> Bool {
         for await result in Transaction.all {
-            guard case .verified(let transaction) = result else { continue }
+            guard case .verified(let transaction) = result, transaction.revocationDate == nil else { continue }   // a refund is not a payment
             if transaction.productID.hasPrefix(StoreProducts.lifetimePrefix) { return true }
             if transaction.productID.hasPrefix(StoreProducts.monthlyPrefix) {
                 let isFreeTrial = transaction.offer?.type == .introductory && transaction.offer?.paymentMode == .freeTrial
@@ -1278,4 +1291,22 @@ struct LiveStoreFactsSource: StoreFactsSource {
         default: return .other
         }
     }
+}
+
+
+/// One shared network path monitor. `isSatisfied` is false until the first path update arrives, so
+/// "no answer yet" counts as offline (the hard paywall then waits: fail open).
+final class NetworkPath: @unchecked Sendable {
+    static let shared = NetworkPath()
+    private let monitor = NWPathMonitor()
+    private let lock = NSLock()
+    private var satisfied = false
+    private init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            self.lock.lock(); self.satisfied = path.status == .satisfied; self.lock.unlock()
+        }
+        monitor.start(queue: DispatchQueue(label: "com.cloudfull.networkpath"))
+    }
+    var isSatisfied: Bool { lock.lock(); defer { lock.unlock() }; return satisfied }
 }

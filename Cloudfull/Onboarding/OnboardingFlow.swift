@@ -78,6 +78,10 @@ struct OnboardingFlowState: Equatable {
     /// What `OnboardingFlowView` shows. Not persisted.
     var screen: OnboardingScreen?
     var isReplay = false
+    /// True when the replay was started by the hard paywall rule (a never-paid person at a cold
+    /// launch), not from Settings. Skips the Allow access screen when Photos is already full and ends
+    /// on the onboarding-end paywall, which is the hard one.
+    var hardReplay = false
     var busy: OnboardingBusy?
     /// True from a screen change until the view reports the slide is done.
     var isTransitioning = false
@@ -180,6 +184,8 @@ enum OnboardingEvent: Equatable {
     case notificationRequestFinished
     case paywallClosed
     case replayRequested
+    /// A never-paid person at a cold launch (the gate is hard): the onboarding again, from the first page.
+    case hardGateRestart
     /// The store counted the videos in the library.
     case videosCounted(Int)
     /// A report from the walk-through view.
@@ -199,6 +205,8 @@ enum OnboardingAnalyticsEvent: Equatable {
     case resumed
     case completed
     case replayFinished
+    /// A cold launch showed the onboarding again because the hard paywall rule held. `onboarding.replay`.
+    case hardGateReplay
     /// F1: the walk-through route decided (shown or skipped).
     case walkthroughVideosFound(VideosFound)
     /// K1: a walk-through step's window started (`end` = Continue shows).
@@ -379,6 +387,7 @@ private struct Machine {
     /// (counted as `onboardingReplay.finished`); a Photos drop is not a finish.
     mutating func endReplay(completed: Bool = true) {
         s.isReplay = false
+        s.hardReplay = false
         clearScreen()
         s.busy = nil
         if completed { track(.replayFinished) }
@@ -437,6 +446,15 @@ private struct Machine {
             s.videosFound = nil
             s.screen = .welcome
             s.isTransitioning = false   // the overlay is built with this screen: no slide runs
+        case .hardGateRestart:
+            // Only a person the first run is finished for, with full access, and no overlay up.
+            guard !s.isPresented(photos: s.photos), s.photos == .full, !s.testShortcut else { return }
+            s.isReplay = true
+            s.hardReplay = true
+            s.videosFound = nil
+            s.screen = .welcome
+            s.isTransitioning = false   // the overlay is built with this screen: no slide runs
+            track(.hardGateReplay)
         case .videosCounted(let n):
             s.videosFound = n
             if s.isReplay {
@@ -688,7 +706,11 @@ private struct Machine {
     mutating func replayTap(_ b: OnboardingButton, _ on: OnboardingScreen) {
         switch (b, on) {
         case (.continue, .welcome), (.continue, .whatItDoes), (.continue, .howItWorks):
-            if let next = on.next { show(next) }
+            if s.hardReplay, on == .howItWorks, s.photos == .full {
+                showAfterAccessInReplay()   // Photos is already allowed: no Allow access screen
+            } else if let next = on.next {
+                show(next)
+            }
         case (.continue, .allowAccess):
             if s.photos == .notDetermined {
                 s.busy = .photos
@@ -713,7 +735,7 @@ private struct Machine {
                 endReplay()
             } else {
                 s.busy = .paywall
-                fx.append(.presentPaywall(.settings))
+                fx.append(.presentPaywall(s.hardReplay ? .onboardingEnd : .settings))
             }
         default:
             break

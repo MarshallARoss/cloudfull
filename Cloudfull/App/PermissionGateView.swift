@@ -267,7 +267,11 @@ struct PermissionGateView: View {
     /// access (the feed is what it covers) and no onboarding screen up (the flow raises its own
     /// paywall at its end).
     private func enforceHardGate() {
-        entitlements.enforceHardGate(canPresent: library.authStatus == .authorized && !overlayUp)
+        let canPresent = library.authStatus == .authorized && !overlayUp
+        // A cold launch of a never-paid person shows the onboarding again; its last screen raises the hard paywall.
+        if canPresent, entitlements.gate == .hardPaywall, entitlements.paywallRequest == nil,
+           onboarding.restartForHardGate() { return }
+        entitlements.enforceHardGate(canPresent: canPresent)
     }
 
     // MARK: - States

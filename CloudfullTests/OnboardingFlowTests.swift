@@ -2030,6 +2030,92 @@ struct OnboardingFlowTests {
         #expect(store.state.screen == .whatItDoes, "a tap must move on")
     }
 
+    // MARK: Hard paywall restart (1.3.3): never paid at a cold launch sees the onboarding again
+
+    @Test("Hard restart: welcome to the money part, no Allow access screen with full Photos, ends on the onboarding-end paywall")
+    func hardGateRestartWalk() {
+        var sim = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .locked)
+        sim.send(.hardGateRestart)
+        sim.send(.videosCounted(0))
+        #expect(sim.s.isReplay && sim.s.hardReplay)
+        #expect(sim.s.screen == .welcome)
+        #expect(sim.tracks == [.hardGateReplay])
+        sim.tapAndSettle(.continue)
+        #expect(sim.s.screen == .whatItDoes)
+        sim.tapAndSettle(.continue)
+        #expect(sim.s.screen == .howItWorks)
+        sim.tapAndSettle(.continue)
+        #expect(sim.s.screen != .allowAccess, "Photos is already full: no Allow access screen")
+        #expect(!sim.all.contains(.requestPhotoAccess))
+        #expect(sim.s.screen == .notifications)   // 0 videos: the walk-through is skipped, as in a replay
+        sim.tap(.enableNotifications)
+        sim.send(.notificationRequestFinished)
+        #expect(sim.s.screen == .subscribe)
+        sim.send(.slideFinished(sim.s.screen))
+        sim.tap(.continue)
+        #expect(sim.last.contains(.presentPaywall(.onboardingEnd)), "the hard paywall, not the Settings one")
+        #expect(sim.persists.isEmpty, "a restart never writes the stage")
+    }
+
+    @Test("Hard restart with 3 or more videos shows the walk-through, as the first run does")
+    func hardGateRestartShowsWalkthrough() {
+        var sim = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .locked)
+        sim.send(.hardGateRestart)
+        sim.send(.videosCounted(5))
+        for _ in 0..<3 { sim.tapAndSettle(.continue) }
+        #expect(sim.s.screen == .walkthrough)
+    }
+
+    @Test("Hard restart is refused while the first run is still going, without full Photos, and under the UI-test shortcut")
+    func hardGateRestartRefusals() {
+        var midFlow = Sim(stage: .subscribe, photos: .full, unlock: .locked)
+        midFlow.send(.hardGateRestart)
+        #expect(!midFlow.s.isReplay)
+        var limited = Sim(stage: .done, photos: .limited, unlock: .locked)
+        limited.send(.hardGateRestart)
+        #expect(!limited.s.isReplay)
+        var shortcut = Sim(stage: .done, photos: .full, shortcut: true)
+        shortcut.send(.hardGateRestart)
+        #expect(!shortcut.s.isReplay)
+    }
+
+    @Test("Hard restart: only the hard gate replays; every paid, lapsed or unsettled state does not")
+    func onlyHardGateReplays() {
+        func replays(_ access: Access, everPaid: Bool = false, settled: Bool = true) -> Bool {
+            AccessGate.decide(access: access, everPaid: everPaid, factsSettled: settled) == .hardPaywall
+        }
+        let trial = Access.monthly(expiresAt: nil, isTrial: true, willAutoRenew: true, inGracePeriod: false)
+        let paid = Access.monthly(expiresAt: nil, isTrial: false, willAutoRenew: true, inGracePeriod: false)
+        #expect(replays(.locked))                                  // never paid, settled
+        #expect(!replays(.legacy) && !replays(trial) && !replays(paid) && !replays(.lifetime))
+        #expect(!replays(.locked, everPaid: true))                 // lapsed
+        #expect(!replays(.locked, settled: false))                 // unsettled
+        #expect(!replays(.unknown))
+    }
+
+    @Test("Hard restart: once per process, so a return from the background never repeats it")
+    func hardGateRestartOncePerProcess() {
+        OnboardingFlowStore.hardReplayStartedThisProcess = false
+        defer { OnboardingFlowStore.hardReplayStartedThisProcess = false }
+        let d = throwawayDefaults()
+        d.set("done", forKey: OnboardingFlowStore.stageKey)
+        let store = OnboardingFlowStore(
+            defaults: d, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            videoCounter: { 0 }, presentPaywall: { _ in }, adTutorial: {},
+            candidatesPrefetch: {})
+        #expect(store.restartForHardGate())
+        #expect(store.state.isReplay && store.state.hardReplay)
+        store.send(.videosCounted(0))
+        #expect(!store.restartForHardGate(), "already running")
+        // The replay ends (Photos dropped). A later gate change in the same process starts nothing.
+        store.send(.photosChanged(.limited))
+        #expect(!store.state.isReplay)
+        store.send(.photosChanged(.full))
+        #expect(!store.restartForHardGate(), "once per process: a return from the background never repeats it")
+    }
+
     private func walkToAllowAccess() -> Sim {
         var sim = Sim(stage: nil, photos: .notDetermined)
         for _ in 0..<3 { sim.tapAndSettle(.continue) }

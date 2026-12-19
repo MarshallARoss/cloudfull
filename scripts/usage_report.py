@@ -411,14 +411,15 @@ def hard_paywall_lines(C):
     hard paywall never showed and never failed open (older builds)."""
     shown = C.get("paywall.hard.shown", 0)
     failOpen = C.get("access.hardGate.unknownFailOpen", 0)
-    if not shown and not failOpen: return []
+    replay = C.get("onboarding.replay", 0)
+    if not shown and not failOpen and not replay: return []
     reasons = "  ".join(f"{r}={C.get('paywall.hard.reason.' + r, 0)}" for r in HARD_REASONS if C.get("paywall.hard.reason." + r, 0))
     return ["Hard paywall (1.3.3)",
             f"  shown={shown}" + (f"  reason: {reasons}" if reasons else ""),
             f"  trial started={C.get('paywall.hard.trialStarted', 0)} ({pct(C.get('paywall.hard.trialStarted', 0), shown)})  "
             f"monthly bought={C.get('paywall.hard.monthlyBought', 0)}  lifetime bought={C.get('paywall.hard.lifetimeBought', 0)} ({pct(C.get('paywall.hard.lifetimeBought', 0), shown)})  "
             f"restore={C.get('paywall.hard.restored', 0)}  left the app={C.get('paywall.hard.leftApp', 0)}",
-            f"  fail-open (gate due, no verified fact, stayed soft)={failOpen}",
+            f"  fail-open (gate due, no verified fact, stayed soft)={failOpen}   onboarding shown again at a cold launch={replay}",
             ""]
 
 KNOWN_CHANNELS = ("appStore", "testFlight", "debug")
@@ -511,6 +512,7 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"paywall\.hard\." + _alt(HARD_OUTCOMES),
     r"paywall\.hard\.reason\." + _alt(HARD_REASONS),
     r"access\.hardGate\.unknownFailOpen",
+    r"onboarding\.replay",
     r"onboarding\.walkthrough\.step\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.leftAppAt\." + _alt(WT_ORDER),
     r"onboarding\.walkthrough\.tapDuringPlay\." + _alt(WT_STEPS),

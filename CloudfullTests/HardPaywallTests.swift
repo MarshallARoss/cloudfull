@@ -151,7 +151,7 @@ extension EntitlementsStoreKitTests {
         defer { tearDown() }
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
-        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0.5)
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0.5, isOnline: { true })
         await e.refresh()
         await e.refresh()                         // the same moment: still one look
         #expect(e.access == .locked)
@@ -174,7 +174,7 @@ extension EntitlementsStoreKitTests {
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = AppTransactionFacts(environment: .production, originalAppVersion: "18",
                                                        originalPurchaseDate: nil, isVerified: false)
-        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0)
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
         await e.refresh()
         #expect(e.gate != .hardPaywall)
         e.enforceHardGate(canPresent: true)
@@ -190,10 +190,10 @@ extension EntitlementsStoreKitTests {
         defer { tearDown() }
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
-        let first = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0)
+        let first = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
         await first.refresh()                   // saves the cached `.locked`
         fake.appTransactionFacts = nil
-        let second = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0)
+        let second = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
         await second.refresh()
         #expect(second.access == .locked)
         #expect(second.factsSettled == false)
@@ -206,7 +206,7 @@ extension EntitlementsStoreKitTests {
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = build17Tx
         let d = freshDefaults()
-        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0)
+        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true })
         await e.refresh()
         #expect(e.gate == .full)
         #expect(e.everPaid)
@@ -226,7 +226,7 @@ extension EntitlementsStoreKitTests {
         d.set(true, forKey: Entitlements.everPaidKey)
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
-        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0)
+        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true })
         await e.refresh()
         #expect(e.access == .locked)
         #expect(e.gate == .softPaywall)
@@ -239,7 +239,7 @@ extension EntitlementsStoreKitTests {
         defer { tearDown() }
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
-        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0)
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
         await e.refresh()
         await e.refresh()
         e.enforceHardGate(canPresent: true)
@@ -260,7 +260,7 @@ extension EntitlementsStoreKitTests {
 
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
-        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0)
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
         _ = try await trialSession.buyProduct(identifier: StoreProducts.monthly)
         try trialSession.expireSubscription(productIdentifier: StoreProducts.monthly)
         var spins = 0
@@ -279,7 +279,7 @@ extension EntitlementsStoreKitTests {
         // A second person: trial, then a paid renewal, then expiry.
         trialSession.clearTransactions()
         trialSession.resetToDefaultState()
-        let e2 = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0)
+        let e2 = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
         _ = try await trialSession.buyProduct(identifier: StoreProducts.monthly)
         try trialSession.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
         // Wait until the paid renewal exists (reason .renewal, no offer), then expire the subscription.
@@ -312,7 +312,7 @@ extension EntitlementsStoreKitTests {
         defer { tearDown() }
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
-        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 30)
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 30, isOnline: { true })
         await e.refresh()
         #expect(e.gate != .hardPaywall)
         e.enforceHardGate(canPresent: true)
@@ -329,7 +329,7 @@ extension EntitlementsStoreKitTests {
         defer { tearDown() }
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
-        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0.2)
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0.2, isOnline: { true })
         await e.refresh()
         var spins = 0
         while e.gate != .hardPaywall, spins < 60 { try? await Task.sleep(nanoseconds: 100_000_000); spins += 1 }
@@ -337,30 +337,93 @@ extension EntitlementsStoreKitTests {
     }
 
     @Test("BLOCKING 2: a lapsed payer on a new phone (no saved record, plans not loaded) is soft, from the payment history")
-    func historyGivesPaidRecordAfterReinstall() async throws {
+    func historyGivesPaidRecordAfterReinstall() async {
+        defer { tearDown() }
+        struct NoProducts: Error {}
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        fake.productsOverride = { throw NoProducts() }          // the plans did not load
+        fake.hasEverPaidOverride = true                          // Transaction.all holds a paid month
+        let d = freshDefaults()                                  // a fresh phone: no saved record
+        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true })
+        await e.refresh()
+        await e.refresh()
+        #expect(e.everPaid)
+        #expect(d.bool(forKey: Entitlements.everPaidKey))
+        #expect(e.gate != .hardPaywall)
+    }
+
+    @Test("F: a payer does not read the payment history; a locked person does")
+    func historyReadOnlyWhenLocked() async {
+        defer { tearDown() }
+        let paid = FakeStoreFactsSource()
+        paid.appTransactionFacts = build17Tx
+        let e = Entitlements(source: paid, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await e.refresh()
+        #expect(paid.hasEverPaidCalls == 0)
+        let locked = FakeStoreFactsSource()
+        locked.appTransactionFacts = neverPaidTx
+        let e2 = Entitlements(source: locked, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await e2.refresh()
+        #expect(locked.hasEverPaidCalls >= 1)
+    }
+
+    @Test("E: the history counts a paid renewal, not a refunded one, and not a trial start")
+    func historyRules() async throws {
         let trialSession = try SKTestSession(configurationFileNamed: "CloudfullTrial")
         trialSession.disableDialogs = true
         trialSession.clearTransactions()
         trialSession.resetToDefaultState()
         defer { trialSession.clearTransactions(); tearDown() }
         _ = try await trialSession.buyProduct(identifier: StoreProducts.monthly)
+        #expect(await LiveStoreFactsSource().hasEverPaid() == false)          // a trial start
         try trialSession.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
         for _ in 0..<50 {
             if let latest = await Transaction.latest(for: StoreProducts.monthly), case .verified(let t) = latest, t.reason == .renewal { break }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
+        #expect(await LiveStoreFactsSource().hasEverPaid())                    // a paid renewal
         let renewal = try #require(trialSession.allTransactions().last(where: { $0.productIdentifier == StoreProducts.monthly }))
         try trialSession.refundTransaction(identifier: renewal.identifier)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        #expect(await LiveStoreFactsSource().hasEverPaid() == false)           // refunded: not a payment
+    }
 
-        struct NoProducts: Error {}
+    @Test("A: offline is not a clean look, even if StoreKit answered from its cache")
+    func offlineIsNotClean() async {
+        defer { tearDown() }
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
-        fake.productsOverride = { throw NoProducts() }          // the plans did not load
-        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0)   // a fresh phone: no saved record
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { false })
         await e.refresh()
         await e.refresh()
-        #expect(e.everPaid)                                      // from Transaction.all
+        await e.refresh()
+        #expect(e.factsSettled == false)
         #expect(e.gate != .hardPaywall)
+        let online = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await online.refresh()
+        await online.refresh()
+        #expect(online.gate == .hardPaywall)
+    }
+
+    @Test("C: a pending Ask to Buy expires after 48 hours")
+    func askToBuyExpires() {
+        let d = freshDefaults()
+        d.set(Date().addingTimeInterval(-47 * 3600), forKey: Entitlements.askToBuyPendingKey)
+        let fresh = Entitlements(source: FakeStoreFactsSource(), defaults: d, secondLookDelay: 0, isOnline: { true })
+        #expect(fresh.askToBuyPending)
+        let d2 = freshDefaults()
+        d2.set(Date().addingTimeInterval(-49 * 3600), forKey: Entitlements.askToBuyPendingKey)
+        let old = Entitlements(source: FakeStoreFactsSource(), defaults: d2, secondLookDelay: 0, isOnline: { true })
+        #expect(old.askToBuyPending == false)
+        #expect(d2.object(forKey: Entitlements.askToBuyPendingKey) == nil)
+    }
+
+    @Test("B: the production second look is 30 seconds")
+    func productionSecondLook() throws {
+        let src = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Cloudfull/Store/Entitlements.swift"), encoding: .utf8)
+        #expect(src.contains("secondLookDelay: TimeInterval = 30"))
     }
 
     @Test("BLOCKING 2: a trial start alone is not a payment in the history")
@@ -381,7 +444,7 @@ extension EntitlementsStoreKitTests {
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx             // Apple keeps the app transaction on the phone
         fake.productsOverride = { throw Offline() }
-        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0)
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
         await e.refresh()
         await e.refresh()
         await e.refresh()
@@ -394,7 +457,7 @@ extension EntitlementsStoreKitTests {
         let fake2 = FakeStoreFactsSource()
         fake2.appTransactionFacts = neverPaidTx
         fake2.statusesError = Offline()
-        let e2 = Entitlements(source: fake2, defaults: freshDefaults(), secondLookDelay: 0)
+        let e2 = Entitlements(source: fake2, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
         await e2.refresh()
         await e2.refresh()
         #expect(e2.factsSettled == false)
@@ -407,7 +470,7 @@ extension EntitlementsStoreKitTests {
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
         let d = freshDefaults()
-        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0)
+        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true })
         await e.refresh()
         await e.refresh()
         #expect(e.gate == .hardPaywall)
@@ -416,14 +479,14 @@ extension EntitlementsStoreKitTests {
         if case .pending = outcome {} else { Issue.record("expected pending, got \(outcome)") }
         #expect(e.askToBuyPending)
         #expect(e.gate == .softPaywall)
-        #expect(d.bool(forKey: Entitlements.askToBuyPendingKey))
+        #expect(d.object(forKey: Entitlements.askToBuyPendingKey) is Date)
         e.enforceHardGate(canPresent: true)
         #expect(e.paywallRequest == nil)
 
         let fake2 = FakeStoreFactsSource()
         fake2.appTransactionFacts = neverPaidTx
         fake2.canMakePaymentsOverride = false
-        let e2 = Entitlements(source: fake2, defaults: freshDefaults(), secondLookDelay: 0)
+        let e2 = Entitlements(source: fake2, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
         await e2.refresh()
         await e2.refresh()
         #expect(e2.gate == .softPaywall)
@@ -451,7 +514,7 @@ extension EntitlementsStoreKitTests {
         AccessOverride.shared.value = .none
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
-        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0)
+        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true })
         await e.refresh()
         #expect(e.access == .locked)
         #expect(e.everPaid == false)
@@ -465,7 +528,7 @@ extension EntitlementsStoreKitTests {
         // An overridden lifetime never writes a paid record.
         let d2 = freshDefaults()
         AccessOverride.shared.value = .lifetime
-        let e2 = Entitlements(source: fake, defaults: d2, secondLookDelay: 0)
+        let e2 = Entitlements(source: fake, defaults: d2, secondLookDelay: 0, isOnline: { true })
         await e2.refresh()
         #expect(d2.object(forKey: Entitlements.everPaidKey) == nil)
     }
@@ -482,7 +545,7 @@ extension EntitlementsStoreKitTests {
         AccessOverride.shared.value = token
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
-        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0)
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
         await e.refresh()
         let host = UIHostingController(rootView: PaywallView(source: .hardGate, entitlements: e).environment(\.dynamicTypeSize, typeSize))
         let window = UIWindow(frame: CGRect(origin: .zero, size: size))

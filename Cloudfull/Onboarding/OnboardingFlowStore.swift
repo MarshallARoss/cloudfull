@@ -439,6 +439,20 @@ final class OnboardingFlowStore: ObservableObject {
     /// Settings: replay the whole onboarding, then come back to Settings.
     func startReplay() { send(.replayRequested) }
 
+    /// Cold launches only: the hard paywall rule holds (never paid, facts settled), so the onboarding
+    /// shows again from the first page and ends on the hard paywall. Once per process, never on a
+    /// return from the background. `PermissionGateView` calls it when the gate turns hard. Returns
+    /// true when the overlay was started.
+    static var hardReplayStartedThisProcess = false
+    @discardableResult
+    func restartForHardGate() -> Bool {
+        guard !Self.hardReplayStartedThisProcess, !state.isReplay else { return false }
+        send(.hardGateRestart)
+        guard state.isReplay, state.hardReplay else { return false }
+        Self.hardReplayStartedThisProcess = true
+        return true
+    }
+
     /// Reads the iOS notification answer and sends it when it changed.
     func refreshNotificationStatus() {
         Task {

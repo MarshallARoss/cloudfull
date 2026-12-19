@@ -179,6 +179,7 @@ extension OnboardingTrail {
         case .walkthroughShareLinkShown: return "wt.linkShown"
         case .walkthroughShareLinkTap: return "wt.linkTap"
         case .walkthroughCountTimedOut: return "countTimeout"
+        case .hardGateReplay: return "onboarding.replay"
         case .completed, .replayFinished, .walkthroughStartMs, .walkthroughSecondsToEnd,
              .walkthroughSkipSeconds, .walkthroughCountMs:
             return nil
