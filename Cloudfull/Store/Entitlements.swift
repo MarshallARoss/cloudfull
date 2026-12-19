@@ -131,6 +131,8 @@ final class Entitlements: ObservableObject {
     /// Set by a successful purchase or a restore during any DEBUG override: the override ends for the rest
     /// of this process and the real resolver runs. The next launch with the argument starts as the token again.
     private var overrideEndedByPurchase = false
+    /// `-cloudfull-access-flip-to-none-after=<seconds>`: a UI test makes the gate turn HARD while a sheet is open.
+    private var flippedToken: String?
     #endif
     /// False until the path monitor delivered its first answer. "No answer yet" is not offline.
     private let pathKnown: () -> Bool
@@ -399,6 +401,16 @@ final class Entitlements: ObservableObject {
             access = cached.access
             lastAppTx = cached.appTx
         }
+        #if DEBUG
+        if let raw = launchArguments.first(where: { $0.hasPrefix("-cloudfull-access-flip-to-none-after=") }),
+           let seconds = Double(raw.split(separator: "=").last ?? "") {
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                self?.flippedToken = "none"
+                await self?.refresh()
+            }
+        }
+        #endif
         updatesTask = Task { [weak self] in
             for await update in Transaction.updates {
                 await self?.handle(update)
@@ -476,7 +488,7 @@ final class Entitlements: ObservableObject {
         // fixed value take the early returns here.
         var runRealResolverInXcode = false
         if StoreProducts.isOfficialBuild {
-            var token = launchArgumentToken() ?? AccessOverride.shared.value.rawValue
+            var token = flippedToken ?? launchArgumentToken() ?? AccessOverride.shared.value.rawValue
             if overrideEndedByPurchase { token = "real" }   // a purchase or restore ended the override
             if debugAccessIsFixed(token) == false, overrideActive {
                 // Back from a fixed value to the real facts: the real saved paid record returns.
@@ -696,7 +708,7 @@ final class Entitlements: ObservableObject {
                 lockedSettledRuns = 1
                 firstLockedLookAt = now()
                 scheduleSecondLook()
-            } else if now().timeIntervalSince(firstLockedLookAt ?? now()) >= secondLookDelay {
+            } else if forceSecondLook || now().timeIntervalSince(firstLockedLookAt ?? now()) >= secondLookDelay {
                 lockedSettledRuns += 1
                 if !factsSettled { factsSettled = true }
                 saveVerdict()
@@ -724,6 +736,16 @@ final class Entitlements: ObservableObject {
             firstLockedLookAt = nil
         }
     }
+
+    /// Asked by "The money part" when its wait starts: do the second look now instead of waiting for the
+    /// 30 s gap, so the facts settle within seconds. Two clean refreshes back to back.
+    func settleNow() async {
+        forceSecondLook = true
+        await refresh()
+        await refresh()
+        forceSecondLook = false
+    }
+    private var forceSecondLook = false
 
     /// One more look a few seconds after the first settled locked refresh, so entitlements that arrive
     /// late on a new phone are seen before the first hard raise.
@@ -1125,6 +1147,7 @@ final class Entitlements: ObservableObject {
     func buyLifetimeDirectly(_ purchase: (Product) async throws -> Product.PurchaseResult) async -> PurchaseOutcome? {
         guard let product = products.first(where: { $0.id == StoreProducts.lifetime }) else { return nil }
         purchaseStarted(product)
+        purchaseSource = .settings   // the direct Apple sheet from Settings: `purchase.lifetime.from.settings`
         let result: Result<Product.PurchaseResult, Error>
         do { result = .success(try await purchase(product)) } catch { result = .failure(error) }
         return await handlePurchase(product, result)

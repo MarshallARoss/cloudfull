@@ -45,11 +45,9 @@ enum PaywallMetrics {
     static let trialIsPrimary = true
 }
 
-/// Shown as a `.fullScreenCover(item:)` from `PermissionGateView` (or
-/// from `TrashView`, for Empty Bin), dismissable by its close button
-/// only (a full-screen cover has no swipe), above whichever screen raised it
-/// — a rail tap in either feed, on any Duo pose, or a row in Settings.
-/// Every later rail tap reopens it until `Entitlements.access` unlocks.
+/// Shown as a `.fullScreenCover(item:)` from `PermissionGateView` for a person who has no current plan
+/// (HARD). It has no close button and no swipe: only a purchase, a restore or an entitlement that arrives
+/// (the gate turns FULL) takes it away. Above whichever screen is up, on any Duo pose.
 ///
 /// The look is the onboarding's own: the blue sky with cloud silhouettes,
 /// the mascot, white cards with navy capsule buttons.
@@ -146,13 +144,16 @@ struct PaywallView: View {
             // K22: the plans are not loaded yet, so the cards use the slower fallback (not when a dead end shows instead).
             if entitlements.products.isEmpty, deadEnd == nil { Usage.shared.paywallCardsNotReady() }
         }
+        // K20: the Ask to Buy note, once per visit.
+        .onChange(of: pendingNote, initial: true) { _, shown in
+            if shown { entitlements.paywallDeadEndShown(.askToBuyPending) }
+        }
         // K20: a plain message in place of the plan cards, once per visit and reason.
         .onChange(of: deadEnd, initial: true) { _, reason in
             guard let reason else { return }
             switch reason {
             case .productsFailed: entitlements.paywallDeadEndShown(.productsFailed)
             case .paymentsOff: entitlements.paywallDeadEndShown(.paymentsOff)
-            case .askToBuyPending: entitlements.paywallDeadEndShown(.askToBuyPending)
             }
         }
         // `paywall_root` goes on the ScrollView above, not on the ZStack:
@@ -200,7 +201,7 @@ struct PaywallView: View {
         // up only for the prompt above. Once Apple's manage sheet closes,
         // the cover goes too.
         .onChange(of: showManageSubscriptions) { _, isShown in
-            if !isShown, entitlements.access.isUnlocked { entitlements.clearPaywall() }
+            if !isShown, entitlements.gate == .full { entitlements.clearPaywall() }
         }
         .alert("", isPresented: $showPurchaseFailedAlert) {
             Button(PaywallCopy.alertOK, role: .cancel) {}
@@ -211,7 +212,7 @@ struct PaywallView: View {
             // A restore holds the cover up for this alert; once it is
             // answered, an unlocked user's cover goes.
             Button(PaywallCopy.alertOK, role: .cancel) {
-                if entitlements.access.isUnlocked { entitlements.clearPaywall() }
+                if entitlements.gate == .full { entitlements.clearPaywall() }
             }
                 .accessibilityIdentifier("paywall_restore_alert")
         } message: {
@@ -365,21 +366,45 @@ struct PaywallView: View {
     /// out), with the payment banner and a Manage Subscription button
     /// above them.
     private enum DeadEnd {
-        case productsFailed, paymentsOff, askToBuyPending
+        case productsFailed, paymentsOff
     }
 
     private var deadEnd: DeadEnd? {
-        if showAskToBuyPendingDeadEnd || entitlements.askToBuyPending { return .askToBuyPending }
         if entitlements.productsLoadFailed { return .productsFailed }
         if !entitlements.canMakePayments { return .paymentsOff }
         return nil
     }
 
+    /// An Ask to Buy request is waiting for a parent. A note only: the plan buttons and Restore stay (a
+    /// declined request sends no event, so the person must be able to try again).
+    private var pendingNote: Bool { showAskToBuyPendingDeadEnd || entitlements.askToBuyPending }
+
     @ViewBuilder
     private var productSection: some View {
+        VStack(spacing: 10) {
+            if pendingNote {
+                HStack(spacing: 10) {
+                    Image(systemName: "hourglass")
+                        .font(.system(size: 18, weight: .medium))
+                        .foregroundStyle(OnboardingStyle.navy.opacity(0.6))
+                    Text(PaywallCopy.deadEndAskToBuyPending)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(OnboardingStyle.navy)
+                        .accessibilityIdentifier("paywall_dead_end_ask_to_buy")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(PaywallMetrics.cardPadding)
+                .background(RoundedRectangle(cornerRadius: PaywallMetrics.cardRadius, style: .continuous).fill(Color.white.opacity(0.6)))
+            }
+            productSectionBody
+        }
+    }
+
+    @ViewBuilder
+    private var productSectionBody: some View {
         if let deadEnd {
             VStack(spacing: 14) {
-                Image(systemName: deadEnd == .askToBuyPending ? "hourglass" : "icloud.slash")
+                Image(systemName: "icloud.slash")
                     .font(.system(size: 28, weight: .medium))
                     .foregroundStyle(OnboardingStyle.navy.opacity(0.6))
                 Text(deadEndText(deadEnd))
@@ -387,14 +412,12 @@ struct PaywallView: View {
                     .foregroundStyle(OnboardingStyle.navy)
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier(deadEndIdentifier(deadEnd))
-                if deadEnd != .askToBuyPending {
-                    Button(PaywallCopy.tryAgain) {
-                        Usage.shared.paywallLink(.tryAgain)
-                        Task { await entitlements.refresh() }
-                    }
-                    .buttonStyle(PaywallPlanButtonStyle())
-                    .accessibilityIdentifier("paywall_try_again")
+                Button(PaywallCopy.tryAgain) {
+                    Usage.shared.paywallLink(.tryAgain)
+                    Task { await entitlements.refresh() }
                 }
+                .buttonStyle(PaywallPlanButtonStyle())
+                .accessibilityIdentifier("paywall_try_again")
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 28)
@@ -521,7 +544,6 @@ struct PaywallView: View {
         switch deadEnd {
         case .productsFailed: return PaywallCopy.deadEndProductsFailed
         case .paymentsOff: return PaywallCopy.deadEndPaymentsOff
-        case .askToBuyPending: return PaywallCopy.deadEndAskToBuyPending
         }
     }
 
@@ -529,7 +551,6 @@ struct PaywallView: View {
         switch deadEnd {
         case .productsFailed: return "paywall_dead_end_products"
         case .paymentsOff: return "paywall_dead_end_payments"
-        case .askToBuyPending: return "paywall_dead_end_ask_to_buy"
         }
     }
 

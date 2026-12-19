@@ -172,6 +172,8 @@ final class OnboardingFlowStore: ObservableObject {
     private let presentPaywall: (OnboardingPaywallEntry) -> Void
     /// How long "The money part" waits for the settled facts before the person stays FULL.
     private let factsWait: Duration
+    /// Asked when the wait starts: look at the facts again at once (the live store asks `Entitlements.settleNow()`).
+    private let settleFacts: () async -> Void
     /// Sends the ad "tutorial complete". Tests record it.
     private let adTutorial: () -> Void
     /// Fetches the album list in the background, once the flow is done.
@@ -202,8 +204,10 @@ final class OnboardingFlowStore: ObservableObject {
          candidatesPrefetch: (() -> Void)? = nil,
          feedGate: FeedStartGate? = nil,
          neverPaidVerdict: Bool? = nil,
-         factsWait: Duration = .seconds(10)) {
+         factsWait: Duration = .seconds(10),
+         settleFacts: (() async -> Void)? = nil) {
         self.factsWait = factsWait
+        self.settleFacts = settleFacts ?? (inputs != nil ? {} : { await Entitlements.shared.settleNow() })
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
             unlock: Entitlements.shared.access.unlockKnowledge,
@@ -551,6 +555,8 @@ final class OnboardingFlowStore: ObservableObject {
             case .presentPaywall(let entry):
                 presentPaywall(entry)
             case .waitForFacts:
+                let settle = settleFacts
+                Task { await settle() }
                 let wait = factsWait
                 Task { [weak self] in
                     try? await Task.sleep(for: wait)

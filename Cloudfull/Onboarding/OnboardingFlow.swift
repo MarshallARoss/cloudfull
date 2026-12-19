@@ -221,6 +221,8 @@ enum OnboardingAnalyticsEvent: Equatable {
     case replayFinished
     /// A cold launch showed the onboarding again because the hard paywall rule held. `onboarding.replay`.
     case hardGateReplay
+    /// "The money part" waited for the facts and they never settled: the person was let in (fail open).
+    case moneyPartFailOpen
     /// F1: the walk-through route decided (shown or skipped).
     case walkthroughVideosFound(VideosFound)
     /// K1: a walk-through step's window started (`end` = Continue shows).
@@ -481,7 +483,10 @@ private struct Machine {
         case .factsWaitTimedOut:
             guard s.busy == .facts else { return }
             s.busy = nil
-            if s.isReplay { endReplay(completed: false) } else if s.photos == .full { finish() }
+            if s.isReplay { endReplay(completed: false) } else if s.photos == .full {
+                track(.moneyPartFailOpen)
+                finish()
+            }
         case .hardReplayVoided:
             if s.hardReplay { endReplay(completed: false) }
         case .videosCounted(let n):

@@ -229,6 +229,10 @@ struct PermissionGateView: View {
             enforceHardGate()
         }
         .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
+        // While the gate is HARD, look every second for a sheet that opened (or closed) under the cover.
+        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+            if entitlements.gate == .hardPaywall { enforceHardGate() }
+        }
         // A payment found while a restarted onboarding is up: it ends at once.
         .onChange(of: entitlements.paymentFoundTick) { _, _ in
             if onboarding.state.hardReplay { onboarding.send(.hardReplayVoided) }
@@ -275,6 +279,14 @@ struct PermissionGateView: View {
     /// paywall at its end).
     private func enforceHardGate() {
         let canPresent = library.authStatus == .authorized && !overlayUp
+        // A sheet or cover from a screen below blocks the paywall cover: close those first, then raise it again.
+        if canPresent, entitlements.gate == .hardPaywall, HardCoverGuard.sheetBlocksCover() {
+            entitlements.clearPaywall()
+            HardCoverGuard.closeSheets { [self] in
+                entitlements.enforceHardGate(canPresent: library.authStatus == .authorized && !overlayUp)
+            }
+            return
+        }
         // A cold launch of a never-paid person shows the onboarding again; its last screen raises the hard paywall.
         if canPresent, entitlements.gate == .hardPaywall, entitlements.paywallRequest == nil,
            onboarding.restartForHardGate() { return }
@@ -337,12 +349,7 @@ struct PermissionGateView: View {
     /// `.fullScreenCover(item:)` above.
     private var paywallBinding: Binding<Entitlements.PaywallSource?> {
         Binding(
-            // `.emptyBin` is presented by `TrashView` itself: the bin is a
-            // sheet, and a cover from here cannot appear above it.
-            get: { entitlements.paywallRequest == .emptyBin ? nil : entitlements.paywallRequest },
-            // Idempotent: the close button already set the request to nil
-            // and counted the dismissal, so a setter call that follows it
-            // must not count a second one.
+            get: { entitlements.paywallRequest },
             // No close path exists: only an unlock (or lost photo access) clears the request.
             set: { _ in }
         )

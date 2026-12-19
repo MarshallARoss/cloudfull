@@ -58,6 +58,8 @@ struct SettingsView: View {
     @State private var showTipThankYou = false
     /// Backs `settings_manage_subscription`'s `.manageSubscriptionsSheet`.
     @State private var showManageSubscriptions = false
+    /// After a lifetime purchase while a monthly plan still renews: the same prompt as the old paywall's.
+    @State private var showCancelTrialAlert = false
     /// Backs `settings_restore`'s outcome alert.
     @State private var showRestoreAlert = false
     @State private var restoreAlertMessage = ""
@@ -241,6 +243,18 @@ struct SettingsView: View {
             } message: {
                 Text(restoreAlertMessage)
             }
+            .alert("", isPresented: $showCancelTrialAlert) {
+                Button(PaywallCopy.cancelTrialButton) {
+                    showManageSubscriptions = true
+                    entitlements.manageSubscriptionsOpened()
+                    Usage.shared.upgradePromptCancelTapped()
+                    entitlements.clearPaywall()   // releases the prompt hold
+                }
+                .accessibilityIdentifier("settings_cancel_trial_alert")
+                Button(PaywallCopy.alertOK, role: .cancel) { entitlements.clearPaywall() }   // also releases the prompt hold
+            } message: {
+                Text(PaywallCopy.cancelTrialPrompt)
+            }
             // `.manageSubscriptionsSheet` needs the subscription group id
             // to scope itself to the Cloudfull Unlock group; falls back to
             // the whole-app overload until the monthly product has loaded.
@@ -384,7 +398,10 @@ struct SettingsView: View {
             if isMonthlyAccess {
                 Button(PaywallCopy.settingsRowBuyLifetime) {
                     // Apple's purchase sheet straight away, no paywall screen.
-                    Task { _ = await entitlements.buyLifetimeDirectly { try await purchase($0, options: AdEvents.purchaseOptions()) } }
+                    Task {
+                        let outcome = await entitlements.buyLifetimeDirectly { try await purchase($0, options: AdEvents.purchaseOptions()) }
+                        if case .successCancelTrialPrompt? = outcome { showCancelTrialAlert = true }
+                    }
                 }
                 .accessibilityIdentifier("settings_buy_lifetime")
             }

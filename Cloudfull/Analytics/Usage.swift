@@ -1978,6 +1978,7 @@ extension Usage: OnboardingAnalyticsSink {
         case .completed: onboarding("completed")
         case .replayFinished: onboardingReplayFinished()
         case .hardGateReplay: bump("onboarding.replay", userEvent: false, poseTwin: false)
+        case .moneyPartFailOpen: setInstallFact("onboardingPaywallResult", "failOpen")
         case .walkthroughVideosFound(let v): set("walkthrough.videosFound", v.rawValue)
         case .walkthroughStep(let step): onboardingWalkthroughStep(step)
         case .walkthroughTap(let step): bump("onboarding.walkthrough.tapDuringPlay.\(step.rawValue)")

@@ -804,6 +804,70 @@ extension EntitlementsStoreKitTests {
         #expect(store.state.hardReplay && store.state.screen == .welcome)
     }
 
+    @Test("4 (money part): settleNow does the second look at once, without waiting for the 30 s gap")
+    func settleNowSettlesAtOnce() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 30, isOnline: { true }, pathKnown: { true })
+        await e.refresh()
+        #expect(e.gate == .full, "one look is not enough")
+        await e.settleNow()
+        #expect(e.gate == .hardPaywall)
+        #expect(e.factsSettled)
+    }
+
+    @Test("Money part: the store asks for an immediate settle when the wait starts; unknown after the wait finishes first-run as failOpen")
+    func moneyPartAsksSettleAndRecordsFailOpen() async {
+        let d = throwawayDefaultsHP()
+        d.set("subscribe", forKey: OnboardingFlowStore.stageKey)
+        var settles = 0
+        let store = OnboardingFlowStore(
+            defaults: d, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            videoCounter: { 0 }, presentPaywall: { _ in }, adTutorial: {}, candidatesPrefetch: {},
+            factsWait: .milliseconds(100), settleFacts: { settles += 1 })
+        store.send(.slideFinished(store.state.screen))
+        store.send(.tapped(.continue, on: .subscribe))
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        #expect(settles == 1)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        #expect(store.state.stage == .done)
+    }
+
+    private func throwawayDefaultsHP() -> UserDefaults {
+        let name = "HardPaywallTests.store.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    @Test("9: a fail-open finish writes onboardingPaywallResult = failOpen (first run only)")
+    func failOpenWritesResult() {
+        defer { UserDefaults.standard.removeObject(forKey: "usage.installFacts") }
+        Usage.shared.track(.moneyPartFailOpen)
+        #expect(Usage.shared.installFact("onboardingPaywallResult") == "failOpen")
+    }
+
+    @Test("Settings Buy Lifetime goes straight to Apple's sheet and counts purchase.lifetime.from.settings")
+    func directLifetimeCountsSettings() async throws {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await e.refresh()
+        Usage.shared.beginSession(cold: false)
+        let before = Usage.shared.current.counts["purchase.lifetime.from.settings"] ?? 0
+        _ = try await session.buyProduct(identifier: StoreProducts.lifetime)
+        let verification = try #require(await latestVerified(StoreProducts.lifetime))
+        let outcome = await e.buyLifetimeDirectly { _ in .success(verification) }
+        if case .success? = outcome {} else { Issue.record("outcome \(String(describing: outcome))") }
+        #expect((Usage.shared.current.counts["purchase.lifetime.from.settings"] ?? 0) - before == 1)
+        #expect(e.paywallRequest == nil, "no paywall screen is involved")
+        #expect(e.gate == .full)
+    }
+
     @Test("4: a saved paid record clears when a clean online read finds only refunded payments; never on an empty or offline read")
     func paidRecordClearsWhenAllRefunded() async {
         defer { tearDown() }

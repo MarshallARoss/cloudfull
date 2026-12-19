@@ -2223,6 +2223,7 @@ struct OnboardingFlowTests {
         slow.tap(.continue)
         #expect(slow.s.busy == .facts)
         slow.send(.factsWaitTimedOut)                 // still unknown after the wait: fail open
+        #expect(slow.tracks.contains(.moneyPartFailOpen))
         #expect(slow.s.stage == .done)
         #expect(slow.s.busy == nil)
         #expect(!slow.all.contains { if case .presentPaywall = $0 { true } else { false } })
