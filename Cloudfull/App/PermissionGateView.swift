@@ -230,7 +230,7 @@ struct PermissionGateView: View {
         }
         .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
         // While the gate is HARD, look every second for a sheet that opened (or closed) under the cover.
-        .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
+        .onReceive(HardCoverGuard.ticker) { _ in
             if entitlements.gate == .hardPaywall { enforceHardGate() }
         }
         // A payment found while a restarted onboarding is up: it ends at once.
@@ -280,7 +280,9 @@ struct PermissionGateView: View {
     private func enforceHardGate() {
         let canPresent = library.authStatus == .authorized && !overlayUp
         // A sheet or cover from a screen below blocks the paywall cover: close those first, then raise it again.
-        if canPresent, entitlements.gate == .hardPaywall, HardCoverGuard.sheetBlocksCover() {
+        if canPresent, entitlements.gate == .hardPaywall,
+           HardCoverGuard.sheetBlocksCover(paywallOnScreen: entitlements.paywallOnScreen,
+                                           paywallRaisedRecently: entitlements.paywallRaisedRecently) {
             entitlements.clearPaywall()
             HardCoverGuard.closeSheets { [self] in
                 entitlements.enforceHardGate(canPresent: library.authStatus == .authorized && !overlayUp)

@@ -804,12 +804,34 @@ extension EntitlementsStoreKitTests {
         #expect(store.state.hardReplay && store.state.screen == .welcome)
     }
 
+    @Test("The hard cover is raised once, however often enforce runs while it is up (no flicker, one paywall.shown.hardGate)")
+    func coverRaisedOnce() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await e.refresh(); await e.refresh()
+        Usage.shared.beginSession(cold: false)
+        let before = Usage.shared.current.counts["paywall.shown.hardGate"] ?? 0
+        for _ in 0..<6 { e.enforceHardGate(canPresent: true) }
+        #expect(e.hardRaiseCount == 1)
+        #expect((Usage.shared.current.counts["paywall.shown.hardGate"] ?? 0) - before == 1)
+        #expect(e.paywallRequest == .hardGate)
+    }
+
+    @Test("The sheet guard leaves everything alone while the paywall is on screen or was just raised, whatever is presented")
+    @MainActor func sheetGuardIgnoresAnUpPaywall() {
+        #expect(HardCoverGuard.sheetBlocksCover(paywallOnScreen: true, paywallRaisedRecently: false) == false)
+        #expect(HardCoverGuard.sheetBlocksCover(paywallOnScreen: false, paywallRaisedRecently: true) == false)
+        #expect(HardCoverGuard.sheetBlocksCover(paywallOnScreen: true, paywallRaisedRecently: true) == false)
+    }
+
     @Test("4 (money part): settleNow does the second look at once, without waiting for the 30 s gap")
     func settleNowSettlesAtOnce() async {
         defer { tearDown() }
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
-        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 30, isOnline: { true }, pathKnown: { true })
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 30, forcedLookGap: 0, isOnline: { true }, pathKnown: { true })
         await e.refresh()
         #expect(e.gate == .full, "one look is not enough")
         await e.settleNow()

@@ -6,27 +6,38 @@
 //  SPDX-License-Identifier: GPL-3.0-or-later
 //
 
+import Combine
 import UIKit
+import os
 
 /// The hard paywall cover is presented from the root view. A sheet or cover that a screen below it
 /// presents (the bin, shrink, the album picker, the share sheet) blocks it. When the gate turns HARD,
 /// `PermissionGateView` closes those first, then raises the cover, and checks again every second while
-/// the gate stays HARD (a sheet can open or close later). Never touches the paywall's own sheets
-/// (Manage Subscriptions) or Apple's purchase sheet: they sit above the paywall, or outside the app.
+/// the gate stays HARD (a sheet can open or close later).
+///
+/// The guard never decides from a view controller's type name. It reads app state: while the paywall is
+/// on screen (`Entitlements.paywallOnScreen`, set by `PaywallView`), or was raised in the last few
+/// seconds (the cover is still presenting), it leaves the whole presented chain alone. That keeps the
+/// paywall's own sheets and alerts, and Apple's purchase sheet, untouched.
 @MainActor
 enum HardCoverGuard {
-    private static var root: UIViewController? {
+    /// One shared one-second tick for every `PermissionGateView` body.
+    static let ticker = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
+
+    private static let logger = Logger(subsystem: "com.cloudfull.app", category: "HardCoverGuard")
+    private static var loggedChain = false
+
+    /// Every window of every connected scene.
+    private static var roots: [UIViewController] {
         UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .flatMap(\.windows)
-            .first(where: \.isKeyWindow)?
-            .rootViewController
+            .compactMap(\.rootViewController)
     }
 
-    /// The presented chain from the root: sheet, cover, and whatever sits on them.
-    private static func chain() -> [UIViewController] {
+    private static func chain(from root: UIViewController) -> [UIViewController] {
         var out: [UIViewController] = []
-        var current = root
+        var current: UIViewController? = root
         while let next = current?.presentedViewController {
             out.append(next)
             current = next
@@ -34,16 +45,30 @@ enum HardCoverGuard {
         return out
     }
 
-    /// True when something is presented over the app and none of it is the paywall cover.
-    static func sheetBlocksCover() -> Bool {
-        let presented = chain()
-        guard !presented.isEmpty else { return false }
-        return !presented.contains { String(describing: type(of: $0)).contains("PaywallView") }
+    /// True when something is presented over the app while the paywall is not on screen and was not
+    /// raised moments ago.
+    static func sheetBlocksCover(paywallOnScreen: Bool, paywallRaisedRecently: Bool) -> Bool {
+        if paywallOnScreen || paywallRaisedRecently { return false }
+        let blocking = roots.contains { !chain(from: $0).isEmpty }
+        #if DEBUG
+        if blocking, !loggedChain {
+            loggedChain = true
+            let names = roots.flatMap { chain(from: $0) }.map { String(describing: type(of: $0)) }
+            logger.notice("sheet over the app, paywall not on screen: \(names.joined(separator: " > "), privacy: .public)")
+        }
+        #endif
+        return blocking
     }
 
-    /// Closes every sheet and cover over the app, with no animation, then calls `done`.
+    /// Closes every sheet and cover over the app (every scene), with no animation, then calls `done`.
     static func closeSheets(_ done: @escaping () -> Void) {
-        guard let root, root.presentedViewController != nil else { done(); return }
-        root.dismiss(animated: false, completion: done)
+        let presenting = roots.filter { $0.presentedViewController != nil }
+        guard !presenting.isEmpty else { done(); return }
+        let group = DispatchGroup()
+        for root in presenting {
+            group.enter()
+            root.dismiss(animated: false) { group.leave() }
+        }
+        group.notify(queue: .main) { done() }
     }
 }

@@ -243,6 +243,16 @@ struct SettingsView: View {
             } message: {
                 Text(restoreAlertMessage)
             }
+            #if DEBUG
+            // `-cloudfull-debug-cancel-alert`: shows the cancel-monthly alert at once (a UI test checks that its
+            // button opens the Manage Subscriptions sheet), and a probe tells whether the sheet was requested.
+            .onAppear {
+                if ProcessInfo.processInfo.arguments.contains("-cloudfull-debug-cancel-alert") { showCancelTrialAlert = true }
+            }
+            .overlay(alignment: .topLeading) {
+                Color.clear.frame(width: 1, height: 1).accessibilityIdentifier("manage_sheet_requested_\(showManageSubscriptions ? 1 : 0)")
+            }
+            #endif
             .alert("", isPresented: $showCancelTrialAlert) {
                 Button(PaywallCopy.cancelTrialButton) {
                     showManageSubscriptions = true

@@ -140,10 +140,21 @@ struct PaywallView: View {
         .background(OnboardingStyle.sky)
         .preferredColorScheme(.light)
         .onAppear {
+            entitlements.paywallOnScreen = true
             revealed = true
             // K22: the plans are not loaded yet, so the cards use the slower fallback (not when a dead end shows instead).
             if entitlements.products.isEmpty, deadEnd == nil { Usage.shared.paywallCardsNotReady() }
         }
+        .onDisappear { entitlements.paywallOnScreen = false }
+        #if DEBUG
+        // How many times the hard cover was raised in this process: a UI test checks it stays 1. It sits in the
+        // paywall itself, because the app under a cover is hidden from accessibility.
+        .overlay(alignment: .topLeading) {
+            Color.clear.frame(width: 1, height: 1)
+                .accessibilityElement()
+                .accessibilityIdentifier("hard_raises_\(entitlements.hardRaiseCount)")
+        }
+        #endif
         // K20: the Ask to Buy note, once per visit.
         .onChange(of: pendingNote, initial: true) { _, shown in
             if shown { entitlements.paywallDeadEndShown(.askToBuyPending) }

@@ -408,4 +408,24 @@ final class OnboardingFlowUITests: FeedUITestCase {
         XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 20), "a plan that ended did not get the paywall")
         XCTAssertFalse(element("paywall_close").exists, "the paywall has a close button")
     }
+
+    // MARK: Settings: the cancel-monthly alert opens Manage Subscriptions
+
+    func testS1_SettingsCancelAlertOpensManageSubscriptions() throws {
+        launch(resettingState: true, extraArguments: ["-cloudfull-access=monthly", "-cloudfull-debug-cancel-alert"])
+        XCTAssertNotNil(centeredPage(timeout: 20))
+        // The alert shows when Settings appears.
+        let navButton = element("chin_nav_button")
+        XCTAssertTrue(navButton.waitForExistence(timeout: 10), "chin_nav_button not found")
+        navButton.tap()
+        let tab = element("chin_nav_settings")
+        XCTAssertTrue(tab.waitForExistence(timeout: 5), "chin_nav_settings not found")
+        tab.tap()
+        let button = app.alerts.buttons["Cancel my plan"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 15), "the cancel-monthly alert did not show")
+        button.tap()
+        XCTAssertTrue(element("manage_sheet_requested_1").waitForExistence(timeout: 5), "Manage Subscriptions was not requested after the alert closed")
+        Thread.sleep(forTimeInterval: 2)
+        shot("S1-manage-subscriptions")
+    }
 }

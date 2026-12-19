@@ -16,7 +16,7 @@ import XCTest
 /// section shows only the rows that apply to the current access state,
 /// and Settings' own Unlock row raises the same paywall the rail does.
 ///
-/// This class has exactly seven `func test…` methods. `scripts/gate_all.sh`
+/// This class has exactly eight `func test…` methods. `scripts/gate_all.sh`
 /// parses `Executed N tests` from the output, so this count is a
 /// contract; adding or removing a method without updating that script's
 /// expected count fails the gate.
@@ -162,7 +162,29 @@ final class M12PaywallTests: FeedUITestCase {
         XCTAssertTrue(element("paywall_monthly").exists)
     }
 
-    // MARK: - 7. The paywall at the largest accessibility text size
+    // MARK: - 7. The cover stays up (raised once), and an alert over it stays
+
+    func testCoverStaysUpAndAlertOverItStays() throws {
+        launch(resettingState: true, extraArguments: ["-cloudfull-access=none"])
+        XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 20))
+        Thread.sleep(forTimeInterval: 6)
+        XCTAssertTrue(element("paywall_root").exists, "the cover went away")
+        XCTAssertTrue(element("hard_raises_1").exists, "the cover was raised more than once")
+        XCTAssertFalse(element("hard_raises_2").exists)
+        // An alert over the paywall (Restore finds nothing) is not closed by the guard.
+        let restore = element("paywall_restore")
+        XCTAssertTrue(restore.waitForExistence(timeout: 5))
+        restore.tap()
+        let ok = element("paywall_restore_alert")
+        XCTAssertTrue(ok.waitForExistence(timeout: 20), "no restore alert")
+        Thread.sleep(forTimeInterval: 4)
+        XCTAssertTrue(ok.exists, "the alert over the paywall was closed by the guard")
+        ok.tap()
+        XCTAssertTrue(element("paywall_root").exists)
+        XCTAssertTrue(element("hard_raises_1").exists)
+    }
+
+    // MARK: - 8. The paywall at the largest accessibility text size
 
     /// The price rows, the purchase controls and the link row exist at the largest accessibility size
     /// (the paywall scrolls there), and there is no close control. The screenshot attachments are the

@@ -122,6 +122,8 @@ final class Entitlements: ObservableObject {
     /// Seconds between the first settled locked refresh and the second one that may settle the gate.
     /// Two refreshes in the same moment (launch plus the first foreground) are one look, not two.
     private let secondLookDelay: TimeInterval
+    /// The pause between the two forced looks of `settleNow` (a test sets 0).
+    private let forcedLookGap: TimeInterval
     /// True when the network path is satisfied at this moment. StoreKit can answer from the device
     /// cache while offline, so a look counts as clean only with a working path (fail open offline).
     private let isOnline: () -> Bool
@@ -191,6 +193,7 @@ final class Entitlements: ObservableObject {
     /// exists, so nothing else clears it.
     @Published private(set) var paywallRequest: PaywallSource? {
         didSet {
+            if oldValue == nil, paywallRequest != nil { paywallRaisedAt = now() }
             muteFeedWhilePaywallIsUp(wasUp: oldValue != nil, isUp: paywallRequest != nil)
             // The one close hook for paywall timing. `currentCloseOutcome()` picks restored,
             // purchased (done or in flight), unlockedElsewhere, or lost.
@@ -210,6 +213,13 @@ final class Entitlements: ObservableObject {
         }
     }
     private var pendingPaywallClose: Usage.PaywallClose?
+    /// Set by `PaywallView` while it is on screen. `HardCoverGuard` leaves everything alone then.
+    var paywallOnScreen = false
+    /// When the request was last raised: the cover is still presenting for a moment after.
+    /// How many times the hard cover was raised by `enforceHardGate` in this process (a DEBUG UI probe reads it).
+    @Published private(set) var hardRaiseCount = 0
+    private(set) var paywallRaisedAt: Date?
+    var paywallRaisedRecently: Bool { paywallRaisedAt.map { now().timeIntervalSince($0) < 3 } ?? false }
     /// The dead ends the paywall showed in this visit (K20, F4). Cleared when a visit starts and ends.
     private var deadEndsThisVisit: Set<Usage.PaywallDeadEnd> = []
 
@@ -377,7 +387,7 @@ final class Entitlements: ObservableObject {
     /// Designated initializer, for tests to inject a fake `source`. Use
     /// `Entitlements.shared` everywhere else.
     init(source: StoreFactsSource, now: @escaping () -> Date = Date.init, transactionUsage: TransactionUsage? = nil,
-         defaults: UserDefaults = .standard, secondLookDelay: TimeInterval = 30,
+         defaults: UserDefaults = .standard, secondLookDelay: TimeInterval = 30, forcedLookGap: TimeInterval = 5,
          isOnline: @escaping () -> Bool = { NetworkPath.shared.isSatisfied },
          pathKnown: @escaping () -> Bool = { NetworkPath.shared.hasAnswer },
          launchArguments: [String] = ProcessInfo.processInfo.arguments) {
@@ -386,6 +396,7 @@ final class Entitlements: ObservableObject {
         self.pathKnown = pathKnown
         self.defaults = defaults
         self.secondLookDelay = secondLookDelay
+        self.forcedLookGap = forcedLookGap
         everPaid = defaults.bool(forKey: Self.everPaidKey)
         verdictSaved = defaults.bool(forKey: Self.neverPaidVerdictKey)
         if let since = defaults.object(forKey: Self.askToBuyPendingKey) as? Date, now().timeIntervalSince(since) < Self.askToBuyPendingLifetime {
@@ -742,9 +753,21 @@ final class Entitlements: ObservableObject {
     func settleNow() async {
         forceSecondLook = true
         await refresh()
+        // A gap between the two looks (inside the 10 s money-part wait): an answer that lags a moment is seen.
+        try? await Task.sleep(nanoseconds: UInt64(forcedLookGap * 1_000_000_000))
         await refresh()
         forceSecondLook = false
+        // A verdict from a forced look gets rescue looks later: a clean read that finds a plan clears it.
+        rescueTask?.cancel()
+        rescueTask = Task { [weak self] in
+            for wait in [30.0, 90.0] {
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                if Task.isCancelled { return }
+                await self?.refresh()
+            }
+        }
     }
+    private var rescueTask: Task<Void, Never>?
     private var forceSecondLook = false
 
     /// One more look a few seconds after the first settled locked refresh, so entitlements that arrive
@@ -867,6 +890,7 @@ final class Entitlements: ObservableObject {
             adHardGateShown = true
             AdEvents.shared.paywallShown()
         }
+        hardRaiseCount += 1
         paywallRequest = .hardGate
     }
 
