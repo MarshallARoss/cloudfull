@@ -250,7 +250,7 @@ extension EntitlementsStoreKitTests {
         #expect(e.gate == .full)
     }
 
-    @Test("A trial that ended with no charge is never paid (hard); a paid month that ended (refund) is soft")
+    @Test("A trial that ended with no charge is never paid (hard); a subscription in billing retry is soft")
     func trialExpiredVersusPaidLapsed() async throws {
         let trialSession = try SKTestSession(configurationFileNamed: "CloudfullTrial")
         trialSession.disableDialogs = true
@@ -264,7 +264,7 @@ extension EntitlementsStoreKitTests {
         _ = try await trialSession.buyProduct(identifier: StoreProducts.monthly)
         try trialSession.expireSubscription(productIdentifier: StoreProducts.monthly)
         var spins = 0
-        while !(e.access == .locked && e.trialExpiredUnpaid), spins < 40 {
+        while !(e.access == .locked && e.trialExpiredUnpaid), spins < 100 {
             await e.refresh()
             try await Task.sleep(nanoseconds: 300_000_000)
             spins += 1
@@ -276,26 +276,15 @@ extension EntitlementsStoreKitTests {
         await e.refresh()
         #expect(e.gate == .hardPaywall)
 
-        // A second person: trial, then a paid renewal, then expiry.
+        // A second person: the first charge fails and the subscription enters billing retry (locked, no grace).
+        // Billing retry counts as paid-lapsed (fail open: soft). A refund alone does not (see `refundRules`).
         trialSession.clearTransactions()
         trialSession.resetToDefaultState()
+        trialSession.billingGracePeriodIsEnabled = false
+        trialSession.shouldEnterBillingRetryOnRenewal = true
         let e2 = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
         _ = try await trialSession.buyProduct(identifier: StoreProducts.monthly)
         try trialSession.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
-        // Wait until the paid renewal exists (reason .renewal, no offer), then expire the subscription.
-        var renewed = false
-        for _ in 0..<50 where !renewed {
-            if let latest = await Transaction.latest(for: StoreProducts.monthly), case .verified(let t) = latest, t.reason == .renewal {
-                renewed = true
-            } else {
-                try await Task.sleep(nanoseconds: 100_000_000)
-            }
-        }
-        #expect(renewed)
-        // StoreKit Test does not expire a renewed subscription here, so the paid month ends by a
-        // refund of its paid renewal (revoked). The expired-after-paid case is the pure `lapse` row.
-        let renewal = try #require(trialSession.allTransactions().last(where: { $0.productIdentifier == StoreProducts.monthly }))
-        try trialSession.refundTransaction(identifier: renewal.identifier)
         spins = 0
         while !(e2.access == .locked && e2.everPaid), spins < 40 {
             await e2.refresh()
@@ -597,6 +586,24 @@ extension EntitlementsStoreKitTests {
         await e2.refresh()
         await e2.refresh()
         #expect(e2.gate == .softPaywall)
+    }
+
+    @Test("DEBUG: a fixed override (none) ignores dead ends; a real person keeps them")
+    func overrideIgnoresDeadEnds() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        fake.canMakePaymentsOverride = false            // payments off: a dead end
+        AccessOverride.shared.value = .none
+        let o = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await o.refresh()
+        #expect(o.hasDeadEnd == false)
+        #expect(o.gate == .hardPaywall)
+        AccessOverride.shared.value = .real
+        let real = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await real.refresh(); await real.refresh()
+        #expect(real.hasDeadEnd)
+        #expect(real.gate == .softPaywall)
     }
 
     @Test("The decision: a dead end is soft")

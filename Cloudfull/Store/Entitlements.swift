@@ -136,7 +136,14 @@ final class Entitlements: ObservableObject {
     /// What the app does about the paywall now. See `AccessGate`.
     /// A reason the person cannot buy right now: the plans did not load, payments are off, or an
     /// Ask to Buy purchase is pending. The paywall is then soft, with its close button.
-    var hasDeadEnd: Bool { productsLoadFailed || !canMakePayments || askToBuyPending }
+    var hasDeadEnd: Bool {
+        #if DEBUG
+        // A FIXED DEBUG override (`-cloudfull-access=none`) always shows the hard path: it ignores dead ends.
+        // Real users keep the fail-open rule.
+        if overrideActive { return false }
+        #endif
+        return productsLoadFailed || !canMakePayments || askToBuyPending
+    }
     var gate: PaywallMode { AccessGate.decide(access: access, everPaid: everPaid, factsSettled: factsSettled, deadEnd: hasDeadEnd) }
     static let everPaidKey = "store.everPaid.v1"
     private let defaults: UserDefaults
@@ -783,6 +790,14 @@ final class Entitlements: ObservableObject {
     /// no other paywall is up, photo access is `.authorized`, and no onboarding screen is up.
     /// Called by `PermissionGateView` whenever one of those facts changes. Does nothing otherwise.
     func enforceHardGate(canPresent: Bool) {
+        #if DEBUG
+        // One console line when a dead end is what keeps a never-paid person on the soft paywall.
+        if canPresent, access == .locked, !everPaid, hasDeadEnd {
+            let line = "soft_because_dead_end productsLoadFailed=\(productsLoadFailed) paymentsOff=\(!canMakePayments) askToBuyPending=\(askToBuyPending)"
+            logger.notice("\(line, privacy: .public)")
+            DiagnosticsLog.shared.log("HardGate", line)
+        }
+        #endif
         guard canPresent, gate == .hardPaywall, paywallRequest == nil else { return }
         purchasedThisVisit = false
         purchaseInFlight = false
