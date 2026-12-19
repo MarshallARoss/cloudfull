@@ -953,6 +953,35 @@ extension EntitlementsStoreKitTests {
         #expect(lifetime.displayPrice.contains("10.00"))
     }
 
+    @Test("If only the earlier products load, the paywall sells them; if nothing loads, the products-failed dead end shows (Try Again + Restore)")
+    func offersFallBackToEarlierProducts() async throws {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        // Only monthly.299 and lifetime.999 come back (the new ones are not cleared for sale yet).
+        fake.productsOverride = { try await LiveStoreFactsSource().products().filter { $0.id == StoreProducts.legacyMonthly || $0.id == StoreProducts.legacyLifetime } }
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await e.refresh()
+        #expect(e.productsLoadFailed == false)
+        #expect(e.offeredMonthlyID == StoreProducts.legacyMonthly)
+        #expect(e.offeredLifetimeID == StoreProducts.legacyLifetime)
+        // A plan with both loaded sells the new one.
+        let both = Entitlements(source: FakeStoreFactsSource(), defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await both.refresh()
+        #expect(both.offeredMonthlyID == StoreProducts.monthly)
+        #expect(both.offeredLifetimeID == StoreProducts.lifetime)
+        // The earlier monthly has no trial offer: no trial wording, the plain "Subscribe" button.
+        let legacy = try #require(e.products.first { $0.id == e.offeredMonthlyID })
+        #expect(legacy.subscription?.introductoryOffer == nil)
+        // Nothing loads: the products-failed dead end (the paywall shows Try Again and Restore).
+        let none = FakeStoreFactsSource()
+        none.appTransactionFacts = neverPaidTx
+        none.productsOverride = { [] }
+        let n = Entitlements(source: none, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await n.refresh()
+        #expect(n.productsLoadFailed)
+    }
+
     @Test("Buying an earlier plan or a new one all give access: legacy monthly.299, new monthly.100 (trial), legacy lifetime.999, new lifetime.1000")
     func everyUnlockProductGivesAccess() async throws {
         defer { tearDown() }

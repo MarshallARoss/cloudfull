@@ -49,7 +49,7 @@
   },
   {
    "displayPrice": "9.99",
-   "familyShareable": false,
+   "familyShareable": true,
    "internalID": "F5D2A010",
    "localizations": [
     {
@@ -143,7 +143,7 @@
      "adHocOffers": [],
      "codeOffers": [],
      "displayPrice": "2.99",
-     "familyShareable": false,
+     "familyShareable": true,
      "groupNumber": 1,
      "internalID": "F5D2A011",
      "introductoryOffer": {

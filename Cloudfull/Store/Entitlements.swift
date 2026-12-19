@@ -810,8 +810,21 @@ final class Entitlements: ObservableObject {
 
     /// The monthly product to read subscription status and trial eligibility from: the offered one, else any
     /// earlier monthly product that loaded (same subscription group, so the same statuses).
+    /// The monthly plan the paywall sells: the new product when it loaded, else the earlier one (a new product can
+    /// be missing from the store for a while: not cleared for sale, not reviewed yet). The paywall must never be
+    /// left with no way to buy. Only when neither loads does the products-failed dead end show.
+    var offeredMonthlyID: String {
+        products.contains(where: { $0.id == StoreProducts.monthly }) || !products.contains(where: { $0.id == StoreProducts.legacyMonthly })
+            ? StoreProducts.monthly : StoreProducts.legacyMonthly
+    }
+    /// The lifetime unlock the paywall and Settings sell: the new product, else the earlier one.
+    var offeredLifetimeID: String {
+        products.contains(where: { $0.id == StoreProducts.lifetime }) || !products.contains(where: { $0.id == StoreProducts.legacyLifetime })
+            ? StoreProducts.lifetime : StoreProducts.legacyLifetime
+    }
+
     private var monthlyStatusProduct: Product? {
-        products.first(where: { $0.id == StoreProducts.monthly }) ?? products.first(where: { StoreProducts.isMonthly($0.id) })
+        products.first(where: { $0.id == offeredMonthlyID }) ?? products.first(where: { StoreProducts.isMonthly($0.id) })
     }
 
     private func setEverPaid() {
@@ -1198,7 +1211,7 @@ final class Entitlements: ObservableObject {
     /// Settings "Buy Lifetime": Apple's own purchase sheet straight away, no paywall screen. A person who has
     /// the monthly plan is FULL, so no paywall ever shows for them. Returns nil when the product is not loaded.
     func buyLifetimeDirectly(_ purchase: (Product) async throws -> Product.PurchaseResult) async -> PurchaseOutcome? {
-        guard let product = products.first(where: { $0.id == StoreProducts.lifetime }) else { return nil }
+        guard let product = products.first(where: { $0.id == offeredLifetimeID }) else { return nil }
         purchaseStarted(product)
         purchaseSource = .settings   // the direct Apple sheet from Settings: `purchase.lifetime.from.settings`
         let result: Result<Product.PurchaseResult, Error>

@@ -478,6 +478,9 @@ WT_SHARE_TARGETS = ("messages", "mail", "save", "airDrop", "copy", "album", "can
 ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd", "hardGate", "hardReplay")
 # US list price of each plan (N10): Lifetime one time; Monthly one time plus each renewal.
 LIST_PRICE = {"monthly": 2.99, "lifetime": 9.99}
+# US price of each unlock product by plan and price tier (the last part of the product id). Since 1.3.3 the paywall
+# offers monthly.100 and lifetime.1000; monthly.299 and lifetime.999 stay for the people who bought them.
+TIER_PRICE = {"monthly": {"100": 1.00, "299": 2.99}, "lifetime": {"1000": 10.00, "999": 9.99}}
 # N10 counts a purchase or a renewal only in a session with daysSinceInstall 0 to 30 ("at day 30").
 MONEY_DAYS = 30
 # Flow 1 began on the day 1.2 went live. A pull that starts later cuts flow 1.
@@ -703,21 +706,36 @@ def _money_30(rs, flow):
     """Pure. N10 for one install: list-price money in its first 30 days (analytics list, N10).
     Only sessions with `daysSinceInstall` 0 to MONEY_DAYS count. Capped at one purchase per plan
     (flow 2: the first plan paid only, see below):
-    Lifetime $9.99 if bought; Monthly $2.99 x (1 + `renewal.monthly.299` in those sessions) if bought.
+    Lifetime at its tier price if bought (1000 = $10.00, 999 = $9.99); Monthly at its tier price (100 = $1.00,
+    299 = $2.99) once, plus `renewal.monthly.<tier>` renewals over all tiers at each tier's price, if bought.
     Flow 1: a purchase counts only in a 1.2 session (`purchase.lifetime.999.success`,
     `purchase.monthly.299.success`). Flow 2: `firstPaid.<p>` only (N10): a listener success from
     another device of the same buyer is not money. A flow-2 buyer of Monthly then Lifetime holds
     `firstPaid.monthly` only, so the Lifetime is not added (the list's rule).
     Both flows use the same window, so the older flow gets no extra renewals."""
     w = [r for r in rs if valid_dsi(r) is not None and valid_dsi(r) <= MONEY_DAYS]
-    if flow == "1":
-        w12 = [r for r in w if is_app_12(r)]
-        life, monthly = has_in(w12, "purchase.lifetime.999.success"), has_in(w12, "purchase.monthly.299.success")
-    else:
-        life, monthly = has_in(w, "firstPaid.lifetime"), has_in(w, "firstPaid.monthly")
-    # The app writes `renewal.monthly` and, with the price tier, `renewal.monthly.299` (Usage.swift);
-    # N10 names the tier key.
-    return (LIST_PRICE["lifetime"] if life else 0.0) + (LIST_PRICE["monthly"] * (1 + count_in(w, "renewal.monthly.299")) if monthly else 0.0)
+    w12 = [r for r in w if is_app_12(r)]
+    def tiers_bought(plan):
+        """The tiers of `plan` bought in the window, by the flow's own key (flow 1: purchase.<plan>.<tier>.success
+        in a 1.2 session; flow 2: firstPaid.<plan>.<tier>, else the plan key alone with the earlier tier)."""
+        found = []
+        for tier in TIER_PRICE[plan]:
+            key = f"purchase.{plan}.{tier}.success" if flow == "1" else f"firstPaid.{plan}.{tier}"
+            if has_in(w12 if flow == "1" else w, key): found.append(tier)
+        if not found and flow != "1" and has_in(w, f"firstPaid.{plan}"):
+            found.append("299" if plan == "monthly" else "999")   # an install from before the tier keys
+        return found
+    life = tiers_bought("lifetime")
+    monthly = tiers_bought("monthly")
+    total = 0.0
+    if life:
+        total += max(TIER_PRICE["lifetime"][t] for t in life)           # one lifetime purchase at most
+    if monthly:
+        total += max(TIER_PRICE["monthly"][t] for t in monthly)         # the first month at the tier bought
+        # Each renewal at its own tier (the app writes `renewal.monthly.<tier>`), over all tiers.
+        for tier, price in TIER_PRICE["monthly"].items():
+            total += price * count_in(w, f"renewal.monthly.{tier}")
+    return total
 
 def _within_7(d): return d is not None and 0 <= d <= 6
 
@@ -821,7 +839,7 @@ def money_per_100(P):
 
 def money_rule():
     """Pure. The N10 rule in plain words, for the report and the dashboard."""
-    return (f"Lifetime ${LIST_PRICE['lifetime']} one time, Monthly ${LIST_PRICE['monthly']} one time plus each renewal, "
+    return ("Lifetime one time ($10.00 tier 1000, $9.99 tier 999), Monthly one time ($1.00 tier 100, $2.99 tier 299) plus each renewal at its tier, "
             f"each only when it happened on day 0 to {MONEY_DAYS} after the install; flow 2 counts the first plan paid only")
 
 def onboarding_change(S, asof=None):

@@ -43,7 +43,7 @@ enum PaywallCopy {
     static let trialButton = "Start %@ free trial"
     /// One `%@` slot: the trial length ("7 days"). The big bold part of the monthly line.
     static let trialPrimary = "%@ free"
-    /// The small gray word between the trial and the price: "7 days free then $2.99/month".
+    /// The small gray word between the trial and the price: "7 days free then $1.00/month".
     static let trialThenWord = " then "
     /// The small gray word after the monthly price.
     static let perMonthSuffix = "/month"

@@ -533,7 +533,7 @@ class Cohorts(unittest.TestCase):
         out = printed(f1 + f2, self.ASOF)
         for f, per100 in (("1", "$1597"), ("2", "$598")):
             self.assertIn(f"  flow {f}: list-price money in the first 30 days per 100 installs: {per100} (installs 30+ days old only: 1, payers counted: 1; "
-                          "Lifetime $9.99 one time, Monthly $2.99 one time plus each renewal, each only when it happened on day 0 to 30 after the install; "
+                          "Lifetime one time ($10.00 tier 1000, $9.99 tier 999), Monthly one time ($1.00 tier 100, $2.99 tier 299) plus each renewal at its tier, each only when it happened on day 0 to 30 after the install; "
                           "flow 2 counts the first plan paid only; "
                           "US list price, not proceeds)", out)
         self.assertNotIn("first-payment", out)
@@ -556,6 +556,25 @@ class Cohorts(unittest.TestCase):
         self.assertAlmostEqual(flow2(3, {"purchase.monthly.success": 1, "renewal.monthly.299": 2}), 0.0)   # a listener success is not money
         self.assertAlmostEqual(flow2(3, {"firstPaid.monthly": 1, "renewal.monthly": 2, "renewal.monthly.299": 2}), 3 * 2.99)
         self.assertAlmostEqual(flow2(3, {"firstPaid.monthly": 1, "renewal.monthly": 2}), 2.99)        # only the tier key counts renewals
+
+    def test_money_uses_each_tier_price(self):
+        """Since 1.3.3 the paywall offers monthly.100 ($1.00) and lifetime.1000 ($10.00); monthly.299 and lifetime.999 stay.
+        Purchases and `renewal.monthly.<tier>` are summed over all tiers at their own prices."""
+        def flow2(counts):
+            rs = [sess("b", app=NEW, day="2026-11-01", facts=F2), dict(sess("b", app=NEW, day="2026-12-15", facts=F2, counts=counts), daysSinceInstall=3)]
+            return U.onboarding_change(rs, self.ASOF)["per"]["2"]["money"]
+        def flow1(counts):
+            rs = [sess("a", day="2026-11-01", counts=WELCOME), dict(sess("a", app="1.2 (1)", day="2026-12-15", counts=counts), daysSinceInstall=3)]
+            return U.onboarding_change(rs, self.ASOF)["per"]["1"]["money"]
+        self.assertAlmostEqual(flow2({"firstPaid.lifetime": 1, "firstPaid.lifetime.1000": 1}), 10.00)
+        self.assertAlmostEqual(flow2({"firstPaid.lifetime": 1, "firstPaid.lifetime.999": 1}), 9.99)
+        self.assertAlmostEqual(flow2({"firstPaid.monthly": 1, "firstPaid.monthly.100": 1, "renewal.monthly.100": 2}), 1.00 + 2 * 1.00)
+        self.assertAlmostEqual(flow2({"firstPaid.monthly": 1, "firstPaid.monthly.299": 1, "renewal.monthly.299": 1}), 2.99 + 2.99)
+        # One person who renewed at an old tier and a new tier (a plan change): each renewal at its own price.
+        self.assertAlmostEqual(flow2({"firstPaid.monthly": 1, "firstPaid.monthly.299": 1, "renewal.monthly.299": 1, "renewal.monthly.100": 1}), 2.99 + 2.99 + 1.00)
+        self.assertAlmostEqual(flow1({"purchase.lifetime.1000.success": 1}), 10.00)
+        self.assertAlmostEqual(flow1({"purchase.monthly.100.success": 1}), 1.00)
+        self.assertAlmostEqual(flow1({"purchase.monthly.100.success": 1, "purchase.lifetime.1000.success": 1}), 11.00)
 
     def test_payers_in_7_days_use_installs_7_days_old(self):
         rs = [sess("a", app=NEW, day="2027-01-18", facts={**F2, "daysToFirst.paid": "0"}, counts={"firstPaid.monthly": 1}),
@@ -875,7 +894,7 @@ class Dashboard(unittest.TestCase):
         self.assertIn("<td>Flow 1 · old</td><td>1</td><td>0</td><td>1</td><td>$1196</td><td>1</td><td>1</td>", page)
         self.assertIn("<td>Flow 2 · new</td><td>1</td><td>0</td><td>1</td><td>too early</td><td>0</td><td>0</td>", page)
         self.assertIn("List-price money in the first 30 days per 100 installs (installs 30+ days old only)", page)
-        self.assertIn("Money: Lifetime $9.99 one time, Monthly $2.99 one time plus each renewal, each only when it happened on day 0 to 30 after the install; flow 2 counts the first plan paid only.", page)
+        self.assertIn("Money: Lifetime one time ($10.00 tier 1000, $9.99 tier 999), Monthly one time ($1.00 tier 100, $2.99 tier 299) plus each renewal at its tier, each only when it happened on day 0 to 30 after the install; flow 2 counts the first plan paid only.", page)
         self.assertNotIn("first payment only", page)
         self.assertIn("real length on average n/a", build(None, S + [sess("w", app=NEW, facts=F2, counts={"onboarding.screen.walkthrough.shown": 1})], None, datetime.date(2027, 1, 10)))
 

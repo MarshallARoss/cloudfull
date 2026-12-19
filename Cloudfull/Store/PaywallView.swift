@@ -38,7 +38,7 @@ enum PaywallMetrics {
     static let captionNarrowBreaks = "Cancel or purchase anytime. Your subscription\nfunds updates and new features. Thanks for\nsupporting a small business."
     /// THE SWITCH for the monthly card's trial wording (1.3.3). Default `true` (the owner approved
     /// the trial-primary layout, 2026-12-18). `true`: the trial is the big primary
-    /// line ("7 days free", then "then $2.99 per month" under it). `false`: the Apple-safe layout,
+    /// line ("7 days free", then "then $1.00 per month" under it). `false`: the Apple-safe layout,
     /// where the billed price is the biggest text and the trial is a bold line under it. App Review
     /// may reject the first under guideline 3.1.2 (the billed amount must be the most conspicuous
     /// price). If it does, change this one constant to `false`.
@@ -437,7 +437,7 @@ struct PaywallView: View {
         } else {
             // The monthly card shows only the wording (no button inside). The trial button and the
             // lifetime line are `ProductView`s of their own in `bottomBlock`.
-            productCard(id: StoreProducts.monthly, style: PaywallMonthlyCardStyle(
+            productCard(id: entitlements.offeredMonthlyID, style: PaywallMonthlyCardStyle(
                 eyebrow: PaywallCopy.monthlyEyebrow,
                 priceSize: headlineSize,
                 trial: trialLine,
@@ -464,9 +464,9 @@ struct PaywallView: View {
                 linkRow.padding(.bottom, deadEnd == nil ? 4 : 0)   // no home-indicator zone: above the lifetime line
             }
             if deadEnd == nil {
-                productCard(id: StoreProducts.lifetime, style: PaywallLifetimeLineStyle(onUnavailable: reportUnavailable))
+                productCard(id: entitlements.offeredLifetimeID, style: PaywallLifetimeLineStyle(onUnavailable: reportUnavailable))
                     .padding(.bottom, 2)
-                productCard(id: StoreProducts.monthly, style: PaywallMonthlyButtonStyle(title: monthlyButton))
+                productCard(id: entitlements.offeredMonthlyID, style: PaywallMonthlyButtonStyle(title: monthlyButton))
                     .padding(.horizontal, OnboardingStyle.columnInset - PaywallMetrics.sideInset)
                     .padding(.bottom, pinsBottom ? 0 : 14)
             }
@@ -498,12 +498,12 @@ struct PaywallView: View {
         // introductory offer exists in App Store Connect. Display only: purchase, analytics and ad
         // events never read this. Compiled out of a Release build.
         if ProcessInfo.processInfo.arguments.contains("-cloudfull-preview-trial"),
-           let monthly = entitlements.products.first(where: { $0.id == StoreProducts.monthly }) {
+           let monthly = entitlements.products.first(where: { $0.id == entitlements.offeredMonthlyID }) {
             return Self.trialLine(value: 1, unit: .week, price: monthly.displayPrice)
         }
         #endif
         guard entitlements.isEligibleForTrial,
-              let monthly = entitlements.products.first(where: { $0.id == StoreProducts.monthly }),
+              let monthly = entitlements.products.first(where: { $0.id == entitlements.offeredMonthlyID }),
               let offer = monthly.subscription?.introductoryOffer,
               offer.paymentMode == .freeTrial else { return nil }
         return Self.trialLine(value: offer.period.value, unit: offer.period.unit, price: monthly.displayPrice)
@@ -711,7 +711,7 @@ struct PaywallSupportText: View {
 struct PaywallTrialLine: Equatable {
     /// "7 days free": the primary line of the trial-primary layout.
     let primary: String
-    /// "7 days free, then $2.99 a month.": the bold line of the Apple-safe layout.
+    /// "7 days free, then $1.00 a month.": the bold line of the Apple-safe layout.
     let safeLine: String
     /// "7-day": for the button, `Start 7-day free trial`.
     let adjective: String
@@ -720,8 +720,8 @@ struct PaywallTrialLine: Equatable {
 /// The monthly card (1.3.3): the eyebrow, one price line, and the owner's caption. No button: the
 /// trial button is its own `ProductView` at the bottom of the screen.
 ///
-/// With a trial, the line reads "7 days free then $2.99/month" (trial and price bold and large,
-/// "then" and "/month" small and gray). Without one, "$2.99/month". With
+/// With a trial, the line reads "7 days free then $1.00/month" (trial and price bold and large,
+/// "then" and "/month" small and gray). Without one, "$1.00/month". With
 /// `PaywallMetrics.trialIsPrimary == false` (the Apple-safe variant) the price line comes first
 /// and the trial is a bold footnote under it, so the billed price stays the biggest text.
 private struct PaywallMonthlyCardStyle: ProductViewStyle {
@@ -768,7 +768,7 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
         Text(s).font(.subheadline.weight(weight)).foregroundStyle(OnboardingStyle.body)
     }
 
-    /// One line, always: "7 days free then $2.99/month", or "$2.99/month". It scales down to fit
+    /// One line, always: "7 days free then $1.00/month", or "$1.00/month". It scales down to fit
     /// (a 375 pt phone), never wraps.
     @ViewBuilder
     private func priceLine(_ configuration: Configuration) -> some View {
@@ -799,7 +799,7 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
     }
 }
 
-/// "Lifetime: $9.99 one payment. Buy now": one centered text line whose last words are bold and
+/// "Lifetime: $10.00 one payment. Buy now": one centered text line whose last words are bold and
 /// underlined. The whole line is the button (a bigger tap target). "payment." and "Buy now" are
 /// glued with no-break spaces, so "Buy now" never sits alone on a line at a large text size.
 private struct PaywallLifetimeLineStyle: ProductViewStyle {
