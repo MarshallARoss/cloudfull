@@ -67,7 +67,6 @@ struct PaywallView: View {
     @ObservedObject private var entitlements: Entitlements
     /// The hard paywall (1.3.3): no close button, and the "Try & Buy" title. Read live from
     /// `Entitlements.gate`, so a fail-open launch that later settles loses its X at once.
-    private var isHard: Bool { entitlements.gate == .hardPaywall }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -119,12 +118,8 @@ struct PaywallView: View {
 
             // The hard paywall is a fixed, non-scrolling layout. Only when it cannot fit (the largest
             // text sizes) does it fall back to the scrolling one. The soft paywall always scrolls.
-            if isHard {
-                ViewThatFits(in: .vertical) {
-                    fixedLayout
-                    scrollLayout
-                }
-            } else {
+            ViewThatFits(in: .vertical) {
+                fixedLayout
                 scrollLayout
             }
             if linksBelow {
@@ -162,7 +157,7 @@ struct PaywallView: View {
         }
         // `paywall_root` goes on the ScrollView above, not on the ZStack:
         // an identifier on a bare stack is pushed down onto every child,
-        // and would overwrite the close button's `paywall_close`.
+        // and would overwrite the children's own identifiers.
         // `Usage.purchase(_:.started)` fires from `purchaseStarted`, not
         // from `Entitlements.handlePurchase`, so a start is counted once.
         .onInAppPurchaseStart { product in
@@ -321,25 +316,6 @@ struct PaywallView: View {
             }
     }
 
-    // MARK: - Close
-
-    private var closeButton: some View {
-        Button {
-            entitlements.dismissPaywall()
-            Usage.shared.paywallLink(.close)
-        } label: {
-            // Subtle X (owner's pick "J", 2026-12-16): same size, weight and color as light secondary text; full 44 pt tap target.
-            Image(systemName: "xmark")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(OnboardingStyle.navy.opacity(0.55))
-                .frame(width: 44, height: 44)   // the 44 pt minimum tap target
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("paywall_close")
-        .accessibilityLabel("Close")
-    }
-
     // MARK: - Hero
 
     private var hero: some View {
@@ -355,7 +331,7 @@ struct PaywallView: View {
                 // The title is black weight and the price bold. The trial
                 // wording stays at footnote size, and the owner's title must
                 // not say "free".
-                Text(isHard ? PaywallCopy.hardTitle : PaywallCopy.title)
+                Text(PaywallCopy.hardTitle)
                     .font(.system(size: headlineSize, weight: .black))
                     .tracking(-0.8)
                     .foregroundStyle(OnboardingStyle.navy)
@@ -375,14 +351,7 @@ struct PaywallView: View {
             .reveal(revealed, order: 0, reduceMotion: reduceMotion)
 
             // Not part of the reveal: the close button is there at once.
-            if !isHard {
-                HStack {
-                    Spacer()
-                    closeButton
-                }
-                .padding(.top, 2)
-                .padding(.trailing, -2)
-            }
+
         }
     }
 
@@ -400,7 +369,7 @@ struct PaywallView: View {
     }
 
     private var deadEnd: DeadEnd? {
-        if showAskToBuyPendingDeadEnd { return .askToBuyPending }
+        if showAskToBuyPendingDeadEnd || entitlements.askToBuyPending { return .askToBuyPending }
         if entitlements.productsLoadFailed { return .productsFailed }
         if !entitlements.canMakePayments { return .paymentsOff }
         return nil

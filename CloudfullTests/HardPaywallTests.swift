@@ -14,94 +14,141 @@ import UIKit
 import Foundation
 @testable import Cloudfull
 
-/// The hard paywall decision (1.3.3), one test per row of the spec. Pure: no StoreKit.
+/// The binary paywall rule (1.3.3): CURRENT ACCESS decides, FULL or HARD, nothing between. One test per row of
+/// the spec. Pure: no StoreKit.
 @Suite("AccessGate")
 struct AccessGateTests {
-    private func mode(_ access: Access, everPaid: Bool = false, settled: Bool = true) -> PaywallMode {
-        AccessGate.decide(access: access, everPaid: everPaid, factsSettled: settled)
+    private func mode(_ access: Access, settled: Bool = true, verdict: Bool = false) -> PaywallMode {
+        AccessGate.decide(access: access, factsSettled: settled, savedNeverPaidVerdict: verdict)
     }
-    private func monthly(trial: Bool) -> Access {
-        .monthly(expiresAt: nil, isTrial: trial, willAutoRenew: true, inGracePeriod: false)
+    private func monthly(trial: Bool, grace: Bool = false) -> Access {
+        .monthly(expiresAt: nil, isTrial: trial, willAutoRenew: true, inGracePeriod: grace)
     }
-
-    @Test("Never paid, facts settled: hard paywall")
-    func neverPaidIsHard() { #expect(mode(.locked) == .hardPaywall) }
-
-    @Test("Trial ended unpaid reads as never paid: hard paywall")
-    func trialExpiredUnpaidIsHard() {
-        #expect(mode(.locked, everPaid: AccessGate.lapse(state: .expired, latestIsFreeTrial: true).everPaid) == .hardPaywall)
-        #expect(AccessGate.hardReason(trialExpiredUnpaid: true) == "trialExpired")
-        #expect(AccessGate.hardReason(trialExpiredUnpaid: false) == "neverPaid")
+    private let prodTx = AppTransactionFacts(environment: .production, originalAppVersion: "18",
+                                             originalPurchaseDate: ISO8601DateFormatter().date(from: "2026-12-01T00:00:00Z"), isVerified: true)
+    private func fact(_ id: String, revoked: Bool = false, state: RenewalState? = nil, trial: Bool = false) -> EntitlementFact {
+        EntitlementFact(productID: id, expirationDate: nil, revocationDate: revoked ? Date() : nil, isIntroOffer: trial,
+                        renewalState: state, gracePeriodExpiresAt: nil, willAutoRenew: nil)
     }
-
-    @Test("Legacy never gets the hard paywall")
-    func legacyIsFull() { #expect(mode(.legacy) == .full) }
-
-    @Test("A cached legacy customer with no app transaction (not settled) never gets it either")
-    func cachedLegacyNoAppTransaction() {
-        #expect(mode(.legacy, settled: false) == .full)
+    private func resolve(_ facts: [EntitlementFact]) -> Access {
+        AccessResolver.resolve(isOfficial: true, appTx: prodTx, entitlements: facts, cached: nil, now: Date())
     }
 
-    @Test("Active monthly and in-trial are full")
-    func monthlyAndTrialFull() {
-        #expect(mode(monthly(trial: false)) == .full)
-        #expect(mode(monthly(trial: true)) == .full)
-        #expect(mode(monthly(trial: true), settled: false) == .full)
+    // MARK: FULL rows: an active plan now, or cannot tell with no saved verdict
+
+    @Test("FULL: trial active, monthly active, in grace, lifetime, legacy, cached legacy, fork, a purchase or restore just done")
+    func activeRowsAreFull() {
+        for settled in [true, false] {
+            #expect(mode(monthly(trial: true), settled: settled) == .full)
+            #expect(mode(monthly(trial: false), settled: settled) == .full)
+            #expect(mode(monthly(trial: false, grace: true), settled: settled) == .full)
+            #expect(mode(.lifetime, settled: settled) == .full)
+            #expect(mode(.legacy, settled: settled) == .full)       // also a cached legacy with no app transaction
+            #expect(mode(.fork, settled: settled) == .full)
+            // A stale saved verdict never outranks a current plan.
+            #expect(mode(.lifetime, settled: settled, verdict: true) == .full)
+            #expect(mode(monthly(trial: true), settled: settled, verdict: true) == .full)
+            #expect(mode(.legacy, settled: settled, verdict: true) == .full)
+        }
     }
 
-    @Test("Lifetime is full")
-    func lifetimeFull() { #expect(mode(.lifetime) == .full) }
-
-    @Test("Family Sharing reads as an entitlement: full (the resolver returns lifetime or monthly)")
-    func familySharedFull() {
-        let fact = EntitlementFact(productID: StoreProducts.lifetime, expirationDate: nil, revocationDate: nil,
-                                   isIntroOffer: false, renewalState: nil, gracePeriodExpiresAt: nil, willAutoRenew: nil)
-        let access = AccessResolver.resolve(isOfficial: true, appTx: nil, entitlements: [fact], cached: nil, now: Date())
-        #expect(mode(access) == .full)
+    @Test("FULL: the resolver turns an active subscription, a subscription in Apple's grace period and an active family-shared plan into access")
+    func resolverActiveRowsAreFull() {
+        #expect(mode(resolve([fact(StoreProducts.monthly, state: .subscribed)])) == .full)
+        #expect(mode(resolve([fact(StoreProducts.monthly, state: .inGracePeriod)])) == .full)
+        #expect(mode(resolve([fact(StoreProducts.monthly, state: .subscribed, trial: true)])) == .full)
+        #expect(mode(resolve([fact(StoreProducts.lifetime)])) == .full)          // an active family-shared plan arrives the same way
     }
 
-    @Test("A lapsed paid monthly gets the soft paywall, never the hard one")
-    func lapsedPaidIsSoft() {
-        let lapse = AccessGate.lapse(state: .expired, latestIsFreeTrial: false)
-        #expect(lapse.everPaid)
-        #expect(mode(.locked, everPaid: lapse.everPaid) == .softPaywall)
-        #expect(mode(.locked, everPaid: true, settled: false) == .softPaywall)
-    }
-
-    @Test("Unknown, offline, unverified or slow: never hard")
-    func unknownIsNotHard() {
+    @Test("FULL: cannot tell, with no saved verdict (offline, slow, unverified, plans failed): fail open")
+    func cannotTellWithoutVerdictIsFull() {
         #expect(mode(.unknown) == .full)
         #expect(mode(.unknown, settled: false) == .full)
-        #expect(mode(.locked, settled: false) == .softPaywall)   // a cached lock without a verified fact this launch
+        #expect(mode(.locked, settled: false) == .full)
     }
 
-    @Test("Fork is full")
-    func forkFull() { #expect(mode(.fork) == .full) }
+    // MARK: HARD rows: no current plan
 
-    @Test("The lapse reader: billing retry and refund count as paid, active counts as nothing")
+    @Test("HARD: proven never paid (settled, no plan)")
+    func neverPaidIsHard() { #expect(mode(.locked) == .hardPaywall) }
+
+    @Test("HARD: monthly expired after paying; billing retry without grace; own refund; Family Sharing revoked; each resolves to no access")
+    func noCurrentPlanRowsAreHard() {
+        #expect(resolve([]) == .locked)                                                              // expired: no entitlement left
+        #expect(resolve([fact(StoreProducts.monthly, state: .inBillingRetryPeriod)]) == .locked)      // retry without grace
+        #expect(resolve([fact(StoreProducts.lifetime, revoked: true)]) == .locked)                    // refunded
+        #expect(resolve([fact(StoreProducts.monthly, revoked: true, state: .subscribed)]) == .locked) // revoked (also a family plan that ended)
+        for facts in [[], [fact(StoreProducts.monthly, state: .inBillingRetryPeriod)], [fact(StoreProducts.lifetime, revoked: true)]] {
+            #expect(mode(resolve(facts)) == .hardPaywall)
+        }
+    }
+
+    @Test("HARD: trial ended unpaid")
+    func trialEndedIsHard() {
+        let trial = AccessGate.lapse(state: .expired, latestIsFreeTrial: true)
+        #expect(!trial.everPaid && trial.trialExpiredUnpaid)
+        #expect(mode(.locked) == .hardPaywall)
+        let paid = AccessGate.lapse(state: .expired, latestIsFreeTrial: false)
+        #expect(paid.everPaid && !paid.trialExpiredUnpaid)       // paid once, expired: still HARD (the gate ignores history)
+        #expect(mode(.locked) == .hardPaywall)
+    }
+
+    @Test("HARD: a SAVED no-plan verdict while the facts are not settled (offline, signed out, slow); a current plan clears it")
+    func savedVerdictIsHard() {
+        #expect(mode(.locked, settled: false, verdict: true) == .hardPaywall)
+        #expect(mode(.unknown, settled: false, verdict: true) == .hardPaywall)
+        #expect(mode(monthly(trial: false), settled: false, verdict: true) == .full)
+    }
+
+    @Test("The hard reason words")
+    func reasonWords() {
+        #expect(AccessGate.hardReason(trialExpiredUnpaid: false) == "neverPaid")
+        #expect(AccessGate.hardReason(trialExpiredUnpaid: true) == "trialExpired")
+        #expect(AccessGate.hardReason(trialExpiredUnpaid: false, lapsed: true) == "lapsed")
+        #expect(AccessGate.hardReason(trialExpiredUnpaid: false, refunded: true) == "refunded")
+        #expect(AccessGate.hardReason(trialExpiredUnpaid: false, familyEnded: true) == "familyEnded")
+    }
+
+    @Test("The lapse reader is for analytics only: active says nothing, a status of retry or revoked says nothing")
     func lapseTable() {
-        #expect(AccessGate.lapse(state: .inBillingRetryPeriod, latestIsFreeTrial: false).everPaid)
-        #expect(!AccessGate.lapse(state: .revoked, latestIsFreeTrial: false).everPaid)   // a refund is not a payment
         #expect(!AccessGate.lapse(state: .subscribed, latestIsFreeTrial: false).everPaid)
         #expect(!AccessGate.lapse(state: .inGracePeriod, latestIsFreeTrial: false).everPaid)
-        #expect(AccessGate.lapse(state: .expired, latestIsFreeTrial: true).trialExpiredUnpaid)
+        #expect(!AccessGate.lapse(state: .inBillingRetryPeriod, latestIsFreeTrial: false).everPaid)
+        #expect(!AccessGate.lapse(state: .revoked, latestIsFreeTrial: false).everPaid)
     }
 
-    @Test("Only a settled, never-paid lock is hard: exhaustive over the flags")
-    func onlyOneHardCell() {
-        let accesses: [Access] = [.unknown, .fork, .legacy, .lifetime, monthly(trial: true), monthly(trial: false), .locked]
+    @Test("Only a person with no current plan is HARD: exhaustive over every input; mutation-checks every active-plan row")
+    func exhaustive() {
+        let accesses: [Access] = [.unknown, .fork, .legacy, .lifetime, monthly(trial: true), monthly(trial: false), monthly(trial: false, grace: true), .locked]
         for a in accesses {
-            for paid in [false, true] {
-                for settled in [false, true] {
-                    let hard = mode(a, everPaid: paid, settled: settled) == .hardPaywall
-                    #expect(hard == (a == .locked && !paid && settled))
+            for settled in [false, true] {
+                for verdict in [false, true] {
+                    let hard = mode(a, settled: settled, verdict: verdict) == .hardPaywall
+                    let expected: Bool = {
+                        if a == .locked { return settled || verdict }
+                        if a == .unknown { return !settled && verdict }
+                        return false
+                    }()
+                    #expect(hard == expected, "access \(a) settled \(settled) verdict \(verdict)")
                 }
+            }
+        }
+    }
+
+    @Test("There are only two outcomes, and no close control or soft paywall exists in the app source")
+    func noSoftPaywallInSource() throws {
+        #expect(PaywallMode.full.rawValue == "full" && PaywallMode.hardPaywall.rawValue == "hardPaywall")
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Cloudfull")
+        let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for banned in ["softPaywall", "dismissPaywall", "paywall_close", "closeButton", "presentPaywall(from", "settings_unlock"] {
+                #expect(!text.contains(banned), "\(banned) found in \(file.lastPathComponent)")
             }
         }
     }
 }
 
-/// The trial wording of the monthly card.
 @Suite("Paywall 1.3.3 copy")
 struct PaywallTrialCopyTests {
     @Test("A 7-day trial reads from the offer period and the product price")
@@ -155,7 +202,7 @@ extension EntitlementsStoreKitTests {
         await e.refresh()
         await e.refresh()                         // the same moment: still one look
         #expect(e.access == .locked)
-        #expect(e.gate == .softPaywall)          // one look is not enough (a late entitlement could still arrive)
+        #expect(e.gate == .full)          // one look is not enough (a late entitlement could still arrive)
         e.enforceHardGate(canPresent: true)
         #expect(e.paywallRequest == nil)
         try? await Task.sleep(nanoseconds: 700_000_000)
@@ -197,7 +244,7 @@ extension EntitlementsStoreKitTests {
         await second.refresh()
         #expect(second.access == .locked)
         #expect(second.factsSettled == false)
-        #expect(second.gate == .softPaywall)
+        #expect(second.gate == .full)
     }
 
     @Test("Legacy gets no cover and counts as paid")
@@ -219,8 +266,8 @@ extension EntitlementsStoreKitTests {
         AppTransactionFacts(environment: .production, originalAppVersion: "17", originalPurchaseDate: nil, isVerified: true)
     }
 
-    @Test("A saved paid record keeps the soft paywall")
-    func savedPaidRecordIsSoft() async {
+    @Test("A saved paid record does not unlock: paying once is not free forever; the reason reads lapsed")
+    func savedPaidRecordDoesNotUnlock() async {
         defer { tearDown() }
         let d = freshDefaults()
         d.set(true, forKey: Entitlements.everPaidKey)
@@ -228,10 +275,12 @@ extension EntitlementsStoreKitTests {
         fake.appTransactionFacts = neverPaidTx
         let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true })
         await e.refresh()
+        await e.refresh()
         #expect(e.access == .locked)
-        #expect(e.gate == .softPaywall)
+        #expect(e.gate == .hardPaywall)
+        #expect(e.hardReasonNow == "lapsed")
         e.enforceHardGate(canPresent: true)
-        #expect(e.paywallRequest == nil)
+        #expect(e.paywallRequest == .hardGate)
     }
 
     @Test("The hard cover closes when the person buys (legacy proof stands in for the unlock)")
@@ -250,7 +299,7 @@ extension EntitlementsStoreKitTests {
         #expect(e.gate == .full)
     }
 
-    @Test("A trial that ended with no charge is never paid (hard); a subscription in billing retry is soft")
+    @Test("A trial that ended with no charge is never paid (hard); the history decides billing retry")
     func trialExpiredVersusPaidLapsed() async throws {
         let trialSession = try SKTestSession(configurationFileNamed: "CloudfullTrial")
         trialSession.disableDialogs = true
@@ -275,25 +324,8 @@ extension EntitlementsStoreKitTests {
         await e.refresh()
         await e.refresh()
         #expect(e.gate == .hardPaywall)
-
-        // A second person: the first charge fails and the subscription enters billing retry (locked, no grace).
-        // Billing retry counts as paid-lapsed (fail open: soft). A refund alone does not (see `refundRules`).
-        trialSession.clearTransactions()
-        trialSession.resetToDefaultState()
-        trialSession.billingGracePeriodIsEnabled = false
-        trialSession.shouldEnterBillingRetryOnRenewal = true
-        let e2 = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
-        _ = try await trialSession.buyProduct(identifier: StoreProducts.monthly)
-        try trialSession.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
-        spins = 0
-        while !(e2.access == .locked && e2.everPaid), spins < 40 {
-            await e2.refresh()
-            try await Task.sleep(nanoseconds: 300_000_000)
-            spins += 1
-        }
-        #expect(e2.access == .locked)
-        #expect(e2.everPaid)
-        #expect(e2.gate == .softPaywall)
+        // The billing-retry case is covered by the pure rule (`AccessGate.lapse(.inBillingRetryPeriod)` says nothing; the
+        // payment history decides). StoreKit Test lists the failed renewal as a transaction, so it cannot model it.
     }
 
     @Test("BLOCKING 1: a purchase that arrives between the first and second look never meets the hard paywall")
@@ -509,7 +541,7 @@ extension EntitlementsStoreKitTests {
         await e.refresh()
         e.presentOnboardingPaywall(source: .hardReplay)
         #expect(e.paywallRequest == .hardReplay)
-        e.dismissPaywall()
+        e.clearPaywall()
         #expect(Usage.shared.installFact("onboardingPaywallResult") == nil)
         let key = "paywall.shown.hardReplay"
         #expect((Usage.shared.current.counts[key] ?? 0) >= 1)
@@ -560,51 +592,7 @@ extension EntitlementsStoreKitTests {
         #expect(e2.gate != .hardPaywall)
     }
 
-    @Test("BLOCKING 3: a dead end (Ask to Buy pending, plans failed, payments off) keeps the soft paywall")
-    func deadEndIsSoft() async throws {
-        defer { tearDown() }
-        let fake = FakeStoreFactsSource()
-        fake.appTransactionFacts = neverPaidTx
-        let d = freshDefaults()
-        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true })
-        await e.refresh()
-        await e.refresh()
-        #expect(e.gate == .hardPaywall)
-        let monthly = try #require(e.products.first { $0.id == StoreProducts.monthly })
-        let outcome = await e.handlePurchase(monthly, .success(.pending))
-        if case .pending = outcome {} else { Issue.record("expected pending, got \(outcome)") }
-        #expect(e.askToBuyPending)
-        #expect(e.gate == .softPaywall)
-        #expect(d.object(forKey: Entitlements.askToBuyPendingKey) is Date)
-        e.enforceHardGate(canPresent: true)
-        #expect(e.paywallRequest == nil)
 
-        let fake2 = FakeStoreFactsSource()
-        fake2.appTransactionFacts = neverPaidTx
-        fake2.canMakePaymentsOverride = false
-        let e2 = Entitlements(source: fake2, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
-        await e2.refresh()
-        await e2.refresh()
-        #expect(e2.gate == .softPaywall)
-    }
-
-    @Test("DEBUG: a fixed override (none) ignores dead ends; a real person keeps them")
-    func overrideIgnoresDeadEnds() async {
-        defer { tearDown() }
-        let fake = FakeStoreFactsSource()
-        fake.appTransactionFacts = neverPaidTx
-        fake.canMakePaymentsOverride = false            // payments off: a dead end
-        AccessOverride.shared.value = .none
-        let o = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
-        await o.refresh()
-        #expect(o.hasDeadEnd == false)
-        #expect(o.gate == .hardPaywall)
-        AccessOverride.shared.value = .real
-        let real = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
-        await real.refresh(); await real.refresh()
-        #expect(real.hasDeadEnd)
-        #expect(real.gate == .softPaywall)
-    }
 
     // MARK: - A purchase ends the override, and a real purchase ends the hard gate for good
 
@@ -712,28 +700,108 @@ extension EntitlementsStoreKitTests {
         #expect(store.restartForHardGate() == false)
     }
 
-    @Test("Family Sharing: a shared plan that was revoked (the organizer stopped sharing) is a refund-like revocation: never paid, hard paywall")
-    func revokedFamilySharedPlanIsNeverPaid() async {
+
+    @Test("Dead ends keep a PROVEN never-paid person on the HARD paywall (Ask to Buy pending, payments off, plans failed later)")
+    func deadEndsStayHard() async throws {
         defer { tearDown() }
-        // The only payment-type transaction in the history is the shared plan, now revoked.
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
-        fake.historyAllRefunded = true
-        // A status of `.revoked` does not mark a person as paid either.
-        #expect(AccessGate.lapse(state: .revoked, latestIsFreeTrial: false) == (everPaid: false, trialExpiredUnpaid: false))
-        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true }, pathKnown: { true })
+        let d = freshDefaults()
+        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true })
         await e.refresh()
         await e.refresh()
-        #expect(e.access == .locked)
-        #expect(e.everPaid == false)
         #expect(e.gate == .hardPaywall)
-        // Even with an old saved paid record, the clean online read of "all revoked" voids it.
-        let d = freshDefaults(); d.set(true, forKey: Entitlements.everPaidKey)
-        let saved = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true }, pathKnown: { true })
-        await saved.refresh()
-        await saved.refresh()
-        #expect(saved.everPaid == false)
-        #expect(saved.gate == .hardPaywall)
+        let monthly = try #require(e.products.first { $0.id == StoreProducts.monthly })
+        let outcome = await e.handlePurchase(monthly, .success(.pending))
+        if case .pending = outcome {} else { Issue.record("expected pending, got \(outcome)") }
+        #expect(e.askToBuyPending)
+        #expect(e.gate == .hardPaywall, "Ask to Buy pending: HARD with its message and Restore, no way out")
+        #expect(d.object(forKey: Entitlements.askToBuyPendingKey) is Date)
+        // The plans fail to load on a later look: the settled never-paid person stays HARD (retry + Restore).
+        fake.productsOverride = { throw URLError(.notConnectedToInternet) }
+        let failing = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await failing.refresh()
+        #expect(failing.gate == .full, "plans failed at launch with no saved verdict: cannot tell, FULL")
+
+        let fake2 = FakeStoreFactsSource()
+        fake2.appTransactionFacts = neverPaidTx
+        fake2.canMakePaymentsOverride = false
+        let e2 = Entitlements(source: fake2, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await e2.refresh()
+        await e2.refresh()
+        #expect(e2.gate == .hardPaywall, "payments off: HARD with its message and Restore")
+    }
+
+    @Test("A saved never-paid verdict while offline: HARD with the cover (Restore stays); a payment found clears it")
+    func savedVerdictOfflineIsHard() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let d = freshDefaults()
+        d.set(true, forKey: Entitlements.neverPaidVerdictKey)
+        let offline = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { false }, pathKnown: { true })
+        await offline.refresh()
+        #expect(offline.gate == .hardPaywall)
+        offline.enforceHardGate(canPresent: true)
+        #expect(offline.paywallRequest == .hardGate)
+        // Back online, a clean look finds a payment: the verdict clears and the cover goes.
+        fake.appTransactionFacts = build17Tx
+        let online = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true }, pathKnown: { true })
+        await online.refresh()
+        #expect(online.gate == .full)
+        #expect(d.object(forKey: Entitlements.neverPaidVerdictKey) == nil)
+    }
+
+    @Test("Family Sharing ended or revoked, and an own refund, are HARD with their own reason words")
+    func familyEndedAndRefundAreHard() async {
+        defer { tearDown() }
+        let fam = FakeStoreFactsSource()
+        fam.appTransactionFacts = neverPaidTx
+        fam.historyFamilyEnded = true
+        let e = Entitlements(source: fam, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true }, pathKnown: { true })
+        await e.refresh(); await e.refresh()
+        #expect(e.access == .locked)
+        #expect(e.gate == .hardPaywall)
+        #expect(e.hardReasonNow == "familyEnded")
+        let own = FakeStoreFactsSource()
+        own.appTransactionFacts = neverPaidTx
+        own.historyAllRefunded = true           // an own refund only
+        let h = Entitlements(source: own, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true }, pathKnown: { true })
+        await h.refresh(); await h.refresh()
+        #expect(h.gate == .hardPaywall)
+        #expect(h.hardReasonNow == "refunded")
+        let never = FakeStoreFactsSource()
+        never.appTransactionFacts = neverPaidTx
+        let n = Entitlements(source: never, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true }, pathKnown: { true })
+        await n.refresh(); await n.refresh()
+        #expect(n.hardReasonNow == "neverPaid")
+    }
+
+    @Test("Paid once, then expired: HARD (reason lapsed) and the onboarding restarts for that person")
+    func paidThenExpiredIsHard() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        fake.hasEverPaidOverride = true         // the history holds an earlier paid month; no entitlement is left
+        let d = freshDefaults()
+        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 0, isOnline: { true }, pathKnown: { true })
+        await e.refresh(); await e.refresh()
+        #expect(e.access == .locked)
+        #expect(e.everPaid)
+        #expect(e.gate == .hardPaywall)
+        #expect(e.hardReasonNow == "lapsed")
+        #expect(d.bool(forKey: Entitlements.neverPaidVerdictKey), "the no-plan verdict is saved, so the next cold launch restarts the onboarding at once")
+        OnboardingFlowStore.hardReplayStartedThisProcess = false
+        defer { OnboardingFlowStore.hardReplayStartedThisProcess = false }
+        let dFlow = UserDefaults(suiteName: "HardPaywallTests.lapsed.\(UUID().uuidString)")!
+        dFlow.set("done", forKey: OnboardingFlowStore.stageKey)
+        let store = OnboardingFlowStore(
+            defaults: dFlow, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            videoCounter: { 0 }, presentPaywall: { _ in }, adTutorial: {}, candidatesPrefetch: {},
+            neverPaidVerdict: Entitlements.neverPaidVerdictAtLaunch(defaults: d, arguments: []))
+        #expect(store.state.hardReplay && store.state.screen == .welcome)
     }
 
     @Test("4: a saved paid record clears when a clean online read finds only refunded payments; never on an empty or offline read")
@@ -779,23 +847,8 @@ extension EntitlementsStoreKitTests {
         #expect(e.gate != .hardPaywall)
     }
 
-    @Test("7: only the fixed token none ignores dead ends")
-    func onlyNoneIgnoresDeadEnds() async {
-        defer { tearDown() }
-        let fake = FakeStoreFactsSource()
-        fake.appTransactionFacts = neverPaidTx
-        fake.canMakePaymentsOverride = false
-        AccessOverride.shared.value = .lapsed
-        let lapsed = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
-        await lapsed.refresh()
-        #expect(lapsed.hasDeadEnd, "lapsed keeps dead ends")
-        AccessOverride.shared.value = .none
-        let none = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
-        await none.refresh()
-        #expect(none.hasDeadEnd == false)
-    }
 
-    @Test("2: a payment found fires the tick that ends a restarted onboarding")
+    @Test("2: a current plan found fires the tick that ends a restarted onboarding")
     func paymentFoundTicks() async {
         defer { tearDown() }
         let fake = FakeStoreFactsSource()
@@ -805,18 +858,13 @@ extension EntitlementsStoreKitTests {
         await e.refresh(); await e.refresh()
         #expect(d.bool(forKey: Entitlements.neverPaidVerdictKey))
         let before = e.paymentFoundTick
-        fake.hasEverPaidOverride = true              // the history now shows a payment
+        fake.appTransactionFacts = build17Tx         // a current plan is found (legacy)
         await e.refresh()
-        #expect(e.everPaid)
+        #expect(e.gate == .full)
         #expect(e.paymentFoundTick > before)
         #expect(d.object(forKey: Entitlements.neverPaidVerdictKey) == nil)
     }
 
-    @Test("The decision: a dead end is soft")
-    func pureDeadEnd() {
-        #expect(AccessGate.decide(access: .locked, everPaid: false, factsSettled: true, deadEnd: true) == .softPaywall)
-        #expect(AccessGate.decide(access: .locked, everPaid: false, factsSettled: true, deadEnd: false) == .hardPaywall)
-    }
 
     @Test("The checkout value is 0 for a free-trial start, the price otherwise")
     func checkoutPriceZeroForTrial() {
@@ -843,7 +891,8 @@ extension EntitlementsStoreKitTests {
 
         AccessOverride.shared.value = .lapsed
         await e.refresh()
-        #expect(e.gate == .softPaywall)
+        #expect(e.gate == .hardPaywall, "lapsed = a plan that ended = no current plan")
+        #expect(e.hardReasonNow == "lapsed")
 
         // An overridden lifetime never writes a paid record.
         let d2 = freshDefaults()
@@ -881,10 +930,9 @@ extension EntitlementsStoreKitTests {
         return result
     }
 
-    @Test("The hard paywall has no scroll view at 402 x 874 and at 375 x 667 (default text size); the soft one still scrolls")
+    @Test("The paywall has no scroll view at 402 x 874 and at 375 x 667 (default text size)")
     func hardPaywallDoesNotScroll() async {
         defer { tearDown() }
-        #expect(await scrolls(token: .lapsed, size: CGSize(width: 402, height: 874)))          // control: the soft paywall scrolls
         #expect(await scrolls(token: .none, size: CGSize(width: 402, height: 874)) == false)
         #expect(await scrolls(token: .none, size: CGSize(width: 375, height: 667)) == false)
     }

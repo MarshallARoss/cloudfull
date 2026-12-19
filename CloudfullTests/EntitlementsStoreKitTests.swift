@@ -422,20 +422,6 @@ struct EntitlementsStoreKitTests {
         )
     }
 
-    @Test("A refresh while already unlocked does not close a paywall opened from Settings")
-    func refreshKeepsSettingsPaywallForUnlockedUser() async {
-        defer { tearDown() }
-        let fake = FakeStoreFactsSource()
-        fake.appTransactionFacts = build17
-        let entitlements = Entitlements(source: fake)
-        await entitlements.refresh()
-        #expect(entitlements.access == .legacy)
-
-        entitlements.presentPaywall(from: .settings)
-        await entitlements.refresh()   // what every scene `.active` does
-        #expect(entitlements.paywallRequest == .settings)
-        entitlements.clearPaywall()
-    }
 
     @Test("The move from locked to unlocked still closes the paywall")
     func unlockClosesPaywall() async {
@@ -445,8 +431,8 @@ struct EntitlementsStoreKitTests {
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
         #expect(entitlements.access == .locked)
-        entitlements.require(.keep) {}
-        #expect(entitlements.paywallRequest == .keep)
+        entitlements.presentOnboardingPaywall()
+        #expect(entitlements.paywallRequest == .onboardingEnd)
 
         fake.appTransactionFacts = build17
         await entitlements.refresh()
@@ -697,13 +683,13 @@ struct EntitlementsStoreKitTests {
         fake.appTransactionFacts = notLegacy   // verified, so `restore()` never calls the real `AppTransaction.refresh()`
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
-        entitlements.require(.keep) {}
-        #expect(entitlements.paywallRequest == .keep)
+        entitlements.presentOnboardingPaywall()
+        #expect(entitlements.paywallRequest == .onboardingEnd)
 
         fake.appTransactionFacts = build17
         let outcome = await entitlements.restore()
         #expect(outcome == .restored)
-        #expect(entitlements.paywallRequest == .keep)   // the "Welcome back" alert needs the cover
+        #expect(entitlements.paywallRequest == .onboardingEnd)   // the "Welcome back" alert needs the cover
         entitlements.clearPaywall()
         #expect(entitlements.paywallRequest == nil)
     }
@@ -715,7 +701,7 @@ struct EntitlementsStoreKitTests {
         fake.appTransactionFacts = notLegacy
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
-        entitlements.require(.keep) {}
+        entitlements.presentOnboardingPaywall()
 
         fake.holdSync = true
         let restoring = Task { await entitlements.restore() }
@@ -726,12 +712,12 @@ struct EntitlementsStoreKitTests {
         fake.appTransactionFacts = build17
         await entitlements.refresh()
         #expect(entitlements.access == .legacy)
-        #expect(entitlements.paywallRequest == .keep)
+        #expect(entitlements.paywallRequest == .onboardingEnd)
 
         fake.releaseSync()
         let outcome = await restoring.value
         #expect(outcome == .restored)
-        #expect(entitlements.paywallRequest == .keep)
+        #expect(entitlements.paywallRequest == .onboardingEnd)
         entitlements.clearPaywall()
     }
 
@@ -743,7 +729,7 @@ struct EntitlementsStoreKitTests {
         fake.syncError = StoreKitError.userCancelled
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
-        entitlements.require(.keep) {}
+        entitlements.presentOnboardingPaywall()
         let key = "restore.nothingFound"
         let before = Usage.shared.current.counts[key] ?? 0
 
@@ -764,11 +750,11 @@ struct EntitlementsStoreKitTests {
         fake.appTransactionFacts = notLegacy
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
-        entitlements.require(.keep) {}
+        entitlements.presentOnboardingPaywall()
 
         let outcome = await entitlements.restore()
         #expect(outcome == .nothingFound)
-        #expect(entitlements.paywallRequest == .keep)
+        #expect(entitlements.paywallRequest == .onboardingEnd)
 
         fake.appTransactionFacts = build17   // a later unlock must still drop the cover
         await entitlements.refresh()
@@ -873,9 +859,12 @@ final class FakeStoreFactsSource: StoreFactsSource {
     var hasEverPaidOverride: Bool?
     /// Replaces the history with "every paid transaction was refunded" when true.
     var historyAllRefunded = false
+    /// Replaces the history with "no payment, a Family Sharing plan was revoked" when true.
+    var historyFamilyEnded = false
     private(set) var hasEverPaidCalls = 0
     func paymentHistory() async -> PaymentHistory {
         hasEverPaidCalls += 1
+        if historyFamilyEnded { return PaymentHistory(hasPayment: false, hasRefundedPayment: false, hasFamilyEnded: true) }
         if historyAllRefunded { return PaymentHistory(hasPayment: false, hasRefundedPayment: true) }
         if let hasEverPaidOverride { return PaymentHistory(hasPayment: hasEverPaidOverride, hasRefundedPayment: false) }
         return await live.paymentHistory()

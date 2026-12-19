@@ -170,6 +170,8 @@ final class OnboardingFlowStore: ObservableObject {
     private let videoCounter: () async -> Int
     /// Raises the paywall for an entry. Tests record it.
     private let presentPaywall: (OnboardingPaywallEntry) -> Void
+    /// How long "The money part" waits for the settled facts before the person stays FULL.
+    private let factsWait: Duration
     /// Sends the ad "tutorial complete". Tests record it.
     private let adTutorial: () -> Void
     /// Fetches the album list in the background, once the flow is done.
@@ -199,7 +201,9 @@ final class OnboardingFlowStore: ObservableObject {
          albumPrewarm: (() -> Void)? = nil,
          candidatesPrefetch: (() -> Void)? = nil,
          feedGate: FeedStartGate? = nil,
-         neverPaidVerdict: Bool? = nil) {
+         neverPaidVerdict: Bool? = nil,
+         factsWait: Duration = .seconds(10)) {
+        self.factsWait = factsWait
         let facts = inputs ?? Inputs(
             photos: PhotosAccess(PhotoLibraryService.shared.authStatus),
             unlock: Entitlements.shared.access.unlockKnowledge,
@@ -230,7 +234,6 @@ final class OnboardingFlowStore: ObservableObject {
             switch entry {
             case .onboardingEnd: Entitlements.shared.presentOnboardingPaywall()
             case .hardReplay: Entitlements.shared.presentOnboardingPaywall(source: .hardReplay)
-            case .settings: Entitlements.shared.presentPaywall(from: .settings)
             }
         }
         self.adTutorial = adTutorial ?? { AdEvents.shared.tutorialCompleted() }
@@ -547,6 +550,12 @@ final class OnboardingFlowStore: ObservableObject {
                 }
             case .presentPaywall(let entry):
                 presentPaywall(entry)
+            case .waitForFacts:
+                let wait = factsWait
+                Task { [weak self] in
+                    try? await Task.sleep(for: wait)
+                    self?.send(.factsWaitTimedOut)
+                }
             case .tutorialCompleted:
                 adTutorial()
             case .finished(let replay):

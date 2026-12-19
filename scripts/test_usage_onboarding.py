@@ -947,7 +947,7 @@ class HardPaywallBlock(unittest.TestCase):
         self.assertIn("lifetime bought=1 (10%)", text)
         self.assertIn("restore=1", text)
         self.assertIn("left the app=4", text)
-        self.assertIn("fail-open (gate due, no verified fact, stayed soft)=2", text)
+        self.assertIn("fail-open (gate due, no verified fact, stayed FULL)=2", text)
 
     def test_block_shows_with_only_a_fail_open(self):
         self.assertTrue(U.hard_paywall_lines({"access.hardGate.unknownFailOpen": 1}))

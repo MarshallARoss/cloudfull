@@ -224,7 +224,10 @@ struct PermissionGateView: View {
             }
         }
         // The hard paywall (1.3.3): re-checked whenever a fact it depends on changes.
-        .onChange(of: entitlements.gate, initial: true) { _, _ in enforceHardGate() }
+        .onChange(of: entitlements.gate, initial: true) { _, gate in
+            onboarding.send(.gateChanged(isHard: gate == .hardPaywall))
+            enforceHardGate()
+        }
         .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
         // A payment found while a restarted onboarding is up: it ends at once.
         .onChange(of: entitlements.paymentFoundTick) { _, _ in
@@ -317,11 +320,10 @@ struct PermissionGateView: View {
             // sits before the paywall cover below, so the cover is unaffected.
             .accessibilityHidden(overlayUp)
             // The paywall. It covers both feeds, every Duo pose, and
-            // Settings — whichever rail tap, or Settings row, raised it.
+            // Settings, for a person the gate keeps out (HARD) only.
             // It also presents above the onboarding overlay (screen 6).
-            // A full-screen cover has no swipe; the close button calls
-            // `dismissPaywall()` itself. The setter only covers a
-            // system-driven dismissal. A move from locked to unlocked
+            // A full-screen cover has no swipe and the paywall has no close
+            // button, so nothing dismisses it. A move from locked to unlocked
             // clears `paywallRequest` (`Entitlements.apply`), which drops
             // this cover the same way, unless a hold keeps it up for the
             // cancel-your-trial prompt or the restore alert. A refresh
@@ -341,7 +343,8 @@ struct PermissionGateView: View {
             // Idempotent: the close button already set the request to nil
             // and counted the dismissal, so a setter call that follows it
             // must not count a second one.
-            set: { if $0 == nil, entitlements.paywallRequest != nil { entitlements.dismissPaywall() } }
+            // No close path exists: only an unlock (or lost photo access) clears the request.
+            set: { _ in }
         )
     }
 

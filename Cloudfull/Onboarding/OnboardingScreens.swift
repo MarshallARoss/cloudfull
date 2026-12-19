@@ -276,7 +276,14 @@ struct SubscribeOrTryScreen: View {
                         onButton: @escaping (OnboardingButton) -> Void) -> some View {
         // One button: the paywall follows for every new person. Someone who
         // already has access (subscription, purchase, legacy) sees "Continue".
-        Button(alreadyPaid ? "Continue" : "The money part") { onButton(.continue) }
+        // While the flow waits for the settled facts (busy), the label is a spinner.
+        Button { onButton(.continue) } label: {
+            if isBusy {
+                ProgressView().tint(.white)
+            } else {
+                Text(alreadyPaid ? "Continue" : "The money part")
+            }
+        }
             .buttonStyle(SkyPrimaryButtonStyle())
             .accessibilityIdentifier("onboarding_subscribe_continue")
             .disabled(isBusy)

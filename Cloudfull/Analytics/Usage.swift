@@ -513,13 +513,7 @@ final class Usage {
         // The visit's end is counted once. A close comes first, so the visit flag lives until the next raise.
         if word != "leftApp" { hardPaywallVisit = false }
     }
-    /// `source` is the paywall that was up: `Entitlements.dismissPaywall` reads it before it clears
-    /// the request, because this runs after the close.
-    func paywallDismissed(from source: Entitlements.PaywallSource? = nil) {
-        bump("paywall.dismissed")
-        if let source { bump("paywall.dismissed.from.\(source.rawValue)", poseTwin: false) }
-        paywallDismissedThisSession = true
-    }
+    // `paywall.dismissed*` keys are not written from 1.3.3 on: the paywall has no close button.
     /// The paywall scroll view moved. The caller counts once per visit.
     func paywallScrolled(_ source: Entitlements.PaywallSource) {
         bump("paywall.scrolled.from.\(source.rawValue)", poseTwin: false)

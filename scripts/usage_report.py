@@ -419,7 +419,7 @@ def hard_paywall_lines(C):
             f"  trial started={C.get('paywall.hard.trialStarted', 0)} ({pct(C.get('paywall.hard.trialStarted', 0), shown)})  "
             f"monthly bought={C.get('paywall.hard.monthlyBought', 0)}  lifetime bought={C.get('paywall.hard.lifetimeBought', 0)} ({pct(C.get('paywall.hard.lifetimeBought', 0), shown)})  "
             f"restore={C.get('paywall.hard.restored', 0)}  left the app={C.get('paywall.hard.leftApp', 0)}",
-            f"  fail-open (gate due, no verified fact, stayed soft)={failOpen}   onboarding shown again at a cold launch={replay}",
+            f"  fail-open (gate due, no verified fact, stayed FULL)={failOpen}   onboarding shown again at a cold launch={replay}",
             ""]
 
 KNOWN_CHANNELS = ("appStore", "testFlight", "debug")
@@ -495,7 +495,7 @@ AD_NETWORKS = ("meta", "google", "tiktok")
 PAYWALL_CLOSES = ("dismissed", "purchased", "restored", "unlockedElsewhere", "leftApp")
 PAYWALL_LINKS = ("terms", "privacy", "support", "supportPage", "restore", "close", "tryAgain")
 HARD_OUTCOMES = ("shown", "trialStarted", "monthlyBought", "lifetimeBought", "restored", "leftApp")
-HARD_REASONS = ("neverPaid", "trialExpired")
+HARD_REASONS = ("neverPaid", "trialExpired", "lapsed", "refunded", "familyEnded")
 DAYS_TO_FIRST_FACTS = ("delete", "keep", "binEmpty", "paywall", "purchase", "paid", "paywallAfterOnboarding")
 
 def _alt(xs): return "(?:" + "|".join(re.escape(x) for x in xs) + ")"

@@ -83,6 +83,7 @@ struct SettingsView: View {
     /// Fed to `DuoLayout.current` below, the same as
     /// `FeedView.horizontalSizeClass`/`verticalSizeClass`.
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.purchase) private var purchase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     /// `DuoLayout.current`, behind the `#available` check its own
@@ -373,12 +374,6 @@ struct SettingsView: View {
     private var accessSection: some View {
         Section(PaywallCopy.settingsSectionHeader) {
             accessStatusRow
-            if entitlements.access == .locked || entitlements.access == .unknown {
-                Button(PaywallCopy.settingsRowUnlock) {
-                    entitlements.presentPaywall(from: .settings)
-                }
-                .accessibilityIdentifier("settings_unlock")
-            }
             if entitlements.hasLiveSubscription {
                 Button(PaywallCopy.settingsRowManageSubscription) {
                     showManageSubscriptions = true
@@ -388,7 +383,8 @@ struct SettingsView: View {
             }
             if isMonthlyAccess {
                 Button(PaywallCopy.settingsRowBuyLifetime) {
-                    entitlements.presentPaywall(from: .settings)
+                    // Apple's purchase sheet straight away, no paywall screen.
+                    Task { _ = await entitlements.buyLifetimeDirectly { try await purchase($0, options: AdEvents.purchaseOptions()) } }
                 }
                 .accessibilityIdentifier("settings_buy_lifetime")
             }
