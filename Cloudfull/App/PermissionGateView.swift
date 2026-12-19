@@ -279,15 +279,22 @@ struct PermissionGateView: View {
     /// paywall at its end).
     private func enforceHardGate() {
         let canPresent = library.authStatus == .authorized && !overlayUp
-        // A sheet or cover from a screen below blocks the paywall cover: close those first, then raise it again.
-        if canPresent, entitlements.gate == .hardPaywall,
-           HardCoverGuard.sheetBlocksCover(paywallOnScreen: entitlements.paywallOnScreen,
-                                           paywallRaisedRecently: entitlements.paywallRaisedRecently) {
+        // A sheet or cover from a screen below blocks the paywall cover, or a raise was lost: fix it first.
+        switch HardCoverGuard.action(gateHard: entitlements.gate == .hardPaywall && canPresent,
+                                     requested: entitlements.paywallRequest != nil,
+                                     onScreen: entitlements.paywallOnScreen,
+                                     raisedAgo: entitlements.paywallRaisedAgo,
+                                     sheetOpen: HardCoverGuard.sheetIsOpen()) {
+        case .closeSheetsAndRaise:
             entitlements.clearPaywall()
             HardCoverGuard.closeSheets { [self] in
                 entitlements.enforceHardGate(canPresent: library.authStatus == .authorized && !overlayUp)
             }
             return
+        case .raiseAgain:
+            entitlements.clearPaywall()
+        case .none:
+            break
         }
         // A cold launch of a never-paid person shows the onboarding again; its last screen raises the hard paywall.
         if canPresent, entitlements.gate == .hardPaywall, entitlements.paywallRequest == nil,

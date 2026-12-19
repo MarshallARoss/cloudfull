@@ -17,7 +17,7 @@ import os
 ///
 /// The guard never decides from a view controller's type name. It reads app state: while the paywall is
 /// on screen (`Entitlements.paywallOnScreen`, set by `PaywallView`), or was raised in the last few
-/// seconds (the cover is still presenting), it leaves the whole presented chain alone. That keeps the
+/// seconds (the cover is still presenting, up to 12 s), it leaves the whole presented chain alone. That keeps the
 /// paywall's own sheets and alerts, and Apple's purchase sheet, untouched.
 @MainActor
 enum HardCoverGuard {
@@ -45,16 +45,34 @@ enum HardCoverGuard {
         return out
     }
 
-    /// True when something is presented over the app while the paywall is not on screen and was not
-    /// raised moments ago.
-    static func sheetBlocksCover(paywallOnScreen: Bool, paywallRaisedRecently: Bool) -> Bool {
-        if paywallOnScreen || paywallRaisedRecently { return false }
+    /// What the guard does on one tick or gate change. Pure, so a test can hand it every case.
+    enum Action: Equatable {
+        case none
+        /// A sheet or cover from a screen below blocks the paywall: close it, clear the request, raise again.
+        case closeSheetsAndRaise
+        /// A request is up for a while, nothing shows it, nothing is presented (a raise lost in a dismiss
+        /// transition or while backgrounded): clear the request and raise again.
+        case raiseAgain
+    }
+
+    static func action(gateHard: Bool, requested: Bool, onScreen: Bool, raisedAgo: TimeInterval?, sheetOpen: Bool) -> Action {
+        guard gateHard, !onScreen else { return .none }
+        if sheetOpen {
+            if let ago = raisedAgo, ago < 12 { return .none }   // the cover may still be presenting (the app is starting)
+            return .closeSheetsAndRaise
+        }
+        if requested, let ago = raisedAgo, ago >= 3 { return .raiseAgain }
+        return .none
+    }
+
+    /// True when something is presented over the app (any scene).
+    static func sheetIsOpen() -> Bool {
         let blocking = roots.contains { !chain(from: $0).isEmpty }
         #if DEBUG
         if blocking, !loggedChain {
             loggedChain = true
             let names = roots.flatMap { chain(from: $0) }.map { String(describing: type(of: $0)) }
-            logger.notice("sheet over the app, paywall not on screen: \(names.joined(separator: " > "), privacy: .public)")
+            logger.notice("something presented over the app: \(names.joined(separator: " > "), privacy: .public)")
         }
         #endif
         return blocking

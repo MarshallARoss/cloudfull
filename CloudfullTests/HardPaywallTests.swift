@@ -804,26 +804,82 @@ extension EntitlementsStoreKitTests {
         #expect(store.state.hardReplay && store.state.screen == .welcome)
     }
 
-    @Test("The hard cover is raised once, however often enforce runs while it is up (no flicker, one paywall.shown.hardGate)")
-    func coverRaisedOnce() async {
+    @Test("The hard cover is raised once however often enforce runs; it is counted as shown only when it appears; a cover that never appeared has no close")
+    func coverRaisedOnceAndCountedAtAppear() async {
         defer { tearDown() }
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = neverPaidTx
         let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
         await e.refresh(); await e.refresh()
         Usage.shared.beginSession(cold: false)
-        let before = Usage.shared.current.counts["paywall.shown.hardGate"] ?? 0
+        let shown = "paywall.shown.hardGate"
+        let before = Usage.shared.current.counts[shown] ?? 0
+        let closesBefore = Usage.shared.current.counts["paywall.timedClose.lost"] ?? 0
         for _ in 0..<6 { e.enforceHardGate(canPresent: true) }
         #expect(e.hardRaiseCount == 1)
-        #expect((Usage.shared.current.counts["paywall.shown.hardGate"] ?? 0) - before == 1)
         #expect(e.paywallRequest == .hardGate)
+        #expect((Usage.shared.current.counts[shown] ?? 0) == before, "raised but not on screen yet: nothing counted")
+        // A raise lost before it appeared: cleared, no close recorded, then raised again.
+        e.clearPaywall()
+        #expect(e.paywallRequest == nil)
+        #expect((Usage.shared.current.counts["paywall.timedClose.lost"] ?? 0) == closesBefore)
+        e.enforceHardGate(canPresent: true)
+        #expect(e.hardRaiseCount == 2)
+        e.paywallAppeared()
+        e.paywallAppeared()                      // a second view instance: still one count
+        #expect((Usage.shared.current.counts[shown] ?? 0) - before == 1)
+        #expect(e.paywallOnScreen)
     }
 
-    @Test("The sheet guard leaves everything alone while the paywall is on screen or was just raised, whatever is presented")
-    @MainActor func sheetGuardIgnoresAnUpPaywall() {
-        #expect(HardCoverGuard.sheetBlocksCover(paywallOnScreen: true, paywallRaisedRecently: false) == false)
-        #expect(HardCoverGuard.sheetBlocksCover(paywallOnScreen: false, paywallRaisedRecently: true) == false)
-        #expect(HardCoverGuard.sheetBlocksCover(paywallOnScreen: true, paywallRaisedRecently: true) == false)
+    @Test("paywallOnScreen is a counter: an old instance's late disappear does not mark the live cover gone")
+    func onScreenCounter() async {
+        defer { tearDown() }
+        let e = Entitlements(source: FakeStoreFactsSource(), defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        #expect(!e.paywallOnScreen)
+        e.paywallAppeared()                      // the old instance
+        e.paywallAppeared()                      // the live one overlaps
+        e.paywallDisappeared()                   // the old one goes away late
+        #expect(e.paywallOnScreen)
+        e.paywallDisappeared()
+        #expect(!e.paywallOnScreen)
+        e.paywallDisappeared()                   // never below 0
+        e.paywallAppeared()
+        #expect(e.paywallOnScreen)
+    }
+
+    @Test("The guard decides from app state: nothing while the paywall is on screen or the gate is FULL; close sheets when one blocks; raise again when a request was lost")
+    func guardActions() {
+        typealias G = HardCoverGuard
+        // On screen or FULL: never anything, whatever is presented.
+        #expect(G.action(gateHard: true, requested: true, onScreen: true, raisedAgo: 50, sheetOpen: true) == .none)
+        #expect(G.action(gateHard: false, requested: true, onScreen: false, raisedAgo: 50, sheetOpen: true) == .none)
+        // A sheet with no request: close and raise (the gate just turned HARD).
+        #expect(G.action(gateHard: true, requested: false, onScreen: false, raisedAgo: nil, sheetOpen: true) == .closeSheetsAndRaise)
+        // A fresh request with something presented: the cover is still presenting.
+        #expect(G.action(gateHard: true, requested: true, onScreen: false, raisedAgo: 5, sheetOpen: true) == .none)
+        // An old request, never shown, a sheet is up: it blocks.
+        #expect(G.action(gateHard: true, requested: true, onScreen: false, raisedAgo: 20, sheetOpen: true) == .closeSheetsAndRaise)
+        // Requested, never shown, nothing presented, not in the last 3 s: raise again.
+        #expect(G.action(gateHard: true, requested: true, onScreen: false, raisedAgo: 4, sheetOpen: false) == .raiseAgain)
+        #expect(G.action(gateHard: true, requested: true, onScreen: false, raisedAgo: 1, sheetOpen: false) == .none)
+        // No request, nothing presented: the normal enforce raises it.
+        #expect(G.action(gateHard: true, requested: false, onScreen: false, raisedAgo: nil, sheetOpen: false) == .none)
+    }
+
+    @Test("A gate that turns FULL cancels the rescue looks")
+    func fullCancelsRescue() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 30, forcedLookGap: 0, isOnline: { true }, pathKnown: { true })
+        await e.refresh()
+        await e.settleNow()
+        #expect(e.gate == .hardPaywall)
+        fake.appTransactionFacts = build17Tx
+        await e.refresh()
+        #expect(e.gate == .full)               // the rescue task was cancelled with the unlock (no crash, no stale hard)
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        #expect(e.gate == .full)
     }
 
     @Test("4 (money part): settleNow does the second look at once, without waiting for the 30 s gap")

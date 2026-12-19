@@ -203,7 +203,9 @@ final class Entitlements: ObservableObject {
                 if oldValue == .onboardingEnd {
                     Usage.shared.setInstallFact("onboardingPaywallResult", Self.onboardingPaywallResult(close, deadEnds: deadEndsAtClose))
                 }
-                Usage.shared.paywallClosed(close)
+                // A hard cover that never appeared was never counted as shown, so it has no close to count.
+                if !(oldValue == .hardGate && !hardCoverAppeared) { Usage.shared.paywallClosed(close) }
+                hardCoverAppeared = false
                 deadEndsThisVisit = []
                 pendingPaywallClose = nil
                 restoredWhilePaywallUp = false
@@ -213,13 +215,35 @@ final class Entitlements: ObservableObject {
         }
     }
     private var pendingPaywallClose: Usage.PaywallClose?
-    /// Set by `PaywallView` while it is on screen. `HardCoverGuard` leaves everything alone then.
-    var paywallOnScreen = false
-    /// When the request was last raised: the cover is still presenting for a moment after.
-    /// How many times the hard cover was raised by `enforceHardGate` in this process (a DEBUG UI probe reads it).
-    @Published private(set) var hardRaiseCount = 0
+    /// How many `PaywallView`s are on screen (+1 on appear, -1 on disappear). A late disappear from an old
+    /// instance cannot mark the live cover gone. `HardCoverGuard` leaves everything alone while it is above 0.
+    private var paywallOnScreenCount = 0
+    var paywallOnScreen: Bool { paywallOnScreenCount > 0 }
+    /// True from the moment the raised hard cover actually appeared until the request clears.
+    private var hardCoverAppeared = false
+    /// The paywall view appeared. The hard cover's `paywall.shown.hardGate` and the ad event are counted here,
+    /// once per raise, so a raise that never reached the screen counts nothing.
+    func paywallAppeared() {
+        paywallOnScreenCount += 1
+        guard paywallRequest == .hardGate, !hardCoverAppeared else { return }
+        hardCoverAppeared = true
+        Usage.shared.paywallShown(.hardGate, hardReason: hardReasonNow)
+        // The ad event goes once per process: this cover re-raises on its own, and each raise would send another.
+        if !adHardGateShown {
+            adHardGateShown = true
+            AdEvents.shared.paywallShown()
+        }
+    }
+    func paywallDisappeared() { paywallOnScreenCount = max(0, paywallOnScreenCount - 1) }
+    /// When the request was last raised. The cover can take several seconds to appear while the app starts
+    /// (the feed is loading), so the guard leaves a fresh request alone for 12 s.
     private(set) var paywallRaisedAt: Date?
-    var paywallRaisedRecently: Bool { paywallRaisedAt.map { now().timeIntervalSince($0) < 3 } ?? false }
+    /// Seconds since the request was raised, or nil with none.
+    var paywallRaisedAgo: TimeInterval? { paywallRaisedAt.map { now().timeIntervalSince($0) } }
+    #if DEBUG
+    /// How many times the hard cover was raised by `enforceHardGate` in this process (a DEBUG UI probe reads it).
+    private(set) var hardRaiseCount = 0
+    #endif
     /// The dead ends the paywall showed in this visit (K20, F4). Cleared when a visit starts and ends.
     private var deadEndsThisVisit: Set<Usage.PaywallDeadEnd> = []
 
@@ -644,6 +668,7 @@ final class Entitlements: ObservableObject {
         // `.unknown` is "no facts yet", not a settled unlock.
         let wasSettledUnlock = access.isUnlocked && access != .unknown
         if access != newAccess { access = newAccess }   // `@Published` fires on every assignment; skip the no-ops
+        if newAccess.isUnlocked, newAccess != .unknown { rescueTask?.cancel(); rescueTask = nil }   // the gate is FULL: no rescue looks needed
         if newAccess.isUnlocked, newAccess != .unknown, cache { clearVerdict() }   // a payment: the saved verdict is void
         if newAccess.isUnlocked, newAccess != .unknown, askToBuyPending {
             askToBuyPending = false
@@ -883,14 +908,9 @@ final class Entitlements: ObservableObject {
         purchasedThisVisit = false
         purchaseInFlight = false
         deadEndsThisVisit = []
-        Usage.shared.paywallShown(.hardGate, hardReason: hardReasonNow)
-        // The ad event goes once per process: this cover re-raises on its own (after a failed
-        // restore, a photo-access return), and each raise would send another event.
-        if !adHardGateShown {
-            adHardGateShown = true
-            AdEvents.shared.paywallShown()
-        }
+        #if DEBUG
         hardRaiseCount += 1
+        #endif
         paywallRequest = .hardGate
     }
 
@@ -906,6 +926,9 @@ final class Entitlements: ObservableObject {
     /// cancel-your-trial prompt is answered, or when the screen under
     /// the cover goes away (photo access lost).
     func clearPaywall() {
+        #if DEBUG
+        if paywallRequest != nil { logger.notice("clearPaywall from: \(Thread.callStackSymbols.dropFirst().prefix(4).joined(separator: " | "), privacy: .public)") }
+        #endif
         holdsPaywallForPrompt = false
         paywallRequest = nil
     }

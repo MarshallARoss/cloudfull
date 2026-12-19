@@ -140,12 +140,12 @@ struct PaywallView: View {
         .background(OnboardingStyle.sky)
         .preferredColorScheme(.light)
         .onAppear {
-            entitlements.paywallOnScreen = true
+            entitlements.paywallAppeared()
             revealed = true
             // K22: the plans are not loaded yet, so the cards use the slower fallback (not when a dead end shows instead).
             if entitlements.products.isEmpty, deadEnd == nil { Usage.shared.paywallCardsNotReady() }
         }
-        .onDisappear { entitlements.paywallOnScreen = false }
+        .onDisappear { entitlements.paywallDisappeared() }
         #if DEBUG
         // How many times the hard cover was raised in this process: a UI test checks it stays 1. It sits in the
         // paywall itself, because the app under a cover is hidden from accessibility.
