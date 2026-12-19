@@ -1301,7 +1301,8 @@ struct LiveStoreFactsSource: StoreFactsSource {
 
     func hasEverPaid() async -> Bool {
         for await result in Transaction.all {
-            guard case .verified(let transaction) = result else { continue }   // a refunded payment still counts: anyone who ever paid keeps the soft paywall
+            // A refunded transaction is not a payment (owner: a person who got a refund did not pay).
+            guard case .verified(let transaction) = result, transaction.revocationDate == nil else { continue }
             if transaction.productID.hasPrefix(StoreProducts.lifetimePrefix) { return true }
             if transaction.productID.hasPrefix(StoreProducts.monthlyPrefix) {
                 let isFreeTrial = transaction.offer?.type == .introductory && transaction.offer?.paymentMode == .freeTrial

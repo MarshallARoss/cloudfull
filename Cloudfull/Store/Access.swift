@@ -220,7 +220,7 @@ enum AccessGate {
 
     /// What the monthly subscription's own latest status says about payment history.
     /// `everPaid`: it was paid at least once and is not active now. A trial that ended
-    /// without a charge is NOT paid. `trialExpiredUnpaid` marks that trial case.
+    /// without a charge is NOT paid, and neither is a refunded (revoked) subscription. `trialExpiredUnpaid` marks that trial case.
     /// An active subscription says nothing here (the resolver handles it).
     static func lapse(state: RenewalState, latestIsFreeTrial: Bool) -> (everPaid: Bool, trialExpiredUnpaid: Bool) {
         switch state {
@@ -228,8 +228,12 @@ enum AccessGate {
             return (false, false)
         case .expired:
             return latestIsFreeTrial ? (false, true) : (true, false)
-        case .inBillingRetryPeriod, .revoked:
+        case .inBillingRetryPeriod:
             return (true, false)
+        case .revoked:
+            // A refund: not a payment by itself. An earlier unrefunded paid transaction still shows in the
+            // payment history (`hasEverPaid`).
+            return (false, false)
         }
     }
 

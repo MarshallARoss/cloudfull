@@ -81,7 +81,7 @@ struct AccessGateTests {
     @Test("The lapse reader: billing retry and refund count as paid, active counts as nothing")
     func lapseTable() {
         #expect(AccessGate.lapse(state: .inBillingRetryPeriod, latestIsFreeTrial: false).everPaid)
-        #expect(AccessGate.lapse(state: .revoked, latestIsFreeTrial: false).everPaid)
+        #expect(!AccessGate.lapse(state: .revoked, latestIsFreeTrial: false).everPaid)   // a refund is not a payment
         #expect(!AccessGate.lapse(state: .subscribed, latestIsFreeTrial: false).everPaid)
         #expect(!AccessGate.lapse(state: .inGracePeriod, latestIsFreeTrial: false).everPaid)
         #expect(AccessGate.lapse(state: .expired, latestIsFreeTrial: true).trialExpiredUnpaid)
@@ -368,7 +368,7 @@ extension EntitlementsStoreKitTests {
         #expect(locked.hasEverPaidCalls >= 1)
     }
 
-    @Test("E (reverted): the history counts a paid renewal, also a refunded one, and not a trial start")
+    @Test("E: the history counts a paid renewal, not a trial start, and not a refunded transaction")
     func historyRules() async throws {
         let trialSession = try SKTestSession(configurationFileNamed: "CloudfullTrial")
         trialSession.disableDialogs = true
@@ -386,7 +386,44 @@ extension EntitlementsStoreKitTests {
         let renewal = try #require(trialSession.allTransactions().last(where: { $0.productIdentifier == StoreProducts.monthly }))
         try trialSession.refundTransaction(identifier: renewal.identifier)
         try await Task.sleep(nanoseconds: 500_000_000)
-        #expect(await LiveStoreFactsSource().hasEverPaid())                    // refunded still counts: anyone who ever paid keeps the soft paywall
+        #expect(await LiveStoreFactsSource().hasEverPaid() == false)           // refunded: not a payment (the trial start is not one either)
+    }
+
+    @Test("E: a refunded lifetime alone is never paid (hard); a refunded month with an earlier unrefunded paid month is paid (soft)")
+    func refundRules() async throws {
+        let trialSession = try SKTestSession(configurationFileNamed: "CloudfullTrial")
+        trialSession.disableDialogs = true
+        trialSession.clearTransactions()
+        trialSession.resetToDefaultState()
+        defer { trialSession.clearTransactions(); tearDown() }
+        // A refunded lifetime only.
+        _ = try await trialSession.buyProduct(identifier: StoreProducts.lifetime)
+        let lifetime = try #require(trialSession.allTransactions().last(where: { $0.productIdentifier == StoreProducts.lifetime }))
+        try trialSession.refundTransaction(identifier: lifetime.identifier)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        #expect(await LiveStoreFactsSource().hasEverPaid() == false)
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await e.refresh()
+        await e.refresh()
+        #expect(e.access == .locked)
+        #expect(e.everPaid == false)
+        #expect(e.gate == .hardPaywall)
+
+        // A paid month, then a second paid month that is refunded: the first still counts.
+        trialSession.clearTransactions()
+        trialSession.resetToDefaultState()
+        _ = try await trialSession.buyProduct(identifier: StoreProducts.monthly)
+        for _ in 0..<2 {
+            try trialSession.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
+            try await Task.sleep(nanoseconds: 700_000_000)
+        }
+        let months = trialSession.allTransactions().filter { $0.productIdentifier == StoreProducts.monthly }
+        let last = try #require(months.last)
+        try trialSession.refundTransaction(identifier: last.identifier)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        #expect(await LiveStoreFactsSource().hasEverPaid(), "an earlier unrefunded paid month remains")
     }
 
     @Test("A: offline is not a clean look, even if StoreKit answered from its cache")
