@@ -982,6 +982,24 @@ extension EntitlementsStoreKitTests {
         #expect(n.productsLoadFailed)
     }
 
+    @Test("Partial load: only lifetime loads => the monthly card shows Try Again; a retry that returns the monthly product fills it")
+    func monthlyMissingThenRetried() async throws {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        fake.productsOverride = { try await LiveStoreFactsSource().products().filter { StoreProducts.isLifetime($0.id) } }
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await e.refresh()
+        #expect(e.monthlyMissing, "no monthly product loaded: the card shows Try Again")
+        #expect(e.productsLoadFailed == false)
+        #expect(e.products.contains { StoreProducts.isLifetime($0.id) }, "lifetime stays buyable")
+        fake.productsOverride = nil              // the retry gets everything
+        await e.refresh()
+        #expect(e.monthlyMissing == false)
+        #expect(e.products.contains { $0.id == StoreProducts.monthly })
+        #expect(e.offeredMonthlyID == StoreProducts.monthly)
+    }
+
     @Test("Buying an earlier plan or a new one all give access: legacy monthly.299, new monthly.100 (trial), legacy lifetime.999, new lifetime.1000")
     func everyUnlockProductGivesAccess() async throws {
         defer { tearDown() }

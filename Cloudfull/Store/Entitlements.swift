@@ -692,8 +692,16 @@ final class Entitlements: ObservableObject {
         if cache { saveCache() }
     }
 
+    /// True when no monthly product (neither the new nor the earlier one) is loaded while others are: the monthly
+    /// card shows Try Again, and a retry runs at +5 s and on every scene-active refresh. Lifetime stays buyable.
+    @Published private(set) var monthlyMissing = false
+    private var productRetries = 0
+    private var productRetryTask: Task<Void, Never>?
+
     private func loadProductsIfNeeded() async {
-        guard products.isEmpty else { return }
+        let haveMonthly = products.contains { StoreProducts.isMonthly($0.id) }
+        let haveLifetime = products.contains { StoreProducts.isLifetime($0.id) }
+        guard !(haveMonthly && haveLifetime) else { return }
         do {
             let loaded = try await source.products()
             if loaded.isEmpty {
@@ -706,6 +714,18 @@ final class Entitlements: ObservableObject {
         } catch {
             logger.error("Failed to load unlock products: \(error.localizedDescription, privacy: .public)")
             productsLoadFailed = true
+        }
+        monthlyMissing = !products.isEmpty && !products.contains { StoreProducts.isMonthly($0.id) }
+        // A partial load (a plan missing) is retried a few times, so a card that came back late fills in.
+        let partial = !products.isEmpty && (monthlyMissing || !products.contains { StoreProducts.isLifetime($0.id) })
+        if partial, productRetries < 6, productRetryTask == nil {
+            productRetries += 1
+            productRetryTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard let self else { return }
+                self.productRetryTask = nil
+                await self.refresh()
+            }
         }
     }
 

@@ -576,6 +576,16 @@ class Cohorts(unittest.TestCase):
         self.assertAlmostEqual(flow1({"purchase.monthly.100.success": 1}), 1.00)
         self.assertAlmostEqual(flow1({"purchase.monthly.100.success": 1, "purchase.lifetime.1000.success": 1}), 11.00)
 
+    def test_unknown_tier_is_warned_not_guessed(self):
+        U.UNKNOWN_TIERS.clear()
+        rs = [sess("b", app=NEW, day="2026-11-01", facts=F2),
+              dict(sess("b", app=NEW, day="2026-12-15", facts=F2, counts={"firstPaid.monthly": 1, "firstPaid.monthly.100": 1, "renewal.monthly.500": 2}), daysSinceInstall=3)]
+        money = U.onboarding_change(rs, self.ASOF)["per"]["2"]["money"]
+        self.assertAlmostEqual(money, 1.00)                       # the unknown tier 500 adds nothing
+        self.assertEqual(U.UNKNOWN_TIERS, {"monthly.500"})
+        self.assertNotIn("LIST_PRICE", dir(U))
+        U.UNKNOWN_TIERS.clear()
+
     def test_payers_in_7_days_use_installs_7_days_old(self):
         rs = [sess("a", app=NEW, day="2027-01-18", facts={**F2, "daysToFirst.paid": "0"}, counts={"firstPaid.monthly": 1}),
               sess("b", app=NEW, day="2027-01-01", facts=F2)]

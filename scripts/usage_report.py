@@ -477,10 +477,12 @@ WT_SHARE_TARGETS = ("messages", "mail", "save", "airDrop", "copy", "album", "can
 # usage_dashboard.PAYWALL_SOURCES (a test checks both).
 ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd", "hardGate", "hardReplay")
 # US list price of each plan (N10): Lifetime one time; Monthly one time plus each renewal.
-LIST_PRICE = {"monthly": 2.99, "lifetime": 9.99}
 # US price of each unlock product by plan and price tier (the last part of the product id). Since 1.3.3 the paywall
 # offers monthly.100 and lifetime.1000; monthly.299 and lifetime.999 stay for the people who bought them.
 TIER_PRICE = {"monthly": {"100": 1.00, "299": 2.99}, "lifetime": {"1000": 10.00, "999": 9.99}}
+# Price tiers the report saw in the data that TIER_PRICE does not know. Their money is NOT guessed: it is left out
+# and the report prints a warning (a new product needs a line in TIER_PRICE).
+UNKNOWN_TIERS = set()
 # N10 counts a purchase or a renewal only in a session with daysSinceInstall 0 to 30 ("at day 30").
 MONEY_DAYS = 30
 # Flow 1 began on the day 1.2 went live. A pull that starts later cuts flow 1.
@@ -725,6 +727,14 @@ def _money_30(rs, flow):
         if not found and flow != "1" and has_in(w, f"firstPaid.{plan}"):
             found.append("299" if plan == "monthly" else "999")   # an install from before the tier keys
         return found
+    import re as _re
+    for r in w:
+        for k in r["counts"]:
+            m = _re.fullmatch(r"(?:purchase\.(monthly|lifetime)\.(\d+)\.success|firstPaid\.(monthly|lifetime)\.(\d+)|renewal\.(monthly)\.(\d+))", k)
+            if m:
+                plan = m.group(1) or m.group(3) or m.group(5)
+                tier = m.group(2) or m.group(4) or m.group(6)
+                if tier not in TIER_PRICE[plan]: UNKNOWN_TIERS.add(f"{plan}.{tier}")
     life = tiers_bought("lifetime")
     monthly = tiers_bought("monthly")
     total = 0.0
@@ -1024,6 +1034,9 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
         if f == "1": print(f"  flow 1 opted in on the old last screen (purchase from onboarding): {_ratio(P['optIn'], P['n'])}")
         print(f"  flow {f}: list-price money in the first {MONEY_DAYS} days per 100 installs: {money_per_100(P)} (installs {MONEY_DAYS}+ days old only: {P['mature30']}, payers counted: {P['moneyPayers']}; "
               f"{money_rule()}; US list price, not proceeds)")
+    if UNKNOWN_TIERS:
+        print("  WARNING: unknown price tier(s) in the data: " + ", ".join(sorted(UNKNOWN_TIERS))
+              + " (plan.tier). Their money is NOT counted; add the tier to TIER_PRICE in usage_report.py.")
     print("  limits: " + limits_text(O, scope))
     W = O["paywall"]
     dn, dp = W["results"].get("dismissedNoPlans", 0), W["results"].get("dismissedPending", 0)

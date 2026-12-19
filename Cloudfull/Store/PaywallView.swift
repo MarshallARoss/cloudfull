@@ -441,7 +441,8 @@ struct PaywallView: View {
                 eyebrow: PaywallCopy.monthlyEyebrow,
                 priceSize: headlineSize,
                 trial: trialLine,
-                onUnavailable: reportUnavailable
+                onUnavailable: reportUnavailable,
+                retry: { Task { await entitlements.refresh() } }
             ))
             .accessibilityIdentifier("paywall_monthly")
         }
@@ -729,6 +730,8 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
     let priceSize: CGFloat
     var trial: PaywallTrialLine?
     var onUnavailable: (Usage.PurchaseProduct) -> Void = { _ in }
+    /// Try again, for a monthly product that did not load.
+    var retry: () -> Void = {}
 
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -792,10 +795,16 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
 
     /// This one product did not load: say so in the card and offer Try again.
     private var unavailableRow: some View {
-        Text(PaywallCopy.deadEndProductsFailed)
-            .font(.footnote)
-            .foregroundStyle(OnboardingStyle.body)
-            .onAppear { onUnavailable(.monthly) }
+        HStack(spacing: 10) {
+            Text(PaywallCopy.deadEndProductsFailed)
+                .font(.footnote)
+                .foregroundStyle(OnboardingStyle.body)
+            Button(PaywallCopy.tryAgain, action: retry)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(OnboardingStyle.navy)
+                .accessibilityIdentifier("paywall_monthly_try_again")
+        }
+        .onAppear { onUnavailable(.monthly) }
     }
 }
 
