@@ -602,7 +602,7 @@ final class Entitlements: ObservableObject {
         #endif
 
         let entitlements = await enriched(source.currentEntitlements())
-        let monthlyFact = entitlements.first { $0.productID == StoreProducts.monthly }
+        let monthlyFact = entitlements.first { StoreProducts.isMonthly($0.productID) }
         monthlyOriginalPurchaseDate = monthlyFact?.originalPurchaseDate
         monthlyWillAutoRenew = monthlyFact?.willAutoRenew
         monthlyProductID = entitlements.first { $0.productID.hasPrefix(StoreProducts.monthlyPrefix) && $0.revocationDate == nil }?.productID
@@ -711,7 +711,7 @@ final class Entitlements: ObservableObject {
 
     @discardableResult
     private func refreshSubscriptionDerivedState() async -> Bool {
-        guard let monthlyProduct = products.first(where: { $0.id == StoreProducts.monthly }) else {
+        guard let monthlyProduct = monthlyStatusProduct else {
             subscriptionStatus = nil
             hasLiveSubscription = false
             isEligibleForTrial = false
@@ -737,7 +737,7 @@ final class Entitlements: ObservableObject {
     /// The end of one refresh: the only place `factsSettled` can become true. See `factsSettled`.
     private func completeRun(appTx: AppTransactionFacts?, statusRead: Bool) {
         let cleanApartFromPath = appTx?.isVerified == true && statusRead && !productsLoadFailed
-            && products.contains(where: { $0.id == StoreProducts.monthly })
+            && monthlyStatusProduct != nil
         let clean = cleanApartFromPath && isOnline()
         if clean, access == .locked {
             if lockedSettledRuns == 0 || firstLockedLookAt == nil {
@@ -808,6 +808,12 @@ final class Entitlements: ObservableObject {
         }
     }
 
+    /// The monthly product to read subscription status and trial eligibility from: the offered one, else any
+    /// earlier monthly product that loaded (same subscription group, so the same statuses).
+    private var monthlyStatusProduct: Product? {
+        products.first(where: { $0.id == StoreProducts.monthly }) ?? products.first(where: { StoreProducts.isMonthly($0.id) })
+    }
+
     private func setEverPaid() {
         everPaid = true
         defaults.set(true, forKey: Self.everPaidKey)
@@ -852,12 +858,12 @@ final class Entitlements: ObservableObject {
     /// subscription is mid-grace-period; only `Product.SubscriptionInfo.Status`
     /// can.
     private func enriched(_ facts: [EntitlementFact]) async -> [EntitlementFact] {
-        guard let monthlyProduct = products.first(where: { $0.id == StoreProducts.monthly }) else { return facts }
-        guard facts.contains(where: { $0.productID == StoreProducts.monthly }) else { return facts }
+        guard let monthlyProduct = monthlyStatusProduct else { return facts }
+        guard facts.contains(where: { StoreProducts.isMonthly($0.productID) }) else { return facts }
         let statuses = (try? await source.subscriptionStatuses(for: monthlyProduct)) ?? []
         guard let status = statuses.first(where: { $0.state == .subscribed || $0.state == .inGracePeriod }) ?? statuses.first else { return facts }
         return facts.map { fact in
-            guard fact.productID == StoreProducts.monthly else { return fact }
+            guard StoreProducts.isMonthly(fact.productID) else { return fact }
             var enrichedFact = fact
             enrichedFact.renewalState = Self.map(status.state)
             if case .verified(let renewalInfo) = status.renewalInfo {
@@ -1181,7 +1187,7 @@ final class Entitlements: ObservableObject {
     /// (bought earlier, independent of this purchase) is still set to
     /// renew, so the caller can prompt to cancel it.
     private func hasAutoRenewingMonthlySubscription() async -> Bool {
-        guard let monthlyProduct = products.first(where: { $0.id == StoreProducts.monthly }) else { return false }
+        guard let monthlyProduct = monthlyStatusProduct else { return false }
         let statuses = (try? await source.subscriptionStatuses(for: monthlyProduct)) ?? []
         return statuses.contains { status in
             guard case .verified(let renewalInfo) = status.renewalInfo else { return false }
@@ -1266,7 +1272,7 @@ final class Entitlements: ObservableObject {
     /// Read from the loaded monthly product, not hard-coded. See the
     /// comment on `StoreProducts`.
     var subscriptionGroupID: String? {
-        products.first { $0.id == StoreProducts.monthly }?.subscription?.subscriptionGroupID
+        monthlyStatusProduct?.subscription?.subscriptionGroupID
     }
 
     /// Days since the monthly plan was first bought, or `nil` without one.

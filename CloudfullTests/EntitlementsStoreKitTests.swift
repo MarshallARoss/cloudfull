@@ -67,6 +67,7 @@ struct EntitlementsStoreKitTests {
     /// run afterward.
     func tearDown() {
         session.clearTransactions()
+        session.resetToDefaultState()   // also forgets a used introductory offer (the next test must be eligible again)
         UserDefaults.standard.removeObject(forKey: Entitlements.cacheKey)
         AccessOverride.shared.value = .auto
         UserDefaults.standard.removeObject(forKey: "usage.installFacts")   // F4/F6 facts of one test must not reach the next
@@ -150,7 +151,7 @@ struct EntitlementsStoreKitTests {
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
 
-        _ = try await session.buyProduct(identifier: StoreProducts.monthly)
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyMonthly)
         // StoreKit Test lists the new entitlement a moment after
         // `buyProduct` returns (seen once in the 2026-11-04 preflight: a
         // refresh 0.1 s later still read `.locked`), so poll.
@@ -189,14 +190,14 @@ struct EntitlementsStoreKitTests {
         await entitlements.refresh()
         #expect(entitlements.access == .locked)
 
-        _ = try await session.buyProduct(identifier: StoreProducts.lifetime)
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyLifetime)
         // No manual refresh() here: `Entitlements.handle(_:)` listens on
         // `Transaction.updates`, finishes the transaction, and refreshes on
         // its own. Poll instead of calling refresh() to prove that path.
         await waitUntil { entitlements.access == .lifetime }
         #expect(entitlements.access == .lifetime)
 
-        let lifetimeTransaction = try transaction(for: StoreProducts.lifetime)
+        let lifetimeTransaction = try transaction(for: StoreProducts.legacyLifetime)
         try session.refundTransaction(identifier: lifetimeTransaction.identifier)
         await refreshUntil(entitlements) { entitlements.access == .locked }
         #expect(entitlements.access == .locked)
@@ -222,8 +223,8 @@ struct EntitlementsStoreKitTests {
 
         session.billingGracePeriodIsEnabled = true
         session.shouldEnterBillingRetryOnRenewal = true
-        _ = try await session.buyProduct(identifier: StoreProducts.monthly)
-        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyMonthly)
+        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.legacyMonthly)
         await refreshUntil(entitlements) {
             if case .monthly(_, _, _, true) = entitlements.access { return true }
             return false
@@ -246,8 +247,8 @@ struct EntitlementsStoreKitTests {
 
         session.billingGracePeriodIsEnabled = false
         session.shouldEnterBillingRetryOnRenewal = true
-        _ = try await session.buyProduct(identifier: StoreProducts.monthly)
-        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyMonthly)
+        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.legacyMonthly)
         await refreshUntil(entitlements) { entitlements.access == .locked }
         #expect(entitlements.access == .locked)
     }
@@ -266,7 +267,7 @@ struct EntitlementsStoreKitTests {
         let fake = FakeStoreFactsSource()
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
-        guard let monthlyProduct = entitlements.products.first(where: { $0.id == StoreProducts.monthly }) else {
+        guard let monthlyProduct = entitlements.products.first(where: { $0.id == StoreProducts.legacyMonthly }) else {
             Issue.record("Monthly product did not load")
             return
         }
@@ -281,7 +282,7 @@ struct EntitlementsStoreKitTests {
         let fake = FakeStoreFactsSource()
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
-        guard let monthlyProduct = entitlements.products.first(where: { $0.id == StoreProducts.monthly }) else {
+        guard let monthlyProduct = entitlements.products.first(where: { $0.id == StoreProducts.legacyMonthly }) else {
             Issue.record("Monthly product did not load")
             return
         }
@@ -297,15 +298,15 @@ struct EntitlementsStoreKitTests {
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
 
-        _ = try await session.buyProduct(identifier: StoreProducts.monthly)
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyMonthly)
         await entitlements.refresh()
 
-        guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.lifetime }) else {
+        guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.legacyLifetime }) else {
             Issue.record("Lifetime product did not load")
             return
         }
-        _ = try await session.buyProduct(identifier: StoreProducts.lifetime)
-        guard let verification = await verificationResult(for: StoreProducts.lifetime) else {
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyLifetime)
+        guard let verification = await verificationResult(for: StoreProducts.legacyLifetime) else {
             Issue.record("No VerificationResult<Transaction> found for the lifetime purchase")
             return
         }
@@ -320,18 +321,18 @@ struct EntitlementsStoreKitTests {
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
 
-        _ = try await session.buyProduct(identifier: StoreProducts.monthly)
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyMonthly)
         await entitlements.refresh()
 
-        let monthlyTransaction = try transaction(for: StoreProducts.monthly)
+        let monthlyTransaction = try transaction(for: StoreProducts.legacyMonthly)
         try session.disableAutoRenewForTransaction(identifier: monthlyTransaction.identifier)
 
-        guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.lifetime }) else {
+        guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.legacyLifetime }) else {
             Issue.record("Lifetime product did not load")
             return
         }
-        _ = try await session.buyProduct(identifier: StoreProducts.lifetime)
-        guard let verification = await verificationResult(for: StoreProducts.lifetime) else {
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyLifetime)
+        guard let verification = await verificationResult(for: StoreProducts.legacyLifetime) else {
             Issue.record("No VerificationResult<Transaction> found for the lifetime purchase")
             return
         }
@@ -468,7 +469,7 @@ struct EntitlementsStoreKitTests {
         await entitlements.refresh()
         #expect(entitlements.access == .locked)
 
-        let outcome = try await boughtWithLag(StoreProducts.lifetime, entitlements, fake)
+        let outcome = try await boughtWithLag(StoreProducts.legacyLifetime, entitlements, fake)
         #expect(outcome.map(label) == "success")
         #expect(entitlements.access == .lifetime)
         await entitlements.refresh()   // the `.active` refresh after the purchase sheet closes
@@ -484,7 +485,7 @@ struct EntitlementsStoreKitTests {
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
 
-        let outcome = try await boughtWithLag(StoreProducts.monthly, entitlements, fake)
+        let outcome = try await boughtWithLag(StoreProducts.legacyMonthly, entitlements, fake)
         #expect(outcome.map(label) == "success")
         guard case .monthly = entitlements.access else {
             Issue.record("Expected .monthly, got \(entitlements.access)")
@@ -505,13 +506,13 @@ struct EntitlementsStoreKitTests {
         fake.hideEntitlements = true
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
-        _ = try await boughtWithLag(StoreProducts.monthly, entitlements, fake)
+        _ = try await boughtWithLag(StoreProducts.legacyMonthly, entitlements, fake)
         guard case .monthly = entitlements.access else {
             Issue.record("Expected .monthly, got \(entitlements.access)")
             return
         }
 
-        let outcome = try await boughtWithLag(StoreProducts.lifetime, entitlements, fake)
+        let outcome = try await boughtWithLag(StoreProducts.legacyLifetime, entitlements, fake)
         // The monthly plan is still set to renew, so the prompt may come.
         #expect(outcome.map(label) == "success" || outcome.map(label) == "successCancelTrialPrompt")
         #expect(entitlements.access == .lifetime)
@@ -528,7 +529,7 @@ struct EntitlementsStoreKitTests {
         fake.hideEntitlements = true
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
-        _ = try await boughtWithLag(StoreProducts.lifetime, entitlements, fake)
+        _ = try await boughtWithLag(StoreProducts.legacyLifetime, entitlements, fake)
         #expect(entitlements.access == .lifetime)
 
         fake.hideEntitlements = false   // StoreKit catches up
@@ -548,7 +549,7 @@ struct EntitlementsStoreKitTests {
         fake.hideEntitlements = true
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
-        _ = try await boughtWithLag(StoreProducts.lifetime, entitlements, fake)
+        _ = try await boughtWithLag(StoreProducts.legacyLifetime, entitlements, fake)
         #expect(entitlements.access == .lifetime)
 
         fake.appTransactionFacts = nil   // offline: no app transaction, empty list; the resolver returns the cache
@@ -568,9 +569,9 @@ struct EntitlementsStoreKitTests {
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
 
-        _ = try await session.buyProduct(identifier: StoreProducts.monthly)
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyMonthly)
         for _ in 0..<50 {   // wait until the monthly entitlement is really listed
-            if await fake.currentEntitlements().contains(where: { $0.productID == StoreProducts.monthly }) { break }
+            if await fake.currentEntitlements().contains(where: { $0.productID == StoreProducts.legacyMonthly }) { break }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         await entitlements.refresh()
@@ -579,8 +580,8 @@ struct EntitlementsStoreKitTests {
             return
         }
 
-        fake.hiddenProductIDs = [StoreProducts.lifetime]   // monthly listed, lifetime lagging
-        _ = try await boughtWithLag(StoreProducts.lifetime, entitlements, fake)
+        fake.hiddenProductIDs = [StoreProducts.legacyLifetime]   // monthly listed, lifetime lagging
+        _ = try await boughtWithLag(StoreProducts.legacyLifetime, entitlements, fake)
         #expect(entitlements.access == .lifetime)
         await entitlements.refresh()   // the resolver alone says `.monthly`; the floor keeps `.lifetime`
         #expect(entitlements.access == .lifetime)
@@ -595,10 +596,10 @@ struct EntitlementsStoreKitTests {
         fake.hideEntitlements = true
         let entitlements = Entitlements(source: fake)
         await entitlements.refresh()
-        _ = try await boughtWithLag(StoreProducts.lifetime, entitlements, fake)
+        _ = try await boughtWithLag(StoreProducts.legacyLifetime, entitlements, fake)
         #expect(entitlements.access == .lifetime)
 
-        let lifetimeTransaction = try transaction(for: StoreProducts.lifetime)
+        let lifetimeTransaction = try transaction(for: StoreProducts.legacyLifetime)
         try session.refundTransaction(identifier: lifetimeTransaction.identifier)
         await refreshUntil(entitlements) { entitlements.access == .locked }
         #expect(entitlements.access == .locked)
@@ -635,13 +636,13 @@ struct EntitlementsStoreKitTests {
         await entitlements.refresh()
         let key = "purchase.lifetime.success"
 
-        _ = try await session.buyProduct(identifier: StoreProducts.lifetime)
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyLifetime)
         await waitUntil { entitlements.access == .lifetime && (Usage.shared.current.counts[key] ?? 0) >= 1 }
         let afterBuy = Usage.shared.current.counts[key] ?? 0
         #expect(afterBuy >= 1)   // control: the listener does count the live purchase
         #expect((Usage.shared.current.counts["purchase.lifetime.999.success"] ?? 0) >= 1)   // and its tier twin
 
-        let lifetimeTransaction = try transaction(for: StoreProducts.lifetime)
+        let lifetimeTransaction = try transaction(for: StoreProducts.legacyLifetime)
         try session.refundTransaction(identifier: lifetimeTransaction.identifier)
         // Hand the revoked transaction to `handle(_:)` ourselves, once it
         // reads as revoked: the count is then decided by the time the
@@ -649,7 +650,7 @@ struct EntitlementsStoreKitTests {
         // deliver it; it must not count either.)
         var revoked: VerificationResult<Transaction>?
         for _ in 0..<50 {
-            if let latest = await Transaction.latest(for: StoreProducts.lifetime),
+            if let latest = await Transaction.latest(for: StoreProducts.legacyLifetime),
                case .verified(let t) = latest, t.revocationDate != nil {
                 revoked = latest
                 break

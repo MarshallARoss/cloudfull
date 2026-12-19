@@ -42,7 +42,7 @@ extension EntitlementsStoreKitTests {
         defer { tearDown() }
         let defaults = makeSuite()
         let token = AdEvents.installAccountToken(defaults: defaults)
-        let transaction = try await buy(StoreProducts.monthly, options: AdEvents.purchaseOptions(defaults: defaults))
+        let transaction = try await buy(StoreProducts.legacyMonthly, options: AdEvents.purchaseOptions(defaults: defaults))
         #expect(transaction.appAccountToken == token)
 
         let fact = AdPurchaseFact(transaction, kind: .monthly, installToken: token)
@@ -66,7 +66,7 @@ extension EntitlementsStoreKitTests {
         defer { tearDown() }
         let defaults = makeSuite()
         let token = AdEvents.installAccountToken(defaults: defaults)
-        let transaction = try await buy(StoreProducts.lifetime, options: AdEvents.purchaseOptions(defaults: defaults))
+        let transaction = try await buy(StoreProducts.legacyLifetime, options: AdEvents.purchaseOptions(defaults: defaults))
         #expect(transaction.appAccountToken == token)
 
         let fact = AdPurchaseFact(transaction, kind: .lifetime, installToken: token)
@@ -89,10 +89,10 @@ extension EntitlementsStoreKitTests {
         defer { tearDown() }
         let defaults = makeSuite()
         let token = AdEvents.installAccountToken(defaults: defaults)
-        for productID in [StoreProducts.monthly, StoreProducts.lifetime] {
+        for productID in [StoreProducts.legacyMonthly, StoreProducts.legacyLifetime] {
             let transaction = try await buy(productID, options: [])
             #expect(transaction.appAccountToken == nil)
-            let kind: Usage.PurchaseProduct = productID == StoreProducts.monthly ? .monthly : .lifetime
+            let kind: Usage.PurchaseProduct = productID == StoreProducts.legacyMonthly ? .monthly : .lifetime
             let fact = AdPurchaseFact(transaction, kind: kind, installToken: token)
             #expect(!fact.isFromThisInstall)
             #expect(!AdEvents.shouldSend(fact, now: Date(), alreadySent: []))
@@ -108,7 +108,7 @@ extension EntitlementsStoreKitTests {
         defer { tearDown() }
         let otherDevice = makeSuite()
         let thisDevice = makeSuite()
-        let transaction = try await buy(StoreProducts.lifetime, options: AdEvents.purchaseOptions(defaults: otherDevice))
+        let transaction = try await buy(StoreProducts.legacyLifetime, options: AdEvents.purchaseOptions(defaults: otherDevice))
         let fact = AdPurchaseFact(transaction, kind: .lifetime, installToken: AdEvents.installAccountToken(defaults: thisDevice))
         #expect(!fact.isFromThisInstall)
         #expect(!AdEvents.shouldSend(fact, now: Date(), alreadySent: []))

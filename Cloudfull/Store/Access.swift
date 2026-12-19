@@ -119,7 +119,7 @@ enum AccessResolver {
     ) -> Access {
         guard isOfficial else { return .fork }
 
-        if entitlements.contains(where: { $0.productID == StoreProducts.lifetime && $0.revocationDate == nil }) {
+        if entitlements.contains(where: { StoreProducts.isLifetime($0.productID) && $0.revocationDate == nil }) {
             return .lifetime
         }
 
@@ -137,7 +137,7 @@ enum AccessResolver {
         // after it expired or entered billing retry without grace. A nil
         // renewal state (status not fetched) counts as membership alone.
         if let monthlyFact = entitlements.first(where: { fact in
-            guard fact.productID == StoreProducts.monthly, fact.revocationDate == nil else { return false }
+            guard StoreProducts.isMonthly(fact.productID), fact.revocationDate == nil else { return false }
             switch fact.renewalState {
             case .inGracePeriod, .subscribed, nil: return true
             default: return false

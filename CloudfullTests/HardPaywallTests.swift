@@ -60,6 +60,45 @@ struct AccessGateTests {
         #expect(mode(resolve([fact(StoreProducts.lifetime)])) == .full)          // an active family-shared plan arrives the same way
     }
 
+    @Test("FULL: every earlier plan stays recognized: monthly.299 and lifetime.999, active, in grace, trial; the new monthly.100 and lifetime.1000 too")
+    func legacyAndNewProductsAreFull() {
+        for monthlyID in [StoreProducts.legacyMonthly, StoreProducts.monthly, "com.cloudfull.app.unlock.monthly.399"] {
+            #expect(mode(resolve([fact(monthlyID, state: .subscribed)])) == .full, "\(monthlyID) active")
+            #expect(mode(resolve([fact(monthlyID, state: .inGracePeriod)])) == .full, "\(monthlyID) grace")
+            #expect(mode(resolve([fact(monthlyID, state: .subscribed, trial: true)])) == .full, "\(monthlyID) trial")
+        }
+        for lifetimeID in [StoreProducts.legacyLifetime, StoreProducts.lifetime] {
+            #expect(mode(resolve([fact(lifetimeID)])) == .full, "\(lifetimeID)")
+        }
+    }
+
+    @Test("HARD: an old monthly.299 that expired, is in billing retry without grace, or was refunded is no plan")
+    func legacyMonthlyEndedIsHard() {
+        #expect(mode(resolve([])) == .hardPaywall)                                                       // expired: gone from entitlements
+        #expect(mode(resolve([fact(StoreProducts.legacyMonthly, state: .inBillingRetryPeriod)])) == .hardPaywall)
+        #expect(mode(resolve([fact(StoreProducts.legacyMonthly, revoked: true, state: .subscribed)])) == .hardPaywall)
+        #expect(mode(resolve([fact(StoreProducts.legacyLifetime, revoked: true)])) == .hardPaywall)
+    }
+
+    @Test("The offered products are the new two; the earlier two are still loaded and matched; kinds and tiers come from the id prefix")
+    @MainActor func offeredAndRecognizedProducts() {
+        #expect(StoreProducts.monthly == "com.cloudfull.app.unlock.monthly.100")
+        #expect(StoreProducts.lifetime == "com.cloudfull.app.unlock.lifetime.1000")
+        #expect(StoreProducts.unlockIDs == [StoreProducts.monthly, StoreProducts.lifetime, StoreProducts.legacyMonthly, StoreProducts.legacyLifetime])
+        for id in [StoreProducts.monthly, StoreProducts.legacyMonthly] {
+            #expect(Usage.purchaseProduct(for: id) == .monthly)
+            #expect(StoreProducts.isMonthly(id) && !StoreProducts.isLifetime(id))
+        }
+        for id in [StoreProducts.lifetime, StoreProducts.legacyLifetime] {
+            #expect(Usage.purchaseProduct(for: id) == .lifetime)
+            #expect(StoreProducts.isLifetime(id) && !StoreProducts.isMonthly(id))
+        }
+        #expect(StoreProducts.tier(of: StoreProducts.monthly) == "100")
+        #expect(StoreProducts.tier(of: StoreProducts.lifetime) == "1000")
+        #expect(StoreProducts.tier(of: StoreProducts.legacyMonthly) == "299")
+        #expect(StoreProducts.tier(of: StoreProducts.legacyLifetime) == "999")
+    }
+
     @Test("FULL: cannot tell, with no saved verdict (offline, slow, unverified, plans failed): fail open")
     func cannotTellWithoutVerdictIsFull() {
         #expect(mode(.unknown) == .full)
@@ -880,6 +919,61 @@ extension EntitlementsStoreKitTests {
         #expect(e.gate == .full)               // the rescue task was cancelled with the unlock (no crash, no stale hard)
         try? await Task.sleep(nanoseconds: 300_000_000)
         #expect(e.gate == .full)
+    }
+
+    @Test("The store loads all four unlock products; the new monthly has the 7-day free trial and the person is eligible")
+    func productsLoadAndTrialOffer() async throws {
+        defer { tearDown() }
+        // A trial bought in an earlier test (the trial configuration) leaves the intro offer used for the group:
+        // reset both configurations, ending on the main one.
+        for name in ["CloudfullTrial", "Cloudfull"] {
+            let reset = try SKTestSession(configurationFileNamed: name)
+            reset.disableDialogs = true
+            reset.clearTransactions()
+            reset.resetToDefaultState()
+        }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = neverPaidTx
+        let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+        await e.refresh()
+        let ids = Set(e.products.map(\.id))
+        #expect(ids == StoreProducts.unlockIDs)
+        let monthly = try #require(e.products.first { $0.id == StoreProducts.monthly })
+        let offer = try #require(monthly.subscription?.introductoryOffer)
+        #expect(offer.paymentMode == .freeTrial)
+        #expect(PaywallView.trialLine(value: offer.period.value, unit: offer.period.unit, price: monthly.displayPrice).primary == "7 days free")
+        // Eligibility is StoreKit's own answer (an earlier test in this process may have used the group's intro
+        // offer, which StoreKit Test remembers); the app must mirror it.
+        var spins = 0
+        let eligible = await monthly.subscription?.isEligibleForIntroOffer ?? false
+        while e.isEligibleForTrial != eligible, spins < 20 { await e.refresh(); try await Task.sleep(nanoseconds: 200_000_000); spins += 1 }
+        #expect(e.isEligibleForTrial == eligible, "the app mirrors the store's eligibility (\(eligible))")
+        #expect(monthly.displayPrice.contains("1.00"))
+        let lifetime = try #require(e.products.first { $0.id == StoreProducts.lifetime })
+        #expect(lifetime.displayPrice.contains("10.00"))
+    }
+
+    @Test("Buying an earlier plan or a new one all give access: legacy monthly.299, new monthly.100 (trial), legacy lifetime.999, new lifetime.1000")
+    func everyUnlockProductGivesAccess() async throws {
+        defer { tearDown() }
+        let cases: [(String, (Access) -> Bool)] = [
+            (StoreProducts.legacyMonthly, { if case .monthly = $0 { return true } else { return false } }),
+            (StoreProducts.monthly, { if case .monthly(_, let trial, _, _) = $0 { return trial } else { return false } }),
+            (StoreProducts.legacyLifetime, { $0 == .lifetime }),
+            (StoreProducts.lifetime, { $0 == .lifetime }),
+        ]
+        for (id, check) in cases {
+            session.clearTransactions()
+            let fake = FakeStoreFactsSource()
+            fake.appTransactionFacts = neverPaidTx
+            let e = Entitlements(source: fake, defaults: freshDefaults(), secondLookDelay: 0, isOnline: { true })
+            await e.refresh()
+            _ = try await session.buyProduct(identifier: id)
+            var spins = 0
+            while !check(e.access), spins < 30 { await e.refresh(); try await Task.sleep(nanoseconds: 200_000_000); spins += 1 }
+            #expect(check(e.access), "\(id) gave \(e.access)")
+            #expect(e.gate == .full, "\(id)")
+        }
     }
 
     @Test("4 (money part): settleNow does the second look at once, without waiting for the 30 s gap")
