@@ -117,6 +117,8 @@ final class Entitlements: ObservableObject {
     /// device, Ask to Buy, an offer code) therefore never meets the hard paywall. Offline, unverified
     /// or slow keeps it false, and the paywall stays soft (fail open).
     @Published private(set) var factsSettled = false
+    /// Counts each clean look that found the gate FULL (a current plan). "The money part" ends its wait on it (1.3.5).
+    @Published private(set) var fullSettledTick = 0
     /// How many refreshes in a row ended settled, locked and unpaid.
     private var lockedSettledRuns = 0
     private var secondLookTask: Task<Void, Never>?
@@ -816,6 +818,7 @@ final class Entitlements: ObservableObject {
             firstLockedLookAt = nil
             if factsSettled { factsSettled = false }
             clearVerdict()
+            if gate == .full { fullSettledTick += 1 }
         } else if cleanApartFromPath, !pathKnown(), pathRetries < 5 {
             // The path monitor has not answered yet (a cold launch): not offline, not a fail-open count.
             // Look again soon.

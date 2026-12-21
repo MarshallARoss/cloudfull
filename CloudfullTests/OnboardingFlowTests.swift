@@ -2204,6 +2204,31 @@ struct OnboardingFlowTests {
 
     // MARK: "The money part" waits for the settled facts (1.3.3 binary rule)
 
+    @Test("The money part: a clean look that settles FULL ends the wait at once; a hard gate is not ended by it; no wait, no effect")
+    func moneyPartEndsWhenFactsSettleFull() {
+        var sim = Sim(stage: .subscribe, photos: .full, unlock: .locked)
+        sim.s.gateHard = false
+        sim.send(.slideFinished(sim.s.screen))
+        sim.tap(.continue)
+        #expect(sim.s.busy == .facts)
+        sim.send(.factsSettledFull)
+        #expect(sim.s.busy == nil)
+        #expect(sim.s.stage == .done)
+        #expect(sim.tracks.contains(.moneyPartFailOpen), "not unlocked: counted as fail open")
+        #expect(!sim.all.contains { if case .presentPaywall = $0 { true } else { false } })
+
+        var hard = Sim(stage: .subscribe, photos: .full, unlock: .locked)
+        hard.s.gateHard = true
+        hard.send(.slideFinished(hard.s.screen))
+        hard.tap(.continue)
+        hard.send(.factsSettledFull)                  // the hard path is unchanged
+        #expect(hard.s.busy == .paywall)
+
+        var idle = Sim(stage: .subscribe, photos: .full, unlock: .locked)
+        idle.send(.factsSettledFull)                  // nothing is waiting
+        #expect(idle.s.stage == .subscribe)
+    }
+
     @Test("The money part: facts not settled => spinner wait; HARD arrives => the paywall; timeout => the person stays FULL")
     func moneyPartWaitsForFacts() {
         var sim = Sim(stage: .subscribe, photos: .full, unlock: .locked)

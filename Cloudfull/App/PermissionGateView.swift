@@ -230,6 +230,7 @@ struct PermissionGateView: View {
         }
         .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
         .onChange(of: entitlements.firstReadDone) { _, _ in enforceHardGate() }
+        .onChange(of: entitlements.fullSettledTick) { _, _ in onboarding.send(.factsSettledFull) }
         // While the gate is HARD, look every second for a sheet that opened (or closed) under the cover.
         .onReceive(HardCoverGuard.ticker) { _ in
             if entitlements.gate == .hardPaywall { enforceHardGate() }

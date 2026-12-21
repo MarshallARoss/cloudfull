@@ -198,6 +198,9 @@ enum OnboardingEvent: Equatable {
     case gateChanged(isHard: Bool)
     /// "The money part" waited long enough for the facts: the person stays FULL (fail open).
     case factsWaitTimedOut
+    /// A clean look settled the facts as FULL (a current plan, or nothing that keeps the person out): the money-part
+    /// wait ends at once and the person goes in (1.3.5). The hard path is unchanged (`gateChanged(isHard: true)`).
+    case factsSettledFull
     /// A payment was found (a paid record, a cleared verdict) while the restart is up: it ends at once.
     case hardReplayVoided
     /// The store counted the videos in the library.
@@ -485,6 +488,13 @@ private struct Machine {
             s.busy = nil
             if s.isReplay { endReplay(completed: false) } else if s.photos == .full {
                 track(.moneyPartFailOpen)
+                finish()
+            }
+        case .factsSettledFull:
+            guard s.busy == .facts, !s.gateHard else { return }
+            s.busy = nil
+            if s.isReplay { endReplay(completed: false) } else if s.photos == .full {
+                if s.unlock != .unlocked { track(.moneyPartFailOpen) }
                 finish()
             }
         case .hardReplayVoided:
