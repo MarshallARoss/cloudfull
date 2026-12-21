@@ -742,8 +742,10 @@ def build_paywall(M, S):
     saw = [rs for rs in groups if has_prefix(rs, "paywall.shown.")]
     n_saw = len(saw)
     n_started = sum(1 for rs in groups if has_started(rs))
-    n_bought = sum(1 for rs in groups if has_success(rs))
-    n_monthly = sum(1 for rs in groups if has_count(rs, "purchase.monthly.success"))
+    # "Bought" is a real charge: firstPaid.monthly (not a trial start) or a lifetime success (1.3.5).
+    n_monthly = sum(1 for rs in groups if usage_report.monthly_paid_install(rs))
+    n_trial = sum(1 for rs in groups if usage_report.monthly_trial_only_install(rs))
+    n_bought = sum(1 for rs in groups if usage_report.monthly_paid_install(rs) or has_count(rs, "purchase.lifetime.success"))
     n_lifetime = sum(1 for rs in groups if has_count(rs, "purchase.lifetime.success"))
 
     def step(n, label, prev, prev_label, first=False):
@@ -765,7 +767,7 @@ def build_paywall(M, S):
         {step(n_started, "Started a purchase", n_saw, "those who saw it")}
         {step(n_bought, "Bought", n_started, "those who started")}
       </div>
-      <p>Bought: {n_monthly} monthly · {n_lifetime} lifetime. Each number counts installs, not sessions. One install counts once.</p>
+      <p>Bought: {n_monthly} monthly · {n_lifetime} lifetime. Started a free trial, not charged: {n_trial}. Each number counts installs, not sessions. One install counts once.</p>
     </div>"""
 
     # Of the installs that saw the paywall.
@@ -836,7 +838,7 @@ def build_paywall(M, S):
   <section>
     <h2>Paywall · who sees it and who stops</h2>{funnel_html}{outcome_html}{source_html}{days_html}
   </section>"""
-    check = {"installs": n_inst, "saw": n_saw, "started": n_started, "monthly": n_monthly, "lifetime": n_lifetime,
+    check = {"installs": n_inst, "saw": n_saw, "started": n_started, "monthly": n_monthly, "lifetime": n_lifetime, "trial": n_trial,
              "sources": {s: (n, b) for s, n, b in src_rows}}
     return html, check
 

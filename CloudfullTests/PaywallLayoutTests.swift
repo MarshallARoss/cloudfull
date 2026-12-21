@@ -178,16 +178,16 @@ struct PaywallLayoutTests {
         }
     }
 
-    @Test("The new prices fit: \"7 days free then $1.00/month\" stays one line at 402 and 375 pt; \"Lifetime: $10.00 one payment. Buy now\" fits one line at 375 pt")
+    @Test("The new prices fit: \"7 days free then $1 / month\" stays one line at 402 and 375 pt; \"Lifetime: $10 one payment. Buy now\" fits one line at 375 pt")
     func newPricesFit() {
         func bigText(_ s: String) -> Text { Text(s).font(.system(size: 32, weight: .bold)).monospacedDigit() }
         func smallText(_ s: String, _ w: Font.Weight) -> Text { Text(s).font(.subheadline.weight(w)) }
         for width in [column - 2 * PaywallMetrics.cardPadding, narrowColumn - 2 * PaywallMetrics.cardPadding] {
-            let line = Text("\(bigText("7 days free"))\(smallText(" then ", .semibold))\(bigText("$1.00"))\(smallText("/month", .medium))")
+            let line = Text("\(bigText("7 days free"))\(smallText(" then ", .semibold))\(bigText("$1"))\(smallText(" / month", .medium))")
             let h = size(line.lineLimit(1).minimumScaleFactor(0.5).frame(width: width), width: width).height
             #expect(h < 32 * 1.6, "price line wrapped at \(width) pt: height \(h)")
         }
-        let lifetime = Text(String(format: PaywallCopy.lifetimeLine, "$10.00").trimmingCharacters(in: .whitespaces) + "\u{00A0}" + PaywallCopy.lifetimeBuyNow)
+        let lifetime = Text(String(format: PaywallCopy.lifetimeLine, "$10").trimmingCharacters(in: .whitespaces) + "\u{00A0}" + PaywallCopy.lifetimeBuyNow)
             .font(.subheadline)
         let h = size(lifetime.frame(width: narrowColumn), width: narrowColumn).height
         #expect(h < lineHeight(.subheadline) * 1.5, "the lifetime line wrapped at 375 pt")

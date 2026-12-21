@@ -474,12 +474,6 @@ final class Usage {
         paywallAwaitingReturn = false
         paywallLinkMarker = nil
         if !alreadyUnlocked { trailAdd("paywall.\(source.rawValue)", at: at) }
-        // F6: the first time a rail button raises the paywall after the onboarding paywall result
-        // is known, the days since install. Written once, kept for every later session.
-        if Self.railPaywallSources.contains(source), installFact("onboardingPaywallResult") != nil,
-           installFact("daysToFirst.paywallAfterOnboarding") == nil {
-            setInstallFact("daysToFirst.paywallAfterOnboarding", String(daysSinceInstallNow()))
-        }
         bump("paywall.shown.\(source.rawValue)")
         paywallShownThisSession += 1
         raise("paywall.shownInSession", to: paywallShownThisSession)
@@ -487,21 +481,18 @@ final class Usage {
         if paywallShownThisSession == 1 {
             set("postsSeenBeforeFirstPaywall", String(postsSeenThisSession))
         }
-        if paywallDismissedThisSession {
-            bump("paywall.reopened")
-        }
         if let hardReason { hardPaywallShown(reason: hardReason) }
     }
     // Hard paywall (1.3.3). New keys only.
     /// A hard paywall was raised (also the onboarding-end paywall when it is a hard one).
-    /// `reason` is `neverPaid` or `trialExpired`.
+    /// `reason` is `neverPaid`, `trialExpired`, `lapsed`, `refunded` or `familyEnded` (`AccessGate.hardReason`).
     private func hardPaywallShown(reason: String) {
         hardPaywallVisit = true
         bump("paywall.hard.shown", userEvent: false, poseTwin: false)
         bump("paywall.hard.reason.\(reason)", userEvent: false, poseTwin: false)
         trailAdd("paywall.hard")
     }
-    /// The hard paywall was due but this launch had no verified fact, so it stayed soft. Once per process.
+    /// The hard paywall was due but this launch had no verified fact, so the person stayed FULL (fail open). Once per process.
     func hardGateFailOpen() {
         bump("access.hardGate.unknownFailOpen", userEvent: false, poseTwin: false)
         trailAdd("hardGate.failOpen")
@@ -607,6 +598,12 @@ final class Usage {
         // unchanged total.
         if let tier { bump("purchase.\(product.rawValue).\(tier).\(outcome.rawValue)") }
         if outcome == .success {
+            // 1.3.5: `purchase.monthly.success` counts a free-trial start too (since 1.3.3). This key counts the
+            // trial starts alone, so a report can tell them from paid months. Buyers are still `firstPaid.*`.
+            if product == .monthly, isTrial {
+                bump("purchase.monthly.trialStart")
+                if let tier { bump("purchase.monthly.\(tier).trialStart") }
+            }
             hardOutcome(product == .lifetime ? "lifetimeBought" : (isTrial ? "trialStarted" : "monthlyBought"))
             firstEver("purchase")
             // Which locked action the buyer had tapped when the paywall
@@ -780,8 +777,6 @@ final class Usage {
     static func wholeDays(from install: Date, to date: Date) -> Int {
         max(0, Calendar.current.dateComponents([.day], from: install, to: date).day ?? 0)
     }
-    /// The sources that are a rail button (a locked action), for F6.
-    static let railPaywallSources: Set<Entitlements.PaywallSource> = [.keep, .unkeep, .delete, .share, .album, .shrink, .emptyBin]
     /// `Entitlements.access`'s bucket, recorded whenever it changes, plus
     /// at every session's own `appOpened`.
     func accessState(_ kind: AccessKind, trialDaysLeft: Int?, subscriptionAgeDays: Int? = nil, autoRenew: Bool? = nil, tier: String? = nil, inGracePeriod: Bool? = nil) {
@@ -837,9 +832,6 @@ final class Usage {
         bump("postsSeen.\(mode.rawValue)")
         postsSeenSinceFilter += 1
         postsSeenThisSession += 1
-        if paywallDismissedThisSession {
-            bump("postsSeenAfterPaywallDismiss.\(mode.rawValue)")
-        }
     }
     func swipe(mode: Mode, up: Bool) {
         let now = Date()
@@ -1240,17 +1232,14 @@ final class Usage {
     /// on the one, early, chance it gives to correct `startPose`.
     private var startPoseFinalized = false
     private var postsSeenSinceFilter = 0
-    /// Posts seen so far this session, for `postsSeenBeforeFirstPaywall`
-    /// and `postsSeenAfterPaywallDismiss.<mode>`. Unlike
+    /// Posts seen so far this session, for `postsSeenBeforeFirstPaywall`. Unlike
     /// `postsSeenSinceFilter`, never reset by a filter change.
     private var postsSeenThisSession = 0
     /// How many times the paywall has been raised this session, for
-    /// `paywall.shownInSession` and `paywall.reopened`.
+    /// `paywall.shownInSession`.
     private var paywallShownThisSession = 0
     /// True while the paywall visit in progress is a hard one (1.3.3). Cleared when the visit closes.
     private var hardPaywallVisit = false
-    /// True from the first `paywall.dismissed` of this session onward.
-    private var paywallDismissedThisSession = false
     private let defaults: UserDefaults
     /// Counts kept while no session was open (`countKept`). Also stored under `pendingCountsKey`.
     private var pendingCounts: [String: Int] = [:]
@@ -1343,7 +1332,6 @@ final class Usage {
         postsSeenSinceFilter = 0
         postsSeenThisSession = 0
         paywallShownThisSession = 0
-        paywallDismissedThisSession = false
         modeSince = Date()
         // The paywall was still up when the app left: count the return and
         // start a new clock. Not reset above, since the visit spans sessions.
@@ -1996,6 +1984,9 @@ extension Usage: OnboardingAnalyticsSink {
         case .walkthroughShareLinkTap: bump("onboarding.walkthrough.shareLink.tap")
         case .walkthroughCountTimedOut: bump("walkthrough.countTimedOut", userEvent: false)
         case .walkthroughCountMs(let ms): set("walkthrough.countMs", String(max(0, ms)))
+        case .walkthroughRecount(let found):
+            bump("walkthrough.recount", userEvent: false)
+            bump("walkthrough.recountFound.\(found.rawValue)", userEvent: false)
         }
     }
 }

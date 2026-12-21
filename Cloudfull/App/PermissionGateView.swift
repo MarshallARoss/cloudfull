@@ -229,6 +229,8 @@ struct PermissionGateView: View {
             enforceHardGate()
         }
         .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
+        .onChange(of: entitlements.firstReadDone) { _, _ in enforceHardGate() }
+        .onChange(of: entitlements.fullSettledTick) { _, _ in onboarding.send(.factsSettledFull) }
         // While the gate is HARD, look every second for a sheet that opened (or closed) under the cover.
         .onReceive(HardCoverGuard.ticker) { _ in
             if entitlements.gate == .hardPaywall { enforceHardGate() }
@@ -297,7 +299,8 @@ struct PermissionGateView: View {
             break
         }
         // A cold launch of a never-paid person shows the onboarding again; its last screen raises the hard paywall.
-        if canPresent, entitlements.gate == .hardPaywall, entitlements.paywallRequest == nil,
+        // Not before the first entitlement read: a saved verdict can be void (a payment on another device).
+        if canPresent, entitlements.firstReadDone, entitlements.gate == .hardPaywall, entitlements.paywallRequest == nil,
            onboarding.restartForHardGate() { return }
         entitlements.enforceHardGate(canPresent: canPresent)
     }

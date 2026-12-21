@@ -131,6 +131,9 @@ final class OnboardingFlowStore: ObservableObject {
     nonisolated static let defaultVideoCountTimeout: Duration = .seconds(5)
     /// How long the count may run before the spinner shows.
     nonisolated static let defaultSpinnerDelay: Duration = .milliseconds(500)
+    /// A first count of 0 is counted again after this wait (1.3.5): PhotoKit can answer 0 right after the access grant,
+    /// before the library has loaded. The total time-out still holds.
+    nonisolated static let defaultRecountDelay: Duration = .milliseconds(1500)
 
     @Published private(set) var state: OnboardingFlowState {
         didSet { feedGate.set(state.feedMayStart) }
@@ -159,6 +162,10 @@ final class OnboardingFlowStore: ObservableObject {
     private let videoCountTimeout: Duration
     /// How long a count may run before the spinner shows (no flash when fast).
     private let spinnerDelay: Duration
+    /// nil: no second count (test stores that do not ask for it).
+    private let recountDelay: Duration?
+    /// Starts the candidate read again (the recount found videos after an empty first read).
+    private let candidatesRestart: () -> Void
     /// Once shown, the spinner stays at least this long (no flicker).
     private let spinnerMinimumVisible: Duration = .milliseconds(300)
     private var spinnerShownAt: ContinuousClock.Instant?
@@ -174,6 +181,8 @@ final class OnboardingFlowStore: ObservableObject {
     private let factsWait: Duration
     /// Asked when the wait starts: look at the facts again at once (the live store asks `Entitlements.settleNow()`).
     private let settleFacts: () async -> Void
+    /// True when the facts cannot settle now (offline), so "The money part" need not wait the full time.
+    private let factsCannotSettle: () -> Bool
     /// Sends the ad "tutorial complete". Tests record it.
     private let adTutorial: () -> Void
     /// Fetches the album list in the background, once the flow is done.
@@ -200,12 +209,17 @@ final class OnboardingFlowStore: ObservableObject {
          adTutorial: (() -> Void)? = nil,
          videoCountTimeout: Duration = OnboardingFlowStore.defaultVideoCountTimeout,
          spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay,
+         recountDelay: Duration? = nil,
+         candidatesRestart: (() -> Void)? = nil,
          albumPrewarm: (() -> Void)? = nil,
          candidatesPrefetch: (() -> Void)? = nil,
          feedGate: FeedStartGate? = nil,
          neverPaidVerdict: Bool? = nil,
+         awaitFirstRead: Bool? = nil,
          factsWait: Duration = .seconds(10),
+         factsCannotSettle: (() -> Bool)? = nil,
          settleFacts: (() async -> Void)? = nil) {
+        self.factsCannotSettle = factsCannotSettle ?? (inputs != nil ? { false } : { NetworkPath.shared.hasAnswer && !NetworkPath.shared.isSatisfied })
         self.factsWait = factsWait
         self.settleFacts = settleFacts ?? (inputs != nil ? {} : { await Entitlements.shared.settleNow() })
         let facts = inputs ?? Inputs(
@@ -230,6 +244,8 @@ final class OnboardingFlowStore: ObservableObject {
         self.slideFallbackDelay = slideFallbackDelay
         self.videoCountTimeout = videoCountTimeout
         self.spinnerDelay = spinnerDelay
+        self.candidatesRestart = candidatesRestart ?? (inputs != nil ? {} : { WalkthroughCandidatesPrefetch.shared.restart() })
+        self.recountDelay = recountDelay ?? (inputs != nil ? nil : Self.defaultRecountDelay)
         // A test store never reads the real library; it counts 0 unless the
         // test passes a counter.
         self.videoCounter = videoCounter
@@ -268,7 +284,11 @@ final class OnboardingFlowStore: ObservableObject {
         // live gate), and a look that finds a payment clears the verdict and ends it.
         launchStageWasDone = savedStage == .done
         let verdict = neverPaidVerdict ?? (inputs == nil ? Entitlements.neverPaidVerdictAtLaunch(defaults: defaults) : false)
-        if verdict, launchStageWasDone, !Self.hardReplayStartedThisProcess {
+        // A payer must not see the onboarding flash from a saved verdict before the first entitlement read has
+        // cleared it (1.3.5). In the app (no test inputs) the restart waits for `Entitlements.firstReadDone`;
+        // `PermissionGateView` calls `restartForHardGate()` once that is true and the gate is still hard.
+        let waitsForFirstRead = awaitFirstRead ?? (inputs == nil)
+        if verdict, launchStageWasDone, !waitsForFirstRead, !Self.hardReplayStartedThisProcess {
             let started = OnboardingFlow.reduce(&initial, .hardGateRestart)
             if initial.hardReplay {
                 Self.hardReplayStartedThisProcess = true
@@ -405,9 +425,27 @@ final class OnboardingFlowStore: ObservableObject {
         let started = ContinuousClock.now
         // A replay that ends during the count writes no count analytics.
         let isReplay = state.isReplay
+        let recount = recountDelay
+        let totalTimeout = videoCountTimeout
         Task { [weak self] in
-            let n = await counter()
-            self?.deliverCount(n, token: token, timedOut: false, since: started, isReplay: isReplay)
+            var n = await counter()
+            var firstMs: Int?
+            var recounted = false
+            // Only when the wait fits before the time-out: with less left the 0 is delivered as before, so
+            // `countTimedOut` keeps its old meaning.
+            if n == 0, let recount, totalTimeout - started.duration(to: .now) >= recount {
+                // The first count was 0: wait, then count once more and use the second answer. The time-out below
+                // still ends the whole thing at `videoCountTimeout`.
+                let elapsed = started.duration(to: .now).components
+                firstMs = Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000)
+                try? await Task.sleep(for: recount)
+                guard let me = self, token == me.countToken, me.countInFlight else { return }
+                n = await counter()
+                recounted = true
+                // The first candidate read ran while the library had not loaded and may have cached an empty answer.
+                if n > 0 { me.candidatesRestart() }
+            }
+            self?.deliverCount(n, token: token, timedOut: false, since: started, isReplay: isReplay, firstCountMs: firstMs, recounted: recounted)
         }
         let timeout = videoCountTimeout
         Task { [weak self] in
@@ -422,7 +460,8 @@ final class OnboardingFlowStore: ObservableObject {
         }
     }
 
-    private func deliverCount(_ n: Int, token: Int, timedOut: Bool, since started: ContinuousClock.Instant, isReplay: Bool) {
+    private func deliverCount(_ n: Int, token: Int, timedOut: Bool, since started: ContinuousClock.Instant, isReplay: Bool,
+                              firstCountMs: Int? = nil, recounted: Bool = false) {
         guard token == countToken, countInFlight else { return }
         countInFlight = false
         hideSpinner()
@@ -436,8 +475,10 @@ final class OnboardingFlowStore: ObservableObject {
                 analytics.track(.walkthroughCountTimedOut)
             } else {
                 let elapsed = started.duration(to: .now).components
-                let ms = Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000)
+                // `countMs` keeps its meaning: the time of the first count, not of the wait and second count.
+                let ms = firstCountMs ?? (Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000))
                 analytics.track(.walkthroughCountMs(ms))
+                if recounted { analytics.track(.walkthroughRecount(VideosFound(count: n))) }
             }
         }
         send(.videosCounted(n))
@@ -476,8 +517,15 @@ final class OnboardingFlowStore: ObservableObject {
     /// return from the background. `PermissionGateView` calls it when the gate turns hard. Returns
     /// true when the overlay was started.
     static var hardReplayStartedThisProcess = false
+    /// The seconds after launch in which the gate turning hard may still restart the onboarding. Later it is the
+    /// cover only: a person who has been using the feed (the gate failed open at launch and settled minutes later)
+    /// is never thrown back to the first page mid-use. The saved verdict at the NEXT cold launch replays it.
+    static let hardRestartWindow: TimeInterval = 20
+    /// When this store was made, which is the app launch.
+    private let createdAt = Date()
     @discardableResult
-    func restartForHardGate() -> Bool {
+    func restartForHardGate(now: Date = Date()) -> Bool {
+        guard now.timeIntervalSince(createdAt) <= Self.hardRestartWindow else { return false }
         guard launchStageWasDone, !Self.hardReplayStartedThisProcess, !state.isReplay else { return false }
         send(.hardGateRestart)
         guard state.isReplay, state.hardReplay else { return false }
@@ -558,8 +606,17 @@ final class OnboardingFlowStore: ObservableObject {
                 let settle = settleFacts
                 Task { await settle() }
                 let wait = factsWait
+                let cannotSettle = factsCannotSettle
                 Task { [weak self] in
-                    try? await Task.sleep(for: wait)
+                    // Looks every half second: with no network the facts cannot settle, so the wait ends at once
+                    // (fail open) and not after the full time. A forced look also ends it by `gateChanged`.
+                    let tick = Duration.milliseconds(500)
+                    var waited = Duration.zero
+                    while waited < wait {
+                        try? await Task.sleep(for: min(tick, wait - waited))
+                        waited += tick
+                        if cannotSettle() { break }
+                    }
                     self?.send(.factsWaitTimedOut)
                 }
             case .tutorialCompleted:

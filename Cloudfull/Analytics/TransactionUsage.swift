@@ -81,7 +81,7 @@ struct TransactionUsage {
                      ownership: Transaction.OwnershipType = .purchased,
                      accountToken: UUID? = nil, installToken: UUID? = nil) -> Kind? {
         guard ownership == .purchased,
-              StoreProducts.unlockIDs.contains(productID),
+              StoreProducts.isUnlockProduct(productID),
               let product = Usage.purchaseProduct(for: productID) else { return nil }
         let tier = StoreProducts.tier(of: productID)
         enum Owner { case thisInstall, otherInstall, noToken }

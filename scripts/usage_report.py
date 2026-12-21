@@ -296,7 +296,7 @@ def apple_ads_tables(S):
            "byCampaign": {}, "byKeyword": {}}
     def blank(): return {"installs": 0, "buyers": 0, "monthly": 0, "lifetime": 0}
     for rs in byInstall.values():
-        monthly = any(r["counts"].get("purchase.monthly.success", 0) > 0 for r in rs)
+        monthly = monthly_paid_install(rs)   # a real charge, not a trial start (1.3.5)
         lifetime = any(r["counts"].get("purchase.lifetime.success", 0) > 0 for r in rs)
         buyer = monthly or lifetime
         answered = [r for r in sorted(rs, key=lambda r: r["startedAt"] or "") if "appleAds.attribution" in r["facts"]]
@@ -626,6 +626,24 @@ def app_version(r):
     m = _APP_VERSION.match(r.get("app") or "")
     return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else None
 
+TRIAL_ERA_APP = (1, 3, 3)   # from this version a monthly `purchase.monthly.success` can be a free-trial start
+
+def monthly_paid_install(rs):
+    """Pure. True when the install paid for a monthly plan: `firstPaid.monthly` (a real charge). For data from before
+    trials existed (no session on 1.3.3 or later, no trial key) a `purchase.monthly.success` was a payment, so it counts.
+    A trial start alone is NOT a buyer (1.3.5: 10 trials and 0 charges are 0 buyers)."""
+    if has_in(rs, "firstPaid.monthly"): return True
+    if not has_in(rs, "purchase.monthly.success"): return False
+    if has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted"): return False
+    return not any((app_version(r) or (0, 0, 0)) >= TRIAL_ERA_APP for r in rs)
+
+def monthly_trial_only_install(rs):
+    """Pure. True when the install started a monthly free trial and has no real charge: `purchase.monthly.trialStart`,
+    or for 1.3.3 and 1.3.4 data `paywall.hard.trialStarted`, or a monthly success with no `firstPaid.monthly`."""
+    if monthly_paid_install(rs): return False
+    return (has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted")
+            or has_in(rs, "purchase.monthly.success"))
+
 def is_app_12(r):
     """Pure. True for a session on version 1.2 exactly ("1.2 (1)"), not 1.2.1 and not 1.20."""
     return app_version(r) == (1, 2, 0)
@@ -741,8 +759,15 @@ def _money_30(rs, flow):
     if life:
         total += max(TIER_PRICE["lifetime"][t] for t in life)           # one lifetime purchase at most
     if monthly:
-        total += max(TIER_PRICE["monthly"][t] for t in monthly)         # the first month at the tier bought
         # Each renewal at its own tier (the app writes `renewal.monthly.<tier>`), over all tiers.
+        renewals = sum(count_in(w, f"renewal.monthly.{t}") for t in TIER_PRICE["monthly"])
+        # A free trial's first charge is a renewal (reason `.renewal`), so `renewal.monthly.<tier>` already holds
+        # it, and so does `firstPaid.monthly`. An install that started a trial and has a renewal in the window
+        # has its first paid month in the renewals: adding the first month again would count it twice.
+        # `purchase.monthly.trialStart` is the 1.3.5 key; `paywall.hard.trialStarted` is the 1.3.3 and 1.3.4 one.
+        started_trial = has_in(w, "purchase.monthly.trialStart") or has_in(w, "paywall.hard.trialStarted")
+        if not (started_trial and renewals > 0):
+            total += max(TIER_PRICE["monthly"][t] for t in monthly)     # the first month at the tier bought
         for tier, price in TIER_PRICE["monthly"].items():
             total += price * count_in(w, f"renewal.monthly.{tier}")
     return total
@@ -987,6 +1012,7 @@ def onboarding_change(S, asof=None):
         "firstPaidTiers": collections.Counter(k[len("firstPaid."):] for rs in by.values()
                                               for k in {k for r in rs for k, v in r["counts"].items() if v > 0 and re.fullmatch(r"firstPaid\.(monthly|lifetime)\.\d+", k)}),
         "successInstalls": {p: sum(1 for rs in by.values() if has_in(rs, f"purchase.{p}.success")) for p in PLAN_NAMES},
+        "trialOnlyInstalls": sum(1 for rs in by.values() if monthly_trial_only_install(rs)),
         "seeded": sum(1 for rs in by.values() if has_in(rs, "firstPaid.seededAtUpdate")),
         "elsewhere": {o: sum(r["counts"].get(f"purchaseElsewhere.{p}.{o}", 0) for r in allS for p in PLAN_NAMES) for o in ("thisInstall", "otherInstall", "noToken", "familyShared")},
         "metaPaid": count_in(allS, "ads.sent.meta.paid"), "accepted": count_in(allS, "ads.paid.accepted"), "notFirst": count_in(allS, "ads.paid.notFirst"),
@@ -1093,7 +1119,7 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
         print(f"  day-0 use, {g} ({row['n']} installs with a day-0 session): " + "  ".join(f"{lab}={_ratio(row[lab], row['n'])}" for lab in O["teachLabels"]))
     Y = O["pay"]
     print(f"  clean payers (firstPaid) in installs: " + "  ".join(f"{p}={n}" for p, n in Y["firstPaidInstalls"].items())
-          + "   purchase success in installs: " + "  ".join(f"{p}={n}" for p, n in Y["successInstalls"].items()) + f"   paid before the update (seeded) {Y['seeded']}")
+          + "   purchase success in installs (a monthly success includes trial starts): " + "  ".join(f"{p}={n}" for p, n in Y["successInstalls"].items()) + f"   trial started, not charged: {Y['trialOnlyInstalls']}" + f"   paid before the update (seeded) {Y['seeded']}")
     print("  clean payers by plan and price tier (installs): " + ("  ".join(f"{k}={n}" for k, n in sorted(Y["firstPaidTiers"].items())) or "none yet"))
     print("  unlocks that reached the app through Apple, by owner (counts): " + "  ".join(f"{o}={n}" for o, n in Y["elsewhere"].items()))
     print(f"  Paid ad event (counts): handed to Meta {Y['metaPaid']}   accepted {Y['accepted']}   not first payment {Y['notFirst']}   missed: " + "  ".join(f"{o}={n}" for o, n in Y["missed"].items()))
@@ -1671,12 +1697,14 @@ def main():
         nInst = len(byInstall)
         scrolled = sum(1 for rs in byInstall.values() if hasPrefix(rs, "postsSeen."))
         sawPaywall = sum(1 for rs in byInstall.values() if hasPrefix(rs, "paywall.shown."))
-        boughtMonthly = sum(1 for rs in byInstall.values() if hasCount(rs, "purchase.monthly.success"))
+        boughtMonthly = sum(1 for rs in byInstall.values() if monthly_paid_install(rs))
+        trialOnly = sum(1 for rs in byInstall.values() if monthly_trial_only_install(rs))
         boughtLifetime = sum(1 for rs in byInstall.values() if hasCount(rs, "purchase.lifetime.success"))
         earlyBuyers = sum(1 for rs in byInstall.values() if any(r["facts"].get("entitlement") == "legacy" or r["facts"].get("entitlementAtOpen") == "legacy" for r in rs))
         successByProduct = {p: C.get(f"purchase.{p}.success", 0) for p in PRODUCTS}
         print(f"  installs with plan data: {nInst}   scrolled: {scrolled} ({pct(scrolled, nInst)})   saw the paywall: {sawPaywall} ({pct(sawPaywall, nInst)})")
         print(f"  bought monthly: {boughtMonthly} installs ({successByProduct['monthly']} purchase events)   bought lifetime: {boughtLifetime} installs ({successByProduct['lifetime']} purchase events)   early buyers (legacy): {earlyBuyers}")
+        print(f"  started a monthly trial, not charged yet: {trialOnly} installs (bought monthly counts a real charge, firstPaid.monthly, not a trial start)")
 
         startedPurchase = sum(1 for rs in byInstall.values() if any(k.startswith("purchase.") and k.endswith(".started") and v > 0 for r in rs for k, v in r["counts"].items()))
         print(f"  started a purchase: {startedPurchase} installs ({pct(startedPurchase, sawPaywall)} of those who saw the paywall)")

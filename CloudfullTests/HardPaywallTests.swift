@@ -961,8 +961,10 @@ extension EntitlementsStoreKitTests {
         while e.isEligibleForTrial != eligible, spins < 20 { await e.refresh(); try await Task.sleep(nanoseconds: 200_000_000); spins += 1 }
         #expect(e.isEligibleForTrial == eligible, "the app mirrors the store's eligibility (\(eligible))")
         #expect(monthly.displayPrice.contains("1.00"))
+        #expect(monthly.priceText == "$1", "the paywall text drops the .00: \(monthly.priceText)")
         let lifetime = try #require(e.products.first { $0.id == StoreProducts.lifetime })
         #expect(lifetime.displayPrice.contains("10.00"))
+        #expect(lifetime.priceText == "$10", "\(lifetime.priceText)")
     }
 
     @Test("Fallback chain: .100b, else .100, else .299 (and .1000b, .1000, .999); nothing loads => the products-failed dead end")

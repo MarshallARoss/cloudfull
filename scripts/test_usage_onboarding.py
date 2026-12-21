@@ -557,6 +557,19 @@ class Cohorts(unittest.TestCase):
         self.assertAlmostEqual(flow2(3, {"firstPaid.monthly": 1, "renewal.monthly": 2, "renewal.monthly.299": 2}), 3 * 2.99)
         self.assertAlmostEqual(flow2(3, {"firstPaid.monthly": 1, "renewal.monthly": 2}), 2.99)        # only the tier key counts renewals
 
+    def test_money_does_not_count_the_first_paid_month_twice_after_a_trial(self):
+        """A trial's first charge is a renewal: `firstPaid.monthly` and `renewal.monthly.<tier>` both hold it.
+        With a trial start key and a renewal in the window the first month is NOT added again (1.3.5)."""
+        def flow2(counts, dsi=8):
+            rs = [sess("b", app=NEW, day="2026-11-01", facts=F2), dict(sess("b", app=NEW, day="2026-12-15", facts=F2, counts=counts), daysSinceInstall=dsi)]
+            return U.onboarding_change(rs, self.ASOF)["per"]["2"]["money"]
+        paid = {"firstPaid.monthly": 1, "firstPaid.monthly.100": 1, "renewal.monthly": 1, "renewal.monthly.100": 1}
+        self.assertAlmostEqual(flow2({**paid, "purchase.monthly.trialStart": 1}), 1.00)    # the trial's charge once
+        self.assertAlmostEqual(flow2({**paid, "paywall.hard.trialStarted": 1}), 1.00)      # the 1.3.3 and 1.3.4 key
+        self.assertAlmostEqual(flow2(paid), 2.00)                                           # no trial key: a paid start plus a renewal
+        # A trial start and a first payment with no renewal counted yet: the first month stays.
+        self.assertAlmostEqual(flow2({"firstPaid.monthly": 1, "firstPaid.monthly.100": 1, "purchase.monthly.trialStart": 1}), 1.00)
+
     def test_money_uses_each_tier_price(self):
         """Since 1.3.3 the paywall offers monthly.100 ($1.00) and lifetime.1000 ($10.00); monthly.299 and lifetime.999 stay.
         Purchases and `renewal.monthly.<tier>` are summed over all tiers at their own prices."""

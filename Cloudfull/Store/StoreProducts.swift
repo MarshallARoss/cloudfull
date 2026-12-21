@@ -45,6 +45,10 @@ enum StoreProducts {
     /// The product ID of a lifetime unlock (any price), by prefix.
     static func isLifetime(_ productID: String) -> Bool { productID.hasPrefix(lifetimePrefix) }
 
+    /// Any unlock product, current or future, by prefix. Transaction filters use this and not `unlockIDs`, so a
+    /// product added later (a price test) never locks out a person who bought it on an older build.
+    static func isUnlockProduct(_ productID: String) -> Bool { isMonthly(productID) || isLifetime(productID) }
+
     /// The price tier of an unlock product: the last dot-separated part of
     /// its ID, for example `com.cloudfull.app.unlock.monthly.299` → `299`.
     /// `nil` for anything else, including the old tier-less
