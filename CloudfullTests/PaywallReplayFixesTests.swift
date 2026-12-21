@@ -213,6 +213,60 @@ extension EntitlementsStoreKitTests {
         #expect(e.isBuyingLifetime == false)
     }
 
+    @Test("7: a second Buy Lifetime tap while one runs returns busy (no message), and starts no second sheet")
+    func lifetimeDoubleTapIsBusy() async {
+        defer { tearDown() }
+        let e = Entitlements(source: FakeStoreFactsSource(), defaults: UserDefaults(suiteName: "PaywallReplayFixes.\(UUID().uuidString)")!,
+                             secondLookDelay: 60, isOnline: { true }, launchArguments: [])
+        await e.refresh()
+        var held: CheckedContinuation<Void, Never>?
+        var sheets = 0
+        let first = Task { await e.buyLifetimeDirectly { _ in sheets += 1; await withCheckedContinuation { held = $0 }; return .userCancelled } }
+        for _ in 0..<100 where held == nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+        #expect(e.isBuyingLifetime)
+        let second = await e.buyLifetimeDirectly { _ in sheets += 1; return .userCancelled }
+        if case .busy? = second {} else { Issue.record("expected busy, got \(String(describing: second))") }
+        #expect(Entitlements.lifetimeFeedback(for: second) == nil, "a double tap shows no message")
+        #expect(sheets == 1)
+        held?.resume()
+        _ = await first.value
+        #expect(!e.isBuyingLifetime)
+    }
+
+    @Test("1: firstReadDone turns true right after the entitlements are applied, before the slow status read")
+    func firstReadBeforeStatusRead() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = AppTransactionFacts(environment: .production, originalAppVersion: "18", originalPurchaseDate: nil, isVerified: true)
+        fake.holdStatuses = true
+        let e = Entitlements(source: fake, defaults: UserDefaults(suiteName: "PaywallReplayFixes.\(UUID().uuidString)")!,
+                             secondLookDelay: 60, isOnline: { true }, launchArguments: [], firstReadCap: 600)
+        let run = Task { await e.refresh() }
+        for _ in 0..<100 where !fake.isHoldingStatuses { try? await Task.sleep(nanoseconds: 50_000_000) }
+        #expect(fake.isHoldingStatuses)
+        #expect(e.firstReadDone, "the status read is still waiting, yet the first read is done")
+        fake.releaseStatuses()
+        await run.value
+    }
+
+    @Test("1: a read that hangs sets firstReadDone after the cap, and the saved verdict then decides the gate")
+    func firstReadCapWhenReadHangs() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.holdFirstAppTransaction = true
+        let d = UserDefaults(suiteName: "PaywallReplayFixes.\(UUID().uuidString)")!
+        d.set(true, forKey: Entitlements.neverPaidVerdictKey)
+        let e = Entitlements(source: fake, defaults: d, secondLookDelay: 60, isOnline: { true }, launchArguments: [], firstReadCap: 0.3)
+        #expect(!e.firstReadDone)
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        #expect(e.firstReadDone, "the cap must end the wait")
+        #expect(e.gate == .hardPaywall)
+        e.enforceHardGate(canPresent: true)
+        #expect(e.paywallRequest == .hardGate)
+        e.clearPaywall()
+        fake.releaseHeld()
+    }
+
     @Test("9: eligibility becomes read after a refresh that loaded the plans")
     func eligibilityReadAfterRefresh() async {
         defer { tearDown() }

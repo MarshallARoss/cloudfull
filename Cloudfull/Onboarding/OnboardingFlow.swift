@@ -494,7 +494,7 @@ private struct Machine {
             guard s.busy == .facts, !s.gateHard else { return }
             s.busy = nil
             if s.isReplay { endReplay(completed: false) } else if s.photos == .full {
-                if s.unlock != .unlocked { track(.moneyPartFailOpen) }
+                if s.unlock == .unknown { track(.moneyPartFailOpen) }   // a payer (or a settled no-plan person) is never counted as fail open
                 finish()
             }
         case .hardReplayVoided:

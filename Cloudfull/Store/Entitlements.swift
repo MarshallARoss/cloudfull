@@ -86,6 +86,8 @@ final class Entitlements: ObservableObject {
         case userCancelled
         case pending
         case failed
+        /// A Settings Buy Lifetime is already running (a second tap): no message, nothing started.
+        case busy
     }
 
     enum RestoreOutcome {
@@ -431,7 +433,8 @@ final class Entitlements: ObservableObject {
          defaults: UserDefaults = .standard, secondLookDelay: TimeInterval = 30, forcedLookGap: TimeInterval = 5,
          isOnline: @escaping () -> Bool = { NetworkPath.shared.isSatisfied },
          pathKnown: @escaping () -> Bool = { NetworkPath.shared.hasAnswer },
-         launchArguments: [String] = ProcessInfo.processInfo.arguments) {
+         launchArguments: [String] = ProcessInfo.processInfo.arguments, firstReadCap: TimeInterval = 5) {
+        self.firstReadCap = firstReadCap
         #if DEBUG
         self.launchArguments = launchArguments
         #endif
@@ -465,6 +468,10 @@ final class Entitlements: ObservableObject {
             }
         }
         #endif
+        Task { [weak self, firstReadCap] in
+            try? await Task.sleep(nanoseconds: UInt64(firstReadCap * 1_000_000_000))
+            self?.markFirstRead()
+        }
         updatesTask = Task { [weak self] in
             for await update in Transaction.updates {
                 await self?.handle(update)
@@ -529,12 +536,17 @@ final class Entitlements: ObservableObject {
 
     /// True after the first refresh of this process ended: the entitlements were read and applied, so a saved
     /// never-paid verdict a payment voids is already cleared. The restarted onboarding waits for it (1.3.5).
+    /// It also turns true `firstReadCap` seconds after launch if the read hangs (slow or no StoreKit answer): the gate
+    /// then follows the saved verdict, so a no-plan person is not left in the feed for as long as StoreKit takes.
     @Published private(set) var firstReadDone = false
+    private let firstReadCap: TimeInterval
 
     private func performRefresh() async {
         await readAndApplyFacts()
-        if !firstReadDone { firstReadDone = true }
+        markFirstRead()
     }
+
+    private func markFirstRead() { if !firstReadDone { firstReadDone = true } }
 
     private func readAndApplyFacts() async {
         // Re-read each run: the user can turn Screen Time purchase limits
@@ -681,6 +693,7 @@ final class Entitlements: ObservableObject {
             clearEverPaid()
         }
         apply(resolved)
+        markFirstRead()   // entitlements read and applied: a void verdict is cleared; the slow status reads below do not wait
 
         let statusRead = await refreshSubscriptionDerivedState()
         completeRun(appTx: appTx, statusRead: statusRead)
@@ -1276,9 +1289,9 @@ final class Entitlements: ObservableObject {
 
     /// Settings "Buy Lifetime": Apple's own purchase sheet straight away, no paywall screen. A person who has
     /// the monthly plan is FULL, so no paywall ever shows for them. Returns nil when the product is not loaded
-    /// (a reload is started) or a purchase is already running.
+    /// (a reload is started), and `.busy` when a purchase is already running.
     func buyLifetimeDirectly(_ purchase: (Product) async throws -> Product.PurchaseResult) async -> PurchaseOutcome? {
-        guard !isBuyingLifetime else { return nil }
+        guard !isBuyingLifetime else { return .busy }
         guard let product = products.first(where: { $0.id == offeredLifetimeID }) else {
             Task { await refresh() }   // the plans did not load: try again, so the next tap can work
             return nil
@@ -1299,7 +1312,7 @@ final class Entitlements: ObservableObject {
         case nil: return PaywallCopy.deadEndProductsFailed
         case .unverified?, .failed?: return PaywallCopy.purchaseFailedAlert
         case .pending?: return PaywallCopy.deadEndAskToBuyPending
-        case .success?, .successCancelTrialPrompt?, .userCancelled?: return nil
+        case .success?, .successCancelTrialPrompt?, .userCancelled?, .busy?: return nil
         }
     }
 

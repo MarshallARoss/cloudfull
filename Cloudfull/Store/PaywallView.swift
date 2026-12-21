@@ -194,7 +194,7 @@ struct PaywallView: View {
                     showCancelTrialAlert = true
                 case .unverified, .failed:
                     showPurchaseFailedAlert = true
-                case .userCancelled:
+                case .userCancelled, .busy:
                     break
                 case .pending:
                     showAskToBuyPendingDeadEnd = true

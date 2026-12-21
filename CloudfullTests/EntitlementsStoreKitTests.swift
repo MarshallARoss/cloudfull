@@ -109,6 +109,7 @@ struct EntitlementsStoreKitTests {
         case .userCancelled: return "userCancelled"
         case .pending: return "pending"
         case .failed: return "failed"
+        case .busy: return "busy"
         }
     }
 
@@ -851,7 +852,16 @@ final class FakeStoreFactsSource: StoreFactsSource {
 
     /// Makes `subscriptionStatuses` throw, like a StoreKit error.
     var statusesError: Error?
+    /// Makes the next `subscriptionStatuses` call wait for `releaseStatuses()`.
+    var holdStatuses = false
+    private var heldStatuses: CheckedContinuation<Void, Never>?
+    var isHoldingStatuses: Bool { heldStatuses != nil }
+    func releaseStatuses() { heldStatuses?.resume(); heldStatuses = nil }
     func subscriptionStatuses(for product: Product) async throws -> [Product.SubscriptionInfo.Status] {
+        if holdStatuses {
+            holdStatuses = false
+            await withCheckedContinuation { heldStatuses = $0 }
+        }
         if let statusesError { throw statusesError }
         return try await live.subscriptionStatuses(for: product)
     }

@@ -2206,7 +2206,7 @@ struct OnboardingFlowTests {
 
     @Test("The money part: a clean look that settles FULL ends the wait at once; a hard gate is not ended by it; no wait, no effect")
     func moneyPartEndsWhenFactsSettleFull() {
-        var sim = Sim(stage: .subscribe, photos: .full, unlock: .locked)
+        var sim = Sim(stage: .subscribe, photos: .full, unlock: .unknown)
         sim.s.gateHard = false
         sim.send(.slideFinished(sim.s.screen))
         sim.tap(.continue)
@@ -2214,7 +2214,15 @@ struct OnboardingFlowTests {
         sim.send(.factsSettledFull)
         #expect(sim.s.busy == nil)
         #expect(sim.s.stage == .done)
-        #expect(sim.tracks.contains(.moneyPartFailOpen), "not unlocked: counted as fail open")
+        #expect(sim.tracks.contains(.moneyPartFailOpen), "unknown: counted as fail open")
+
+        var known = Sim(stage: .subscribe, photos: .full, unlock: .locked)
+        known.s.gateHard = false
+        known.send(.slideFinished(known.s.screen))
+        known.tap(.continue)
+        known.send(.factsSettledFull)
+        #expect(known.s.stage == .done)
+        #expect(!known.tracks.contains(.moneyPartFailOpen), "only an unknown person is counted as fail open")
         #expect(!sim.all.contains { if case .presentPaywall = $0 { true } else { false } })
 
         var hard = Sim(stage: .subscribe, photos: .full, unlock: .locked)
