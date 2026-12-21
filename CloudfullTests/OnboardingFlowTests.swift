@@ -723,6 +723,19 @@ struct OnboardingFlowTests {
         #expect(!d.bool(forKey: OnboardingFlowStore.notificationSettingsKey))
     }
 
+    @Test("A test store has a silent reminder: Enable and the return from Settings never ask iOS for permission")
+    func testStoreNeverTouchesRealPermission() async {
+        let d = throwawayDefaults()
+        d.set("notifications", forKey: OnboardingFlowStore.stageKey)
+        let store = OnboardingFlowStore(
+            defaults: d, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero, videoCounter: { 0 }, presentPaywall: { _ in }, adTutorial: {})
+        let reminder = Mirror(reflecting: store).children.first { $0.label == "reminder" }?.value
+        #expect(reminder is SilentReminder, "the default reminder of a test store must be the silent one")
+        #expect(await SilentReminder().enable() == false)
+    }
+
     @Test("A second Enable tap while the Settings open is in flight is ignored; after it finishes, Enable works again")
     func denied_doubleTapIgnored() {
         var sim = Sim(stage: .notifications, photos: .full, notifications: .denied)

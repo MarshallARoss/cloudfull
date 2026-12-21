@@ -55,6 +55,12 @@ protocol OnboardingReminder {
 
 extension DailyReminder: OnboardingReminder {}
 
+/// The reminder a test store gets by default: it never asks iOS for anything.
+struct SilentReminder: OnboardingReminder {
+    func markAskAnsweredByOnboarding() {}
+    func enable() async -> Bool { false }
+}
+
 extension Access {
     /// A SETTLED unlock. `.unknown` is "no facts yet" (`Entitlements` treats it
     /// that way too, lines 372, 394, 403). Counting it as unlocked would skip
@@ -243,7 +249,9 @@ final class OnboardingFlowStore: ObservableObject {
         }
         self.defaults = defaults
         self.analytics = analytics ?? Usage.shared
-        self.reminder = reminder ?? DailyReminder.shared
+        // A test store (one built with `inputs`) never touches the real notification permission: with no reminder passed
+        // it gets one that asks nothing.
+        self.reminder = reminder ?? (inputs != nil ? SilentReminder() : DailyReminder.shared)
         self.hold = hold ?? FeedHold.shared
         self.holdReleaseDelay = holdReleaseDelay
         self.slideFallbackDelay = slideFallbackDelay
