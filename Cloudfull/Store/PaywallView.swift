@@ -522,7 +522,7 @@ struct PaywallView: View {
             return Self.trialLine(value: 1, unit: .week, price: monthly.displayPrice)
         }
         #endif
-        guard Self.trialMayShow(eligibilityRead: entitlements.trialEligibilityRead, eligible: entitlements.isEligibleForTrial),
+        guard Self.trialMayShow(eligibilityRead: entitlements.trialEligibilityRead, eligible: entitlements.isEligibleForTrial, hasEarlierPlan: entitlements.hasEarlierPlan),
               let monthly = entitlements.products.first(where: { $0.id == entitlements.offeredMonthlyID }),
               let offer = monthly.subscription?.introductoryOffer,
               offer.paymentMode == .freeTrial else { return nil }
@@ -531,7 +531,9 @@ struct PaywallView: View {
 
     /// Trial wording shows for an eligible person, and while eligibility has not been read yet (so the card and the
     /// button do not flip from "$1.00/month" to "7 days free" a moment after the plans load).
-    static func trialMayShow(eligibilityRead: Bool, eligible: Bool) -> Bool { Entitlements.trialPossible(eligibilityRead: eligibilityRead, eligible: eligible) }
+    static func trialMayShow(eligibilityRead: Bool, eligible: Bool, hasEarlierPlan: Bool = false) -> Bool {
+        Entitlements.trialPossible(eligibilityRead: eligibilityRead, eligible: eligible, hasEarlierPlan: hasEarlierPlan)
+    }
 
     private var monthlyButton: String { Self.monthlyButtonTitle(trialLine) }
 

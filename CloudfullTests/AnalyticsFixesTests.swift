@@ -72,6 +72,40 @@ struct AnalyticsFixesTests {
         #expect(value(read: true, eligible: false) == 1.00)        // read, not eligible: a paid month
         #expect(value(read: false, eligible: false, freeOffer: false) == 1.00)   // no free offer on the product: the price
         #expect(value(read: false, eligible: false, monthly: false) == 1.00)     // lifetime
+        // Unread, but the person has an earlier plan (paid, trial ended, payment in the history): no trial, so the price.
+        let earlier = Entitlements.checkoutPrice(isMonthly: true, hasFreeTrialOffer: true,
+                                                 trialEligible: Entitlements.trialPossible(eligibilityRead: false, eligible: false, hasEarlierPlan: true), price: 1.00)
+        #expect(earlier == 1.00)
+    }
+
+    @Test("B: an unread eligibility with an earlier plan (saved paid record) is not a possible trial, in the live object")
+    func trialLooksPossibleLive() {
+        let d = throwaway()
+        let fresh = Entitlements(source: FakeStoreFactsSource(), defaults: d, secondLookDelay: 60, isOnline: { true }, launchArguments: [])
+        #expect(fresh.trialLooksPossible)
+        d.set(true, forKey: Entitlements.everPaidKey)
+        let payer = Entitlements(source: FakeStoreFactsSource(), defaults: d, secondLookDelay: 60, isOnline: { true }, launchArguments: [])
+        #expect(!payer.trialLooksPossible)
+        #expect(payer.hasEarlierPlan)
+    }
+
+    @Test("C: a person who already finished the onboarding gets the ad flag seeded at the first 1.3.5 launch, with no send; a new person does not")
+    func adFlagSeededForExistingPeople() {
+        let existing = throwaway()
+        existing.set("done", forKey: OnboardingFlowStore.stageKey)
+        _ = Entitlements(source: FakeStoreFactsSource(), defaults: existing, secondLookDelay: 60, isOnline: { true }, launchArguments: [])
+        #expect(existing.bool(forKey: Entitlements.adPaywallShownKey))
+        #expect(!Entitlements.claimAdPaywallShown(defaults: existing), "nothing is left to send")
+
+        let fresh = throwaway()
+        _ = Entitlements(source: FakeStoreFactsSource(), defaults: fresh, secondLookDelay: 60, isOnline: { true }, launchArguments: [])
+        #expect(fresh.object(forKey: Entitlements.adPaywallShownKey) == nil)
+        #expect(Entitlements.claimAdPaywallShown(defaults: fresh), "a new person still sends once")
+
+        let midway = throwaway()
+        midway.set("subscribe", forKey: OnboardingFlowStore.stageKey)
+        _ = Entitlements(source: FakeStoreFactsSource(), defaults: midway, secondLookDelay: 60, isOnline: { true }, launchArguments: [])
+        #expect(midway.object(forKey: Entitlements.adPaywallShownKey) == nil)
     }
 }
 

@@ -160,6 +160,9 @@ struct PaywallReplayFixesTests {
         #expect(PaywallView.trialMayShow(eligibilityRead: false, eligible: false))
         #expect(PaywallView.trialMayShow(eligibilityRead: true, eligible: true))
         #expect(!PaywallView.trialMayShow(eligibilityRead: true, eligible: false))
+        // Unread, but the person paid before or had a trial: no false trial offer.
+        #expect(!PaywallView.trialMayShow(eligibilityRead: false, eligible: false, hasEarlierPlan: true))
+        #expect(PaywallView.trialMayShow(eligibilityRead: true, eligible: true, hasEarlierPlan: true), "a read answer wins over the earlier-plan guess")
     }
 
     @Test("9: the price line wraps from accessibility3 and shrinks to one line below it")

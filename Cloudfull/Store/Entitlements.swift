@@ -441,6 +441,12 @@ final class Entitlements: ObservableObject {
         self.isOnline = isOnline
         self.pathKnown = pathKnown
         self.defaults = defaults
+        // 1.3.5 upgrade: a person who already finished the onboarding was counted (or not) by the old once-per-launch
+        // rule. Seed the once-per-person flag now, with no send, so 1.3.4 users do not send one extra View Content.
+        if defaults.object(forKey: Self.adPaywallShownKey) == nil,
+           defaults.string(forKey: OnboardingFlowStore.stageKey) == OnboardingStage.done.rawValue {
+            defaults.set(true, forKey: Self.adPaywallShownKey)
+        }
         self.secondLookDelay = secondLookDelay
         self.forcedLookGap = forcedLookGap
         everPaid = defaults.bool(forKey: Self.everPaidKey)
@@ -1138,14 +1144,25 @@ final class Entitlements: ObservableObject {
         purchaseSource = paywallRequest
         Usage.shared.purchaseStarted(kind, from: purchaseSource)
         Usage.shared.purchase(kind, .started, tier: StoreProducts.tier(of: product.id))
-        AdEvents.shared.checkoutStarted(kind, price: Self.checkoutPrice(product: product, trialEligible: Self.trialPossible(eligibilityRead: trialEligibilityRead, eligible: isEligibleForTrial)), currencyCode: product.priceFormatStyle.currencyCode)
+        AdEvents.shared.checkoutStarted(kind, price: Self.checkoutPrice(product: product, trialEligible: trialLooksPossible), currencyCode: product.priceFormatStyle.currencyCode)
         beginPurchaseAttempt()
         holdsPaywallForPrompt = kind == .lifetime && hasLiveSubscription
     }
 
     /// A free trial is possible for this person: eligible, or eligibility not read yet. Not read counts as possible,
     /// so a tap before the first read never sends the monthly price as if money were charged (a trial charges nothing).
-    static func trialPossible(eligibilityRead: Bool, eligible: Bool) -> Bool { eligible || !eligibilityRead }
+    /// Not read yet counts as possible only for a person with no earlier plan: anyone who paid, whose trial ended, or
+    /// who has a payment in the history cannot get the free trial again, so no false trial offer shows for them.
+    static func trialPossible(eligibilityRead: Bool, eligible: Bool, hasEarlierPlan: Bool = false) -> Bool {
+        eligible || (!eligibilityRead && !hasEarlierPlan)
+    }
+
+    /// `trialPossible` for this person now: the paywall wording, the button text and the checkout value read it.
+    var trialLooksPossible: Bool {
+        Self.trialPossible(eligibilityRead: trialEligibilityRead, eligible: isEligibleForTrial, hasEarlierPlan: hasEarlierPlan)
+    }
+    /// The person paid before, a trial of theirs ended, or the payment history holds a payment.
+    var hasEarlierPlan: Bool { everPaid || trialExpiredUnpaid || lastHistory.hasPayment }
 
     /// The value sent with the ad checkout event. A free trial start charges nothing, so it is 0, never
     /// the monthly price (owner rule: no money value when no money is charged).
