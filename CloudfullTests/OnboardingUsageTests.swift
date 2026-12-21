@@ -261,8 +261,7 @@ struct OnboardingUsageTests {
             resumed.send(.tapped(.continue, on: screen))
             resumed.send(.slideFinished(resumed.state.screen))
         }
-        #expect(resumed.state.screen == .notifications)
-        resumed.send(.tapped(.skip, on: .notifications))
+        #expect(resumed.state.screen == .subscribe, "allowed notifications: the replay skips that screen (1.3.6)")
         resumed.send(.slideFinished(resumed.state.screen))
         resumed.send(.tapped(.continue, on: .subscribe))   // unlocked: the replay ends
         #expect(usage.current.counts["onboardingReplay.finished"] == 1)

@@ -624,6 +624,7 @@ struct OnboardingFlowTests {
         sim.send(.notificationsKnown(.denied))
         #expect(sim.s.screen == .notifications)
         #expect(!sim.tracks.contains(.notificationAllowedFromSettings))
+        sim.send(.notificationSettingsOpenFinished)
         sim.tap(.enableNotifications)                      // can open the settings again
         #expect(sim.last.contains(.openNotificationSettings))
         sim.tap(.skip)
@@ -640,6 +641,101 @@ struct OnboardingFlowTests {
         sim.send(.slideFinished(sim.s.screen))
         sim.send(.notificationsKnown(.allowed))
         #expect(sim.s.screen == .notifications)
+    }
+
+    // MARK: Replay, a cold launch after Settings, and the double tap (1.3.6 review)
+
+    /// Starts a replay and walks it to the Notifications step with the given status.
+    private func replayAtNotifications(_ status: NotificationAnswer) -> Sim {
+        var sim = Sim(stage: .done, photos: .full, notifications: status, unlock: .locked)
+        sim.send(.replayRequested)
+        sim.send(.slideFinished(sim.s.screen))
+        sim.tap(.continue); sim.send(.slideFinished(sim.s.screen))   // welcome
+        sim.tap(.continue); sim.send(.slideFinished(sim.s.screen))   // what it does
+        sim.tap(.continue); sim.send(.slideFinished(sim.s.screen))   // how it works
+        sim.tap(.continue); sim.send(.slideFinished(sim.s.screen))   // allow access (already full)
+        return sim
+    }
+
+    @Test("Replay: allowed skips the Notifications screen; not decided shows it (popup); denied shows it (Enable opens Settings)")
+    func replayFollowsTheStatus() {
+        var allowed = replayAtNotifications(.allowed)
+        #expect(allowed.s.screen != .notifications, "allowed: no Notifications screen in the replay")
+        _ = allowed.s.screen
+
+        var undecided = replayAtNotifications(.undecided)
+        #expect(undecided.s.screen == .notifications)
+        undecided.tap(.enableNotifications)
+        #expect(undecided.last.contains(.requestNotifications))
+
+        var denied = replayAtNotifications(.denied)
+        #expect(denied.s.screen == .notifications)
+        denied.tap(.enableNotifications)
+        #expect(denied.last.contains(.openNotificationSettings))
+        #expect(!denied.all.contains(.requestNotifications))
+        denied.send(.notificationsKnown(.allowed))   // back from Settings: the replay goes on to the last screen
+        #expect(denied.s.screen == .subscribe)
+    }
+
+    @Test("A cold launch after iOS ended the app in Settings: the saved flag, then an allowed read, continues as allowed once")
+    func coldLaunchAfterSettings() {
+        var sim = Sim(stage: .notifications, photos: .full, notifications: nil)
+        sim.s.notificationSettingsOpened = true          // what the store restores from the saved flag
+        sim.send(.notificationsKnown(.allowed))
+        #expect(sim.all.contains(.enableReminderAfterSettings))
+        #expect(sim.tracks.contains(.notificationAllowedFromSettings))
+        #expect(sim.all.contains(.persistNotificationSettingsOpened(false)), "the saved flag is cleared")
+        #expect(sim.s.stage == .subscribe)
+        #expect(!sim.s.notificationSettingsOpened)
+        sim.send(.notificationsKnown(.allowed))
+        #expect(sim.tracks.filter { $0 == .notificationAllowedFromSettings }.count == 1, "only once")
+    }
+
+    @Test("The store saves the flag at the Enable tap and restores it at the next launch; a finished onboarding clears it")
+    func storeSavesAndRestoresTheFlag() {
+        let d = throwawayDefaults()
+        d.set("notifications", forKey: OnboardingFlowStore.stageKey)
+        let first = OnboardingFlowStore(
+            defaults: d, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            reminder: FakeReminder(), hold: FeedHold(), holdReleaseDelay: .zero, videoCounter: { 0 }, presentPaywall: { _ in }, adTutorial: {},
+            openNotificationSettings: { _ in })
+        first.send(.notificationsKnown(.denied))
+        first.send(.slideFinished(first.state.screen))
+        first.send(.tapped(.enableNotifications, on: .notifications))
+        #expect(d.bool(forKey: OnboardingFlowStore.notificationSettingsKey))
+        // A cold launch: a new store over the same defaults.
+        let second = OnboardingFlowStore(
+            defaults: d, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            reminder: FakeReminder(), hold: FeedHold(), holdReleaseDelay: .zero, videoCounter: { 0 }, presentPaywall: { _ in }, adTutorial: {})
+        #expect(second.state.notificationSettingsOpened)
+        second.send(.notificationsKnown(.allowed))
+        #expect(second.state.stage == .subscribe)
+        #expect(!d.bool(forKey: OnboardingFlowStore.notificationSettingsKey))
+        // A finished onboarding drops a stale flag.
+        d.set(true, forKey: OnboardingFlowStore.notificationSettingsKey)
+        d.set("done", forKey: OnboardingFlowStore.stageKey)
+        _ = OnboardingFlowStore(
+            defaults: d, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            reminder: FakeReminder(), hold: FeedHold(), holdReleaseDelay: .zero, videoCounter: { 0 }, presentPaywall: { _ in }, adTutorial: {})
+        #expect(!d.bool(forKey: OnboardingFlowStore.notificationSettingsKey))
+    }
+
+    @Test("A second Enable tap while the Settings open is in flight is ignored; after it finishes, Enable works again")
+    func denied_doubleTapIgnored() {
+        var sim = Sim(stage: .notifications, photos: .full, notifications: .denied)
+        sim.send(.slideFinished(sim.s.screen))
+        sim.tap(.enableNotifications)
+        #expect(sim.last.contains(.openNotificationSettings))
+        let opens = sim.all.filter { $0 == .openNotificationSettings }.count
+        sim.tap(.enableNotifications)                         // the second tap, in the same moment
+        #expect(sim.all.filter { $0 == .openNotificationSettings }.count == opens, "no second open")
+        #expect(sim.tracks.filter { $0 == .notificationSettingsOpened }.count == 1, "counted once")
+        sim.send(.notificationSettingsOpenFinished)
+        sim.tap(.enableNotifications)
+        #expect(sim.all.filter { $0 == .openNotificationSettings }.count == opens + 1, "works again after the open finished")
     }
 
     @Test("An unread notification answer waits on the sky, then the answer routes")
@@ -747,10 +843,8 @@ struct OnboardingFlowTests {
         var unlocked = Sim(stage: .done, photos: .full, notifications: .allowed, unlock: .unlocked)
         unlocked.send(.replayRequested)
         for _ in 0..<4 { unlocked.tapAndSettle(.continue) }
-        #expect(unlocked.s.screen == .notifications)
-        unlocked.tap(.enableNotifications)
-        #expect(!unlocked.last.contains(.requestNotifications))
-        #expect(unlocked.s.screen == .subscribe)
+        #expect(unlocked.s.screen == .subscribe, "allowed: the replay skips the Notifications screen (1.3.6)")
+        #expect(!unlocked.all.contains(.requestNotifications))
         unlocked.send(.slideFinished(unlocked.s.screen))
         unlocked.tap(.continue)
         #expect(!unlocked.all.contains { if case .presentPaywall = $0 { true } else { false } })
@@ -1416,7 +1510,7 @@ struct OnboardingFlowTests {
 
     @Test("Replay plays the walk-through with 3+ videos and counts nothing")
     func replayPlaysWalkthrough() {
-        var sim = Sim(stage: .done, photos: .full, notifications: .allowed, unlock: .unlocked, videos: 3)
+        var sim = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .unlocked, videos: 3)
         sim.send(.replayRequested)
         for _ in 0..<4 { sim.tapAndSettle(.continue) }
         #expect(sim.s.screen == .walkthrough)

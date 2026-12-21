@@ -165,7 +165,9 @@ final class OnboardingFlowStore: ObservableObject {
     /// nil: no second count (test stores that do not ask for it).
     private let recountDelay: Duration?
     /// Opens the app's notification settings (a test store does nothing).
-    private let openSettings: () -> Void
+    private let openSettings: (@escaping () -> Void) -> Void
+    /// The saved "the app opened its notification settings" flag (a cold launch may follow the visit).
+    nonisolated static let notificationSettingsKey = "onboarding.notificationSettingsOpened"
     /// Starts the candidate read again (the recount found videos after an empty first read).
     private let candidatesRestart: () -> Void
     /// Once shown, the spinner stays at least this long (no flicker).
@@ -213,7 +215,7 @@ final class OnboardingFlowStore: ObservableObject {
          spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay,
          recountDelay: Duration? = nil,
          candidatesRestart: (() -> Void)? = nil,
-         openNotificationSettings: (() -> Void)? = nil,
+         openNotificationSettings: ((@escaping () -> Void) -> Void)? = nil,
          albumPrewarm: (() -> Void)? = nil,
          candidatesPrefetch: (() -> Void)? = nil,
          feedGate: FeedStartGate? = nil,
@@ -248,10 +250,14 @@ final class OnboardingFlowStore: ObservableObject {
         self.videoCountTimeout = videoCountTimeout
         self.spinnerDelay = spinnerDelay
         self.candidatesRestart = candidatesRestart ?? (inputs != nil ? {} : { WalkthroughCandidatesPrefetch.shared.restart() })
-        self.openSettings = openNotificationSettings ?? (inputs != nil ? {} : {
+        self.openSettings = openNotificationSettings ?? (inputs != nil ? { _ in } : { done in
             // The app's own notification settings page; the general app settings page if iOS has none.
             let notification = URL(string: UIApplication.openNotificationSettingsURLString)
-            if let url = notification ?? URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            if let url = notification ?? URL(string: UIApplication.openSettingsURLString) {
+                UIApplication.shared.open(url) { _ in DispatchQueue.main.async { done() } }
+            } else {
+                done()
+            }
         })
         self.recountDelay = recountDelay ?? (inputs != nil ? nil : Self.defaultRecountDelay)
         // A test store never reads the real library; it counts 0 unless the
@@ -286,6 +292,13 @@ final class OnboardingFlowStore: ObservableObject {
             testShortcut: facts.testShortcut,
             videosFound: facts.videosFound,
             walkthroughCounted: Self.loadWalkthroughCounted(defaults))
+        // A visit to iOS Settings that a cold launch followed (iOS ended the app meanwhile): the saved flag comes back
+        // into the state, so the next read of `allowed` still continues as allowed. Only for an unfinished first run.
+        if savedStage != nil, savedStage != .done, defaults.bool(forKey: Self.notificationSettingsKey) {
+            initial.notificationSettingsOpened = true
+        } else if savedStage == .done {
+            defaults.removeObject(forKey: Self.notificationSettingsKey)
+        }
         let effects = OnboardingFlow.reduce(&initial, .launched)
         // A saved never-paid verdict at a cold launch of a finished person with full Photos: the onboarding
         // starts again at once, before the feed shows. This is not a lock (the paywall at its end uses the
@@ -621,7 +634,9 @@ final class OnboardingFlowStore: ObservableObject {
                     send(.notificationRequestFinished)
                 }
             case .openNotificationSettings:
-                openSettings()
+                openSettings { [weak self] in self?.send(.notificationSettingsOpenFinished) }
+            case .persistNotificationSettingsOpened(let on):
+                if on { defaults.set(true, forKey: Self.notificationSettingsKey) } else { defaults.removeObject(forKey: Self.notificationSettingsKey) }
             case .enableReminderAfterSettings:
                 Task { _ = await reminder.enable() }
             case .presentPaywall(let entry):
