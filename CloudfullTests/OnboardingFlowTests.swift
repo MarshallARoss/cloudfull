@@ -1570,9 +1570,16 @@ struct OnboardingFlowTests {
         var calls = 0
         var delay: Duration = .zero
         var value = 0
+        /// When set, the Nth call answers `sequence[N]` (the last one repeats).
+        var sequence: [Int]?
+        /// The delay of every call after the first, when set.
+        var laterDelay: Duration?
         func count() async -> Int {
             calls += 1
-            if delay > .zero { try? await Task.sleep(for: delay) }
+            let index = calls - 1
+            let wait = index > 0 ? (laterDelay ?? delay) : delay
+            if wait > .zero { try? await Task.sleep(for: wait) }
+            if let sequence { return sequence[min(index, sequence.count - 1)] }
             return value
         }
     }
@@ -1581,6 +1588,7 @@ struct OnboardingFlowTests {
                                defaults: UserDefaults? = nil, sink: OnboardingAnalyticsSink? = nil,
                                timeout: Duration = OnboardingFlowStore.defaultVideoCountTimeout,
                                spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay,
+                               recount: Duration? = nil,
                                adTutorial: @escaping () -> Void = {}) -> OnboardingFlowStore {
         let d = defaults ?? throwawayDefaults()
         if let stage { d.set(stage, forKey: OnboardingFlowStore.stageKey) }
@@ -1590,7 +1598,65 @@ struct OnboardingFlowTests {
             hold: FeedHold(), holdReleaseDelay: .zero,
             videoCounter: { await counter.count() },
             presentPaywall: { _ in }, adTutorial: adTutorial, videoCountTimeout: timeout,
-            spinnerDelay: spinnerDelay)
+            spinnerDelay: spinnerDelay, recountDelay: recount)
+    }
+
+    // MARK: A first count of 0 is counted again (1.3.5)
+
+    @Test("Recount: first 0 then 3 shows the walk-through; the second answer is used; one recount event")
+    func recountZeroThenThree() async {
+        let counter = SlowCounter()
+        counter.sequence = [0, 3]
+        let sink = RecordingSink()
+        let store = countingStore(stage: "walkthrough", photos: .full, counter: counter, sink: sink, recount: .milliseconds(80))
+        #expect(await pollUntil(deadline: .seconds(3)) { store.state.screen == .walkthrough })
+        #expect(store.state.videosFound == 3)
+        #expect(counter.calls == 2)
+        #expect(sink.events.contains(.walkthroughRecount(.threePlus)))
+        #expect(!sink.events.contains(.walkthroughCountTimedOut))
+        #expect(sink.events.contains(.walkthroughVideosFound(.threePlus)))
+        let ms = sink.events.compactMap { e -> Int? in if case .walkthroughCountMs(let v) = e { return v } else { return nil } }
+        #expect(ms.count == 1 && (ms.first ?? 999) < 70, "countMs is the first count's time, not the wait")
+    }
+
+    @Test("Recount: first 0 then 0 skips the walk-through, after exactly two counts")
+    func recountZeroThenZero() async {
+        let counter = SlowCounter()
+        counter.sequence = [0, 0]
+        let sink = RecordingSink()
+        let store = countingStore(stage: "walkthrough", photos: .full, counter: counter, sink: sink, recount: .milliseconds(80))
+        #expect(await pollUntil(deadline: .seconds(3)) { store.state.videosFound == 0 })
+        #expect(store.state.screen != .walkthrough)
+        #expect(counter.calls == 2)
+        #expect(sink.events.contains(.walkthroughRecount(.zero)))
+        #expect(sink.events.contains(.walkthroughVideosFound(.zero)))
+    }
+
+    @Test("Recount: a non-zero first count does not count again")
+    func noRecountForNonZero() async {
+        let counter = SlowCounter()
+        counter.sequence = [2, 9]
+        let sink = RecordingSink()
+        let store = countingStore(stage: "walkthrough", photos: .full, counter: counter, sink: sink, recount: .milliseconds(80))
+        #expect(await pollUntil { store.state.videosFound == 2 })
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        #expect(counter.calls == 1)
+        #expect(store.state.videosFound == 2)
+        #expect(!sink.events.contains { if case .walkthroughRecount = $0 { true } else { false } })
+    }
+
+    @Test("Recount: the total time-out still holds (a slow second count is cut at the time-out)")
+    func recountTimeoutStillHolds() async {
+        let counter = SlowCounter()
+        counter.sequence = [0, 9]
+        counter.laterDelay = .milliseconds(900)
+        let sink = RecordingSink()
+        let store = countingStore(stage: "walkthrough", photos: .full, counter: counter, sink: sink,
+                                  timeout: .milliseconds(300), recount: .milliseconds(80))
+        #expect(await pollUntil(deadline: .milliseconds(700)) { store.state.videosFound == 0 })
+        #expect(sink.events.contains(.walkthroughCountTimedOut))
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        #expect(store.state.videosFound == 0, "the late second answer is ignored")
     }
 
     @Test("The video count runs only when needed: finished 0 calls, new install 1, replay 1")

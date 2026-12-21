@@ -257,6 +257,8 @@ enum OnboardingAnalyticsEvent: Equatable {
     case walkthroughCountTimedOut
     /// Milliseconds the video count took to answer.
     case walkthroughCountMs(Int)
+    /// The first count was 0, so the library was counted again; the second answer, in the analytics buckets (1.3.5).
+    case walkthroughRecount(VideosFound)
 }
 
 enum OnboardingEffect: Equatable {

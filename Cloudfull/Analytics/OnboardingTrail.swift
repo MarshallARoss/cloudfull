@@ -182,7 +182,7 @@ extension OnboardingTrail {
         case .hardGateReplay: return "onboarding.replay"
         case .moneyPartFailOpen: return "moneyPart.failOpen"
         case .completed, .replayFinished, .walkthroughStartMs, .walkthroughSecondsToEnd,
-             .walkthroughSkipSeconds, .walkthroughCountMs:
+             .walkthroughSkipSeconds, .walkthroughCountMs, .walkthroughRecount:
             return nil
         }
     }

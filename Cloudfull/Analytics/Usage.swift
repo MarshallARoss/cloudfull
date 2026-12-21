@@ -1984,6 +1984,9 @@ extension Usage: OnboardingAnalyticsSink {
         case .walkthroughShareLinkTap: bump("onboarding.walkthrough.shareLink.tap")
         case .walkthroughCountTimedOut: bump("walkthrough.countTimedOut", userEvent: false)
         case .walkthroughCountMs(let ms): set("walkthrough.countMs", String(max(0, ms)))
+        case .walkthroughRecount(let found):
+            bump("walkthrough.recount", userEvent: false)
+            bump("walkthrough.recountFound.\(found.rawValue)", userEvent: false)
         }
     }
 }
