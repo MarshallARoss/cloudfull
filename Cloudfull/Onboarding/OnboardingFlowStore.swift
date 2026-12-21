@@ -174,6 +174,8 @@ final class OnboardingFlowStore: ObservableObject {
     private let factsWait: Duration
     /// Asked when the wait starts: look at the facts again at once (the live store asks `Entitlements.settleNow()`).
     private let settleFacts: () async -> Void
+    /// True when the facts cannot settle now (offline), so "The money part" need not wait the full time.
+    private let factsCannotSettle: () -> Bool
     /// Sends the ad "tutorial complete". Tests record it.
     private let adTutorial: () -> Void
     /// Fetches the album list in the background, once the flow is done.
@@ -204,8 +206,11 @@ final class OnboardingFlowStore: ObservableObject {
          candidatesPrefetch: (() -> Void)? = nil,
          feedGate: FeedStartGate? = nil,
          neverPaidVerdict: Bool? = nil,
+         awaitFirstRead: Bool? = nil,
          factsWait: Duration = .seconds(10),
+         factsCannotSettle: (() -> Bool)? = nil,
          settleFacts: (() async -> Void)? = nil) {
+        self.factsCannotSettle = factsCannotSettle ?? (inputs != nil ? { false } : { NetworkPath.shared.hasAnswer && !NetworkPath.shared.isSatisfied })
         self.factsWait = factsWait
         self.settleFacts = settleFacts ?? (inputs != nil ? {} : { await Entitlements.shared.settleNow() })
         let facts = inputs ?? Inputs(
@@ -268,7 +273,11 @@ final class OnboardingFlowStore: ObservableObject {
         // live gate), and a look that finds a payment clears the verdict and ends it.
         launchStageWasDone = savedStage == .done
         let verdict = neverPaidVerdict ?? (inputs == nil ? Entitlements.neverPaidVerdictAtLaunch(defaults: defaults) : false)
-        if verdict, launchStageWasDone, !Self.hardReplayStartedThisProcess {
+        // A payer must not see the onboarding flash from a saved verdict before the first entitlement read has
+        // cleared it (1.3.5). In the app (no test inputs) the restart waits for `Entitlements.firstReadDone`;
+        // `PermissionGateView` calls `restartForHardGate()` once that is true and the gate is still hard.
+        let waitsForFirstRead = awaitFirstRead ?? (inputs == nil)
+        if verdict, launchStageWasDone, !waitsForFirstRead, !Self.hardReplayStartedThisProcess {
             let started = OnboardingFlow.reduce(&initial, .hardGateRestart)
             if initial.hardReplay {
                 Self.hardReplayStartedThisProcess = true
@@ -476,8 +485,15 @@ final class OnboardingFlowStore: ObservableObject {
     /// return from the background. `PermissionGateView` calls it when the gate turns hard. Returns
     /// true when the overlay was started.
     static var hardReplayStartedThisProcess = false
+    /// The seconds after launch in which the gate turning hard may still restart the onboarding. Later it is the
+    /// cover only: a person who has been using the feed (the gate failed open at launch and settled minutes later)
+    /// is never thrown back to the first page mid-use. The saved verdict at the NEXT cold launch replays it.
+    static let hardRestartWindow: TimeInterval = 20
+    /// When this store was made, which is the app launch.
+    private let createdAt = Date()
     @discardableResult
-    func restartForHardGate() -> Bool {
+    func restartForHardGate(now: Date = Date()) -> Bool {
+        guard now.timeIntervalSince(createdAt) <= Self.hardRestartWindow else { return false }
         guard launchStageWasDone, !Self.hardReplayStartedThisProcess, !state.isReplay else { return false }
         send(.hardGateRestart)
         guard state.isReplay, state.hardReplay else { return false }
@@ -558,8 +574,17 @@ final class OnboardingFlowStore: ObservableObject {
                 let settle = settleFacts
                 Task { await settle() }
                 let wait = factsWait
+                let cannotSettle = factsCannotSettle
                 Task { [weak self] in
-                    try? await Task.sleep(for: wait)
+                    // Looks every half second: with no network the facts cannot settle, so the wait ends at once
+                    // (fail open) and not after the full time. A forced look also ends it by `gateChanged`.
+                    let tick = Duration.milliseconds(500)
+                    var waited = Duration.zero
+                    while waited < wait {
+                        try? await Task.sleep(for: min(tick, wait - waited))
+                        waited += tick
+                        if cannotSettle() { break }
+                    }
                     self?.send(.factsWaitTimedOut)
                 }
             case .tutorialCompleted:

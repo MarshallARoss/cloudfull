@@ -104,6 +104,9 @@ final class Entitlements: ObservableObject {
     @Published private(set) var subscriptionStatus: Product.SubscriptionInfo.Status?
     @Published private(set) var products: [Product] = []
     @Published private(set) var isEligibleForTrial = false
+    /// False until the first read of the intro-offer eligibility finished. Until then the paywall wording and the
+    /// checkout value treat the trial as possible (a new person is the common case), so the text does not flip.
+    @Published private(set) var trialEligibilityRead = false
     @Published private(set) var canMakePayments: Bool
     @Published private(set) var isRestoring = false
     @Published private(set) var productsLoadFailed = false
@@ -508,7 +511,16 @@ final class Entitlements: ObservableObject {
         await task.value
     }
 
+    /// True after the first refresh of this process ended: the entitlements were read and applied, so a saved
+    /// never-paid verdict a payment voids is already cleared. The restarted onboarding waits for it (1.3.5).
+    @Published private(set) var firstReadDone = false
+
     private func performRefresh() async {
+        await readAndApplyFacts()
+        if !firstReadDone { firstReadDone = true }
+    }
+
+    private func readAndApplyFacts() async {
         // Re-read each run: the user can turn Screen Time purchase limits
         // off while the paywall is up, and Try Again must see it.
         if canMakePayments != source.canMakePayments { canMakePayments = source.canMakePayments }
@@ -748,6 +760,10 @@ final class Entitlements: ObservableObject {
             isEligibleForTrial = false
             return false   // the plans did not load: not a clean read
         }
+        // Read first and on its own: it does not depend on the statuses, so a failed status read still settles it.
+        let eligibleNow = await source.isEligibleForIntroOffer(monthlyProduct)
+        if isEligibleForTrial != eligibleNow { isEligibleForTrial = eligibleNow }
+        if !trialEligibilityRead { trialEligibilityRead = true }
         let statuses: [Product.SubscriptionInfo.Status]
         do { statuses = try await source.subscriptionStatuses(for: monthlyProduct) } catch { return false }
         subscriptionStatus = statuses.first { $0.state == .subscribed || $0.state == .inGracePeriod } ?? statuses.first
@@ -760,8 +776,6 @@ final class Entitlements: ObservableObject {
         }
         if hasLiveSubscription != liveNow { hasLiveSubscription = liveNow }
         noteLapse(statuses)
-        let eligibleNow = await source.isEligibleForIntroOffer(monthlyProduct)
-        if isEligibleForTrial != eligibleNow { isEligibleForTrial = eligibleNow }
         return true
     }
 
@@ -952,7 +966,8 @@ final class Entitlements: ObservableObject {
     /// no other paywall is up, photo access is `.authorized`, and no onboarding screen is up.
     /// Called by `PermissionGateView` whenever one of those facts changes. Does nothing otherwise.
     func enforceHardGate(canPresent: Bool) {
-        guard canPresent, gate == .hardPaywall, paywallRequest == nil else { return }
+        // Not before the first read: a saved verdict can be void, and a payer must never see the cover flash.
+        guard canPresent, firstReadDone, gate == .hardPaywall, paywallRequest == nil else { return }
         purchasedThisVisit = false
         purchaseInFlight = false
         deadEndsThisVisit = []
@@ -1237,15 +1252,37 @@ final class Entitlements: ObservableObject {
         }
     }
 
+    /// True while a Settings "Buy Lifetime" purchase is running. The button is off meanwhile, so a double tap
+    /// opens one Apple sheet and records one start.
+    @Published private(set) var isBuyingLifetime = false
+
     /// Settings "Buy Lifetime": Apple's own purchase sheet straight away, no paywall screen. A person who has
-    /// the monthly plan is FULL, so no paywall ever shows for them. Returns nil when the product is not loaded.
+    /// the monthly plan is FULL, so no paywall ever shows for them. Returns nil when the product is not loaded
+    /// (a reload is started) or a purchase is already running.
     func buyLifetimeDirectly(_ purchase: (Product) async throws -> Product.PurchaseResult) async -> PurchaseOutcome? {
-        guard let product = products.first(where: { $0.id == offeredLifetimeID }) else { return nil }
+        guard !isBuyingLifetime else { return nil }
+        guard let product = products.first(where: { $0.id == offeredLifetimeID }) else {
+            Task { await refresh() }   // the plans did not load: try again, so the next tap can work
+            return nil
+        }
+        isBuyingLifetime = true
+        defer { isBuyingLifetime = false }
         purchaseStarted(product)
         purchaseSource = .settings   // the direct Apple sheet from Settings: `purchase.lifetime.from.settings`
         let result: Result<Product.PurchaseResult, Error>
         do { result = .success(try await purchase(product)) } catch { result = .failure(error) }
         return await handlePurchase(product, result)
+    }
+
+    /// What Settings tells the person after "Buy Lifetime", in the paywall's own words. `nil` for a purchase that
+    /// needs no message (done, or the person cancelled), and for the cancel-your-plan prompt (it has its own alert).
+    static func lifetimeFeedback(for outcome: PurchaseOutcome?) -> String? {
+        switch outcome {
+        case nil: return PaywallCopy.deadEndProductsFailed
+        case .unverified?, .failed?: return PaywallCopy.purchaseFailedAlert
+        case .pending?: return PaywallCopy.deadEndAskToBuyPending
+        case .success?, .successCancelTrialPrompt?, .userCancelled?: return nil
+        }
     }
 
     // MARK: - Restore

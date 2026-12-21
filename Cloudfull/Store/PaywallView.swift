@@ -85,6 +85,10 @@ struct PaywallView: View {
     @State private var scrolledReported = false
     /// The bottom safe-area height, to place the link row.
     @State private var safeBottom: CGFloat = 0
+    /// The screen width and the width of the four links in ONE row at the current text size. Measured, so the
+    /// link row goes under the button only when one row fits (1.3.5): a two-row link row is taller than that zone.
+    @State private var screenWidth: CGFloat = 0
+    @State private var oneRowLinksWidth: CGFloat = 0
     /// One size for the title and the card prices, scaled with Dynamic
     /// Type so the price stays as big as the title at every text size.
     @ScaledMetric(relativeTo: .largeTitle) private var headlineSize: CGFloat = 32
@@ -136,6 +140,8 @@ struct PaywallView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { safeBottom = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+        .background(alignment: .top) { oneRowLinksProbe }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(OnboardingStyle.sky)
         .preferredColorScheme(.light)
@@ -451,10 +457,23 @@ struct PaywallView: View {
     /// The text sizes from which the pinned bottom block would eat the screen. Then it scrolls.
     private var pinsBottom: Bool { typeSize < .accessibility1 }
 
-    /// The link row goes under the button, in the home-indicator zone, when the phone has one and
-    /// the bottom block is pinned. Otherwise it is part of `bottomBlock`.
+    /// The link row goes under the button, in the home-indicator zone, when the phone has one, the bottom block is
+    /// pinned, and the four links fit ONE row at this text size and width. Otherwise it is part of `bottomBlock`.
     private var linksBelow: Bool {
-        pinsBottom && deadEnd == nil && safeBottom >= PaywallMetrics.linksBelowMinSafeInset
+        Self.linksBelow(pinsBottom: pinsBottom, hasDeadEnd: deadEnd != nil, safeBottom: safeBottom,
+                        oneRowWidth: oneRowLinksWidth, columnWidth: min(Self.maxColumnWidth, screenWidth) - 2 * PaywallMetrics.sideInset)
+    }
+
+    /// The rule for `linksBelow`, pure for the layout test. An unmeasured width (0) is "does not fit", so the row stays
+    /// in the bottom block until the probe has answered.
+    static func linksBelow(pinsBottom: Bool, hasDeadEnd: Bool, safeBottom: CGFloat, oneRowWidth: CGFloat, columnWidth: CGFloat) -> Bool {
+        pinsBottom && !hasDeadEnd && safeBottom >= PaywallMetrics.linksBelowMinSafeInset
+            && oneRowWidth > 0 && oneRowWidth <= columnWidth
+    }
+
+    private var oneRowLinksProbe: some View {
+        PaywallLinksProbe()
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { oneRowLinksWidth = $0 }
     }
 
     /// The lifetime line and the trial button (and the link row, when it is not under them). Pinned at
@@ -503,12 +522,16 @@ struct PaywallView: View {
             return Self.trialLine(value: 1, unit: .week, price: monthly.displayPrice)
         }
         #endif
-        guard entitlements.isEligibleForTrial,
+        guard Self.trialMayShow(eligibilityRead: entitlements.trialEligibilityRead, eligible: entitlements.isEligibleForTrial),
               let monthly = entitlements.products.first(where: { $0.id == entitlements.offeredMonthlyID }),
               let offer = monthly.subscription?.introductoryOffer,
               offer.paymentMode == .freeTrial else { return nil }
         return Self.trialLine(value: offer.period.value, unit: offer.period.unit, price: monthly.displayPrice)
     }
+
+    /// Trial wording shows for an eligible person, and while eligibility has not been read yet (so the card and the
+    /// button do not flip from "$1.00/month" to "7 days free" a moment after the plans load).
+    static func trialMayShow(eligibilityRead: Bool, eligible: Bool) -> Bool { eligible || !eligibilityRead }
 
     private var monthlyButton: String { Self.monthlyButtonTitle(trialLine) }
 
@@ -771,8 +794,8 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
         Text(s).font(.subheadline.weight(weight)).foregroundStyle(OnboardingStyle.body)
     }
 
-    /// One line, always: "7 days free then $1.00/month", or "$1.00/month". It scales down to fit
-    /// (a 375 pt phone), never wraps.
+    /// "7 days free then $1.00/month", or "$1.00/month". One line that scales down to fit (a 375 pt phone); at the
+    /// accessibility text sizes it wraps instead of shrinking to nothing (`PaywallPriceLine`).
     @ViewBuilder
     private func priceLine(_ configuration: Configuration) -> some View {
         let price = priceString(configuration)
@@ -782,9 +805,7 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
             }
             return Text("\(bigText(price))\(smallText(PaywallCopy.perMonthSuffix, weight: .medium))")
         }()
-        line
-            .lineLimit(1)
-            .minimumScaleFactor(0.5)
+        PaywallPriceLine(text: line)
             .accessibilityIdentifier("paywall_price_line")
     }
 
@@ -805,6 +826,39 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
                 .accessibilityIdentifier("paywall_monthly_try_again")
         }
         .onAppear { onUnavailable(.monthly) }
+    }
+}
+
+/// The four link labels in one row, never shown: only its width is read, at the same font and text size as the
+/// paywall's link row. Internal so the layout test can measure it at each text size.
+struct PaywallLinksProbe: View {
+    var body: some View {
+        HStack(spacing: PaywallMetrics.linkSpacing) {
+            Text(PaywallCopy.settingsRowRestore)
+            Text(PaywallCopy.termsLinkLabel)
+            Text(PaywallCopy.privacyLinkLabel)
+            Text(PaywallCopy.supportPageLinkLabel)
+        }
+        .font(PaywallMetrics.linkFont)
+        .lineLimit(1)
+        .fixedSize()
+        .hidden()
+        .accessibilityHidden(true)
+    }
+}
+
+/// The monthly price line. Up to the large accessibility sizes it is one line that shrinks to fit; from
+/// `.accessibility3` it wraps, so the price never truncates or shrinks past reading at 375 pt.
+struct PaywallPriceLine: View {
+    let text: Text
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize >= .accessibility3 {
+            text.fixedSize(horizontal: false, vertical: true)
+        } else {
+            text.lineLimit(1).minimumScaleFactor(0.5)
+        }
     }
 }
 
@@ -899,15 +953,6 @@ struct PaywallPlanButtonStyle: ButtonStyle {
             .background(Capsule().fill(OnboardingStyle.navy))
             .contentShape(Capsule())
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.5)
-    }
-}
-
-/// Sets an accessibility identifier only when one is given, so a card
-/// without one keeps whatever identifier it inherits.
-private struct OptionalIdentifier: ViewModifier {
-    let id: String
-    func body(content: Content) -> some View {
-        if id.isEmpty { content } else { content.accessibilityIdentifier(id) }
     }
 }
 

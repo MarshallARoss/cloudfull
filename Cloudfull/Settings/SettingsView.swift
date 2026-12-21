@@ -408,11 +408,18 @@ struct SettingsView: View {
             if isMonthlyAccess {
                 Button(PaywallCopy.settingsRowBuyLifetime) {
                     // Apple's purchase sheet straight away, no paywall screen.
+                    guard !entitlements.isBuyingLifetime else { return }
                     Task {
                         let outcome = await entitlements.buyLifetimeDirectly { try await purchase($0, options: AdEvents.purchaseOptions()) }
                         if case .successCancelTrialPrompt? = outcome { showCancelTrialAlert = true }
+                        // A missing plan, a failed or unverified purchase and Ask to Buy each say so.
+                        if let message = Entitlements.lifetimeFeedback(for: outcome) {
+                            restoreAlertMessage = message
+                            showRestoreAlert = true
+                        }
                     }
                 }
+                .disabled(entitlements.isBuyingLifetime)
                 .accessibilityIdentifier("settings_buy_lifetime")
             }
             if entitlements.access != .fork {
