@@ -181,6 +181,8 @@ extension OnboardingTrail {
         case .walkthroughCountTimedOut: return "countTimeout"
         case .hardGateReplay: return "onboarding.replay"
         case .moneyPartFailOpen: return "moneyPart.failOpen"
+        case .notificationSettingsOpened: return "notif.settings"
+        case .notificationAllowedFromSettings: return "notif.allowedFromSettings"
         case .completed, .replayFinished, .walkthroughStartMs, .walkthroughSecondsToEnd,
              .walkthroughSkipSeconds, .walkthroughCountMs, .walkthroughRecount:
             return nil

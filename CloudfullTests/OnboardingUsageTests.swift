@@ -205,6 +205,18 @@ struct OnboardingUsageTests {
         #expect(usage.current.facts["walkthrough.countMs"] == "1234")
     }
 
+    @Test("The notification settings keys have their exact names, and are trail words")
+    func notificationSettingsKeys() {
+        let usage = makeUsage()
+        usage.track(.screenShown(.welcome))
+        usage.track(.notificationSettingsOpened)
+        usage.track(.notificationAllowedFromSettings)
+        #expect(usage.current.counts["onboarding.notifications.openedSettings"] == 1)
+        #expect(usage.current.counts["onboarding.notifications.allowedFromSettings"] == 1)
+        let words = (usage.onboardingTrailLine ?? "").split(separator: ">").map { String($0.split(separator: "@")[0]) }
+        #expect(words.contains("notif.settings") && words.contains("notif.allowedFromSettings"))
+    }
+
     @Test("The skip and share link keys have their exact names")
     func skipAndShareLinkKeys() {
         let usage = makeUsage()
@@ -230,7 +242,7 @@ struct OnboardingUsageTests {
             defaults: defaults, analytics: usage,
             inputs: .init(photos: .full, unlock: .unlocked, testShortcut: false, stageOverride: nil, videosFound: 0),
             hold: FeedHold())
-        resumed.send(.notificationsKnown(.answered))
+        resumed.send(.notificationsKnown(.allowed))
         #expect(usage.current.counts["onboarding.resumed"] == 1)
         #expect(usage.current.counts["onboarding.resumedAt.notifications"] == 1, "K11")
         #expect(usage.current.counts["onboarding.autoSkip.notifications"] == 1)

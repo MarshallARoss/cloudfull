@@ -164,6 +164,8 @@ final class OnboardingFlowStore: ObservableObject {
     private let spinnerDelay: Duration
     /// nil: no second count (test stores that do not ask for it).
     private let recountDelay: Duration?
+    /// Opens the app's notification settings (a test store does nothing).
+    private let openSettings: () -> Void
     /// Starts the candidate read again (the recount found videos after an empty first read).
     private let candidatesRestart: () -> Void
     /// Once shown, the spinner stays at least this long (no flicker).
@@ -211,6 +213,7 @@ final class OnboardingFlowStore: ObservableObject {
          spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay,
          recountDelay: Duration? = nil,
          candidatesRestart: (() -> Void)? = nil,
+         openNotificationSettings: (() -> Void)? = nil,
          albumPrewarm: (() -> Void)? = nil,
          candidatesPrefetch: (() -> Void)? = nil,
          feedGate: FeedStartGate? = nil,
@@ -245,6 +248,11 @@ final class OnboardingFlowStore: ObservableObject {
         self.videoCountTimeout = videoCountTimeout
         self.spinnerDelay = spinnerDelay
         self.candidatesRestart = candidatesRestart ?? (inputs != nil ? {} : { WalkthroughCandidatesPrefetch.shared.restart() })
+        self.openSettings = openNotificationSettings ?? (inputs != nil ? {} : {
+            // The app's own notification settings page; the general app settings page if iOS has none.
+            let notification = URL(string: UIApplication.openNotificationSettingsURLString)
+            if let url = notification ?? URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+        })
         self.recountDelay = recountDelay ?? (inputs != nil ? nil : Self.defaultRecountDelay)
         // A test store never reads the real library; it counts 0 unless the
         // test passes a counter.
@@ -533,12 +541,23 @@ final class OnboardingFlowStore: ObservableObject {
         return true
     }
 
+    /// The iOS status as the flow sees it: authorized, provisional and ephemeral are allowed.
+    nonisolated static func notificationAnswer(for status: UNAuthorizationStatus) -> NotificationAnswer {
+        switch status {
+        case .notDetermined: return .undecided
+        case .denied: return .denied
+        default: return .allowed   // authorized, provisional, ephemeral
+        }
+    }
+
     /// Reads the iOS notification answer and sends it when it changed.
     func refreshNotificationStatus() {
         Task {
             let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
-            let answer: NotificationAnswer = status == .notDetermined ? .undecided : .answered
-            if state.notifications != answer { send(.notificationsKnown(answer)) }
+            let answer = Self.notificationAnswer(for: status)
+            // While the app's notification settings are open, every read counts (the answer may not have changed
+            // in this object's view, but the flow waits for it).
+            if state.notifications != answer || state.notificationSettingsOpened { send(.notificationsKnown(answer)) }
         }
     }
 
@@ -597,9 +616,14 @@ final class OnboardingFlowStore: ObservableObject {
                     // Mark the in-app ask answered BEFORE the iOS box: a quit
                     // during the box must still silence the card for good.
                     reminder.markAskAnsweredByOnboarding()
-                    _ = await reminder.enable()
+                    let granted = await reminder.enable()
+                    send(.notificationsKnown(granted ? .allowed : .denied))
                     send(.notificationRequestFinished)
                 }
+            case .openNotificationSettings:
+                openSettings()
+            case .enableReminderAfterSettings:
+                Task { _ = await reminder.enable() }
             case .presentPaywall(let entry):
                 presentPaywall(entry)
             case .waitForFacts:
