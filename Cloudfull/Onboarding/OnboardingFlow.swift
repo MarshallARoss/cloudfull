@@ -40,9 +40,11 @@ enum PhotosAccess: Equatable {
     case notDetermined, full, limited, denied
 }
 
-/// The iOS notification answer. Provisional and ephemeral count as answered.
+/// The iOS notification status, reduced to what the flow needs (1.3.6). Authorized, provisional and ephemeral are
+/// `allowed`; `denied` means iOS's one popup is already used (or the person turned it off in Settings), so the
+/// only way to turn it on is the app's notification settings.
 enum NotificationAnswer: Equatable {
-    case undecided, answered
+    case undecided, allowed, denied
 }
 
 /// What the access resolver knows. `.unknown` is "no facts yet" (no network on
@@ -73,6 +75,12 @@ struct OnboardingFlowState: Equatable {
     var photos: PhotosAccess
     /// Nil: the iOS answer has not been read yet.
     var notifications: NotificationAnswer?
+    /// The person tapped Enable on the Notifications screen with the status `denied`, and the app opened its iOS
+    /// notification settings. The next status read that says `allowed` continues the flow. Not persisted.
+    var notificationSettingsOpened = false
+    /// True from the Enable tap on a denied status until the app has opened the settings page. A second tap in that
+    /// moment is ignored. Not persisted.
+    var notificationSettingsOpening = false
     /// What the access resolver says. Screen 6 is skipped only for a settled
     /// unlock; `.locked` and `.unknown` both show it (see `routeSubscribe`).
     var unlock: UnlockKnowledge
@@ -190,6 +198,8 @@ enum OnboardingEvent: Equatable {
     case slideFinished(OnboardingScreen?)
     case photoRequestFinished
     case notificationRequestFinished
+    /// The app finished opening its notification settings page (the second Enable tap works again).
+    case notificationSettingsOpenFinished
     case paywallClosed
     case replayRequested
     /// A never-paid person at a cold launch (the gate is hard): the onboarding again, from the first page.
@@ -259,12 +269,22 @@ enum OnboardingAnalyticsEvent: Equatable {
     case walkthroughCountMs(Int)
     /// The first count was 0, so the library was counted again; the second answer, in the analytics buckets (1.3.5).
     case walkthroughRecount(VideosFound)
+    /// Enable was tapped with the status denied: the app's notification settings opened (1.3.6).
+    case notificationSettingsOpened
+    /// The person came back from iOS Settings with notifications on (1.3.6).
+    case notificationAllowedFromSettings
 }
 
 enum OnboardingEffect: Equatable {
     case persist(OnboardingStage)
     case requestPhotoAccess
     case requestNotifications
+    /// Open the app's notification settings in iOS Settings.
+    case openNotificationSettings
+    /// Saved on the phone, so a cold launch after iOS ended the app while the person was in Settings still knows.
+    case persistNotificationSettingsOpened(Bool)
+    /// Notifications were turned on in iOS Settings: schedule the daily reminder (no popup, the status is allowed).
+    case enableReminderAfterSettings
     case presentPaywall(OnboardingPaywallEntry)
     /// Start the wait (about 10 s) for the settled facts; `factsWaitTimedOut` follows if they never settle.
     case waitForFacts
@@ -327,6 +347,16 @@ private struct Machine {
         }
     }
 
+    /// Enable with the status `denied`: open the app's notification settings and wait for the person to come back.
+    mutating func openNotificationSettings() {
+        guard !s.notificationSettingsOpening else { return }   // a double tap while the open is in flight
+        s.notificationSettingsOpening = true
+        s.notificationSettingsOpened = true
+        fx.append(.persistNotificationSettingsOpened(true))
+        if countsFirstRun { track(.notificationSettingsOpened) }
+        fx.append(.openNotificationSettings)
+    }
+
     mutating func routePostPhotos() {
         switch s.stage {
         case .walkthrough?:
@@ -347,9 +377,10 @@ private struct Machine {
             switch s.notifications {
             case .none:
                 clearScreen()   // sky only, until the iOS answer is read
-            case .undecided?:
+            case .undecided?, .denied?:
+                // Denied: iOS's one popup is used, so Enable opens the app's notification settings (see `firstRunTap`).
                 show(.notifications)
-            case .answered?:
+            case .allowed?:
                 track(.autoSkipped(.notifications))
                 setStage(.subscribe)
                 routeSubscribe()
@@ -394,6 +425,16 @@ private struct Machine {
             resetWalkthrough()
             show(.walkthrough)
         } else {
+            showNotificationsInReplay()
+        }
+    }
+
+    /// The Notifications screen in a replay follows the same rule as the first run (1.3.6): allowed skips it, not
+    /// decided shows it (the popup), denied shows it (Enable opens the notification settings). Unread shows it.
+    mutating func showNotificationsInReplay() {
+        if s.notifications == .allowed {
+            show(.subscribe)
+        } else {
             show(.notifications)
         }
     }
@@ -429,6 +470,25 @@ private struct Machine {
             photosChanged(p)
         case .notificationsKnown(let n):
             s.notifications = n
+            // Back from iOS Settings with notifications now on: continue as allowed. Still off: stay, Skip works.
+            // Also after a cold launch (the saved flag came back in the state) while the sky waits for the answer.
+            let onScreen = s.screen == .notifications && !s.isTransitioning && s.busy == nil
+            let waitingOnSky = s.screen == nil && s.stage == .notifications && !s.isReplay && s.busy == nil
+            if s.notificationSettingsOpened, n == .allowed, onScreen || waitingOnSky {
+                s.notificationSettingsOpened = false
+                s.notificationSettingsOpening = false
+                fx.append(.persistNotificationSettingsOpened(false))
+                if countsFirstRun { track(.notificationAllowedFromSettings) }
+                fx.append(.enableReminderAfterSettings)
+                if s.isReplay {
+                    show(.subscribe)
+                } else {
+                    if onScreen { leave(.notifications, .enableNotifications) }
+                    setStage(.subscribe)
+                    routeSubscribe()
+                }
+                return
+            }
             if s.stage == .notifications, s.screen == nil, !s.isReplay, s.isPresented(photos: s.photos) {
                 routePostPhotos()
             }
@@ -445,10 +505,12 @@ private struct Machine {
                 // A replay never waits for a Photos change event.
                 if s.isReplay, s.screen == .allowAccess { showAfterAccessInReplay() }
             }
+        case .notificationSettingsOpenFinished:
+            s.notificationSettingsOpening = false
         case .notificationRequestFinished:
             guard s.busy == .notifications else { return }
             s.busy = nil
-            s.notifications = .answered
+            if s.notifications == .undecided || s.notifications == nil { s.notifications = .allowed }   // the store sends the real answer first
             if s.isReplay {
                 show(.subscribe)
             } else {
@@ -581,7 +643,7 @@ private struct Machine {
             }
             resetWalkthrough()
             if s.isReplay {
-                show(.notifications)
+                showNotificationsInReplay()
             } else {
                 setStage(.notifications)
                 routePostPhotos()
@@ -600,7 +662,7 @@ private struct Machine {
             if counts { track(.walkthroughMediaFailed) }
             resetWalkthrough()
             if s.isReplay {
-                show(.notifications)
+                showNotificationsInReplay()
             } else {
                 // Skipped, as with fewer than 3 videos.
                 track(.autoSkipped(.walkthrough))
@@ -730,10 +792,18 @@ private struct Machine {
             s.busy = .photos
             fx.append(.requestPhotoAccess)
         case (.enableNotifications, .notifications):
+            if s.notifications == .denied {
+                // iOS shows its popup once. Now only the app's notification settings can turn it on.
+                openNotificationSettings()
+                return
+            }
             leave(on, b)
             s.busy = .notifications
             fx.append(.requestNotifications)
         case (.skip, .notifications):
+            s.notificationSettingsOpened = false
+            s.notificationSettingsOpening = false
+            fx.append(.persistNotificationSettingsOpened(false))
             leave(on, b)
             setStage(.subscribe)
             routeSubscribe()
@@ -784,15 +854,20 @@ private struct Machine {
             }
         case (.continue, .walkthrough):
             guard s.walkthroughCanContinue else { return }
-            show(.notifications)
+            showNotificationsInReplay()
         case (.enableNotifications, .notifications):
             if s.notifications == .undecided {
                 s.busy = .notifications
                 fx.append(.requestNotifications)
+            } else if s.notifications == .denied {
+                openNotificationSettings()
             } else {
                 show(.subscribe)
             }
         case (.skip, .notifications):
+            s.notificationSettingsOpened = false
+            s.notificationSettingsOpening = false
+            fx.append(.persistNotificationSettingsOpened(false))
             show(.subscribe)
         case (.continue, .subscribe):
             if s.isUnlocked || !s.hardReplay {
