@@ -83,6 +83,25 @@ extension EntitlementsStoreKitTests {
     }
     private func payerDefaults() -> UserDefaults { UserDefaults(suiteName: "PayerSafety.\(UUID().uuidString)")! }
 
+    /// Refreshes until the gate is hard, up to 5 s: two clean looks need `secondLookDelay` between them, and a loaded
+    /// machine can be slow, so no fixed sleep decides it.
+    private func settleHard(_ e: Entitlements) async {
+        let end = ContinuousClock.now.advanced(by: .seconds(5))
+        while e.gate != .hardPaywall, ContinuousClock.now < end {
+            await e.refresh()
+            if e.gate != .hardPaywall { try? await Task.sleep(nanoseconds: 100_000_000) }
+        }
+    }
+
+    /// Refreshes until `access` is `expected`, up to 5 s (StoreKit's entitlement list can lag a purchase).
+    private func waitForAccess(_ e: Entitlements, _ expected: Access) async {
+        let end = ContinuousClock.now.advanced(by: .seconds(5))
+        while e.access != expected, ContinuousClock.now < end {
+            await e.refresh()
+            if e.access != expected { try? await Task.sleep(nanoseconds: 100_000_000) }
+        }
+    }
+
     @Test("3: a refresh stuck reading the payment history never applies .locked after a purchase finished")
     func inFlightRefreshNeverLocksAfterPurchase() async throws {
         defer { tearDown() }
@@ -120,9 +139,7 @@ extension EntitlementsStoreKitTests {
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = payerTx
         let e = Entitlements(source: fake, defaults: payerDefaults(), secondLookDelay: 0.2, isOnline: { true }, launchArguments: [])
-        await e.refresh()
-        try? await Task.sleep(nanoseconds: 400_000_000)
-        await e.refresh()
+        await settleHard(e)
         #expect(e.gate == .hardPaywall)
         e.enforceHardGate(canPresent: true)
         #expect(e.paywallRequest == .hardGate)
@@ -134,7 +151,7 @@ extension EntitlementsStoreKitTests {
         #expect(fake.isHoldingSync)
 
         _ = try await session.buyProduct(identifier: StoreProducts.lifetime)   // unlocks while Apple's sheet is up
-        await e.refresh()
+        await waitForAccess(e, .lifetime)
         #expect(e.access == .lifetime)
         #expect(e.paywallRequest == .hardGate, "the hold keeps the cover up while the restore runs")
 
@@ -150,9 +167,8 @@ extension EntitlementsStoreKitTests {
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = payerTx
         let e = Entitlements(source: fake, defaults: payerDefaults(), secondLookDelay: 0.2, isOnline: { true }, launchArguments: [])
-        await e.refresh()
-        try? await Task.sleep(nanoseconds: 400_000_000)
-        await e.refresh()
+        await settleHard(e)
+        #expect(e.gate == .hardPaywall)
         e.enforceHardGate(canPresent: true)
         fake.syncError = StoreKitError.userCancelled
         _ = await e.restore()
