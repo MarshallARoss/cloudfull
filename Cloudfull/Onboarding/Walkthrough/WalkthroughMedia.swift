@@ -214,6 +214,15 @@ final class WalkthroughCandidatesPrefetch {
         task = Task(priority: .userInitiated) { await fetch() }
     }
 
+    /// Drops the read (waiting or finished, possibly an empty answer from a library that had not loaded) and starts a
+    /// new one. The recount calls it when the second count finds videos (1.3.5).
+    func restart() {
+        task?.cancel()
+        task = nil
+        startedAt = nil
+        start()
+    }
+
     /// The answer of the started read, or of a fresh one. The read is
     /// forgotten: the next walk-through (a replay) reads again.
     func take() async -> [WalkthroughPicker.Candidate] {
@@ -418,6 +427,8 @@ final class WalkthroughMedia: ObservableObject {
     /// Slots whose replacement also failed. A restart does not retry them.
     /// True once the ids are chosen (they may be fewer than 3).
     @Published private(set) var loadSettled = false
+    /// The load finished and found nothing to show: the walk-through must not play over empty tiles.
+    var settledEmpty: Bool { loadSettled && ids.isEmpty }
     @Published private(set) var deadSlots: Set<Int> = []
     /// Slots `release(page:)` freed since the last `load()` call. A player
     /// that arrives for one of them is dropped.

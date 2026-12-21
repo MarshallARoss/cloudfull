@@ -281,6 +281,18 @@ struct WalkthroughMediaTests {
         #expect(media.players.allSatisfy { $0 != nil })
     }
 
+    @Test("A load that settles with no candidates is settledEmpty (the walk-through then skips at once); with videos it is not")
+    func settledEmptyRule() async throws {
+        let movie = try await TestMovie.make()
+        let empty = WalkthroughMedia(source: fakeSource(candidates: [], movie: movie, log: CallLog()), rank: identityRank)
+        #expect(!empty.settledEmpty, "before the load nothing is settled")
+        await empty.load()
+        #expect(empty.settledEmpty)
+        let full = WalkthroughMedia(source: fakeSource(candidates: threeLocal, movie: movie, log: CallLog()), rank: identityRank)
+        await full.load()
+        #expect(!full.settledEmpty)
+    }
+
     @Test("Player items load one after the other")
     func itemsSerial() async throws {
         let movie = try await TestMovie.make()

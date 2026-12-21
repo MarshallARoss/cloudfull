@@ -44,6 +44,23 @@ struct WalkthroughPrefetchTests {
         #expect(!p.isStarted, "taken: forgotten")
     }
 
+    @Test("restart() drops an earlier (empty) read and starts a new one; take() gets the new answer")
+    func restartReplacesTheRead() async {
+        final class Calls: @unchecked Sendable {
+            private let lock = NSLock(); private var n = 0
+            func next() -> Int { lock.lock(); defer { lock.unlock() }; n += 1; return n }
+        }
+        let calls = Calls()
+        let p = WalkthroughCandidatesPrefetch(fetch: {
+            calls.next() == 1 ? [] : ["a", "b", "c"].map { WalkthroughPicker.Candidate(id: $0, isLocal: false) }
+        })
+        p.start()
+        #expect(p.runs == 1)
+        p.restart()
+        #expect(p.runs == 2, "restart starts a new read even though one was waiting")
+        #expect(await p.take().map(\.id) == ["a", "b", "c"])
+    }
+
     @Test("take() with nothing started reads once by itself; the next take reads again")
     func takeWithoutStart() async {
         let counter = Counter()

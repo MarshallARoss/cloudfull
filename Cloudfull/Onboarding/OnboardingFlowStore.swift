@@ -164,6 +164,8 @@ final class OnboardingFlowStore: ObservableObject {
     private let spinnerDelay: Duration
     /// nil: no second count (test stores that do not ask for it).
     private let recountDelay: Duration?
+    /// Starts the candidate read again (the recount found videos after an empty first read).
+    private let candidatesRestart: () -> Void
     /// Once shown, the spinner stays at least this long (no flicker).
     private let spinnerMinimumVisible: Duration = .milliseconds(300)
     private var spinnerShownAt: ContinuousClock.Instant?
@@ -208,6 +210,7 @@ final class OnboardingFlowStore: ObservableObject {
          videoCountTimeout: Duration = OnboardingFlowStore.defaultVideoCountTimeout,
          spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay,
          recountDelay: Duration? = nil,
+         candidatesRestart: (() -> Void)? = nil,
          albumPrewarm: (() -> Void)? = nil,
          candidatesPrefetch: (() -> Void)? = nil,
          feedGate: FeedStartGate? = nil,
@@ -241,6 +244,7 @@ final class OnboardingFlowStore: ObservableObject {
         self.slideFallbackDelay = slideFallbackDelay
         self.videoCountTimeout = videoCountTimeout
         self.spinnerDelay = spinnerDelay
+        self.candidatesRestart = candidatesRestart ?? (inputs != nil ? {} : { WalkthroughCandidatesPrefetch.shared.restart() })
         self.recountDelay = recountDelay ?? (inputs != nil ? nil : Self.defaultRecountDelay)
         // A test store never reads the real library; it counts 0 unless the
         // test passes a counter.
@@ -422,11 +426,14 @@ final class OnboardingFlowStore: ObservableObject {
         // A replay that ends during the count writes no count analytics.
         let isReplay = state.isReplay
         let recount = recountDelay
+        let totalTimeout = videoCountTimeout
         Task { [weak self] in
             var n = await counter()
             var firstMs: Int?
             var recounted = false
-            if n == 0, let recount {
+            // Only when the wait fits before the time-out: with less left the 0 is delivered as before, so
+            // `countTimedOut` keeps its old meaning.
+            if n == 0, let recount, totalTimeout - started.duration(to: .now) >= recount {
                 // The first count was 0: wait, then count once more and use the second answer. The time-out below
                 // still ends the whole thing at `videoCountTimeout`.
                 let elapsed = started.duration(to: .now).components
@@ -435,6 +442,8 @@ final class OnboardingFlowStore: ObservableObject {
                 guard let me = self, token == me.countToken, me.countInFlight else { return }
                 n = await counter()
                 recounted = true
+                // The first candidate read ran while the library had not loaded and may have cached an empty answer.
+                if n > 0 { me.candidatesRestart() }
             }
             self?.deliverCount(n, token: token, timedOut: false, since: started, isReplay: isReplay, firstCountMs: firstMs, recounted: recounted)
         }

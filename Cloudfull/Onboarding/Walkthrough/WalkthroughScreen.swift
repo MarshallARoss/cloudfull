@@ -480,7 +480,8 @@ struct WalkthroughScreen: View {
         let clock = ContinuousClock()
         let appeared = clock.now
         let deadline = appeared + .seconds(3)
-        while !media.ready[0], clock.now < deadline {
+        // A load that settled with no videos at all skips at once (the clean skip below), not after the 3 s.
+        while !media.ready[0], !media.settledEmpty, clock.now < deadline {
             do { try await Task.sleep(for: .milliseconds(25)) } catch { return }
         }
         if Task.isCancelled || run != runID { return }

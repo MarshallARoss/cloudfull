@@ -1589,6 +1589,7 @@ struct OnboardingFlowTests {
                                timeout: Duration = OnboardingFlowStore.defaultVideoCountTimeout,
                                spinnerDelay: Duration = OnboardingFlowStore.defaultSpinnerDelay,
                                recount: Duration? = nil,
+                               prefetch: (() -> Void)? = nil, restart: (() -> Void)? = nil,
                                adTutorial: @escaping () -> Void = {}) -> OnboardingFlowStore {
         let d = defaults ?? throwawayDefaults()
         if let stage { d.set(stage, forKey: OnboardingFlowStore.stageKey) }
@@ -1598,7 +1599,7 @@ struct OnboardingFlowTests {
             hold: FeedHold(), holdReleaseDelay: .zero,
             videoCounter: { await counter.count() },
             presentPaywall: { _ in }, adTutorial: adTutorial, videoCountTimeout: timeout,
-            spinnerDelay: spinnerDelay, recountDelay: recount)
+            spinnerDelay: spinnerDelay, recountDelay: recount, candidatesRestart: restart, candidatesPrefetch: prefetch)
     }
 
     // MARK: A first count of 0 is counted again (1.3.5)
@@ -1617,6 +1618,57 @@ struct OnboardingFlowTests {
         #expect(sink.events.contains(.walkthroughVideosFound(.threePlus)))
         let ms = sink.events.compactMap { e -> Int? in if case .walkthroughCountMs(let v) = e { return v } else { return nil } }
         #expect(ms.count == 1 && (ms.first ?? 999) < 70, "countMs is the first count's time, not the wait")
+    }
+
+    @Test("Recount: the candidate read is started again when the recount finds videos, and not otherwise")
+    func recountRestartsTheCandidateRead() async {
+        func run(_ values: [Int]) async -> Int {
+            final class Box { var n = 0 }
+            let box = Box()
+            let counter = SlowCounter()
+            counter.sequence = values
+            let store = countingStore(stage: "walkthrough", photos: .full, counter: counter, recount: .milliseconds(60),
+                                      prefetch: {}, restart: { box.n += 1 })
+            _ = await pollUntil(deadline: .seconds(2)) { store.state.videosFound != nil }
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            return box.n
+        }
+        #expect(await run([0, 3]) == 1)
+        #expect(await run([0, 0]) == 0)
+        #expect(await run([4]) == 0)
+    }
+
+    @Test("Recount: an empty first candidate read (library not loaded yet) is replaced, so the walk-through gets the second read")
+    func recountReplacesEmptyCandidates() async {
+        final class Calls: @unchecked Sendable {
+            private let lock = NSLock(); private var n = 0
+            func next() -> Int { lock.lock(); defer { lock.unlock() }; n += 1; return n }
+        }
+        let calls = Calls()
+        let p = WalkthroughCandidatesPrefetch(fetch: {
+            calls.next() == 1 ? [] : ["a", "b", "c"].map { WalkthroughPicker.Candidate(id: $0, isLocal: false) }
+        })
+        let counter = SlowCounter()
+        counter.sequence = [0, 3]
+        let store = countingStore(stage: "walkthrough", photos: .full, counter: counter, recount: .milliseconds(60),
+                                  prefetch: { p.start() }, restart: { p.restart() })
+        #expect(await pollUntil(deadline: .seconds(3)) { store.state.videosFound == 3 })
+        #expect(await p.take().map(\.id) == ["a", "b", "c"], "the stale empty read must not reach the walk-through")
+    }
+
+    @Test("Recount: with less than the recount wait left before the time-out, the 0 is delivered as before (no recount, no time-out event)")
+    func noRecountWhenTooLittleTimeIsLeft() async {
+        let counter = SlowCounter()
+        counter.sequence = [0, 3]
+        let sink = RecordingSink()
+        let store = countingStore(stage: "walkthrough", photos: .full, counter: counter, sink: sink,
+                                  timeout: .milliseconds(300), recount: .milliseconds(500))
+        #expect(await pollUntil(deadline: .seconds(1)) { store.state.videosFound == 0 })
+        try? await Task.sleep(nanoseconds: 700_000_000)
+        #expect(counter.calls == 1)
+        #expect(store.state.videosFound == 0)
+        #expect(!sink.events.contains(.walkthroughCountTimedOut))
+        #expect(!sink.events.contains { if case .walkthroughRecount = $0 { true } else { false } })
     }
 
     @Test("Recount: first 0 then 0 skips the walk-through, after exactly two counts")
