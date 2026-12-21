@@ -118,8 +118,8 @@ struct PaywallView: View {
         ZStack {
             SkyBackground(step: 0, drifts: false)
 
-            // The hard paywall is a fixed, non-scrolling layout. Only when it cannot fit (the largest
-            // text sizes) does it fall back to the scrolling one. The soft paywall always scrolls.
+            // The paywall is a fixed, non-scrolling layout. Only when it cannot fit (the largest
+            // text sizes) does it fall back to the scrolling one.
             ViewThatFits(in: .vertical) {
                 fixedLayout
                 scrollLayout

@@ -145,27 +145,6 @@ struct PaywallSourceUsageTests {
         #expect(usage.current.facts["onboardingPaywallResult"] == "autoSkipped")
     }
 
-    @Test("F6: the days to a later rail paywall are set once, and only for a rail source after F4")
-    func daysToPaywallAfterOnboarding() {
-        let usage = makeUsage()
-        usage.paywallShown(.keep, at: t0)   // F4 unknown yet
-        usage.paywallClosed(.dismissed, at: t0)
-        #expect(usage.installFact("daysToFirst.paywallAfterOnboarding") == nil)
-        usage.setInstallFact("onboardingPaywallResult", "dismissed")
-        usage.paywallShown(.settings, alreadyUnlocked: false, at: t0)   // not a rail source
-        usage.paywallClosed(.dismissed, at: t0)
-        usage.paywallShown(.onboardingEnd, at: t0)
-        usage.paywallClosed(.dismissed, at: t0)
-        #expect(usage.installFact("daysToFirst.paywallAfterOnboarding") == nil)
-        usage.paywallShown(.delete, at: t0)
-        usage.paywallClosed(.dismissed, at: t0)
-        #expect(usage.installFact("daysToFirst.paywallAfterOnboarding") == "0")
-        #expect(usage.current.facts["daysToFirst.paywallAfterOnboarding"] == "0")
-        usage.setInstallFact("daysToFirst.paywallAfterOnboarding", "7")   // pretend a later day
-        usage.paywallShown(.share, at: t0)
-        #expect(usage.installFact("daysToFirst.paywallAfterOnboarding") == "7")   // written once
-    }
-
     @Test("Install facts are written into the next session by appOpened, and survive a new Usage")
     func installFactsReachNextSession() {
         let defaults = throwawayDefaults()

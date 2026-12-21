@@ -99,7 +99,6 @@ enum PaywallCopy {
 
     // MARK: - Settings rows
 
-    static let settingsRowUnlock = "Unlock Cloudfull…"
     static let settingsRowManageSubscription = "Manage subscription"
     static let settingsRowBuyLifetime = "Buy Lifetime instead…"
     static let settingsRowRestore = "Restore Purchases"

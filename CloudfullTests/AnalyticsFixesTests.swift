@@ -32,22 +32,6 @@ struct AnalyticsFixesTests {
         #expect(!Entitlements.claimAdPaywallShown(defaults: d))
     }
 
-    @Test("10: every paywall source sets the saved flag, and a new launch (new Entitlements, same defaults) does not send again")
-    func everySourceSetsTheFlag() {
-        for source in [Entitlements.PaywallSource.hardGate, .hardReplay, .onboardingEnd] {
-            let d = throwaway()
-            let first = Entitlements(source: FakeStoreFactsSource(), defaults: d, secondLookDelay: 60, isOnline: { true }, launchArguments: [])
-            first.presentOnboardingPaywall(source: source)
-            #expect(d.bool(forKey: Entitlements.adPaywallShownKey), "\(source) did not set the flag")
-            // A cold launch: a new object over the same saved defaults. Nothing is left to claim.
-            let second = Entitlements(source: FakeStoreFactsSource(), defaults: d, secondLookDelay: 60, isOnline: { true }, launchArguments: [])
-            second.presentOnboardingPaywall(source: .hardReplay)
-            #expect(!Entitlements.claimAdPaywallShown(defaults: d), "\(source): the second launch could claim it again")
-            first.clearPaywall()
-            second.clearPaywall()
-        }
-    }
-
     // MARK: Item 12
 
     @Test("12: a monthly trial start adds purchase.monthly.trialStart; a paid month, a lifetime and a failed trial do not")
@@ -89,4 +73,24 @@ struct AnalyticsFixesTests {
         #expect(value(read: false, eligible: false, freeOffer: false) == 1.00)   // no free offer on the product: the price
         #expect(value(read: false, eligible: false, monthly: false) == 1.00)     // lifetime
     }
+}
+
+extension EntitlementsStoreKitTests {
+    @Test("10: every paywall source sets the saved flag, and a new launch (new Entitlements, same defaults) does not send again")
+    func everySourceSetsTheFlag() {
+        defer { tearDown() }
+        for source in [Entitlements.PaywallSource.hardGate, .hardReplay, .onboardingEnd] {
+            let d = UserDefaults(suiteName: "AnalyticsFixes.\(UUID().uuidString)")!
+            let first = Entitlements(source: FakeStoreFactsSource(), defaults: d, secondLookDelay: 60, isOnline: { true }, launchArguments: [])
+            first.presentOnboardingPaywall(source: source)
+            #expect(d.bool(forKey: Entitlements.adPaywallShownKey), "\(source) did not set the flag")
+            // A cold launch: a new object over the same saved defaults. Nothing is left to claim.
+            let second = Entitlements(source: FakeStoreFactsSource(), defaults: d, secondLookDelay: 60, isOnline: { true }, launchArguments: [])
+            second.presentOnboardingPaywall(source: .hardReplay)
+            #expect(!Entitlements.claimAdPaywallShown(defaults: d), "\(source): the second launch could claim it again")
+            first.clearPaywall()
+            second.clearPaywall()
+        }
+    }
+
 }

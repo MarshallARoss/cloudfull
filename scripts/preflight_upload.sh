@@ -126,16 +126,9 @@ done
 echo "## GoogleService-Info.plist is present, BUNDLE_ID is com.cloudfull.app, and the four Firebase ids are set"
 
 # Number of tests the CloudfullTests target must run. Swift Testing prints
-# "Test run with N tests"; N = 0 means a filter matched nothing. This build
-# adds six suites (AdEventsTests, AppleAdsAttributionTests, AdRegionTests, AdConversionValueTests,
-# AdLateStartTests, AdScreenshotBlockTests) and four tests inside EntitlementsStoreKitTests
-# (AdTokenStoreKitTests.swift, an extension, so the StoreKit tests never run in parallel).
-# The usage-record round adds AdUsageKeysTests and the TransactionUsage tests in
-# TransactionUsageStoreKitTests.swift (another extension of EntitlementsStoreKitTests).
-# The install-channel round adds InstallChannelTests (14 tests).
-# The ad-gate retry round adds LateValueTests (9 tests) and AdGateRetryTests (11 tests).
+# "Test run with N tests"; N = 0 means a filter matched nothing.
 # Change this one value whenever a unit test is added or removed.
-EXPECTED_UNIT_TESTS=760
+EXPECTED_UNIT_TESTS=784
 
 echo "################ UNIT TESTS (CloudfullTests) ################"
 if ! xcodebuild test -project "$PROJ/Cloudfull.xcodeproj" -scheme Cloudfull \

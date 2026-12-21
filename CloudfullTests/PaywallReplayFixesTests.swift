@@ -120,8 +120,67 @@ struct PaywallReplayFixesTests {
         #expect(immediate.state.hardReplay, "tests and the old path still start at once")
     }
 
+    @Test("9: with no network the money-part wait ends at once (fail open); with a network it keeps waiting")
+    func moneyPartDoesNotWaitOffline() async {
+        func run(offline: Bool) async -> OnboardingStage? {
+            let d = UserDefaults(suiteName: "PaywallReplayFixes.flow.\(UUID().uuidString)")!
+            d.set("subscribe", forKey: OnboardingFlowStore.stageKey)
+            let store = OnboardingFlowStore(
+                defaults: d, analytics: NoOpOnboardingAnalytics(),
+                inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+                hold: FeedHold(), holdReleaseDelay: .zero,
+                videoCounter: { 0 }, presentPaywall: { _ in }, adTutorial: {}, candidatesPrefetch: {},
+                factsWait: .seconds(10), factsCannotSettle: { offline }, settleFacts: {})
+            store.send(.slideFinished(store.state.screen))
+            store.send(.tapped(.continue, on: .subscribe))
+            try? await Task.sleep(nanoseconds: 1_300_000_000)
+            return store.state.stage
+        }
+        #expect(await run(offline: true) == .done, "offline: the wait must end after one tick, not after 10 s")
+        #expect(await run(offline: false) != .done, "online: the wait is still running after 1.3 s")
+    }
+
+    // MARK: Item 7: Settings Buy Lifetime feedback
+
+    @Test("7: every Buy Lifetime outcome that is not a success says what happened, in the paywall's words")
+    func lifetimeFeedbackWords() {
+        #expect(Entitlements.lifetimeFeedback(for: nil) == PaywallCopy.deadEndProductsFailed)
+        #expect(Entitlements.lifetimeFeedback(for: .failed) == PaywallCopy.purchaseFailedAlert)
+        #expect(Entitlements.lifetimeFeedback(for: .unverified) == PaywallCopy.purchaseFailedAlert)
+        #expect(Entitlements.lifetimeFeedback(for: .pending) == PaywallCopy.deadEndAskToBuyPending)
+        #expect(Entitlements.lifetimeFeedback(for: .success) == nil)
+        #expect(Entitlements.lifetimeFeedback(for: .userCancelled) == nil)
+        #expect(Entitlements.lifetimeFeedback(for: .successCancelTrialPrompt) == nil)
+    }
+
+    // MARK: Item 9: no flip of the trial wording after the plans load
+
+    @Test("9: trial wording shows while eligibility is unread, and for an eligible person; not for an ineligible one")
+    func trialWordingDoesNotFlip() {
+        #expect(PaywallView.trialMayShow(eligibilityRead: false, eligible: false))
+        #expect(PaywallView.trialMayShow(eligibilityRead: true, eligible: true))
+        #expect(!PaywallView.trialMayShow(eligibilityRead: true, eligible: false))
+    }
+
+    @Test("9: the price line wraps from accessibility3 and shrinks to one line below it")
+    func priceLineWraps() {
+        func height(_ typeSize: DynamicTypeSize) -> CGFloat {
+            let view = PaywallPriceLine(text: Text("7 days free then $1.00/month"))
+                .font(.system(size: 77, weight: .bold))
+                .environment(\.dynamicTypeSize, typeSize)
+            let host = UIHostingController(rootView: view)
+            return host.sizeThatFits(in: CGSize(width: 351, height: 10_000)).height
+        }
+        #expect(height(.accessibility4) > height(.large) * 1.5, "at AX4 the line must wrap, not shrink to one line")
+    }
+}
+
+/// The tests that run a real `Entitlements.refresh()` live in an extension of the serialized StoreKit suite, so they
+/// share its isolation (the access override and the cached access are reset for each).
+extension EntitlementsStoreKitTests {
     @Test("8: the cover and the restart wait for the first read (Entitlements.firstReadDone)")
     func firstReadGate() async {
+        defer { tearDown() }
         let fake = FakeStoreFactsSource()
         fake.appTransactionFacts = AppTransactionFacts(environment: .production, originalAppVersion: "18",
                                                        originalPurchaseDate: ISO8601DateFormatter().date(from: "2026-12-01T00:00:00Z"), isVerified: true)
@@ -139,21 +198,9 @@ struct PaywallReplayFixesTests {
         e.clearPaywall()
     }
 
-    // MARK: Item 7: Settings Buy Lifetime feedback
-
-    @Test("7: every Buy Lifetime outcome that is not a success says what happened, in the paywall's words")
-    func lifetimeFeedbackWords() {
-        #expect(Entitlements.lifetimeFeedback(for: nil) == PaywallCopy.deadEndProductsFailed)
-        #expect(Entitlements.lifetimeFeedback(for: .failed) == PaywallCopy.purchaseFailedAlert)
-        #expect(Entitlements.lifetimeFeedback(for: .unverified) == PaywallCopy.purchaseFailedAlert)
-        #expect(Entitlements.lifetimeFeedback(for: .pending) == PaywallCopy.deadEndAskToBuyPending)
-        #expect(Entitlements.lifetimeFeedback(for: .success) == nil)
-        #expect(Entitlements.lifetimeFeedback(for: .userCancelled) == nil)
-        #expect(Entitlements.lifetimeFeedback(for: .successCancelTrialPrompt) == nil)
-    }
-
     @Test("7: a Buy Lifetime with no product loaded returns nil, starts nothing, and a second call while one runs returns nil")
     func lifetimeMissingAndDoubleTap() async {
+        defer { tearDown() }
         let fake = FakeStoreFactsSource()
         fake.productsOverride = { [] }
         let e = Entitlements(source: fake, defaults: UserDefaults(suiteName: "PaywallReplayFixes.\(UUID().uuidString)")!,
@@ -166,17 +213,9 @@ struct PaywallReplayFixesTests {
         #expect(e.isBuyingLifetime == false)
     }
 
-    // MARK: Item 9: no flip of the trial wording after the plans load
-
-    @Test("9: trial wording shows while eligibility is unread, and for an eligible person; not for an ineligible one")
-    func trialWordingDoesNotFlip() {
-        #expect(PaywallView.trialMayShow(eligibilityRead: false, eligible: false))
-        #expect(PaywallView.trialMayShow(eligibilityRead: true, eligible: true))
-        #expect(!PaywallView.trialMayShow(eligibilityRead: true, eligible: false))
-    }
-
     @Test("9: eligibility becomes read after a refresh that loaded the plans")
     func eligibilityReadAfterRefresh() async {
+        defer { tearDown() }
         let fake = FakeStoreFactsSource()
         let e = Entitlements(source: fake, defaults: UserDefaults(suiteName: "PaywallReplayFixes.\(UUID().uuidString)")!,
                              secondLookDelay: 60, isOnline: { true }, launchArguments: [])
@@ -185,15 +224,4 @@ struct PaywallReplayFixesTests {
         #expect(e.trialEligibilityRead)
     }
 
-    @Test("9: the price line wraps from accessibility3 and shrinks to one line below it")
-    func priceLineWraps() {
-        func height(_ typeSize: DynamicTypeSize) -> CGFloat {
-            let view = PaywallPriceLine(text: Text("7 days free then $1.00/month"))
-                .font(.system(size: 77, weight: .bold))
-                .environment(\.dynamicTypeSize, typeSize)
-            let host = UIHostingController(rootView: view)
-            return host.sizeThatFits(in: CGSize(width: 351, height: 10_000)).height
-        }
-        #expect(height(.accessibility4) > height(.large) * 1.5, "at AX4 the line must wrap, not shrink to one line")
-    }
 }

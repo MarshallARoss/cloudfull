@@ -130,8 +130,10 @@ final class Entitlements: ObservableObject {
     /// True when the network path is satisfied at this moment. StoreKit can answer from the device
     /// cache while offline, so a look counts as clean only with a working path (fail open offline).
     private let isOnline: () -> Bool
-    /// The process arguments (DEBUG `-cloudfull-access=` reads them). A test passes its own.
+    #if DEBUG
+    /// The process arguments (the DEBUG `-cloudfull-access=` overrides read them). A test passes its own.
     private let launchArguments: [String]
+    #endif
     #if DEBUG
     /// Set by a successful purchase or a restore during any DEBUG override: the override ends for the rest
     /// of this process and the real resolver runs. The next launch with the argument starts as the token again.
@@ -184,7 +186,8 @@ final class Entitlements: ObservableObject {
         if Self.claimAdPaywallShown(defaults: defaults) { AdEvents.shared.paywallShown() }
     }
     /// Paid at least once (a paid monthly, lifetime, legacy, or a lapsed paid subscription).
-    /// Saved on the phone, so a lapsed payer keeps the soft paywall. Never reset by a refresh.
+    /// Saved on the phone. It only feeds the analytics reason `lapsed`; the gate reads current access, so a lapsed
+    /// payer meets the same hard paywall as anyone with no plan. Cleared only when every payment was refunded.
     @Published private(set) var everPaid = false
     /// The latest monthly status is a free trial that ended with no charge.
     @Published private(set) var trialExpiredUnpaid = false
@@ -427,7 +430,9 @@ final class Entitlements: ObservableObject {
          isOnline: @escaping () -> Bool = { NetworkPath.shared.isSatisfied },
          pathKnown: @escaping () -> Bool = { NetworkPath.shared.hasAnswer },
          launchArguments: [String] = ProcessInfo.processInfo.arguments) {
+        #if DEBUG
         self.launchArguments = launchArguments
+        #endif
         self.isOnline = isOnline
         self.pathKnown = pathKnown
         self.defaults = defaults

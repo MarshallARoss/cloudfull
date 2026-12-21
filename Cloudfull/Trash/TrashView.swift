@@ -392,7 +392,7 @@ struct TrashView: View {
         Entitlements.shared.require(.emptyBin) { allowed = true }
         guard allowed else { return }
         isEmptying = true
-        Usage.shared.binEmptyAttempted()   // Counts each unlocked Empty Bin tap (a locked tap counts `paywall.shown.emptyBin` instead). Compare with `binEmptied` to find how many users cancel the system dialog.
+        Usage.shared.binEmptyAttempted()   // Counts each Empty Bin tap that goes through (a person with no plan never reaches it: the cover is up). Compare with `binEmptied` to find how many users cancel the system dialog.
         // Record the bytes for each id before the delete. Do not read
         // `trashService.pendingBytes` after it. PhotoKit skips an id that
         // no longer resolves. The freed-space message counts only deleted
