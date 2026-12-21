@@ -607,6 +607,12 @@ final class Usage {
         // unchanged total.
         if let tier { bump("purchase.\(product.rawValue).\(tier).\(outcome.rawValue)") }
         if outcome == .success {
+            // 1.3.5: `purchase.monthly.success` counts a free-trial start too (since 1.3.3). This key counts the
+            // trial starts alone, so a report can tell them from paid months. Buyers are still `firstPaid.*`.
+            if product == .monthly, isTrial {
+                bump("purchase.monthly.trialStart")
+                if let tier { bump("purchase.monthly.\(tier).trialStart") }
+            }
             hardOutcome(product == .lifetime ? "lifetimeBought" : (isTrial ? "trialStarted" : "monthlyBought"))
             firstEver("purchase")
             // Which locked action the buyer had tapped when the paywall

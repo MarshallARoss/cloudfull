@@ -170,7 +170,19 @@ final class Entitlements: ObservableObject {
     /// Counts each moment a payment was found (a paid record set, or a saved verdict cleared). The view
     /// ends a restarted onboarding when it changes.
     @Published private(set) var paymentFoundTick = 0
-    private var adHardGateShown = false
+    /// The ad event "paywall shown" (Meta View Content) goes once per PERSON, not once per cold launch: the flag
+    /// is saved on the phone and set for every paywall source, so the hard cover that comes back at each launch
+    /// never inflates the campaign's "Paywall view" count (1.3.5).
+    static let adPaywallShownKey = "store.adPaywallShown.v1"
+    /// Pure rule plus the write: true the first time only. A second call, a second launch, another source: false.
+    static func claimAdPaywallShown(defaults: UserDefaults) -> Bool {
+        guard !defaults.bool(forKey: adPaywallShownKey) else { return false }
+        defaults.set(true, forKey: adPaywallShownKey)
+        return true
+    }
+    private func sendAdPaywallShownOnce() {
+        if Self.claimAdPaywallShown(defaults: defaults) { AdEvents.shared.paywallShown() }
+    }
     /// Paid at least once (a paid monthly, lifetime, legacy, or a lapsed paid subscription).
     /// Saved on the phone, so a lapsed payer keeps the soft paywall. Never reset by a refresh.
     @Published private(set) var everPaid = false
@@ -231,11 +243,8 @@ final class Entitlements: ObservableObject {
         guard paywallRequest == .hardGate, !hardCoverAppeared else { return }
         hardCoverAppeared = true
         Usage.shared.paywallShown(.hardGate, hardReason: hardReasonNow)
-        // The ad event goes once per process: this cover re-raises on its own, and each raise would send another.
-        if !adHardGateShown {
-            adHardGateShown = true
-            AdEvents.shared.paywallShown()
-        }
+        // The ad event goes once per person: this cover re-raises on its own and at every launch.
+        sendAdPaywallShownOnce()
     }
     func paywallDisappeared() { paywallOnScreenCount = max(0, paywallOnScreenCount - 1) }
     /// When the request was last raised. The cover can take several seconds to appear while the app starts
@@ -1009,11 +1018,8 @@ final class Entitlements: ObservableObject {
         // the visit alreadyUnlocked and leave it untimed. Screen 6 shows only
         // when the person is not settled-unlocked.
         Usage.shared.paywallShown(source, alreadyUnlocked: access.isUnlockedForOnboarding, hardReason: hardReasonNow)
-        // The ad event goes once per process for the repeated paywall of a restarted onboarding.
-        if source != .hardReplay || !adHardGateShown {
-            if source == .hardReplay { adHardGateShown = true }
-            AdEvents.shared.paywallShown()
-        }
+        // The ad event goes once per person, whatever the source (a restarted onboarding shows it again).
+        sendAdPaywallShownOnce()
         paywallRequest = source
     }
 
@@ -1111,10 +1117,14 @@ final class Entitlements: ObservableObject {
         purchaseSource = paywallRequest
         Usage.shared.purchaseStarted(kind, from: purchaseSource)
         Usage.shared.purchase(kind, .started, tier: StoreProducts.tier(of: product.id))
-        AdEvents.shared.checkoutStarted(kind, price: Self.checkoutPrice(product: product, trialEligible: isEligibleForTrial), currencyCode: product.priceFormatStyle.currencyCode)
+        AdEvents.shared.checkoutStarted(kind, price: Self.checkoutPrice(product: product, trialEligible: Self.trialPossible(eligibilityRead: trialEligibilityRead, eligible: isEligibleForTrial)), currencyCode: product.priceFormatStyle.currencyCode)
         beginPurchaseAttempt()
         holdsPaywallForPrompt = kind == .lifetime && hasLiveSubscription
     }
+
+    /// A free trial is possible for this person: eligible, or eligibility not read yet. Not read counts as possible,
+    /// so a tap before the first read never sends the monthly price as if money were charged (a trial charges nothing).
+    static func trialPossible(eligibilityRead: Bool, eligible: Bool) -> Bool { eligible || !eligibilityRead }
 
     /// The value sent with the ad checkout event. A free trial start charges nothing, so it is 0, never
     /// the monthly price (owner rule: no money value when no money is charged).

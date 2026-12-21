@@ -531,7 +531,7 @@ struct PaywallView: View {
 
     /// Trial wording shows for an eligible person, and while eligibility has not been read yet (so the card and the
     /// button do not flip from "$1.00/month" to "7 days free" a moment after the plans load).
-    static func trialMayShow(eligibilityRead: Bool, eligible: Bool) -> Bool { eligible || !eligibilityRead }
+    static func trialMayShow(eligibilityRead: Bool, eligible: Bool) -> Bool { Entitlements.trialPossible(eligibilityRead: eligibilityRead, eligible: eligible) }
 
     private var monthlyButton: String { Self.monthlyButtonTitle(trialLine) }
 

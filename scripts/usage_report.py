@@ -741,8 +741,15 @@ def _money_30(rs, flow):
     if life:
         total += max(TIER_PRICE["lifetime"][t] for t in life)           # one lifetime purchase at most
     if monthly:
-        total += max(TIER_PRICE["monthly"][t] for t in monthly)         # the first month at the tier bought
         # Each renewal at its own tier (the app writes `renewal.monthly.<tier>`), over all tiers.
+        renewals = sum(count_in(w, f"renewal.monthly.{t}") for t in TIER_PRICE["monthly"])
+        # A free trial's first charge is a renewal (reason `.renewal`), so `renewal.monthly.<tier>` already holds
+        # it, and so does `firstPaid.monthly`. An install that started a trial and has a renewal in the window
+        # has its first paid month in the renewals: adding the first month again would count it twice.
+        # `purchase.monthly.trialStart` is the 1.3.5 key; `paywall.hard.trialStarted` is the 1.3.3 and 1.3.4 one.
+        started_trial = has_in(w, "purchase.monthly.trialStart") or has_in(w, "paywall.hard.trialStarted")
+        if not (started_trial and renewals > 0):
+            total += max(TIER_PRICE["monthly"][t] for t in monthly)     # the first month at the tier bought
         for tier, price in TIER_PRICE["monthly"].items():
             total += price * count_in(w, f"renewal.monthly.{tier}")
     return total
