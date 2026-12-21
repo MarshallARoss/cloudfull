@@ -519,18 +519,18 @@ struct PaywallView: View {
         // events never read this. Compiled out of a Release build.
         if ProcessInfo.processInfo.arguments.contains("-cloudfull-preview-trial"),
            let monthly = entitlements.products.first(where: { $0.id == entitlements.offeredMonthlyID }) {
-            return Self.trialLine(value: 1, unit: .week, price: monthly.displayPrice)
+            return Self.trialLine(value: 1, unit: .week, price: monthly.priceText)
         }
         #endif
         guard Self.trialMayShow(eligibilityRead: entitlements.trialEligibilityRead, eligible: entitlements.isEligibleForTrial, hasEarlierPlan: entitlements.hasEarlierPlan),
               let monthly = entitlements.products.first(where: { $0.id == entitlements.offeredMonthlyID }),
               let offer = monthly.subscription?.introductoryOffer,
               offer.paymentMode == .freeTrial else { return nil }
-        return Self.trialLine(value: offer.period.value, unit: offer.period.unit, price: monthly.displayPrice)
+        return Self.trialLine(value: offer.period.value, unit: offer.period.unit, price: monthly.priceText)
     }
 
     /// Trial wording shows for an eligible person, and while eligibility has not been read yet (so the card and the
-    /// button do not flip from "$1.00/month" to "7 days free" a moment after the plans load).
+    /// button do not flip from "$1 / month" to "7 days free" a moment after the plans load).
     static func trialMayShow(eligibilityRead: Bool, eligible: Bool, hasEarlierPlan: Bool = false) -> Bool {
         Entitlements.trialPossible(eligibilityRead: eligibilityRead, eligible: eligible, hasEarlierPlan: hasEarlierPlan)
     }
@@ -737,7 +737,7 @@ struct PaywallSupportText: View {
 struct PaywallTrialLine: Equatable {
     /// "7 days free": the primary line of the trial-primary layout.
     let primary: String
-    /// "7 days free, then $1.00 a month.": the bold line of the Apple-safe layout.
+    /// "7 days free, then $1 a month.": the bold line of the Apple-safe layout.
     let safeLine: String
     /// "7-day": for the button, `Start 7-day free trial`.
     let adjective: String
@@ -746,8 +746,8 @@ struct PaywallTrialLine: Equatable {
 /// The monthly card (1.3.3): the eyebrow, one price line, and the owner's caption. No button: the
 /// trial button is its own `ProductView` at the bottom of the screen.
 ///
-/// With a trial, the line reads "7 days free then $1.00/month" (trial and price bold and large,
-/// "then" and "/month" small and gray). Without one, "$1.00/month". With
+/// With a trial, the line reads "7 days free then $1 / month" (trial and price bold and large,
+/// "then" and " / month" small and gray). Without one, "$1 / month". With
 /// `PaywallMetrics.trialIsPrimary == false` (the Apple-safe variant) the price line comes first
 /// and the trial is a bold footnote under it, so the billed price stays the biggest text.
 private struct PaywallMonthlyCardStyle: ProductViewStyle {
@@ -796,7 +796,7 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
         Text(s).font(.subheadline.weight(weight)).foregroundStyle(OnboardingStyle.body)
     }
 
-    /// "7 days free then $1.00/month", or "$1.00/month". One line that scales down to fit (a 375 pt phone); at the
+    /// "7 days free then $1 / month", or "$1 / month". One line that scales down to fit (a 375 pt phone); at the
     /// accessibility text sizes it wraps instead of shrinking to nothing (`PaywallPriceLine`).
     @ViewBuilder
     private func priceLine(_ configuration: Configuration) -> some View {
@@ -812,7 +812,7 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
     }
 
     private func priceString(_ configuration: Configuration) -> String {
-        if case .success(let product) = configuration.state { return product.displayPrice }
+        if case .success(let product) = configuration.state { return product.priceText }
         return "—"
     }
 
@@ -864,7 +864,7 @@ struct PaywallPriceLine: View {
     }
 }
 
-/// "Lifetime: $10.00 one payment. Buy now": one centered text line whose last words are bold and
+/// "Lifetime: $10 one payment. Buy now": one centered text line whose last words are underlined (same weight as the rest) and
 /// underlined. The whole line is the button (a bigger tap target). "payment." and "Buy now" are
 /// glued with no-break spaces, so "Buy now" never sits alone on a line at a large text size.
 private struct PaywallLifetimeLineStyle: ProductViewStyle {
@@ -872,7 +872,7 @@ private struct PaywallLifetimeLineStyle: ProductViewStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let price: String = {
-            if case .success(let product) = configuration.state { return product.displayPrice }
+            if case .success(let product) = configuration.state { return product.priceText }
             return PaywallCopy.lifetimePricePlaceholder
         }()
         let unavailable: Bool = {
@@ -886,7 +886,7 @@ private struct PaywallLifetimeLineStyle: ProductViewStyle {
         return Button {
             configuration.purchase()
         } label: {
-            Text("\(Text(label).font(.subheadline).foregroundStyle(OnboardingStyle.body))\u{00A0}\(Text(buyNow).font(.subheadline.weight(.bold)).underline().foregroundStyle(OnboardingStyle.navy))")
+            Text("\(Text(label).font(.subheadline).foregroundStyle(OnboardingStyle.body))\u{00A0}\(Text(buyNow).font(.subheadline).underline().foregroundStyle(OnboardingStyle.navy))")
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 44)

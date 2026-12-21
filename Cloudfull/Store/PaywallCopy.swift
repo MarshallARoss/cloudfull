@@ -32,7 +32,7 @@ enum PaywallCopy {
     static let subscribeButton = "Subscribe"
     /// Lifetime is one text line above the trial button (1.3.3). One `%@` slot: the localized price.
     static let lifetimeLine = "Lifetime: %@ one payment. "
-    /// The tappable, bold, underlined word at the end of the lifetime line.
+    /// The tappable, underlined word (same weight as the line) at the end of the lifetime line.
     static let lifetimeBuyNow = "Buy now"
     /// While the lifetime product has not loaded.
     static let lifetimePricePlaceholder = "—"
@@ -43,10 +43,10 @@ enum PaywallCopy {
     static let trialButton = "Start %@ free trial"
     /// One `%@` slot: the trial length ("7 days"). The big bold part of the monthly line.
     static let trialPrimary = "%@ free"
-    /// The small gray word between the trial and the price: "7 days free then $1.00/month".
+    /// The small gray word between the trial and the price: "7 days free then $1 / month".
     static let trialThenWord = " then "
     /// The small gray word after the monthly price.
-    static let perMonthSuffix = "/month"
+    static let perMonthSuffix = " / month"
     /// Two `%@` slots: the trial length, then the price. The bold line of the Apple-safe layout
     /// (the price stays the biggest text on the card, App Review guideline 3.1.2).
     static let trialSafeLine = "%@ free, then %@ a month."

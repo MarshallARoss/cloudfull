@@ -168,7 +168,7 @@ struct PaywallReplayFixesTests {
     @Test("9: the price line wraps from accessibility3 and shrinks to one line below it")
     func priceLineWraps() {
         func height(_ typeSize: DynamicTypeSize) -> CGFloat {
-            let view = PaywallPriceLine(text: Text("7 days free then $1.00/month"))
+            let view = PaywallPriceLine(text: Text("7 days free then $1 / month"))
                 .font(.system(size: 77, weight: .bold))
                 .environment(\.dynamicTypeSize, typeSize)
             let host = UIHostingController(rootView: view)
