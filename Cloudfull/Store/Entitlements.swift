@@ -640,6 +640,10 @@ final class Entitlements: ObservableObject {
         // payer's access turns locked. `Transaction.all` is on the device: it works offline and after a reinstall.
         // Read only for a person who looks locked: a payer does not wait on `Transaction.all`.
         let history = resolved == .locked ? await source.paymentHistory() : PaymentHistory.empty
+        // The history read above can suspend while a purchase finishes in `handlePurchase`. That purchase set
+        // `provenPurchase` after the floor check earlier in this run, so `resolved` is stale: apply the floor again,
+        // or this run would lock a person who just paid.
+        resolved = Self.applyingFloor(resolved, proven: provenPurchase?.access)
         lastHistory = history
         if history.hasPayment, !everPaid {
             setEverPaid()
@@ -657,6 +661,13 @@ final class Entitlements: ObservableObject {
         // records the session before this first refresh is done. So they
         // are re-recorded after every refresh; `set` is idempotent.
         Usage.shared.accessState(access.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier, inGracePeriod: inGracePeriod)
+    }
+
+    /// A refresh result that says `.locked` or `.unknown` loses to a purchase this process verified (the floor).
+    /// Pure, so a test can hand it plain values.
+    static func applyingFloor(_ resolved: Access, proven: Access?) -> Access {
+        guard let proven, resolved == .locked || resolved == .unknown else { return resolved }
+        return proven
     }
 
     /// `cache: false` for a DEBUG override or `.debugUnlocked`: a fixed
@@ -1002,7 +1013,7 @@ final class Entitlements: ObservableObject {
             logger.error("Ignored an unverified transaction update")
             return
         }
-        if StoreProducts.unlockIDs.contains(transaction.productID) {
+        if StoreProducts.isUnlockProduct(transaction.productID) {
             if transaction.offer?.type == .code {
                 Usage.shared.purchaseViaOfferCode()
             }
@@ -1066,7 +1077,7 @@ final class Entitlements: ObservableObject {
     /// One transaction of `finishUnfinished`. Internal so a test can hand it one.
     func finishUnfinishedTransaction(_ result: VerificationResult<Transaction>) async {
         guard case .verified(let transaction) = result else { return }
-        guard StoreProducts.unlockIDs.contains(transaction.productID) || TipJar.productIDs.contains(transaction.productID) else { return }
+        guard StoreProducts.isUnlockProduct(transaction.productID) || TipJar.productIDs.contains(transaction.productID) else { return }
         // The updates listener may never see this transaction, so a renewal or a refund that
         // waited for this launch is counted here too. Each id counts once.
         transactionUsage.note(transaction)
@@ -1239,6 +1250,14 @@ final class Entitlements: ObservableObject {
 
     // MARK: - Restore
 
+    /// A restore that ends with no alert to show releases the hold it set. If the person unlocked while the hold was
+    /// up (a purchase, Family Sharing or a late entitlement during Apple's sheet), `apply` skipped dropping the cover
+    /// because of the hold, so it is dropped here. No gap is left where a payer sits behind a cover.
+    private func releaseRestoreHold() {
+        holdsPaywallForPrompt = false
+        if access.isUnlocked, access != .unknown, paywallRequest != nil { paywallRequest = nil }
+    }
+
     @discardableResult
     func restore() async -> RestoreOutcome {
         Usage.shared.restore(.tapped)
@@ -1257,11 +1276,11 @@ final class Entitlements: ObservableObject {
         } catch StoreKitError.userCancelled {
             // The user backed out of the sign-in: nothing was looked up, so
             // nothing is counted and no "not found" message is shown.
-            holdsPaywallForPrompt = false
+            releaseRestoreHold()
             return .cancelled
         } catch {
             logger.error("AppStore.sync() failed: \(error.localizedDescription, privacy: .public)")
-            holdsPaywallForPrompt = false
+            releaseRestoreHold()
             Usage.shared.restore(.failed)
             Usage.shared.restoreFrom(.failed, restoreSource)
             return .failed
@@ -1286,7 +1305,7 @@ final class Entitlements: ObservableObject {
             outcome = .restored
         default:
             outcome = .nothingFound
-            holdsPaywallForPrompt = false   // nothing to celebrate, the paywall stays as it is
+            releaseRestoreHold()   // nothing to celebrate; the cover drops only if the person unlocked meanwhile
         }
         Usage.shared.restore(outcome == .restored ? .restored : .nothingFound)
         Usage.shared.restoreFrom(outcome == .restored ? .restored : .nothingFound, restoreSource)
@@ -1423,7 +1442,7 @@ struct LiveStoreFactsSource: StoreFactsSource {
         var facts: [EntitlementFact] = []
         for await result in Transaction.currentEntitlements {
             guard case .verified(let transaction) = result else { continue }
-            guard StoreProducts.unlockIDs.contains(transaction.productID) else { continue }
+            guard StoreProducts.isUnlockProduct(transaction.productID) else { continue }
             // The first payment after a free trial can be missed by the updates listener (the app was
             // closed). The facade checks it against its own trial list and ignores every other
             // transaction without a count.

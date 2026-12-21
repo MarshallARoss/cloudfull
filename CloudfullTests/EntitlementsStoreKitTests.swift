@@ -863,8 +863,20 @@ final class FakeStoreFactsSource: StoreFactsSource {
     /// Replaces the history with "no payment, a Family Sharing plan was revoked" when true.
     var historyFamilyEnded = false
     private(set) var hasEverPaidCalls = 0
+    /// Makes the next `paymentHistory()` wait for `releasePaymentHistory()`, so a test can finish a purchase in between.
+    var holdPaymentHistory = false
+    private var heldHistory: CheckedContinuation<Void, Never>?
+    var isHoldingPaymentHistory: Bool { heldHistory != nil }
+    func releasePaymentHistory() {
+        heldHistory?.resume()
+        heldHistory = nil
+    }
     func paymentHistory() async -> PaymentHistory {
         hasEverPaidCalls += 1
+        if holdPaymentHistory {
+            holdPaymentHistory = false
+            await withCheckedContinuation { heldHistory = $0 }
+        }
         if historyFamilyEnded { return PaymentHistory(hasPayment: false, hasRefundedPayment: false, hasFamilyEnded: true) }
         if historyAllRefunded { return PaymentHistory(hasPayment: false, hasRefundedPayment: true) }
         if let hasEverPaidOverride { return PaymentHistory(hasPayment: hasEverPaidOverride, hasRefundedPayment: false) }

@@ -133,13 +133,21 @@ enum AccessResolver {
         // expired, and a paying subscriber must not lock in that gap.
         // Two checks on top of membership. (1) Not revoked. (2) When the
         // renewal state is known, only `.subscribed` and `.inGracePeriod`
-        // count: StoreKit can still list a subscription for a moment
-        // after it expired or entered billing retry without grace. A nil
+        // count, plus an `.expired` status whose entitlement is unrevoked and
+        // still in date (a stale status at a renewal). StoreKit can still list
+        // a subscription for a moment after it expired or entered billing
+        // retry without grace; a past `expirationDate` then stays locked. A nil
         // renewal state (status not fetched) counts as membership alone.
         if let monthlyFact = entitlements.first(where: { fact in
             guard StoreProducts.isMonthly(fact.productID), fact.revocationDate == nil else { return false }
             switch fact.renewalState {
             case .inGracePeriod, .subscribed, nil: return true
+            case .expired:
+                // A stale `.expired` status can arrive at a renewal while the entitlement itself is unrevoked
+                // and still in date: the entitlement wins, so a paying subscriber never locks in that gap.
+                // The entitlement's own `expirationDate` is checked against `now`, not the status alone.
+                guard let expires = fact.expirationDate else { return false }
+                return expires > now
             default: return false
             }
         }) {
