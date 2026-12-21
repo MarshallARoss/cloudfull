@@ -35,6 +35,7 @@ struct OnboardingFlowTests {
              shortcut: Bool = false, launch: Bool = true, videos: Int? = 0) {
             s = OnboardingFlowState(stage: stage, photos: photos, notifications: notifications,
                                     unlock: unlock, testShortcut: shortcut, videosFound: videos)
+            s.gateHard = true   // the tests below simulate a person the gate keeps out (HARD) unless they say otherwise
             replayCount = videos
             if launch { send(.launched) }
         }
@@ -440,7 +441,8 @@ struct OnboardingFlowTests {
         #expect(sim.last.isEmpty)
         // A locked replay: the unlock ends the replay.
         var replay = Sim(stage: .done, photos: .full, notifications: .answered, unlock: .locked)
-        replay.send(.replayRequested)
+        replay.send(.hardGateRestart)
+        replay.send(.videosCounted(0))
         replay.s.screen = .subscribe
         replay.tap(.continue)
         #expect(replay.s.busy == .paywall)
@@ -653,8 +655,7 @@ struct OnboardingFlowTests {
         #expect(sim.s.screen == .subscribe)
         sim.send(.slideFinished(sim.s.screen))
         sim.tap(.continue)
-        #expect(sim.last.contains(.presentPaywall(.settings)))
-        sim.send(.paywallClosed)
+        #expect(!sim.all.contains { if case .presentPaywall = $0 { true } else { false } }, "a Settings replay never shows a paywall")
         #expect(sim.last.contains(.finished(replay: true)))
         #expect(sim.lastTracks == [.replayFinished])
         #expect(sim.s.isReplay == false)
@@ -674,7 +675,7 @@ struct OnboardingFlowTests {
         #expect(unlocked.s.screen == .subscribe)
         unlocked.send(.slideFinished(unlocked.s.screen))
         unlocked.tap(.continue)
-        #expect(!unlocked.all.contains(.presentPaywall(.settings)))
+        #expect(!unlocked.all.contains { if case .presentPaywall = $0 { true } else { false } })
         #expect(unlocked.last.contains(.finished(replay: true)))
 
         var skipper = Sim(stage: .done, photos: .full, notifications: .undecided)
@@ -685,8 +686,7 @@ struct OnboardingFlowTests {
         #expect(!skipper.all.contains(.requestNotifications))
         skipper.send(.slideFinished(skipper.s.screen))
         skipper.tap(.continue)
-        #expect(skipper.last.contains(.presentPaywall(.settings)))
-        skipper.send(.paywallClosed)
+        #expect(!skipper.all.contains { if case .presentPaywall = $0 { true } else { false } })
         #expect(skipper.last.contains(.finished(replay: true)))
         #expect(skipper.s.isReplay == false)
     }
@@ -855,8 +855,9 @@ struct OnboardingFlowTests {
     @Test("Replay: Continue busy, then Photos drops: the replay ends, the stuck busy flag is gone")
     func replayEndsWhenPhotosDropDuringPaywall() {
         var sim = Sim(stage: .done, photos: .full, notifications: .answered)
-        sim.send(.replayRequested)
-        for _ in 0..<4 { sim.tapAndSettle(.continue) }
+        sim.send(.hardGateRestart)
+        sim.send(.videosCounted(0))
+        for _ in 0..<3 { sim.tapAndSettle(.continue) }
         sim.tap(.enableNotifications)
         sim.send(.slideFinished(sim.s.screen))
         sim.tap(.continue)
@@ -945,6 +946,7 @@ struct OnboardingFlowTests {
         #expect(store.state.screen == .subscribe)
         #expect(hold.isHeld)
         store.send(.slideFinished(store.state.screen))
+        store.send(.gateChanged(isHard: true))
         store.send(.tapped(.continue, on: .subscribe))
         #expect(paywalls == [.onboardingEnd])
         #expect(hold.isHeld, "held while the paywall is up")
@@ -1365,7 +1367,7 @@ struct OnboardingFlowTests {
         #expect(few.s.screen == .notifications, "fewer than 3 videos: no walk-through in a replay")
     }
 
-    @Test("Continue on 6: locked or unknown raise onboardingEnd; a replay raises settings or ends")
+    @Test("Continue on 6: a HARD person gets onboardingEnd; a Settings replay always just ends")
     func subscribeContinueEntries() {
         for unlock in [UnlockKnowledge.locked, .unknown] {
             var sim = Sim(stage: .subscribe, photos: .full, unlock: unlock)
@@ -1378,13 +1380,14 @@ struct OnboardingFlowTests {
         replayLocked.send(.replayRequested)
         replayLocked.s.screen = .subscribe
         replayLocked.tap(.continue)
-        #expect(replayLocked.last == [.presentPaywall(.settings)])
+        #expect(replayLocked.last.contains(.finished(replay: true)), "a Settings replay ends at Continue, with no paywall")
+        #expect(!replayLocked.all.contains { if case .presentPaywall = $0 { true } else { false } })
         var replayUnlocked = Sim(stage: .done, photos: .full, notifications: .answered, unlock: .unlocked)
         replayUnlocked.send(.replayRequested)
         replayUnlocked.s.screen = .subscribe
         replayUnlocked.tap(.continue)
         #expect(replayUnlocked.last.contains(.finished(replay: true)))
-        #expect(!replayUnlocked.all.contains(.presentPaywall(.settings)))
+        #expect(!replayUnlocked.all.contains { if case .presentPaywall = $0 { true } else { false } })
     }
 
     @Test("The old buttons of screen 6 do nothing now")
@@ -1433,6 +1436,7 @@ struct OnboardingFlowTests {
         store.send(.slideFinished(store.state.screen))
         store.send(.tapped(.skip, on: .notifications))
         store.send(.slideFinished(.subscribe))
+        store.send(.gateChanged(isHard: true))
         store.send(.tapped(.continue, on: .subscribe))
         #expect(paywalls == [.onboardingEnd])
         #expect(paywalls.count == 1)
@@ -1887,6 +1891,7 @@ struct OnboardingFlowTests {
         var prewarms = 0
         let store = gateStore(stage: "subscribe", prewarm: { prewarms += 1 })
         #expect(prewarms == 0, "not at launch of an unfinished flow")
+        store.send(.gateChanged(isHard: true))
         store.send(.tapped(.continue, on: .subscribe))
         store.send(.paywallClosed)
         #expect(store.state.stage == .done)
@@ -2028,6 +2033,236 @@ struct OnboardingFlowTests {
         #expect(await pollUntil { !store.state.isTransitioning }, "the fallback must end the slide")
         store.send(.tapped(.continue, on: .welcome))
         #expect(store.state.screen == .whatItDoes, "a tap must move on")
+    }
+
+    // MARK: Hard paywall restart (1.3.3): never paid at a cold launch sees the onboarding again
+
+    @Test("Hard restart: welcome to the money part, no Allow access screen with full Photos, ends on the onboarding-end paywall")
+    func hardGateRestartWalk() {
+        var sim = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .locked)
+        sim.send(.hardGateRestart)
+        sim.send(.videosCounted(0))
+        #expect(sim.s.isReplay && sim.s.hardReplay)
+        #expect(sim.s.screen == .welcome)
+        #expect(sim.tracks.isEmpty, "nothing is counted at the launch: onboarding.replay counts when the end paywall shows")
+        sim.tapAndSettle(.continue)
+        #expect(sim.s.screen == .whatItDoes)
+        sim.tapAndSettle(.continue)
+        #expect(sim.s.screen == .howItWorks)
+        sim.tapAndSettle(.continue)
+        #expect(sim.s.screen != .allowAccess, "Photos is already full: no Allow access screen")
+        #expect(!sim.all.contains(.requestPhotoAccess))
+        #expect(sim.s.screen == .notifications)   // 0 videos: the walk-through is skipped, as in a replay
+        sim.tap(.enableNotifications)
+        sim.send(.notificationRequestFinished)
+        #expect(sim.s.screen == .subscribe)
+        sim.send(.slideFinished(sim.s.screen))
+        sim.tap(.continue)
+        #expect(sim.last.contains(.presentPaywall(.hardReplay)), "its own paywall source, not the Settings one and not the 1.2 onboardingEnd one")
+        #expect(sim.persists.isEmpty, "a restart never writes the stage")
+        sim.send(.paywallClosed)
+        #expect(!sim.s.isReplay)
+        #expect(sim.tracks == [.hardGateReplay], "a hard restart never counts replayFinished or any onboarding screen key")
+    }
+
+    @Test("Hard restart: a payment found while it is up ends it on any screen")
+    func hardGateRestartEndsOnPayment() {
+        var sim = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .locked)
+        sim.send(.hardGateRestart)
+        sim.send(.videosCounted(0))
+        sim.tapAndSettle(.continue)
+        #expect(sim.s.screen == .whatItDoes)
+        sim.send(.accessKnown(.unlocked))
+        #expect(!sim.s.isReplay && !sim.s.hardReplay)
+        #expect(sim.s.screen == nil)
+        #expect(sim.tracks.isEmpty, "an ended restart that never reached the paywall counts nothing")
+    }
+
+    @Test("Hard restart: voided at once when a paid record appears or a verdict clears; refused for an unlocked person")
+    func hardGateRestartVoidedAndGuard() {
+        var sim = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .locked)
+        sim.send(.hardGateRestart)
+        sim.send(.videosCounted(0))
+        sim.tapAndSettle(.continue)
+        sim.send(.hardReplayVoided)
+        #expect(!sim.s.isReplay && !sim.s.hardReplay && sim.s.screen == nil)
+        sim.send(.hardReplayVoided)   // nothing running: no effect
+        #expect(!sim.s.isReplay)
+        var paid = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .unlocked)
+        paid.send(.hardGateRestart)
+        #expect(!paid.s.isReplay, "an unlocked person never gets the restart")
+    }
+
+    @Test("Hard restart with 3 or more videos shows the walk-through, as the first run does")
+    func hardGateRestartShowsWalkthrough() {
+        var sim = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .locked)
+        sim.send(.hardGateRestart)
+        sim.send(.videosCounted(5))
+        for _ in 0..<3 { sim.tapAndSettle(.continue) }
+        #expect(sim.s.screen == .walkthrough)
+    }
+
+    @Test("Hard restart is refused while the first run is still going, without full Photos, and under the UI-test shortcut")
+    func hardGateRestartRefusals() {
+        var midFlow = Sim(stage: .subscribe, photos: .full, unlock: .locked)
+        midFlow.send(.hardGateRestart)
+        #expect(!midFlow.s.isReplay)
+        var limited = Sim(stage: .done, photos: .limited, unlock: .locked)
+        limited.send(.hardGateRestart)
+        #expect(!limited.s.isReplay)
+        var shortcut = Sim(stage: .done, photos: .full, shortcut: true)
+        shortcut.send(.hardGateRestart)
+        #expect(!shortcut.s.isReplay)
+    }
+
+    @Test("Hard restart: only a person with no current plan replays (expired, retry, refunded, family ended and never paid are all `locked`); every active or unsettled state does not")
+    func onlyHardGateReplays() {
+        func replays(_ access: Access, settled: Bool = true) -> Bool {
+            AccessGate.decide(access: access, factsSettled: settled) == .hardPaywall
+        }
+        let trial = Access.monthly(expiresAt: nil, isTrial: true, willAutoRenew: true, inGracePeriod: false)
+        let paid = Access.monthly(expiresAt: nil, isTrial: false, willAutoRenew: true, inGracePeriod: false)
+        #expect(replays(.locked))                                  // never paid, settled
+        #expect(!replays(.legacy) && !replays(trial) && !replays(paid) && !replays(.lifetime))
+        #expect(replays(.locked))                                  // lapsed: a plan that ended is no plan
+        #expect(!replays(.locked, settled: false))                 // unsettled
+        #expect(!replays(.unknown))
+    }
+
+    private func hardStore(stage: String?, photos: PhotosAccess = .full, verdict: Bool?) -> OnboardingFlowStore {
+        let d = throwawayDefaults()
+        if let stage { d.set(stage, forKey: OnboardingFlowStore.stageKey) }
+        return OnboardingFlowStore(
+            defaults: d, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: photos, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            videoCounter: { 0 }, presentPaywall: { _ in }, adTutorial: {},
+            candidatesPrefetch: {}, neverPaidVerdict: verdict)
+    }
+
+    @Test("A cold launch with a never-paid verdict and stage done shows Welcome at the first frame, before the feed")
+    func coldLaunchWithVerdictShowsWelcomeFirst() {
+        OnboardingFlowStore.hardReplayStartedThisProcess = false
+        defer { OnboardingFlowStore.hardReplayStartedThisProcess = false }
+        let store = hardStore(stage: "done", verdict: true)
+        #expect(store.state.screen == .welcome)
+        #expect(store.state.isReplay && store.state.hardReplay)
+        #expect(store.state.holdsFeed, "the feed stays held behind the onboarding")
+        #expect(!store.restartForHardGate(), "already started in this process")
+    }
+
+    @Test("No verdict, no restart at launch; a verdict alone does not restart a person who is mid first run or without full Photos")
+    func coldLaunchWithoutVerdict() {
+        OnboardingFlowStore.hardReplayStartedThisProcess = false
+        defer { OnboardingFlowStore.hardReplayStartedThisProcess = false }
+        #expect(hardStore(stage: "done", verdict: false).state.screen == nil)
+        #expect(hardStore(stage: "notifications", verdict: true).state.isReplay == false)
+        #expect(hardStore(stage: nil, verdict: true).state.isReplay == false, "a stage that was never saved is not done")
+        #expect(hardStore(stage: "done", photos: .limited, verdict: true).state.isReplay == false)
+        // The settled-gate restart also needs stage done at launch.
+        let mid = hardStore(stage: "subscribe", verdict: false)
+        #expect(!mid.restartForHardGate())
+        let done = hardStore(stage: "done", verdict: false)
+        #expect(done.restartForHardGate())
+    }
+
+    @Test("The launch verdict: saved verdict, or (DEBUG) -cloudfull-access=none; never from other access arguments")
+    func verdictAtLaunch() {
+        let d = throwawayDefaults()
+        #expect(!Entitlements.neverPaidVerdictAtLaunch(defaults: d, arguments: []))
+        #expect(!Entitlements.neverPaidVerdictAtLaunch(defaults: d, arguments: ["-cloudfull-access=lapsed"]))
+        #expect(!Entitlements.neverPaidVerdictAtLaunch(defaults: d, arguments: ["-cloudfull-access=legacy"]))
+        #if DEBUG
+        #expect(Entitlements.neverPaidVerdictAtLaunch(defaults: d, arguments: ["-cloudfull-access=none"]))
+        #endif
+        d.set(true, forKey: Entitlements.neverPaidVerdictKey)
+        #expect(Entitlements.neverPaidVerdictAtLaunch(defaults: d, arguments: []))
+    }
+
+    @Test("Hard restart: once per process, so a return from the background never repeats it")
+    func hardGateRestartOncePerProcess() {
+        OnboardingFlowStore.hardReplayStartedThisProcess = false
+        defer { OnboardingFlowStore.hardReplayStartedThisProcess = false }
+        let d = throwawayDefaults()
+        d.set("done", forKey: OnboardingFlowStore.stageKey)
+        let store = OnboardingFlowStore(
+            defaults: d, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            videoCounter: { 0 }, presentPaywall: { _ in }, adTutorial: {},
+            candidatesPrefetch: {})
+        #expect(store.restartForHardGate())
+        #expect(store.state.isReplay && store.state.hardReplay)
+        store.send(.videosCounted(0))
+        #expect(!store.restartForHardGate(), "already running")
+        // The replay ends (Photos dropped). A later gate change in the same process starts nothing.
+        store.send(.photosChanged(.limited))
+        #expect(!store.state.isReplay)
+        store.send(.photosChanged(.full))
+        #expect(!store.restartForHardGate(), "once per process: a return from the background never repeats it")
+    }
+
+    // MARK: "The money part" waits for the settled facts (1.3.3 binary rule)
+
+    @Test("The money part: facts not settled => spinner wait; HARD arrives => the paywall; timeout => the person stays FULL")
+    func moneyPartWaitsForFacts() {
+        var sim = Sim(stage: .subscribe, photos: .full, unlock: .locked)
+        sim.s.gateHard = false
+        sim.send(.slideFinished(sim.s.screen))
+        sim.tap(.continue)
+        #expect(sim.s.busy == .facts)
+        #expect(sim.last.contains(.waitForFacts))
+        #expect(!sim.all.contains { if case .presentPaywall = $0 { true } else { false } })
+        sim.send(.gateChanged(isHard: true))          // the facts settle: never paid
+        #expect(sim.last.contains(.presentPaywall(.onboardingEnd)))
+        #expect(sim.s.busy == .paywall)
+
+        var slow = Sim(stage: .subscribe, photos: .full, unlock: .locked)
+        slow.s.gateHard = false
+        slow.send(.slideFinished(slow.s.screen))
+        slow.tap(.continue)
+        #expect(slow.s.busy == .facts)
+        slow.send(.factsWaitTimedOut)                 // still unknown after the wait: fail open
+        #expect(slow.tracks.contains(.moneyPartFailOpen))
+        #expect(slow.s.stage == .done)
+        #expect(slow.s.busy == nil)
+        #expect(!slow.all.contains { if case .presentPaywall = $0 { true } else { false } })
+
+        var paid = Sim(stage: .subscribe, photos: .full, unlock: .locked)
+        paid.s.gateHard = false
+        paid.send(.slideFinished(paid.s.screen))
+        paid.tap(.continue)
+        paid.send(.accessKnown(.unlocked))            // a payment shows up while waiting
+        #expect(paid.s.stage == .done)
+        paid.send(.factsWaitTimedOut)                 // a late timeout does nothing
+        #expect(paid.s.stage == .done)
+    }
+
+    @Test("The money part: a settled HARD person gets the paywall at once, no wait")
+    func moneyPartHardAtOnce() {
+        var sim = Sim(stage: .subscribe, photos: .full, unlock: .locked)
+        sim.send(.slideFinished(sim.s.screen))
+        sim.tap(.continue)
+        #expect(sim.last.contains(.presentPaywall(.onboardingEnd)))
+        #expect(!sim.all.contains(.waitForFacts))
+    }
+
+    @Test("The money part: the store runs the 10 s wait and lets the person in when it ends")
+    func moneyPartStoreTimeout() async {
+        let d = throwawayDefaults()
+        d.set("subscribe", forKey: OnboardingFlowStore.stageKey)
+        var paywalls: [OnboardingPaywallEntry] = []
+        let store = OnboardingFlowStore(
+            defaults: d, analytics: NoOpOnboardingAnalytics(),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            videoCounter: { 0 }, presentPaywall: { paywalls.append($0) }, adTutorial: {}, candidatesPrefetch: {},
+            factsWait: .milliseconds(100))
+        store.send(.slideFinished(store.state.screen))
+        store.send(.tapped(.continue, on: .subscribe))
+        #expect(store.state.busy == .facts)
+        #expect(await pollUntil { store.state.stage == .done }, "unknown after the wait: fail open")
+        #expect(paywalls.isEmpty)
     }
 
     private func walkToAllowAccess() -> Sim {

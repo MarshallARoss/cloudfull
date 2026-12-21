@@ -208,14 +208,6 @@ struct PaywallTimingTests {
     }
     // MARK: - Split by source (K12 to K15)
 
-    @Test("K12: a close counts paywall.dismissed.from.<source> and keeps paywall.dismissed")
-    func dismissedFromSource() {
-        let usage = makeUsage()
-        usage.paywallDismissed(from: .onboardingEnd)
-        usage.paywallDismissed()
-        #expect(usage.current.counts["paywall.dismissed"] == 2)
-        #expect(usage.current.counts["paywall.dismissed.from.onboardingEnd"] == 1)
-    }
 
     @Test("K13: seconds and timedClose are also counted per source and outcome")
     func secondsFromSource() {

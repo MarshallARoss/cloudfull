@@ -60,7 +60,7 @@ extension EntitlementsStoreKitTests {
         await entitlements.refresh()
         Usage.shared.beginSession(cold: false)
         let before = timedCloseCounts()
-        entitlements.require(.keep) {}
+        entitlements.presentOnboardingPaywall()
         await prepare(entitlements)
         AccessOverride.shared.value = override
         await entitlements.refresh()          // locked -> unlocked drops the cover
@@ -84,30 +84,12 @@ extension EntitlementsStoreKitTests {
         usage.paywallClosed(.lost)
     }
 
-    @Test("Entitlements: dismissPaywall times the visit as dismissed; clearPaywall while locked counts no seconds")
-    func entitlementsCloseHook() async {
-        defer { tearDown() }
-        let entitlements = Entitlements(source: FakeStoreFactsSource())
-        await entitlements.refresh()
-        #expect(!entitlements.access.isUnlocked)
-        let usage = Usage.shared
-        usage.beginSession(cold: false)   // an open session: an earlier test may have sealed the last one
-        entitlements.require(.keep) {}
-        entitlements.dismissPaywall()
-        let after = usage.current.counts["paywall.seconds.dismissed"]
-        #expect(after != nil)
-        let dismissedCloses = usage.current.counts["paywall.timedClose.dismissed"]
-        entitlements.require(.keep) {}
-        entitlements.clearPaywall()   // locked: the photo-access-lost path
-        #expect(usage.current.counts["paywall.seconds.dismissed"] == after)
-        #expect(usage.current.counts["paywall.timedClose.dismissed"] == dismissedCloses)
-    }
 
     @Test("Entitlements: a purchase in flight when the unlock arrives counts purchased")
     func paywallTimingInFlightPurchaseUnlock() async {
         defer { tearDown() }
         let d = await outcomeKeys(unlockAs: .lifetime) { entitlements in
-            guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.lifetime }) else {
+            guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.legacyLifetime }) else {
                 Issue.record("Lifetime product did not load")
                 return
             }
@@ -120,7 +102,7 @@ extension EntitlementsStoreKitTests {
     func paywallTimingCancelledPurchase() async {
         defer { tearDown() }
         let d = await outcomeKeys(unlockAs: .lifetime) { entitlements in
-            guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.lifetime }) else {
+            guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.legacyLifetime }) else {
                 Issue.record("Lifetime product did not load")
                 return
             }
@@ -134,7 +116,7 @@ extension EntitlementsStoreKitTests {
     func paywallTimingPendingPurchase() async {
         defer { tearDown() }
         let d = await outcomeKeys(unlockAs: .lifetime) { entitlements in
-            guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.lifetime }) else {
+            guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.legacyLifetime }) else {
                 Issue.record("Lifetime product did not load")
                 return
             }
@@ -159,7 +141,7 @@ extension EntitlementsStoreKitTests {
         let usage = Usage.shared
         usage.beginSession(cold: false)
         let before = usage.current.counts["paywall.timedClose.restored"] ?? 0
-        entitlements.require(.keep) {}
+        entitlements.presentOnboardingPaywall()
         AccessOverride.shared.value = .lifetime
         let outcome = await entitlements.restore()
         #expect(outcome == .restored)
@@ -173,7 +155,7 @@ extension EntitlementsStoreKitTests {
         let entitlements = Entitlements(source: FakeStoreFactsSource())
         await entitlements.refresh()
         #expect(!entitlements.access.isUnlocked)
-        guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.lifetime }) else {
+        guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.legacyLifetime }) else {
             Issue.record("Lifetime product did not load")
             return
         }
@@ -181,10 +163,10 @@ extension EntitlementsStoreKitTests {
         let before = timedCloseCounts()
         let fromMonthly = timingCount("purchase.lifetime.fromMonthly")
         let fromTrial = timingCount("purchase.lifetime.fromTrial")
-        entitlements.require(.keep) {}
+        entitlements.presentOnboardingPaywall()
         entitlements.purchaseStarted(lifetimeProduct)
-        _ = try await session.buyProduct(identifier: StoreProducts.lifetime)
-        guard let verification = await timingVerification(for: StoreProducts.lifetime) else {
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyLifetime)
+        guard let verification = await timingVerification(for: StoreProducts.legacyLifetime) else {
             Issue.record("No VerificationResult<Transaction> found for the lifetime purchase")
             return
         }
@@ -200,11 +182,11 @@ extension EntitlementsStoreKitTests {
         defer { tearDown() }
         let entitlements = Entitlements(source: FakeStoreFactsSource())
         await entitlements.refresh()
-        guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.lifetime }) else {
+        guard let lifetimeProduct = entitlements.products.first(where: { $0.id == StoreProducts.legacyLifetime }) else {
             Issue.record("Lifetime product did not load")
             return
         }
-        _ = try await session.buyProduct(identifier: StoreProducts.monthly)
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyMonthly)
         await timingRefreshUntil(entitlements) {
             if case .monthly = entitlements.access { return true }
             return false
@@ -217,10 +199,9 @@ extension EntitlementsStoreKitTests {
         let before = timedCloseCounts()
         let fromMonthly = timingCount("purchase.lifetime.fromMonthly")
         let fromTrial = timingCount("purchase.lifetime.fromTrial")
-        entitlements.presentPaywall(from: .settings)
         entitlements.purchaseStarted(lifetimeProduct)
-        _ = try await session.buyProduct(identifier: StoreProducts.lifetime)
-        guard let verification = await timingVerification(for: StoreProducts.lifetime) else {
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyLifetime)
+        guard let verification = await timingVerification(for: StoreProducts.legacyLifetime) else {
             Issue.record("No VerificationResult<Transaction> found for the lifetime purchase")
             return
         }

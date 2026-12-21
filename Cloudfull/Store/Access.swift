@@ -119,7 +119,7 @@ enum AccessResolver {
     ) -> Access {
         guard isOfficial else { return .fork }
 
-        if entitlements.contains(where: { $0.productID == StoreProducts.lifetime && $0.revocationDate == nil }) {
+        if entitlements.contains(where: { StoreProducts.isLifetime($0.productID) && $0.revocationDate == nil }) {
             return .lifetime
         }
 
@@ -137,7 +137,7 @@ enum AccessResolver {
         // after it expired or entered billing retry without grace. A nil
         // renewal state (status not fetched) counts as membership alone.
         if let monthlyFact = entitlements.first(where: { fact in
-            guard fact.productID == StoreProducts.monthly, fact.revocationDate == nil else { return false }
+            guard StoreProducts.isMonthly(fact.productID), fact.revocationDate == nil else { return false }
             switch fact.renewalState {
             case .inGracePeriod, .subscribed, nil: return true
             default: return false
@@ -173,5 +173,75 @@ enum AccessResolver {
         }
 
         return .locked
+    }
+}
+
+/// What the app does about the paywall for one resolved `Access`. Two outcomes only (owner, 2026-12-18:
+/// "a paywall with an X shouldn't exist from 1.3.3 onward"): the person sees the paywall, or they do not.
+enum PaywallMode: String, Equatable {
+    /// No paywall anywhere, ever. Every action works.
+    case full
+    /// A cover with no close button, over the whole app.
+    case hardPaywall
+}
+
+/// The one rule for the paywall (1.3.3): CURRENT ACCESS only. Pure and free of StoreKit, so a unit test can hand
+/// it plain values. Paying once does not mean free forever (owner, 2026-12-18).
+///
+/// FULL: an active plan right now (trial, monthly subscribed or in Apple's grace period, lifetime, legacy,
+/// active Family Sharing), a fork, and every "cannot tell" case (offline, slow, unverified, plans failed)
+/// that has no saved verdict.
+/// HARD (no close button): the person has NO current plan and the facts are settled (`factsSettled`: two clean
+/// looks), or a SAVED no-plan verdict says so while the facts are not settled now (offline, signed out, slow;
+/// Restore stays on the paywall). Never paid, trial ended, monthly expired, billing retry without grace,
+/// refunded and Family Sharing ended all read as `.locked`, so they are all HARD.
+enum AccessGate {
+    static func decide(access: Access, factsSettled: Bool, savedNeverPaidVerdict: Bool = false) -> PaywallMode {
+        switch access {
+        case .locked, .unknown:
+            if factsSettled { return access == .locked ? .hardPaywall : .full }
+            return savedNeverPaidVerdict ? .hardPaywall : .full
+        case .fork, .legacy, .lifetime, .monthly:
+            return .full
+        #if DEBUG
+        case .debugUnlocked:
+            return .full
+        #endif
+        }
+    }
+
+    /// The reason a hard paywall shows, for the usage record (`paywall.hard.reason.<reason>`): a trial that ended
+    /// unpaid, a Family Sharing plan that ended, an own refund, a plan that lapsed after a payment, or never paid.
+    static func hardReason(trialExpiredUnpaid: Bool, refunded: Bool = false, familyEnded: Bool = false, lapsed: Bool = false) -> String {
+        if trialExpiredUnpaid { return "trialExpired" }
+        if familyEnded { return "familyEnded" }
+        if refunded { return "refunded" }
+        if lapsed { return "lapsed" }
+        return "neverPaid"
+    }
+
+    /// What the monthly subscription's own latest status says, for the analytics reason only (the gate reads
+    /// current access). `everPaid`: it was paid at least once and is not active now. A trial that ended without
+    /// a charge is NOT paid, and neither is a refunded (revoked) subscription. `trialExpiredUnpaid` marks the
+    /// ended-trial case. An active subscription says nothing here (the resolver handles it).
+    static func lapse(state: RenewalState, latestIsFreeTrial: Bool) -> (everPaid: Bool, trialExpiredUnpaid: Bool) {
+        switch state {
+        case .subscribed, .inGracePeriod:
+            return (false, false)
+        case .expired:
+            return latestIsFreeTrial ? (false, true) : (true, false)
+        case .inBillingRetryPeriod, .revoked:
+            // The payment history (`Transaction.all`) tells a real payment from a failed charge or a refund.
+            return (false, false)
+        }
+    }
+
+    /// True when the access itself proves a payment (or an earlier paid purchase).
+    static func provesPayment(_ access: Access) -> Bool {
+        switch access {
+        case .lifetime, .legacy: return true
+        case .monthly(_, let isTrial, _, _): return !isTrial
+        default: return false
+        }
     }
 }

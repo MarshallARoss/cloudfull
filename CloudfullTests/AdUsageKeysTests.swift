@@ -571,8 +571,8 @@ struct AdUsageKeysTests {
 
     // MARK: - TransactionUsage: renewal and refund
 
-    private let monthly = StoreProducts.monthly
-    private let lifetime = StoreProducts.lifetime
+    private let monthly = StoreProducts.legacyMonthly
+    private let lifetime = StoreProducts.legacyLifetime
 
     @Test("A monthly renewal that is not revoked is a renewal with its tier")
     func kindRenewal() {

@@ -55,12 +55,16 @@ enum UnlockKnowledge: Equatable {
 /// `onboardingEnd` is the Continue on "Keep the best" (every new person);
 /// `settings` is the same button in a Settings replay.
 enum OnboardingPaywallEntry: Equatable {
-    case onboardingEnd, settings
+    case onboardingEnd
+    /// The paywall at the end of the onboarding that a never-paid person sees again at a cold launch.
+    case hardReplay
 }
 
 /// What the flow waits for. Taps are ignored while this is set.
 enum OnboardingBusy: Equatable {
     case photos, notifications, paywall
+    /// "The money part" waits for the settled facts (a spinner on the button) before it knows whether a paywall shows.
+    case facts
 }
 
 struct OnboardingFlowState: Equatable {
@@ -78,6 +82,14 @@ struct OnboardingFlowState: Equatable {
     /// What `OnboardingFlowView` shows. Not persisted.
     var screen: OnboardingScreen?
     var isReplay = false
+    /// True when the replay was started by the hard paywall rule (a never-paid person at a cold
+    /// launch), not from Settings. Skips the Allow access screen when Photos is already full and ends
+    /// on the onboarding-end paywall, which is the hard one.
+    var hardReplay = false
+    /// True while the gate says HARD (a settled never-paid person). Sent by the view from `Entitlements.gate`.
+    var gateHard = false
+    /// The paywall that "The money part" raises once the facts settle HARD.
+    var pendingPaywall: OnboardingPaywallEntry?
     var busy: OnboardingBusy?
     /// True from a screen change until the view reports the slide is done.
     var isTransitioning = false
@@ -180,6 +192,14 @@ enum OnboardingEvent: Equatable {
     case notificationRequestFinished
     case paywallClosed
     case replayRequested
+    /// A never-paid person at a cold launch (the gate is hard): the onboarding again, from the first page.
+    case hardGateRestart
+    /// The gate changed (`true` = HARD).
+    case gateChanged(isHard: Bool)
+    /// "The money part" waited long enough for the facts: the person stays FULL (fail open).
+    case factsWaitTimedOut
+    /// A payment was found (a paid record, a cleared verdict) while the restart is up: it ends at once.
+    case hardReplayVoided
     /// The store counted the videos in the library.
     case videosCounted(Int)
     /// A report from the walk-through view.
@@ -199,6 +219,10 @@ enum OnboardingAnalyticsEvent: Equatable {
     case resumed
     case completed
     case replayFinished
+    /// A cold launch showed the onboarding again because the hard paywall rule held. `onboarding.replay`.
+    case hardGateReplay
+    /// "The money part" waited for the facts and they never settled: the person was let in (fail open).
+    case moneyPartFailOpen
     /// F1: the walk-through route decided (shown or skipped).
     case walkthroughVideosFound(VideosFound)
     /// K1: a walk-through step's window started (`end` = Continue shows).
@@ -237,6 +261,8 @@ enum OnboardingEffect: Equatable {
     case requestPhotoAccess
     case requestNotifications
     case presentPaywall(OnboardingPaywallEntry)
+    /// Start the wait (about 10 s) for the settled facts; `factsWaitTimedOut` follows if they never settle.
+    case waitForFacts
     case finished(replay: Bool)
     case track(OnboardingAnalyticsEvent)
     /// The walk-through ended on a first run: the ad "tutorial complete".
@@ -378,10 +404,13 @@ private struct Machine {
     /// Ends a replay. `completed` is true only when a replay button ends it
     /// (counted as `onboardingReplay.finished`); a Photos drop is not a finish.
     mutating func endReplay(completed: Bool = true) {
+        let wasHard = s.hardReplay
         s.isReplay = false
+        s.hardReplay = false
         clearScreen()
         s.busy = nil
-        if completed { track(.replayFinished) }
+        // A restart for the hard paywall is not a Settings replay: it never counts `onboardingReplay.finished`.
+        if completed, !wasHard { track(.replayFinished) }
         fx.append(.finished(replay: true))
     }
 
@@ -437,6 +466,29 @@ private struct Machine {
             s.videosFound = nil
             s.screen = .welcome
             s.isTransitioning = false   // the overlay is built with this screen: no slide runs
+        case .hardGateRestart:
+            // Only a person the first run is finished for, with full access, and no overlay up.
+            guard !s.isPresented(photos: s.photos), s.photos == .full, !s.testShortcut, s.unlock != .unlocked else { return }
+            s.isReplay = true
+            s.hardReplay = true
+            s.videosFound = nil
+            s.screen = .welcome
+            s.isTransitioning = false   // the overlay is built with this screen: no slide runs
+        case .gateChanged(let hard):
+            s.gateHard = hard
+            if hard, s.busy == .facts, let entry = s.pendingPaywall {
+                s.busy = .paywall
+                fx.append(.presentPaywall(entry))
+            }
+        case .factsWaitTimedOut:
+            guard s.busy == .facts else { return }
+            s.busy = nil
+            if s.isReplay { endReplay(completed: false) } else if s.photos == .full {
+                track(.moneyPartFailOpen)
+                finish()
+            }
+        case .hardReplayVoided:
+            if s.hardReplay { endReplay(completed: false) }
         case .videosCounted(let n):
             s.videosFound = n
             if s.isReplay {
@@ -548,10 +600,16 @@ private struct Machine {
 
     mutating func accessKnown(_ k: UnlockKnowledge) {
         s.unlock = k
+        // A payment found while the restarted onboarding is up (a late entitlement, another device):
+        // the restart ends at once, on any screen.
+        if k == .unlocked, s.hardReplay {
+            endReplay(completed: false)
+            return
+        }
         // A settled unlock while the paywall from "Keep the best" is (or was
         // about to be) up: its close may never be reported (the request can
         // clear before the view sees it), so the unlock ends the flow here.
-        if k == .unlocked, s.busy == .paywall, s.screen == .subscribe {
+        if k == .unlocked, s.busy == .paywall || s.busy == .facts, s.screen == .subscribe {
             if s.isReplay { endReplay() } else { finish() }
             return
         }
@@ -678,17 +736,33 @@ private struct Machine {
             // Every new person sees the paywall. Its close or a purchase
             // ends the flow (`paywallClosed`).
             leave(on, b)
-            s.busy = .paywall
-            fx.append(.presentPaywall(.onboardingEnd))
+            moneyPart(entry: .onboardingEnd)
         default:
             break
+        }
+    }
+
+    /// "The money part": a paywall only for a person the gate keeps out (HARD). Until the facts settle the
+    /// button waits (a spinner, up to about 10 s); a person who is still unknown then stays FULL.
+    mutating func moneyPart(entry: OnboardingPaywallEntry) {
+        s.pendingPaywall = entry
+        if s.gateHard {
+            s.busy = .paywall
+            fx.append(.presentPaywall(entry))
+        } else {
+            s.busy = .facts
+            fx.append(.waitForFacts)
         }
     }
 
     mutating func replayTap(_ b: OnboardingButton, _ on: OnboardingScreen) {
         switch (b, on) {
         case (.continue, .welcome), (.continue, .whatItDoes), (.continue, .howItWorks):
-            if let next = on.next { show(next) }
+            if s.hardReplay, on == .howItWorks, s.photos == .full {
+                showAfterAccessInReplay()   // Photos is already allowed: no Allow access screen
+            } else if let next = on.next {
+                show(next)
+            }
         case (.continue, .allowAccess):
             if s.photos == .notDetermined {
                 s.busy = .photos
@@ -709,11 +783,12 @@ private struct Machine {
         case (.skip, .notifications):
             show(.subscribe)
         case (.continue, .subscribe):
-            if s.isUnlocked {
-                endReplay()
+            if s.isUnlocked || !s.hardReplay {
+                endReplay()   // a Settings replay never shows a paywall
             } else {
-                s.busy = .paywall
-                fx.append(.presentPaywall(.settings))
+                // `onboarding.replay` counts when the restart's paywall is due.
+                track(.hardGateReplay)
+                moneyPart(entry: .hardReplay)
             }
         default:
             break

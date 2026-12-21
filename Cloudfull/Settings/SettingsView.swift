@@ -58,6 +58,8 @@ struct SettingsView: View {
     @State private var showTipThankYou = false
     /// Backs `settings_manage_subscription`'s `.manageSubscriptionsSheet`.
     @State private var showManageSubscriptions = false
+    /// After a lifetime purchase while a monthly plan still renews: the same prompt as the old paywall's.
+    @State private var showCancelTrialAlert = false
     /// Backs `settings_restore`'s outcome alert.
     @State private var showRestoreAlert = false
     @State private var restoreAlertMessage = ""
@@ -83,6 +85,7 @@ struct SettingsView: View {
     /// Fed to `DuoLayout.current` below, the same as
     /// `FeedView.horizontalSizeClass`/`verticalSizeClass`.
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.purchase) private var purchase
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     /// `DuoLayout.current`, behind the `#available` check its own
@@ -240,6 +243,28 @@ struct SettingsView: View {
             } message: {
                 Text(restoreAlertMessage)
             }
+            #if DEBUG
+            // `-cloudfull-debug-cancel-alert`: shows the cancel-monthly alert at once (a UI test checks that its
+            // button opens the Manage Subscriptions sheet), and a probe tells whether the sheet was requested.
+            .onAppear {
+                if ProcessInfo.processInfo.arguments.contains("-cloudfull-debug-cancel-alert") { showCancelTrialAlert = true }
+            }
+            .overlay(alignment: .topLeading) {
+                Color.clear.frame(width: 1, height: 1).accessibilityIdentifier("manage_sheet_requested_\(showManageSubscriptions ? 1 : 0)")
+            }
+            #endif
+            .alert("", isPresented: $showCancelTrialAlert) {
+                Button(PaywallCopy.cancelTrialButton) {
+                    showManageSubscriptions = true
+                    entitlements.manageSubscriptionsOpened()
+                    Usage.shared.upgradePromptCancelTapped()
+                    entitlements.clearPaywall()   // releases the prompt hold
+                }
+                .accessibilityIdentifier("settings_cancel_trial_alert")
+                Button(PaywallCopy.alertOK, role: .cancel) { entitlements.clearPaywall() }   // also releases the prompt hold
+            } message: {
+                Text(PaywallCopy.cancelTrialPrompt)
+            }
             // `.manageSubscriptionsSheet` needs the subscription group id
             // to scope itself to the Cloudfull Unlock group; falls back to
             // the whole-app overload until the monthly product has loaded.
@@ -373,12 +398,6 @@ struct SettingsView: View {
     private var accessSection: some View {
         Section(PaywallCopy.settingsSectionHeader) {
             accessStatusRow
-            if entitlements.access == .locked || entitlements.access == .unknown {
-                Button(PaywallCopy.settingsRowUnlock) {
-                    entitlements.presentPaywall(from: .settings)
-                }
-                .accessibilityIdentifier("settings_unlock")
-            }
             if entitlements.hasLiveSubscription {
                 Button(PaywallCopy.settingsRowManageSubscription) {
                     showManageSubscriptions = true
@@ -388,7 +407,11 @@ struct SettingsView: View {
             }
             if isMonthlyAccess {
                 Button(PaywallCopy.settingsRowBuyLifetime) {
-                    entitlements.presentPaywall(from: .settings)
+                    // Apple's purchase sheet straight away, no paywall screen.
+                    Task {
+                        let outcome = await entitlements.buyLifetimeDirectly { try await purchase($0, options: AdEvents.purchaseOptions()) }
+                        if case .successCancelTrialPrompt? = outcome { showCancelTrialAlert = true }
+                    }
                 }
                 .accessibilityIdentifier("settings_buy_lifetime")
             }

@@ -121,6 +121,7 @@ struct CloudfullApp: App {
     #endif
 
     init() {
+        NetworkPath.shared.start()   // the path monitor answers before the first refresh looks at it
         // Copies `settings.openMuted` into `feed.isMuted` at every launch.
         // Do not rename the `feed.isMuted` key. Mute is per launch:
         // tap-to-mute works until the app quits. `settings.openMuted`
@@ -158,6 +159,8 @@ struct CloudfullApp: App {
             // behind.
             UserDefaults.standard.removeObject(forKey: AccessOverride.storageKey)
             UserDefaults.standard.removeObject(forKey: Entitlements.cacheKey)
+            UserDefaults.standard.removeObject(forKey: Entitlements.everPaidKey)
+            UserDefaults.standard.removeObject(forKey: Entitlements.askToBuyPendingKey)
         }
         // Rotate the keys here, before any view exists. The rotated rows
         // are then in place before `DeckViewModel.start()` deals the

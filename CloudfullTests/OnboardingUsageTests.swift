@@ -163,6 +163,7 @@ struct OnboardingUsageTests {
         #expect(store.state.screen == .notifications)
         store.send(.tapped(.skip, on: .notifications))
         store.send(.slideFinished(store.state.screen))
+        store.send(.gateChanged(isHard: true))
         store.send(.tapped(.continue, on: .subscribe))
         #expect(paywalls == [.onboardingEnd])
         store.send(.paywallClosed)

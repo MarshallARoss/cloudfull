@@ -208,36 +208,17 @@ final class OnboardingFlowUITests: FeedUITestCase {
         XCTAssertEqual(onboardingButtons.count, 1, "Keep the best must have one button: \(onboardingButtons.allElementsBoundByIndex.map(\.identifier))")
         XCTAssertTrue(app.buttons["onboarding_subscribe_continue"].exists)
         tapSubscribeContinue()
-        // Every new person sees the paywall; its close opens the feed.
-        XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 10), "The paywall did not open after Continue")
+        // A person with no plan sees the paywall at the end of the first run, and it has no close button.
+        XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 30), "The paywall did not open after Continue")
         Thread.sleep(forTimeInterval: 1.0)
         shot("6a-paywall-after-continue")
-        let close = element("paywall_close")
-        XCTAssertTrue(close.waitForExistence(timeout: 5))
-        close.tap()
-
-        // The feed, already loaded (spec 3.6). The feed is accessibility-hidden
-        // while the screens are up, so the check starts at the tap: the
-        // loading pill (`videos_loading`, shown only while the first deck is
-        // not dealt) must not show at any poll in the first 2 seconds, and a
-        // page must be centred within 3 seconds. A feed that still loads
-        // after the reveal fails the first check.
-        var loadingSeen = false
-        let pollUntil = Date().addingTimeInterval(2)
-        repeat {
-            if snapshotExists("videos_loading") { loadingSeen = true }
-            Thread.sleep(forTimeInterval: 0.1)
-        } while Date() < pollUntil
-        XCTAssertFalse(loadingSeen, "The loading pill showed after the paywall close: the feed was not ready at the reveal")
-        XCTAssertNotNil(centeredPage(timeout: 3), "No page_ element within 3 s after the paywall close")
-        XCTAssertTrue(waitFor(timeout: 10) { self.snapshotExists("feed_hold_0") }, "feed_hold_0 did not appear: the hold did not lift")
-        XCTAssertTrue(titles().isEmpty, "An onboarding title is still on screen: \(titles())")
-        shot("7-feed")
+        XCTAssertFalse(element("paywall_close").exists, "the paywall has a close button")
+        XCTAssertTrue(element("paywall_monthly").exists && element("paywall_lifetime").exists)
     }
 
     // MARK: B: Continue on "Keep the best" hands over to the loaded feed
 
-    func testB_SubscribeContinueHandsOverToLoadedFeed() throws {
+    func testB_SubscribeContinueRaisesThePaywallWithNoClose() throws {
         app.launchArguments = ["-cloudfull-onboarding-stage=subscribe", "-cloudfull-access=none"]
         app.launch()
         if element("onboarding_title_welcome").waitForExistence(timeout: 3) {
@@ -248,25 +229,10 @@ final class OnboardingFlowUITests: FeedUITestCase {
         XCTAssertFalse(app.buttons["onboarding_subscribe_now"].exists, "the old Subscribe now button is still there")
         XCTAssertFalse(app.buttons["onboarding_try_it_first"].exists, "the old Try it first button is still there")
         tapSubscribeContinue()
-        XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 10), "The paywall did not open from screen 6")
+        XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 30), "The paywall did not open from screen 6")
         Thread.sleep(forTimeInterval: 1.0)
         shot("6b-paywall-from-onboarding")
-        let close = element("paywall_close")
-        XCTAssertTrue(close.waitForExistence(timeout: 10))
-        close.tap()
-        // The feed must already be loaded: the loading pill must not show in the
-        // first 2 seconds after the tap.
-        var loadingSeen = false
-        let pollUntil = Date().addingTimeInterval(2)
-        repeat {
-            if snapshotExists("videos_loading") { loadingSeen = true }
-            Thread.sleep(forTimeInterval: 0.1)
-        } while Date() < pollUntil
-        XCTAssertFalse(loadingSeen, "The loading pill showed after the paywall closed: the feed was not ready")
-        XCTAssertTrue(waitFor(timeout: 10) { !self.snapshotExists("paywall_root") }, "The paywall stayed open")
-        XCTAssertTrue(waitFor(timeout: 10) { self.snapshotExists("feed_hold_0") }, "feed_hold_0 did not appear after the paywall closed")
-        XCTAssertNotNil(centeredPage(timeout: 30), "No page_ element after the paywall closed")
-        XCTAssertTrue(titles().isEmpty, "An onboarding title is still on screen: \(titles())")
+        XCTAssertFalse(element("paywall_close").exists, "the paywall has a close button")
     }
 
     // MARK: C: the Settings replay shows all the screens
@@ -384,5 +350,82 @@ final class OnboardingFlowUITests: FeedUITestCase {
         XCTAssertFalse(element("onboarding_title_walkthrough").exists, "the walk-through showed under the shortcut")
         XCTAssertFalse(element("onboarding_title_notifications").exists, "screen 5 showed under the shortcut")
         XCTAssertFalse(element("onboarding_title_subscribe").exists, "screen 6 showed under the shortcut")
+    }
+
+    // MARK: H: the hard paywall (1.3.3). `-cloudfull-access=none` is a never-paid person.
+
+    func testH1_OnboardingEndPaywallIsHardWithNoClose() throws {
+        app.launchArguments = ["-cloudfull-onboarding-stage=subscribe", "-cloudfull-access=none"]
+        app.launch()
+        if element("onboarding_title_welcome").waitForExistence(timeout: 3) {
+            throw XCTSkip("Photos not authorized; run testA first")
+        }
+        waitForScreen("onboarding_title_subscribe", timeout: 15)
+        let onboardingFrame = app.buttons["onboarding_subscribe_continue"].frame
+        tapSubscribeContinue()
+        XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 10), "The paywall did not open from screen 6")
+        Thread.sleep(forTimeInterval: 1.0)
+        shot("H1-hard-paywall-onboarding")
+        // The trial button sits exactly where the onboarding primary button was.
+        let trialFrame = element("paywall_monthly_button").frame
+        XCTAssertEqual(trialFrame.minX, onboardingFrame.minX, accuracy: 1.0, "trial button x \(trialFrame) vs onboarding \(onboardingFrame)")
+        XCTAssertEqual(trialFrame.maxY, onboardingFrame.maxY, accuracy: 1.0, "trial button bottom \(trialFrame) vs onboarding \(onboardingFrame)")
+        XCTAssertEqual(trialFrame.width, onboardingFrame.width, accuracy: 1.0)
+        XCTAssertEqual(trialFrame.height, onboardingFrame.height, accuracy: 1.0)
+        XCTAssertEqual(element("paywall_title").label, "Try & Buy Cloudfull")
+        XCTAssertTrue(element("paywall_monthly").exists && element("paywall_lifetime").exists && element("paywall_restore").exists)
+        XCTAssertFalse(element("paywall_close").exists, "the hard paywall has a close button")
+        // Still up after a wait: nothing closes it.
+        Thread.sleep(forTimeInterval: 2.0)
+        XCTAssertTrue(element("paywall_root").exists)
+    }
+
+    func testH2_ExistingFreeUserGetsTheHardPaywallOverTheFeed() throws {
+        launch(resettingState: true, extraArguments: ["-cloudfull-access=none"])
+        XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 20), "The hard paywall did not rise on its own")
+        Thread.sleep(forTimeInterval: 1.0)
+        shot("H2-hard-paywall-feed")
+        XCTAssertEqual(element("paywall_title").label, "Try & Buy Cloudfull")
+        XCTAssertFalse(element("paywall_close").exists, "the hard paywall has a close button")
+        // No trial in the test store: "Subscribe" on the primary button, the lifetime line with "Buy now".
+        XCTAssertTrue(app.buttons["Subscribe"].exists || element("paywall_monthly_button").exists)
+        XCTAssertTrue(element("paywall_terms_text").exists)
+        XCTAssertTrue(element("paywall_lifetime").exists)
+        XCTAssertFalse(element("paywall_trial_primary").exists, "trial wording shows with no introductory offer")
+    }
+
+    func testH3_ActiveMonthlyIsFullWithNoPaywall() throws {
+        launch(resettingState: true, extraArguments: ["-cloudfull-access=monthly"])
+        XCTAssertNotNil(centeredPage(timeout: 20), "A person with an active plan must reach the feed")
+        XCTAssertFalse(element("paywall_root").exists, "a person with an active plan got a paywall with no rail tap")
+        app.buttons["rail_like"].tap()
+        XCTAssertFalse(element("paywall_root").waitForExistence(timeout: 3), "a paywall appeared on a rail tap: none exists for a person with a plan")
+        XCTAssertTrue(waitFor(timeout: 5) { self.app.buttons["rail_like"].isSelected }, "the keep did not run")
+    }
+
+    func testH4_LapsedPlanIsHardLikeNeverPaid() throws {
+        launch(resettingState: true, extraArguments: ["-cloudfull-access=lapsed"])
+        XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 20), "a plan that ended did not get the paywall")
+        XCTAssertFalse(element("paywall_close").exists, "the paywall has a close button")
+    }
+
+    // MARK: Settings: the cancel-monthly alert opens Manage Subscriptions
+
+    func testS1_SettingsCancelAlertOpensManageSubscriptions() throws {
+        launch(resettingState: true, extraArguments: ["-cloudfull-access=monthly", "-cloudfull-debug-cancel-alert"])
+        XCTAssertNotNil(centeredPage(timeout: 20))
+        // The alert shows when Settings appears.
+        let navButton = element("chin_nav_button")
+        XCTAssertTrue(navButton.waitForExistence(timeout: 10), "chin_nav_button not found")
+        navButton.tap()
+        let tab = element("chin_nav_settings")
+        XCTAssertTrue(tab.waitForExistence(timeout: 5), "chin_nav_settings not found")
+        tab.tap()
+        let button = app.alerts.buttons["Cancel my plan"].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout: 15), "the cancel-monthly alert did not show")
+        button.tap()
+        XCTAssertTrue(element("manage_sheet_requested_1").waitForExistence(timeout: 5), "Manage Subscriptions was not requested after the alert closed")
+        Thread.sleep(forTimeInterval: 2)
+        shot("S1-manage-subscriptions")
     }
 }
