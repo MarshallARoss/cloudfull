@@ -87,6 +87,8 @@ enum AdConversionSchema {
         // `Paid` always follows `Subscribe` (40) or `Purchase` (50): it adds no step to the table.
         case .paid(let purchase): return purchase.kind == .monthly ? .subscribed : .lifetimePurchased
         case .tutorialCompleted: return []
+        // A library tier is an audience signal, never a conversion step: the schema stays as it is.
+        case .libraryTier: return []
         }
     }
 
