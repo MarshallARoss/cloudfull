@@ -36,7 +36,7 @@ struct AdLibraryTierTests {
     }
 
     @Test("Each tier boundary: one below sends nothing for that tier, the threshold sends it",
-          arguments: [(4_999, 5_000, AdLibraryTier.over5k), (9_999, 10_000, .over10k),
+          arguments: [(4_999, 5_000, AdLibraryTier.over5k), (9_999, 10_000, .over10k), (24_999, 25_000, .over25k),
                       (49_999, 50_000, .over50k), (99_999, 100_000, .over100k)])
     func boundary(below: Int, at: Int, tier: AdLibraryTier) {
         let sinkBelow = FakeAdSink()
@@ -52,14 +52,14 @@ struct AdLibraryTierTests {
     func small() {
         let sink = FakeAdSink()
         events(makeSuite(), sink: sink, log: AdUsageLog()).checkLibraryTiers(count: 120)
-        #expect(sink.events.isEmpty)
+        #expect(tiers(sink).isEmpty)
     }
 
     @Test("A library meets every tier up to its size")
     func manyTiers() {
         let sink = FakeAdSink()
         events(makeSuite(), sink: sink, log: AdUsageLog()).checkLibraryTiers(count: 60_000)
-        #expect(tiers(sink) == [.over5k, .over10k, .over50k])
+        #expect(tiers(sink) == [.over5k, .over10k, .over25k, .over50k])
         let sinkHuge = FakeAdSink()
         events(makeSuite(), sink: sinkHuge, log: AdUsageLog()).checkLibraryTiers(count: 250_000)
         #expect(tiers(sinkHuge) == AdLibraryTier.allCases)
@@ -86,7 +86,7 @@ struct AdLibraryTierTests {
         let later = FakeAdSink()
         events(defaults, sink: later, log: AdUsageLog()).checkLibraryTiers(count: 51_000)
         #expect(tiers(sink) == [.over5k])
-        #expect(tiers(later) == [.over10k, .over50k])
+        #expect(tiers(later) == [.over10k, .over25k, .over50k])
     }
 
     @Test("No full access (count nil) sends nothing and marks nothing")
@@ -124,7 +124,7 @@ struct AdLibraryTierTests {
         #expect(!text.contains("61237"))
         #expect(!text.contains("61_237"))
         for event in sink.events {
-            if case .libraryTier = event {} else { Issue.record("not a tier event") }
+            if case .libraryTier = event {} else if event == .photosAllowed {} else { Issue.record("not a tier event") }
         }
     }
 
@@ -141,6 +141,7 @@ struct AdLibraryTierTests {
         let expected: [(AdLibraryTier, Int, String, String, String)] = [
             (.over5k, 5_000, "LibraryOver5k", "library_over_5k", "LibraryOver5k"),
             (.over10k, 10_000, "LibraryOver10k", "library_over_10k", "LibraryOver10k"),
+            (.over25k, 25_000, "LibraryOver25k", "library_over_25k", "LibraryOver25k"),
             (.over50k, 50_000, "LibraryOver50k", "library_over_50k", "LibraryOver50k"),
             (.over100k, 100_000, "LibraryOver100k", "library_over_100k", "LibraryOver100k"),
         ]
@@ -153,6 +154,53 @@ struct AdLibraryTierTests {
             #expect(AdEventMap.firebase(.libraryTier(tier)) == .libraryTier(tier))
             #expect(AdEventMap.tiktok(.libraryTier(tier)) == tiktok)
         }
+    }
+
+    private func photosEvents(_ sink: FakeAdSink) -> Int { sink.events.filter { $0 == .photosAllowed }.count }
+
+    @Test("Full access sends Photos allowed once, also with a small library and after a new launch")
+    func photosAllowedOnce() {
+        let defaults = makeSuite()
+        let sink = FakeAdSink()
+        let log = AdUsageLog()
+        let e = events(defaults, sink: sink, log: log)
+        e.checkLibraryTiers(count: 40)
+        e.checkLibraryTiers(count: 40)
+        #expect(photosEvents(sink) == 1)
+        #expect(log.counts.filter { $0 == "ads.photosAllowed.sent" }.count == 1)
+        let again = FakeAdSink()
+        events(defaults, sink: again, log: AdUsageLog()).checkLibraryTiers(count: 41)
+        #expect(photosEvents(again) == 0)
+    }
+
+    @Test("Limited or denied access (nil) sends no Photos allowed; limited then full sends one")
+    func photosAllowedLimitedThenFull() {
+        let defaults = makeSuite()
+        let sink = FakeAdSink()
+        let e = events(defaults, sink: sink, log: AdUsageLog())
+        e.checkLibraryTiers(count: nil)
+        #expect(sink.events.isEmpty)
+        e.checkLibraryTiers(count: 900)
+        e.checkLibraryTiers(count: 900)
+        #expect(photosEvents(sink) == 1)
+    }
+
+    @Test("A closed gate sends no Photos allowed and does not mark it")
+    func photosAllowedGateClosed() {
+        let defaults = makeSuite()
+        let sink = FakeAdSink()
+        events(defaults, sink: sink, log: AdUsageLog(), gate: off).checkLibraryTiers(count: 900)
+        #expect(sink.events.isEmpty)
+        #expect(!defaults.bool(forKey: AdEvents.photosAllowedSentKey))
+    }
+
+    @Test("Photos allowed: names, no value, no conversion step")
+    func photosAllowedNames() {
+        #expect(AdEventMap.tiktok(.photosAllowed) == "PhotosAllowed")
+        #expect(AdEventMap.meta(.photosAllowed) == .photosAllowed)
+        #expect(AdEventMap.firebase(.photosAllowed) == .photosAllowed)
+        #expect(AdEvent.photosAllowed.usageName == "photosAllowed")
+        #expect(AdConversionSchema.fact(for: .photosAllowed).isEmpty)
     }
 
     @Test("A tier is never a conversion step")
