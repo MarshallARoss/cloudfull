@@ -583,6 +583,7 @@ final class AdEvents {
         // Library size tiers: after the launch decision and off the main thread, so onboarding never
         // waits for it. Checked now and at each foreground (the person may grant full access later).
         scheduleLibraryTierCheck()
+        // This loop runs for the life of the process on purpose: one cheap check at every foreground.
         for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification) {
             scheduleLibraryTierCheck()
         }

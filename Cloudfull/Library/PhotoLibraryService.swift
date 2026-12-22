@@ -183,6 +183,9 @@ final class PhotoLibraryService: NSObject, ObservableObject {
         if status == .authorized || status == .limited {
             registerChangeObserverIfNeeded()
         }
+        // Full access (not Limited): tell the ad facade now, so PhotosAllowed and the library tiers do not
+        // wait for the next foreground. Off the main thread, idempotent, no effect on the caller.
+        if status == .authorized { AdEvents.shared.scheduleLibraryTierCheck() }
         return status
     }
 
