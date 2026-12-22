@@ -9,6 +9,7 @@
 import Foundation
 import StoreKit
 import UIKit
+import Photos
 import os
 // The three ad SDKs are imported here and nowhere else in the app.
 import FacebookCore
@@ -244,8 +245,40 @@ extension AdEvent {
         case .lifetimePurchased: return "lifetimePurchased"
         case .paid: return "paid"
         case .tutorialCompleted: return "tutorialCompleted"
+        case .libraryTier(let tier): return "library\(tier.rawValue)"
+        case .photosAllowed: return "photosAllowed"
         }
     }
+}
+
+/// How big a person's photo library is, as a yes/no tier. Meta can aim ads at people who fired a tier.
+/// Never the exact count. A tier is met when `count >= threshold` ("5,000 items or more"): the owner said
+/// "over" / "more than", and a library of exactly 5,000 items counts as big. One table: rename an event
+/// or change a threshold here only. A library meets every tier up to its size (60,000 items: the first three).
+enum AdLibraryTier: String, CaseIterable, Equatable, Sendable {
+    case over5k = "Over5k"
+    case over10k = "Over10k"
+    case over25k = "Over25k"
+    case over50k = "Over50k"
+    case over100k = "Over100k"
+
+    /// The ONE table: threshold and the event name for each network.
+    private var row: (threshold: Int, meta: String, firebase: String, tiktok: String) {
+        switch self {
+        case .over5k: return (5_000, "LibraryOver5k", "library_over_5k", "LibraryOver5k")
+        case .over10k: return (10_000, "LibraryOver10k", "library_over_10k", "LibraryOver10k")
+        case .over25k: return (25_000, "LibraryOver25k", "library_over_25k", "LibraryOver25k")
+        case .over50k: return (50_000, "LibraryOver50k", "library_over_50k", "LibraryOver50k")
+        case .over100k: return (100_000, "LibraryOver100k", "library_over_100k", "LibraryOver100k")
+        }
+    }
+    var threshold: Int { row.threshold }
+    var metaName: String { row.meta }
+    var firebaseName: String { row.firebase }
+    var tiktokName: String { row.tiktok }
+
+    /// Every tier a library of `count` items meets (count >= threshold), smallest first.
+    static func met(by count: Int) -> [AdLibraryTier] { allCases.filter { count >= $0.threshold } }
 }
 
 /// What a sink receives. Never a transaction id, except inside the StoreKit
@@ -265,6 +298,12 @@ enum AdEvent: Equatable, Sendable {
     case paid(AdPurchase)
     /// The first-run walk-through ended. Once per install (`AdEvents.tutorialCompleted()`).
     case tutorialCompleted
+    /// The photo library is at least this big (`AdLibraryTier`). Once per tier per install
+    /// (`AdEvents.checkLibraryTiers`). No value, no price, no count: the tier is the whole message.
+    case libraryTier(AdLibraryTier)
+    /// The person granted FULL photo library access. Once per install (`AdEvents.checkLibraryTiers`).
+    /// Never for Limited or Denied. No value, no count.
+    case photosAllowed
 }
 
 struct AdPurchase: Equatable, Sendable {
@@ -389,6 +428,10 @@ final class AdEvents {
     static let paidNotedKey = "ads.paid.noted"
     /// UserDefaults Bool: the "tutorial complete" ad event was sent (or tried) for this install.
     static let tutorialSentKey = "ads.tutorialSent"
+    /// UserDefaults [String] of `AdLibraryTier` raw values already sent (or handed to a sink) for this install.
+    static let libraryTiersSentKey = "ads.libraryTiersSent"
+    /// UserDefaults Bool: the "photos allowed" ad event was handed to the sinks for this install.
+    static let photosAllowedSentKey = "ads.photosAllowedSent"
     #if DEBUG
     /// Debug builds only. Clears the first-payment marker and its day and seed keys at launch, so a
     /// second sandbox test can send `Paid` again (`FirstPayment.debugReset`).
@@ -465,6 +508,8 @@ final class AdEvents {
     /// The AppTransaction answer when the first read of the launch failed.
     private let lateAppTransaction: LateValue<AppTransactionFacts>
     private let retrySchedule: [Duration]
+    /// Reads the library size; nil without full photo access. Runs off the main thread. Tests pass a stand-in.
+    private let libraryCountRead: @Sendable () -> Int?
 
     /// Waits before each later read of a failed AppTransaction read. After the list ends, the launch
     /// waits with no time limit for a fresh answer from the store code (`offerAppTransaction`).
@@ -475,9 +520,11 @@ final class AdEvents {
     init(defaults: UserDefaults, now: @escaping () -> Date, makeSinks: @escaping @MainActor (AdKeys) -> [any AdSink],
          conversionUpdater: (any AdConversionUpdating)? = nil, usage: AdUsage? = nil,
          retrySchedule: [Duration] = AdEvents.appTransactionRetrySchedule,
+         libraryCount: @escaping @Sendable () -> Int? = { AdEvents.liveLibraryCount() },
          sleep: @escaping (Duration) async -> Void = { try? await Task.sleep(for: $0) }) {
         self.usage = usage ?? .live
         self.retrySchedule = retrySchedule
+        self.libraryCountRead = libraryCount
         self.lateAppTransaction = LateValue(sleep: sleep)
         self.defaults = defaults
         self.now = now
@@ -533,6 +580,13 @@ final class AdEvents {
             storefront: { await Storefront.current?.countryCode },
             startAppleAds: { Task { await AppleAdsAttribution.shared.runIfNeeded() } }
         )
+        // Library size tiers: after the launch decision and off the main thread, so onboarding never
+        // waits for it. Checked now and at each foreground (the person may grant full access later).
+        scheduleLibraryTierCheck()
+        // This loop runs for the life of the process on purpose: one cheap check at every foreground.
+        for await _ in NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification) {
+            scheduleLibraryTierCheck()
+        }
     }
 
     /// The store code hands over a FRESH `AppTransaction.shared` result of this process. It sends
@@ -761,6 +815,55 @@ final class AdEvents {
         guard !defaults.bool(forKey: Self.tutorialSentKey) else { return }
         defaults.set(true, forKey: Self.tutorialSentKey)
         sendOrHold(.tutorialCompleted)
+    }
+
+    /// Reads the library size off the main thread, then sends each new tier. Cheap (a fetch count, no
+    /// enumeration), and it runs after the ad launch decision, never on the onboarding path. Safe to
+    /// call at every foreground: it ends at once when every tier was sent already.
+    func scheduleLibraryTierCheck() {
+        guard launchDecided, !waitingForRegion, isSending else { return }
+        guard Self.unsentTiers(defaults: defaults) != [] || !defaults.bool(forKey: Self.photosAllowedSentKey) else { return }
+        let read = libraryCountRead
+        Task { @MainActor [weak self] in
+            let count = await Task.detached(priority: .utility) { read() }.value
+            self?.checkLibraryTiers(count: count)
+        }
+    }
+
+    /// Sends every tier that `count` meets and that this install has not sent. `count` nil means no
+    /// FULL photo access: nothing is sent (with Limited access the count is only the photos the person
+    /// picked, not the library). Nothing is sent while the ad gate is closed or undecided: the tier is
+    /// then not marked, so a later check can still send it. A tier is marked before it is sent.
+    func checkLibraryTiers(count: Int?) {
+        guard let count else { return }
+        guard launchDecided, !waitingForRegion, isSending else { return }
+        // A count exists only with FULL access, so it also means "photos allowed". A person who had full
+        // access before this build sends it once at the first launch that sees it.
+        if !defaults.bool(forKey: Self.photosAllowedSentKey) {
+            defaults.set(true, forKey: Self.photosAllowedSentKey)
+            usage.count("ads.photosAllowed.sent")
+            send(.photosAllowed)
+        }
+        for tier in AdLibraryTier.met(by: count) {
+            var sent = defaults.stringArray(forKey: Self.libraryTiersSentKey) ?? []
+            guard !sent.contains(tier.rawValue) else { continue }
+            sent.append(tier.rawValue)
+            defaults.set(sent, forKey: Self.libraryTiersSentKey)
+            usage.count("ads.libraryTier.\(tier.rawValue).sent")
+            send(.libraryTier(tier))
+        }
+    }
+
+    private static func unsentTiers(defaults: UserDefaults) -> [AdLibraryTier] {
+        let sent = defaults.stringArray(forKey: libraryTiersSentKey) ?? []
+        return AdLibraryTier.allCases.filter { !sent.contains($0.rawValue) }
+    }
+
+    /// The exact count of the whole library, only with full access. A fetch result's `count` does not
+    /// enumerate the library. Called off the main thread.
+    nonisolated static func liveLibraryCount() -> Int? {
+        guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else { return nil }
+        return PHAsset.fetchAssets(with: PHFetchOptions()).count
     }
 
     func checkoutStarted(_ kind: Usage.PurchaseProduct, price: Decimal, currencyCode: String) {
@@ -1073,8 +1176,8 @@ final class AdEvents {
 /// Which event each network receives for each app event. Pure, so a test pins it. The sinks only
 /// translate these cases to the vendor's own constants.
 enum AdEventMap {
-    enum Meta: Equatable { case viewedContent, initiatedCheckout, subscribeInitiatedCheckout, startTrial, subscribe, purchase, paid, completedTutorial }
-    enum Firebase: Equatable { case viewItem, beginCheckout, trialStarted, transaction, paid, tutorialComplete }
+    enum Meta: Equatable { case libraryTier(AdLibraryTier), photosAllowed, viewedContent, initiatedCheckout, subscribeInitiatedCheckout, startTrial, subscribe, purchase, paid, completedTutorial }
+    enum Firebase: Equatable { case libraryTier(AdLibraryTier), photosAllowed, viewItem, beginCheckout, trialStarted, transaction, paid, tutorialComplete }
 
     static func meta(_ event: AdEvent) -> Meta {
         switch event {
@@ -1085,6 +1188,8 @@ enum AdEventMap {
         case .lifetimePurchased: return .purchase
         case .paid: return .paid
         case .tutorialCompleted: return .completedTutorial
+        case .libraryTier(let tier): return .libraryTier(tier)
+        case .photosAllowed: return .photosAllowed
         }
     }
 
@@ -1098,6 +1203,8 @@ enum AdEventMap {
         case .subscribed, .lifetimePurchased: return .transaction
         case .paid: return .paid
         case .tutorialCompleted: return .tutorialComplete
+        case .libraryTier(let tier): return .libraryTier(tier)
+        case .photosAllowed: return .photosAllowed
         }
     }
 
@@ -1110,6 +1217,8 @@ enum AdEventMap {
         case .lifetimePurchased: return "Purchase"
         case .paid: return "Paid"
         case .tutorialCompleted: return TTEventName.completeTutorial.rawValue
+        case .libraryTier(let tier): return tier.tiktokName
+        case .photosAllowed: return "PhotosAllowed"
         }
     }
 }
@@ -1181,6 +1290,11 @@ private final class MetaAdSink: AdSink {
             AppEvents.shared.logEvent(AppEvents.Name("Paid"))
         case (.completedTutorial, _):
             AppEvents.shared.logEvent(.completedTutorial)
+        case (.libraryTier(let tier), _):
+            // A custom event, no value, no parameters: the name is the whole message.
+            AppEvents.shared.logEvent(AppEvents.Name(tier.metaName))
+        case (.photosAllowed, _):
+            AppEvents.shared.logEvent(AppEvents.Name("PhotosAllowed"))
         default:
             return false
         }
@@ -1264,6 +1378,12 @@ final class FirebaseAdSink: AdSink {
             usage.sent(.google, event)
         case (.tutorialComplete, _):
             Analytics.logEvent(AnalyticsEventTutorialComplete, parameters: nil)
+            usage.sent(.google, event)
+        case (.libraryTier(let tier), _):
+            Analytics.logEvent(tier.firebaseName, parameters: nil)
+            usage.sent(.google, event)
+        case (.photosAllowed, _):
+            Analytics.logEvent("photos_allowed", parameters: nil)
             usage.sent(.google, event)
         default:
             break
@@ -1461,7 +1581,7 @@ final class TikTokAdSink: AdSink {
         let purchase: AdPurchase?
         switch event {
         // `Paid` carries no value and no currency: the paired `Subscribe` or `Purchase` carries the money.
-        case .paywallShown, .tutorialCompleted, .paid: purchase = nil
+        case .paywallShown, .tutorialCompleted, .paid, .libraryTier, .photosAllowed: purchase = nil
         case .checkoutStarted(let p), .trialStarted(let p), .subscribed(let p), .lifetimePurchased(let p): purchase = p
         }
         hooks.track(AdEventMap.tiktok(event), Self.properties(purchase))
