@@ -7186,7 +7186,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer"
+            "value" : "Jeter"
           }
         },
         "it" : {
@@ -9449,7 +9449,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schaff Platz und spar iCloud-Kosten."
+            "value" : "Schaff Platz und spar bei iCloud."
           }
         },
         "es" : {
@@ -9479,7 +9479,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "空き容量を増やしてiCloud代を節約。"
+            "value" : "空きを増やしてiCloud代を節約。"
           }
         },
         "ko" : {
@@ -9715,7 +9715,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "カメラロールで、しあわせスクロール。"
+            "value" : "写真でしあわせスクロール。"
           }
         },
         "ko" : {
@@ -16240,25 +16240,25 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erleb unbezahlbare Momente neu."
+            "value" : "Erleb Unbezahlbares neu."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revive recuerdos que no tienen precio."
+            "value" : "Revive recuerdos sin precio."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revive recuerdos que no tienen precio."
+            "value" : "Revive recuerdos sin precio."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revivez des souvenirs précieux."
+            "value" : "Revivez de beaux souvenirs."
           }
         },
         "it" : {
@@ -16270,7 +16270,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "かけがえのない思い出をもう一度。"
+            "value" : "大切な思い出をもう一度。"
           }
         },
         "ko" : {
@@ -17892,7 +17892,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Einstellungen"
+            "value" : "Optionen"
           }
         },
         "es" : {
@@ -17904,7 +17904,7 @@
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Configuración"
+            "value" : "Ajustes"
           }
         },
         "fr" : {
@@ -18335,13 +18335,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4Kビデオを圧縮して、さらに節約。"
+            "value" : "4Kを圧縮して、さらに節約。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "4K 동영상을 줄여 공간을 더 확보해요."
+            "value" : "4K 동영상을 줄여 더 비워요."
           }
         },
         "pt-BR" : {
@@ -18718,7 +18718,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verkleinert"
+            "value" : "Kleiner"
           }
         },
         "es" : {
