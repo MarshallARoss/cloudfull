@@ -75,6 +75,7 @@ actor PhotoMetaStore {
         guard let record = (try? modelContext.fetch(descriptor))?.first else { return nil }
         guard let asset = PhotoLibraryService.fetchAsset(assetID) else { return nil }
         guard record.modificationDate == asset.modificationDate else { return nil }
+        guard record.fetchedAt >= PhotoMetaLanguage.textValidSince else { return nil }
         return (record.tier1, record.tier2, record.hasPlace ? .some(record.placeText) : nil)
     }
 
@@ -97,6 +98,12 @@ actor PhotoMetaStore {
     func writeTier1(_ tier1: PhotoMetadata.Tier1, assetID: String) {
         assert(!Thread.isMainThread, "PhotoMetaStore.writeTier1 reached the main thread")
         let record = fetchOrCreate(assetID: assetID)
+        if record.fetchedAt < PhotoMetaLanguage.textValidSince {
+            // The camera, album, and place text of this row is in the old
+            // language too. Each one loads again on its own path.
+            record.hasTier2 = false
+            record.hasPlace = false
+        }
         record.apply(tier1: tier1)
         record.modificationDate = PhotoLibraryService.fetchAsset(assetID)?.modificationDate
         record.fetchedAt = Date()
@@ -122,5 +129,32 @@ actor PhotoMetaStore {
         let record = PhotoMetaRecord(assetID: assetID)
         modelContext.insert(record)
         return record
+    }
+}
+
+/// The disk rows hold display text ("14 years ago", "In: Trips"), so a row
+/// is only good for the language and region it was written in. This keeps
+/// the date of the last language or region change; an older row is stale.
+enum PhotoMetaLanguage {
+    static let idKey = "photoMeta.textLocaleID"
+    static let sinceKey = "photoMeta.textValidSince"
+
+    /// Read once per launch: iOS relaunches the app on a language change.
+    static let textValidSince: Date = validSince(
+        localeID: currentID, isEnglish: isEnglish, now: Date(), defaults: .standard)
+
+    private static var language: String { Bundle.main.preferredLocalizations.first ?? "en" }
+    private static var isEnglish: Bool { language.hasPrefix("en") }
+    private static var currentID: String { "\(language)|\(Locale.current.identifier)" }
+
+    /// With no saved id, the rows come from a version that had English
+    /// only: they stay good in English and are stale in every other language.
+    static func validSince(localeID: String, isEnglish: Bool, now: Date, defaults: UserDefaults) -> Date {
+        let saved = defaults.string(forKey: idKey)
+        if saved == localeID { return defaults.object(forKey: sinceKey) as? Date ?? .distantPast }
+        let since: Date = saved == nil && isEnglish ? .distantPast : now
+        defaults.set(localeID, forKey: idKey)
+        defaults.set(since, forKey: sinceKey)
+        return since
     }
 }

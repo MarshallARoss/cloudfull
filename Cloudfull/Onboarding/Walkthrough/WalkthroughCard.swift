@@ -167,6 +167,9 @@ struct WalkthroughCard: View {
                 }
             }
         }
+        // Long words in other languages ("Supprimer") shrink instead of ending in "…".
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .allowsHitTesting(false)
     }
 

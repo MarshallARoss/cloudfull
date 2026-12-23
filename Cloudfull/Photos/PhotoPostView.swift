@@ -335,6 +335,22 @@ struct PhotoPostView: View {
     /// width hug the ink leaves every gap to the `HStack`'s own
     /// spacing alone.
     private static let actionGlyphBox: CGFloat = 28
+    /// 1 when the four words fit the row at 15 pt, as in English. A language
+    /// with longer words ("Garder", "Partager", "Supprimer") gets smaller
+    /// words and gaps, so the row never grows past the screen.
+    private static let actionScale: CGFloat = {
+        let font = UIFont.systemFont(ofSize: 15)
+        func width(_ word: String) -> CGFloat { (word as NSString).size(withAttributes: [.font: font]).width }
+        let trash = [String(localized: "Delete"), String(localized: "Kept"), String(localized: "Queued")]
+            .map(width).max() ?? 0
+        let words = width(String(localized: "Keep")) + width(String(localized: "Album"))
+            + width(String(localized: "Share")) + trash
+        // The row has 370 pt. Glyphs and gaps take 176, or 164 with the
+        // small gaps.
+        return words <= 194 ? 1 : max(0.75, 204 / words)
+    }()
+    private static let actionWordSize: CGFloat = 15 * actionScale
+    private static let actionSpacing: CGFloat = actionScale < 1 ? 10 : 14
 
     /// The duration of the crush animation.
     private static let crushDuration: TimeInterval = 0.5
@@ -1487,7 +1503,7 @@ struct PhotoPostView: View {
         // this one stays untouched; the mirrored branch is unchanged.
         Group {
             if isMirrored {
-                HStack(spacing: 14) {
+                HStack(spacing: Self.actionSpacing) {
                     trashButton
                     shareButton
                     albumButton
@@ -1495,7 +1511,7 @@ struct PhotoPostView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             } else {
-                HStack(spacing: 14) {
+                HStack(spacing: Self.actionSpacing) {
                     keepButton
                     albumButton
                     shareButton
@@ -1515,7 +1531,7 @@ struct PhotoPostView: View {
                                animationToken: likeAnimationToken)
                     .frame(height: Self.actionGlyphBox)
                 Text("Keep")
-                    .font(.system(size: 15, weight: .regular))
+                    .font(.system(size: Self.actionWordSize, weight: .regular))
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -1802,7 +1818,7 @@ struct PhotoPostView: View {
                     .frame(height: Self.actionGlyphBox)
             }
             Text("Share")
-                .font(.system(size: 15, weight: .regular))
+                .font(.system(size: Self.actionWordSize, weight: .regular))
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -1850,7 +1866,7 @@ struct PhotoPostView: View {
                     .font(.system(size: Self.albumGlyphSize))
                     .frame(height: Self.actionGlyphBox)
                 Text("Album")
-                    .font(.system(size: 15))
+                    .font(.system(size: Self.actionWordSize))
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -1877,7 +1893,7 @@ struct PhotoPostView: View {
                     .contentTransition(.symbolEffect(.replace))
                     .frame(height: Self.actionGlyphBox)
                 Text(trashLabelText)
-                    .font(.system(size: 15, weight: .regular))
+                    .font(.system(size: Self.actionWordSize, weight: .regular))
                     .lineLimit(1)
                     .fixedSize()
             }
