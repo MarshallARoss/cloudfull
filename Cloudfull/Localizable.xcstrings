@@ -2989,7 +2989,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zum Album hinzufügen"
+            "value" : "Zum Album"
           }
         },
         "es" : {
@@ -20861,25 +20861,25 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die 1080p-Kopie behält Datum und Ort. Dann kommt das Original in den Müll. Ist die Kopie kaum kleiner, behält Cloudfull das Original und sagt es dir."
+            "value" : "Die 1080p-Kopie behält Datum und Ort. Ist sie gesichert, kommt das Original in den Müll. Ist sie kaum kleiner, behält Cloudfull das Original und meldet es."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La copia 1080p guarda fecha y lugar. Al guardarse, el original va a la papelera. Si no es mucho más ligera, Cloudfull conserva el vídeo original y te avisa."
+            "value" : "La copia 1080p guarda fecha y lugar. Guardada la copia, el original va a la papelera. Si no es mucho más ligera, Cloudfull conserva el original y te avisa."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La copia 1080p guarda fecha y lugar. Al guardarse, el original va a la papelera. Si no es mucho más ligera, Cloudfull conserva el video original y te avisa."
+            "value" : "La copia 1080p guarda fecha y lugar. Guardada la copia, el original va a la papelera. Si no es mucho más ligera, Cloudfull conserva el original y te avisa."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La copie 1080p garde date et lieu. Ensuite, l’original va à la corbeille. Si elle n’est pas bien plus légère, Cloudfull garde l’original et le dit."
+            "value" : "La copie 1080p garde date et lieu. L’original va à la corbeille une fois la copie enregistrée. Si elle est à peine plus légère, Cloudfull garde l’original et le dit."
           }
         },
         "it" : {
@@ -20891,7 +20891,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1080pのコピーは日付と位置情報を保ちます。保存後、元のビデオはゴミ箱へ。あまり小さくならない場合、Cloudfullは元を残してお知らせします。"
+            "value" : "1080pのコピーは日付と位置情報を保ちます。コピー保存後、元のビデオはゴミ箱へ。あまり小さくならない場合、Cloudfullは元を残してお知らせします。"
           }
         },
         "ko" : {
