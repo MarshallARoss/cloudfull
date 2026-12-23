@@ -20861,7 +20861,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die 1080p-Kopie behält Datum und Ort des Videos. Das Original wandert in den Müll, sobald die Kopie gesichert ist. Wäre die Kopie nicht spürbar kleiner, behält Cloudfull das Original und sagt dir Bescheid."
+            "value" : "Die 1080p-Kopie behält Datum und Ort. Dann kommt das Original in den Müll. Ist die Kopie kaum kleiner, behält Cloudfull das Original und sagt es dir."
           }
         },
         "es" : {
