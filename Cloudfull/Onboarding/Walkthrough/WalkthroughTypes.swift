@@ -17,12 +17,12 @@ enum WalkthroughStep: String, CaseIterable, Sendable {
     /// last pill again, so it returns the same words as `share`.
     var pillWords: String {
         switch self {
-        case .delete: return "to add to trash"
-        case .shrink: return "to shrink"
-        case .emptyBin: return "Empty trash to clear storage"
-        case .photosSettings: return "Photos and Settings"
-        case .keep: return "to keep"
-        case .share, .end: return "to share"
+        case .delete: return String(localized: "to add to trash")
+        case .shrink: return String(localized: "to shrink")
+        case .emptyBin: return String(localized: "Empty trash to clear storage")
+        case .photosSettings: return String(localized: "Photos and Settings")
+        case .keep: return String(localized: "to keep")
+        case .share, .end: return String(localized: "to share")
         }
     }
 

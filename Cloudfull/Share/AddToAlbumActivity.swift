@@ -18,7 +18,7 @@ final class AddToAlbumActivity: UIActivity {
 
     override var activityType: UIActivity.ActivityType? { Self.activityType }
     // Do not change this title. UI tests find the activity by this exact label.
-    override var activityTitle: String? { "Add to Album" }
+    override var activityTitle: String? { String(localized: "Add to Album") }
     override var activityImage: UIImage? {
         UIImage(systemName: "rectangle.stack.badge.plus")
     }

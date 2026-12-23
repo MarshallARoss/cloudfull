@@ -214,7 +214,9 @@ struct SettingsView: View {
             }
             .task {
                 let gb = await Task.detached(priority: .utility) { Usage.freeSpaceGB() }.value
-                freeSpaceText = gb == "?" ? "—" : "\(gb) GB"
+                // The reading is recorded as is; only the shown number takes the region's decimal mark.
+                let shown = Double(gb)?.formatted(.number.precision(.fractionLength(1)).grouping(.never)) ?? gb
+                freeSpaceText = gb == "?" ? "—" : String(localized: "\(shown) GB")
             }
             .task {
                 await tipJar.load()
@@ -490,7 +492,7 @@ struct SettingsView: View {
             return String(format: PaywallCopy.settingsStatusMonthlyCancelled, dateText)
         case .lifetime: return PaywallCopy.settingsStatusLifetime
         case .legacy: return PaywallCopy.settingsStatusLegacy
-        case .fork: return "Open-source build"   // not owner copy: this only shows in a fork, which the owner never ships
+        case .fork: return String(localized: "Open-source build")   // not owner copy: this only shows in a fork, which the owner never ships
         #if DEBUG
         case .debugUnlocked: return "Debug: unlocked"
         #endif
@@ -510,15 +512,15 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settings_reset_onboarding")
             Link(destination: SettingsLinks.website) {
-                linkRow("Cloudfull website")
+                linkRow(String(localized: "Cloudfull website"))
             }
             .accessibilityIdentifier("settings_website")
             Link(destination: SettingsLinks.support) {
-                linkRow("Contact")
+                linkRow(String(localized: "Contact"))
             }
             .accessibilityIdentifier("settings_support")
             Link(destination: SettingsLinks.privacy) {
-                linkRow("Privacy policy")
+                linkRow(String(localized: "Privacy policy"))
             }
             .accessibilityIdentifier("settings_privacy")
             Link(destination: SettingsLinks.terms) {
@@ -526,7 +528,7 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settings_terms")
             Link(destination: SettingsLinks.sourceCode) {
-                linkRow("Contribute to the source code")
+                linkRow(String(localized: "Contribute to the source code"))
             }
             .accessibilityIdentifier("settings_source_code")
         }
@@ -578,14 +580,16 @@ struct SettingsView: View {
     // relaunches, which includes a relaunch from the Home Screen.
     private var diagnosticsSection: some View {
         Section {
-            Toggle("Diagnostics readouts", isOn: $diagnostics.isOn)
+            Toggle(isOn: $diagnostics.isOn) { Text(verbatim: "Diagnostics readouts") }
                 .accessibilityIdentifier("settings_diagnostics")
             // Exercises every paywall/access state with no sandbox
             // purchase. See `AccessOverride`'s own doc comment.
-            Picker("Access override", selection: $accessOverride.value) {
+            Picker(selection: $accessOverride.value) {
                 ForEach(AccessOverride.Value.allCases, id: \.self) { value in
                     Text(value.rawValue.capitalized).tag(value)
                 }
+            } label: {
+                Text(verbatim: "Access override")
             }
             .accessibilityIdentifier("settings_debug_access")
             .onChange(of: accessOverride.value) { _, _ in
@@ -616,7 +620,7 @@ struct SettingsView: View {
         // Centered, and the screen's only title.
         VStack(spacing: 10) {
             appIconView
-            Text("Cloudfull")
+            Text(verbatim: "Cloudfull")
                 .font(.title2.weight(.semibold))
         }
         .frame(maxWidth: .infinity)
@@ -758,7 +762,7 @@ struct SettingsView: View {
         let info = Bundle.main.infoDictionary
         let short = info?["CFBundleShortVersionString"] as? String ?? "—"
         let build = info?["CFBundleVersion"] as? String ?? "—"
-        return "Version \(short) (\(build))"
+        return String(localized: "Version \(short) (\(build))")
     }
 }
 

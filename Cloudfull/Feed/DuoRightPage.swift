@@ -151,9 +151,9 @@ struct DuoRightPage: View {
         if result.usedWeekFallback, let interval = result.weekInterval {
             let start = interval.start
             let lastDay = Calendar.current.date(byAdding: .day, value: -1, to: interval.end) ?? interval.end
-            return "Same week · \(Self.monthDayFormatter.string(from: start))–\(Self.dayFormatter.string(from: lastDay))"
+            return String(localized: "Same week · \(Self.monthDayFormatter.string(from: start))–\(Self.dayFormatter.string(from: lastDay))")
         }
-        return "Same day · \(Self.monthDayFormatter.string(from: result.referenceDate))"
+        return String(localized: "Same day · \(Self.monthDayFormatter.string(from: result.referenceDate))")
     }
 
     // MARK: - Grid geometry
@@ -171,12 +171,12 @@ struct DuoRightPage: View {
 
     private static let monthDayFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.dateFormat = "MMM d"
+        f.setLocalizedDateFormatFromTemplate("MMMd")
         return f
     }()
     private static let dayFormatter: DateFormatter = {
         let f = DateFormatter()
-        f.dateFormat = "d"
+        f.setLocalizedDateFormatFromTemplate("d")
         return f
     }()
 

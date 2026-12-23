@@ -36,11 +36,11 @@ struct PhotoTypeOptions: OptionSet, Codable, Equatable, Sendable {
 
     /// Menu order, top to bottom, with the identifiers the UI tests query.
     static let ordered: [(option: PhotoTypeOptions, id: String, title: String, subtype: PHAssetMediaSubtype?)] = [
-        (.photo,      "photo_type_photo",      "Photo",      nil),
-        (.live,       "photo_type_live",       "Live Photo", .photoLive),
-        (.portrait,   "photo_type_portrait",   "Portrait",   .photoDepthEffect),
-        (.panorama,   "photo_type_panorama",   "Panorama",   .photoPanorama),
-        (.screenshot, "photo_type_screenshot", "Screenshot", .photoScreenshot),
+        (.photo,      "photo_type_photo",      String(localized: "Photo"),      nil),
+        (.live,       "photo_type_live",       String(localized: "Live Photo"), .photoLive),
+        (.portrait,   "photo_type_portrait",   String(localized: "Portrait"),   .photoDepthEffect),
+        (.panorama,   "photo_type_panorama",   String(localized: "Panorama"),   .photoPanorama),
+        (.screenshot, "photo_type_screenshot", String(localized: "Screenshot"), .photoScreenshot),
     ]
 }
 

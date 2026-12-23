@@ -42,8 +42,8 @@ struct AlbumPickerView: View {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .recent: return "Recent"
-            case .name: return "Alphabetical"
+            case .recent: return String(localized: "Recent")
+            case .name: return String(localized: "Alphabetical")
             }
         }
     }
@@ -132,7 +132,7 @@ struct AlbumPickerView: View {
                     }
                 }
                 if !listedAlbums.isEmpty {
-                    Section(searchText.isEmpty ? sortOrder.title : "Matches") {
+                    Section(searchText.isEmpty ? sortOrder.title : String(localized: "Matches")) {
                         ForEach(listedAlbums) { album in
                             Button { Task { await add(to: album) } } label: { albumRow(album) }
                                 .accessibilityIdentifier("album_picker_row_\(album.id)")
@@ -283,7 +283,7 @@ struct AlbumPickerView: View {
             AlbumListCache.shared.noteAdded(albumID: album.id)
             dismiss()
         } else {
-            errorMessage = "Couldn't add this item to the album."
+            errorMessage = String(localized: "Couldn't add this item to the album.")
         }
     }
 
@@ -306,7 +306,7 @@ struct AlbumPickerView: View {
             Usage.shared.action(.album, source: .rail, mode: Usage.currentMode)   // The create-new path is an album action too.
             dismiss()
         } else {
-            errorMessage = "Couldn't add this item to the album."
+            errorMessage = String(localized: "Couldn't add this item to the album.")
         }
     }
 }

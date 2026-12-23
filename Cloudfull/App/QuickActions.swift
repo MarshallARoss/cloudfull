@@ -40,11 +40,11 @@ enum QuickActions {
     @MainActor
     static func install() {
         UIApplication.shared.shortcutItems = [
-            item(for: .videos, title: "Videos", systemImage: "play.rectangle"),
-            item(for: .photos, title: "Photos", systemImage: "photo"),
+            item(for: .videos, title: String(localized: "Videos"), systemImage: "play.rectangle"),
+            item(for: .photos, title: String(localized: "Photos"), systemImage: "photo"),
             UIApplicationShortcutItem(
                 type: onThisDateType,
-                localizedTitle: "On this date",
+                localizedTitle: String(localized: "On this date"),
                 localizedSubtitle: nil,
                 icon: UIApplicationShortcutIcon(systemImageName: "calendar"),
                 userInfo: nil

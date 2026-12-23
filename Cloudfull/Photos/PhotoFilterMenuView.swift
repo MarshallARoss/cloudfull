@@ -24,19 +24,19 @@ struct PhotoFilterMenuView: View {
     var body: some View {
         Menu {
             Section("Sort") {
-                sortItem(.random, id: "photo_sort_random", title: "Random")
-                sortItem(.dateNewest, id: "photo_sort_datenewest", title: "Newest first")
-                sortItem(.dateOldest, id: "photo_sort_dateoldest", title: "Oldest first")
+                sortItem(.random, id: "photo_sort_random", title: String(localized: "Random"))
+                sortItem(.dateNewest, id: "photo_sort_datenewest", title: String(localized: "Newest first"))
+                sortItem(.dateOldest, id: "photo_sort_dateoldest", title: String(localized: "Oldest first"))
             }
             Section("Filters") {
                 toggleItem(
                     id: "photo_filter_favorites",
-                    title: "Favorites",
+                    title: String(localized: "Favorites"),
                     isOn: store.options.filters.favoritesOnly
                 ) { store.toggleFavoritesOnly() }
                 toggleItem(
                     id: "photo_filter_onthisdate",
-                    title: "On this date",
+                    title: String(localized: "On this date"),
                     isOn: store.options.filters.onThisDate
                 ) { store.toggleOnThisDate() }
             }
@@ -67,7 +67,7 @@ struct PhotoFilterMenuView: View {
         .accessibilityIdentifier("photo_filter_button")
         .accessibilityLabel("Filters")
         .accessibilityValue(
-            store.options.isDefault ? "No filters" : "\(store.options.badgeCount) active"
+            store.options.isDefault ? String(localized: "No filters") : String(localized: "\(store.options.badgeCount) active")
         )
     }
 
@@ -118,6 +118,6 @@ struct PhotoFilterMenuView: View {
             Label(title, systemImage: isOn ? "checkmark" : "")
         }
         .accessibilityIdentifier(id)
-        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityValue(isOn ? String(localized: "On") : String(localized: "Off"))
     }
 }

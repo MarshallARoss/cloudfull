@@ -7,104 +7,149 @@
 //
 
 import Foundation
+import StoreKit
 
-/// Every string here is owner copy. In a value that `String(format:)`
-/// fills (the ones whose comment names `%@` slots), a literal percent
-/// sign must be written `%%`, and every slot must stay.
+/// Every string here is owner copy. The English text is the catalog key in
+/// `Localizable.xcstrings`; a changed word needs a new catalog entry. In a
+/// value that `String(format:)` fills (the ones whose comment names `%@`
+/// slots), a literal percent sign must be written `%%`, and every slot must stay.
 enum PaywallCopy {
 
     // MARK: - Paywall body
 
-    static let title = "Purchase Cloudfull"
+    static let title = String(localized: "Purchase Cloudfull")
     /// The hard paywall's title (1.3.3, owner's words). One line.
-    static let hardTitle = "Try & Buy Cloudfull"
-    static let body = "Subscribe or buy to delete, keep, share, organize, shrink videos, and more."
+    static let hardTitle = String(localized: "Try & Buy Cloudfull")
+    static let body = String(localized: "Subscribe or buy to delete, keep, share, organize, shrink videos, and more.")
 
     // MARK: - Product wording
 
     /// The small label above each card's price, and the word after it.
-    static let monthlyEyebrow = "Monthly"
-    static let monthlyPeriod = "per month"
-    static let lifetimeEyebrow = "Lifetime"
-    static let lifetimePeriod = "one payment"
+    static let monthlyEyebrow = String(localized: "Monthly")
+    static let monthlyPeriod = String(localized: "per month")
+    static let lifetimeEyebrow = String(localized: "Lifetime")
+    static let lifetimePeriod = String(localized: "one payment")
     /// The purchase buttons inside the cards. The price sits above them,
     /// bigger, so neither says "free".
-    static let subscribeButton = "Subscribe"
-    /// Lifetime is one text line above the trial button (1.3.3). One `%@` slot: the localized price.
-    static let lifetimeLine = "Lifetime: %@ one payment. "
+    static let subscribeButton = String(localized: "Subscribe")
+    /// Lifetime is one text line above the trial button (1.3.3): the price, then the tappable words.
+    /// One localizable sentence, so a translation can move either part.
+    static func lifetimeSentence(price: String, buyNow: String) -> String {
+        String(localized: "Lifetime: \(price) one payment. \(buyNow)")
+    }
+    /// The part of the line before `lifetimeBuyNow`, with a `%@` slot for the price.
+    static var lifetimeLine: String { lifetimeSentence(price: "%@", buyNow: "") }
     /// The tappable, underlined word (same weight as the line) at the end of the lifetime line.
-    static let lifetimeBuyNow = "Buy now"
+    static let lifetimeBuyNow = String(localized: "Buy now")
     /// While the lifetime product has not loaded.
     static let lifetimePricePlaceholder = "—"
 
     // MARK: - 1.3.3 trial wording (the trial length and the price always come from the product)
 
-    /// One `%@` slot: the trial length as an adjective ("7-day"). The monthly button when the person can take the trial.
-    static let trialButton = "Start %@ free trial"
-    /// One `%@` slot: the trial length ("7 days"). The big bold part of the monthly line.
-    static let trialPrimary = "%@ free"
-    /// The small gray word between the trial and the price: "7 days free then $1 / month".
-    static let trialThenWord = " then "
-    /// The small gray word after the monthly price.
-    static let perMonthSuffix = " / month"
-    /// Two `%@` slots: the trial length, then the price. The bold line of the Apple-safe layout
-    /// (the price stays the biggest text on the card, App Review guideline 3.1.2).
-    static let trialSafeLine = "%@ free, then %@ a month."
+    // One full sentence per unit, so a translation can agree and reorder. The catalog holds the plurals.
+
+    /// The big bold part of the monthly line: "7 days free".
+    static func trialPrimary(value: Int, unit: Product.SubscriptionPeriod.Unit) -> String {
+        switch unit {
+        case .day: return String(localized: "\(value) days free")
+        case .week: return String(localized: "\(value * 7) days free")
+        case .month: return String(localized: "\(value) months free")
+        case .year: return String(localized: "\(value) years free")
+        @unknown default: return String(localized: "\(value) free")
+        }
+    }
+
+    /// The bold line of the Apple-safe layout (the price stays the biggest text on the card,
+    /// App Review guideline 3.1.2).
+    static func trialSafeLine(value: Int, unit: Product.SubscriptionPeriod.Unit, price: String) -> String {
+        switch unit {
+        case .day: return String(localized: "\(value) days free, then \(price) a month.")
+        case .week: return String(localized: "\(value * 7) days free, then \(price) a month.")
+        case .month: return String(localized: "\(value) months free, then \(price) a month.")
+        case .year: return String(localized: "\(value) years free, then \(price) a month.")
+        @unknown default: return String(localized: "\(value) free, then \(price) a month.")
+        }
+    }
+
+    /// The monthly button when the person can take the trial.
+    static func trialButton(value: Int, unit: Product.SubscriptionPeriod.Unit) -> String {
+        switch unit {
+        case .day: return String(localized: "Start \(value)-day free trial")
+        case .week: return String(localized: "Start \(value * 7)-day free trial")
+        case .month: return String(localized: "Start \(value)-month free trial")
+        case .year: return String(localized: "Start \(value)-year free trial")
+        @unknown default: return String(localized: "Start \(value) free trial")
+        }
+    }
+
+    /// The monthly price line with a trial: "7 days free then $1 / month".
+    static func trialPriceLine(trial: String, price: String) -> String {
+        String(localized: "\(trial) then \(price) / month")
+    }
+
+    /// The monthly price line without a trial: "$1 / month".
+    static func monthlyPriceLine(price: String) -> String {
+        String(localized: "\(price) / month")
+    }
+
+    /// What follows the price in `monthlyPriceLine`.
+    static var perMonthSuffix: String { monthlyPriceLine(price: "") }
+
     /// Under the monthly line, left aligned, on every paywall (owner's words, 2026-12-18).
-    static let monthlyCaption = "Cancel or purchase anytime. Your subscription funds updates and new features. Thanks for supporting a small business."
+    static let monthlyCaption = String(localized: "Cancel or purchase anytime. Your subscription funds updates and new features. Thanks for supporting a small business.")
 
     // MARK: - Terms footnote
 
 
     // MARK: - Cancel-trial prompt (after a lifetime purchase while a trial auto-renews)
 
-    static let cancelTrialPrompt = "You own Cloudfull now. Your monthly plan still renews until you cancel it."
-    static let cancelTrialButton = "Cancel my plan"
+    static let cancelTrialPrompt = String(localized: "You own Cloudfull now. Your monthly plan still renews until you cancel it.")
+    static let cancelTrialButton = String(localized: "Cancel my plan")
 
     // MARK: - Payment issue banner
 
-    static let paymentIssue = "Your last payment did not go through."
+    static let paymentIssue = String(localized: "Your last payment did not go through.")
 
     // MARK: - Dead-end states (hide the ProductViews, show a Try again button)
 
-    static let deadEndProductsFailed = "The App Store did not answer."
-    static let deadEndPaymentsOff = "Purchases are turned off on this iPhone."
-    static let deadEndAskToBuyPending = "Waiting for approval."
-    static let tryAgain = "Try again"
+    static let deadEndProductsFailed = String(localized: "The App Store did not answer.")
+    static let deadEndPaymentsOff = String(localized: "Purchases are turned off on this iPhone.")
+    static let deadEndAskToBuyPending = String(localized: "Waiting for approval.")
+    static let tryAgain = String(localized: "Try again")
 
     // MARK: - Support
 
-    static let support = "Questions about Cloudfull or pricing? Message me."
+    static let support = String(localized: "Questions about Cloudfull or pricing? Message me.")
 
     // MARK: - Restore outcomes
 
-    static let restoreRestored = "Welcome back. You are unlocked."
-    static let restoreNothingFound = "No purchase found for this Apple ID."
-    static let restoreFailed = "Could not reach the App Store."
+    static let restoreRestored = String(localized: "Welcome back. You are unlocked.")
+    static let restoreNothingFound = String(localized: "No purchase found for this Apple ID.")
+    static let restoreFailed = String(localized: "Could not reach the App Store.")
 
     // MARK: - Settings status row
 
-    static let settingsStatusNone = "Subscribe or buy to keep, delete, share, shrink, and more."
-    static let settingsStatusUnknown = "Checking your purchase…"
+    static let settingsStatusNone = String(localized: "Subscribe or buy to keep, delete, share, shrink, and more.")
+    static let settingsStatusUnknown = String(localized: "Checking your purchase…")
     /// Takes one `%@`: the trial's end date.
-    static let settingsStatusTrial = "Free trial · ends %@"
+    static let settingsStatusTrial = String(localized: "Free trial · ends %@")
     /// Takes one `%@`: the next renewal date.
-    static let settingsStatusMonthlyRenews = "Monthly · renews %@"
+    static let settingsStatusMonthlyRenews = String(localized: "Monthly · renews %@")
     /// Takes one `%@`: the date the subscription ends.
-    static let settingsStatusMonthlyCancelled = "Monthly · cancelled, ends %@"
-    static let settingsStatusLifetime = "Lifetime"
-    static let settingsStatusLegacy = "Unlocked. Thanks for buying early."
-    static let settingsStatusPaymentWarning = "Payment problem. Check Manage subscription."
-    static let settingsStatusLifetimeStillRenewing = "Your monthly plan still renews. Cancel it to stop the charge."
+    static let settingsStatusMonthlyCancelled = String(localized: "Monthly · cancelled, ends %@")
+    static let settingsStatusLifetime = String(localized: "Lifetime")
+    static let settingsStatusLegacy = String(localized: "Unlocked. Thanks for buying early.")
+    static let settingsStatusPaymentWarning = String(localized: "Payment problem. Check Manage subscription.")
+    static let settingsStatusLifetimeStillRenewing = String(localized: "Your monthly plan still renews. Cancel it to stop the charge.")
 
     // MARK: - Settings rows
 
-    static let settingsRowManageSubscription = "Manage subscription"
-    static let settingsRowBuyLifetime = "Buy Lifetime instead…"
-    static let settingsRowRestore = "Restore Purchases"
-    static let settingsRowTerms = "Terms of Use"
+    static let settingsRowManageSubscription = String(localized: "Manage subscription")
+    static let settingsRowBuyLifetime = String(localized: "Buy Lifetime instead…")
+    static let settingsRowRestore = String(localized: "Restore Purchases")
+    static let settingsRowTerms = String(localized: "Terms of Use")
     /// The header of the Settings section that holds the status row.
-    static let settingsSectionHeader = "Subscription"
+    static let settingsSectionHeader = String(localized: "Subscription")
 
     // MARK: - Added beyond the brief's key list
     //
@@ -117,19 +162,19 @@ enum PaywallCopy {
 
     /// The purchase-failed alert's message, shown for `.unverified` and
     /// `.failed` outcomes.
-    static let purchaseFailedAlert = "The purchase did not go through."
+    static let purchaseFailedAlert = String(localized: "The purchase did not go through.")
     /// A generic acknowledge/dismiss button, reused by the
     /// purchase-failed alert and the restore alert (both in
     /// `PaywallView`) and the restore alert in `SettingsView`.
-    static let alertOK = "OK"
+    static let alertOK = String(localized: "OK")
     /// The three short `Link` labels in `PaywallView`'s own links row.
     /// `terms` above is the longer footnote paragraph; these are the
     /// one- or two-word link texts next to it.
-    static let termsLinkLabel = "Terms"
-    static let privacyLinkLabel = "Privacy"
-    static let supportLinkLabel = "Message Marshall"
+    static let termsLinkLabel = String(localized: "Terms")
+    static let privacyLinkLabel = String(localized: "Privacy")
+    static let supportLinkLabel = String(localized: "Message Marshall")
     /// The website support page, in the footer link row.
-    static let supportPageLinkLabel = "Support"
+    static let supportPageLinkLabel = String(localized: "Support")
 
     // MARK: - Per-source action line
 

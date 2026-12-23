@@ -11,12 +11,12 @@ import SwiftUI
 /// The words of the two photo gates. One source for the app and the review
 /// shots in the tests.
 enum GateCopy {
-    static let limitedTitle = "Cloudfull Needs Your Whole Library"
-    static let limitedMessage = "You picked a few photos to share. Cloudfull shuffles everything you have, so it needs full access to find your videos."
-    static let limitedFootnote = "In Settings, choose Photos \u{2192} All Photos."
-    static let deniedTitle = "Photo Access Is Off"
-    static let deniedMessage = "Cloudfull only reads the videos already on your phone. Without access there is nothing to show."
-    static let deniedFootnote = "In Settings, turn on Photos \u{2192} All Photos."
+    static let limitedTitle = String(localized: "Cloudfull Needs Your Whole Library")
+    static let limitedMessage = String(localized: "You picked a few photos to share. Cloudfull shuffles everything you have, so it needs full access to find your videos.")
+    static let limitedFootnote = String(localized: "In Settings, choose Photos \u{2192} All Photos.")
+    static let deniedTitle = String(localized: "Photo Access Is Off")
+    static let deniedMessage = String(localized: "Cloudfull only reads the videos already on your phone. Without access there is nothing to show.")
+    static let deniedFootnote = String(localized: "In Settings, turn on Photos \u{2192} All Photos.")
 }
 
 /// The numbered step list shown only in the `.limited` state. Without it,

@@ -705,9 +705,9 @@ struct ChinTabSegmentedControl: View {
     /// Title, glyph and frozen accessibility identifier per tab, in
     /// `AppMode.allCases` order.
     static let items: [LiquidSegmentedControl<AppMode>.Item] = [
-        .init(value: .videos, title: "Videos", symbolName: "video", identifier: "chin_nav_videos"),
-        .init(value: .photos, title: "Photos", symbolName: "photo.on.rectangle", identifier: "chin_nav_photos"),
-        .init(value: .settings, title: "Settings", symbolName: "gearshape", identifier: "chin_nav_settings"),
+        .init(value: .videos, title: String(localized: "Videos"), symbolName: "video", identifier: "chin_nav_videos"),
+        .init(value: .photos, title: String(localized: "Photos"), symbolName: "photo.on.rectangle", identifier: "chin_nav_photos"),
+        .init(value: .settings, title: String(localized: "Settings"), symbolName: "gearshape", identifier: "chin_nav_settings"),
     ]
 
     var body: some View {

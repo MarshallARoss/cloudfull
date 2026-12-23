@@ -144,8 +144,8 @@ final class DailyReminder: ObservableObject {
 
     private func schedule() {
         let content = UNMutableNotificationContent()
-        content.title = "On this date"
-        content.body = "See what you shot on this day in past years."
+        content.title = String(localized: "On this date")
+        content.body = String(localized: "See what you shot on this day in past years.")
         content.sound = .default
         content.userInfo = [Self.actionKey: Self.actionOnThisDate]
 

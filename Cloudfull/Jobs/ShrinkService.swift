@@ -303,7 +303,7 @@ final class ShrinkService: ObservableObject {
         switch job.state {
         case .pending:
             pendingQueue.removeAll { $0 == assetID }
-            updateJob(assetID) { $0.state = .failed("Canceled.") }
+            updateJob(assetID) { $0.state = .failed(String(localized: "Canceled.")) }
         case .exporting, .saving:
             if runningTask?.assetID == assetID {
                 runningTask?.task.cancel()
@@ -398,7 +398,13 @@ final class ShrinkService: ObservableObject {
         if let error = await exportWithTimeout(session, to: tempURL) {
             progressTask.cancel()
             try? FileManager.default.removeItem(at: tempURL)
-            fail(assetID, reason: Task.isCancelled ? "Canceled." : error.localizedDescription)
+            if Task.isCancelled {
+                fail(assetID, reason: "Canceled.")
+            } else {
+                // The log stays in English; a system error's own text is already in the device language.
+                fail(assetID, message: error.localizedDescription,
+                     logText: error is ShrinkTimeoutError ? "The export timed out." : error.localizedDescription)
+            }
             return
         }
         progressTask.cancel()
@@ -583,9 +589,14 @@ final class ShrinkService: ObservableObject {
         backgroundTaskID = .invalid
     }
 
-    private func fail(_ assetID: String, reason: String) {
-        logger.error("ShrinkService job \(assetID, privacy: .private) failed: \(reason, privacy: .public)")
-        updateJob(assetID) { $0.state = .failed(reason) }
+    /// `reason` is shown in the person's language. Its key is the English text, which goes to the log.
+    private func fail(_ assetID: String, reason: LocalizedStringResource) {
+        fail(assetID, message: String(localized: reason), logText: reason.key)
+    }
+
+    private func fail(_ assetID: String, message: String, logText: String) {
+        logger.error("ShrinkService job \(assetID, privacy: .private) failed: \(logText, privacy: .public)")
+        updateJob(assetID) { $0.state = .failed(message) }
         Task { @MainActor in Usage.shared.shrinkOutcome("failed") }   // The reason text stays in the log, not in the analytics record.
     }
 
@@ -630,5 +641,5 @@ struct CLLocationWrapper: @unchecked Sendable {
 /// The resulting `.failed` job then carries a message that states what
 /// happened, instead of a generic cancellation string.
 private struct ShrinkTimeoutError: LocalizedError {
-    var errorDescription: String? { "The export timed out." }
+    var errorDescription: String? { String(localized: "The export timed out.") }
 }

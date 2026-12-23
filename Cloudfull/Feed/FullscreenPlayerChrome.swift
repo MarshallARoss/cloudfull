@@ -166,8 +166,8 @@ struct FullscreenPlayerChrome: View {
         .controlSize(.small)
         .tint(.white)
         .accessibilityIdentifier("fullscreen_mute_toggle")
-        .accessibilityLabel(isMuted ? "Sound off" : "Sound on")
-        .accessibilityHint("Double tap to turn sound \(isMuted ? "on" : "off")")
+        .accessibilityLabel(isMuted ? String(localized: "Sound off") : String(localized: "Sound on"))
+        .accessibilityHint(isMuted ? String(localized: "Double tap to turn sound on") : String(localized: "Double tap to turn sound off"))
     }
 
     /// A plain, decorative two-tone `Capsule` pair, with no gesture, no

@@ -202,7 +202,7 @@ final class ShareCoordinator: ObservableObject {
 
         // Something removed the asset from the library after the page showed it.
         guard library.asset(for: assetID) != nil else {
-            presentRailCallout("This video is no longer available.")
+            presentRailCallout(String(localized: "This video is no longer available."))
             endWalkthroughShare(nil)
             return
         }
@@ -212,7 +212,7 @@ final class ShareCoordinator: ObservableObject {
         // guard in `ShrinkService`.
         let mustDownload = !library.isOriginalLocallyAvailable(for: assetID)
         if mustDownload && library.isNetworkExpensiveOrConstrained {
-            presentRailCallout("Connect to Wi-Fi to download this video before sharing.")
+            presentRailCallout(String(localized: "Connect to Wi-Fi to download this video before sharing."))
             endWalkthroughShare(nil)
             return
         }
@@ -222,7 +222,7 @@ final class ShareCoordinator: ObservableObject {
 
         if mustDownload {
             download = Download(assetID: assetID, fraction: 0)
-            AccessibilityNotification.Announcement("Downloading from iCloud").post()
+            AccessibilityNotification.Announcement(String(localized: "Downloading from iCloud")).post()
         }
 
         // The task captures this token. When it resumes, it compares
@@ -245,7 +245,7 @@ final class ShareCoordinator: ObservableObject {
             let preparingTask: Task<Void, Never>? = mustDownload ? nil : Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(0.4))
                 guard !Task.isCancelled, let self else { return }
-                self.presentProgressCallout("Preparing…", announce: false)
+                self.presentProgressCallout(String(localized: "Preparing…"), announce: false)
             }
 
             do {
@@ -316,7 +316,7 @@ final class ShareCoordinator: ObservableObject {
                 // show a failure callout.
                 if !(error is CancellationError), !Self.isCancelledFailure(error) {
                     if self.walkthroughHandlers == nil { Usage.shared.shareFailed() }
-                    self.presentRailCallout("Couldn't prepare this video to share.")
+                    self.presentRailCallout(String(localized: "Couldn't prepare this video to share."))
                 }
                 self.endWalkthroughShare(nil)
             }
@@ -465,7 +465,7 @@ final class ShareCoordinator: ObservableObject {
     /// same haptic.
     private func didAdd(assetID: String, albumID: String, count: Int, albumTitle: String?) {
         Haptics.tap()
-        presentRailCallout("Added to \(albumTitle ?? "Album")")
+        presentRailCallout(albumTitle.map { String(localized: "Added to \($0)") } ?? String(localized: "Added to Album"))
         #if DEBUG
         lastAlbumAdd = (assetID: assetID, albumID: albumID, count: count)
         #endif

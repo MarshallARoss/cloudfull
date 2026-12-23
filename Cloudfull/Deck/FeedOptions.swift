@@ -45,11 +45,11 @@ struct FeedTypeOptions: OptionSet, Codable, Equatable, Sendable {
     /// Menu order, top to bottom. `FilterMenuView` builds its rows from
     /// this list, so the menu and the identifiers always agree.
     static let ordered: [(option: FeedTypeOptions, id: String, title: String)] = [
-        (.video,           "feed_type_video",           "Video"),
-        (.slomo,           "feed_type_slomo",           "Slo-mo"),
-        (.timelapse,       "feed_type_timelapse",       "Time-lapse"),
-        (.screenRecording, "feed_type_screenrecording", "Screen recording"),
-        (.cinematic,       "feed_type_cinematic",       "Cinematic")
+        (.video,           "feed_type_video",           String(localized: "Video")),
+        (.slomo,           "feed_type_slomo",           String(localized: "Slo-mo")),
+        (.timelapse,       "feed_type_timelapse",       String(localized: "Time-lapse")),
+        (.screenRecording, "feed_type_screenrecording", String(localized: "Screen recording")),
+        (.cinematic,       "feed_type_cinematic",       String(localized: "Cinematic"))
     ]
 }
 

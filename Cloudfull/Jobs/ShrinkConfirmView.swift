@@ -35,8 +35,8 @@ struct ShrinkConfirmView: View {
         NavigationStack {
             List {
                 Section {
-                    infoRow("Current", currentValue)
-                    infoRow("After", afterValue)
+                    infoRow(String(localized: "Current"), currentValue)
+                    infoRow(String(localized: "After"), afterValue)
                     savedRow
                 } header: {
                     formatBadges
@@ -113,7 +113,7 @@ struct ShrinkConfirmView: View {
         HStack {
             Text("You save")
             Spacer()
-            Text("About " + Fmt.bytes(savedBytes))
+            Text("About \(Fmt.bytes(savedBytes))")
                 .fontWeight(.semibold)
                 .monospacedDigit()
                 .contentTransition(.numericText())

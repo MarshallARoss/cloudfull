@@ -72,11 +72,11 @@ struct TrashView: View {
                         // `replacementBytes > 0` is the only signal this
                         // needs — see `TrashEntry.replacementBytes`.
                         if !deletedEntries.isEmpty {
-                            sectionHeader("Deleted")
+                            sectionHeader(String(localized: "Deleted"))
                             grid(for: deletedEntries)
                         }
                         if !shrunkEntries.isEmpty {
-                            sectionHeader("Shrunk")
+                            sectionHeader(String(localized: "Shrunk"))
                                 .padding(.top, deletedEntries.isEmpty ? 0 : 8)
                             shrunkExplainer
                             grid(for: shrunkEntries)
@@ -159,7 +159,7 @@ struct TrashView: View {
             restoreFailed = false
         } else {
             restoreFailed = true
-            AccessibilityNotification.Announcement("Couldn't restore that item. Tap it again.").post()
+            AccessibilityNotification.Announcement(String(localized: "Couldn't restore that item. Tap it again.")).post()
         }
     }
 
@@ -324,8 +324,8 @@ struct TrashView: View {
         .accessibilityIdentifier("trash_empty")
         .accessibilityLabel("Empty bin")
         .accessibilityHint(trashService.count > 0
-            ? "Deletes \(trashService.count) videos from Photos. iOS asks you to confirm."
-            : "No videos are queued")
+            ? String(localized: "Deletes \(trashService.count) videos from Photos. iOS asks you to confirm.")
+            : String(localized: "No videos are queued"))
     }
 
     // MARK: - Bottom chin
@@ -408,13 +408,15 @@ struct TrashView: View {
         // and the reclaimed pill then show the same figure.
         let freedBytes = freedEntries.reduce(Int64(0)) { $0 + max($1.bytes - $1.replacementBytes, 0) }
         let isEstimated = freedEntries.contains { $0.isEstimatedBytes }
-        let prefix = isEstimated ? "About " : ""
+        let freed = Fmt.bytes(freedBytes)
         // iOS keeps a deleted asset in Photos > Recently Deleted for 30
         // days. The storage becomes free after that. The message says
         // "will free up" so it matches what Settings > iPhone Storage
         // shows now.
         withAnimation {
-            freedMessage = "\(prefix)\(Fmt.bytes(freedBytes)) will free up once Photos empties Recently Deleted (up to 30 days)."
+            freedMessage = isEstimated
+                ? String(localized: "About \(freed) will free up once Photos empties Recently Deleted (up to 30 days).")
+                : String(localized: "\(freed) will free up once Photos empties Recently Deleted (up to 30 days).")
         }
 
         // The sheet stays open after Empty Bin finishes and shows the
@@ -462,7 +464,32 @@ private struct TrashCell: View {
     /// photo, so the overlay and label skip duration entirely for a photo
     /// row instead of showing "0:00".
     private var isVideo: Bool { entry.mediaKind != TrashMediaKind.photo.rawValue }
-    private var mediaNoun: String { isVideo ? "Video" : "Photo" }
+    private var mediaNoun: String { isVideo ? String(localized: "Video") : String(localized: "Photo") }
+
+    // One full sentence per case: word order and agreement differ by language.
+    private var cellLabel: String {
+        if isDormant {
+            return isVideo ? String(localized: "Video, not available right now") : String(localized: "Photo, not available right now")
+        }
+        return isVideo ? String(localized: "Video, \(durationText)") : mediaNoun
+    }
+
+    private var previewHint: String {
+        isVideo ? String(localized: "Opens a preview of this video") : String(localized: "Opens a preview of this photo")
+    }
+
+    private var restoreLabel: String {
+        if isDormant {
+            return isVideo ? String(localized: "Restore video, not available right now")
+                           : String(localized: "Restore photo, not available right now")
+        }
+        return isVideo ? String(localized: "Restore video, \(durationText)") : String(localized: "Restore photo")
+    }
+
+    private var restoreHint: String {
+        isVideo ? String(localized: "Removes this video from the trash queue")
+                : String(localized: "Removes this photo from the trash queue")
+    }
 
     var body: some View {
         Color(.secondarySystemBackground)
@@ -558,16 +585,14 @@ private struct TrashCell: View {
             // .contain)` keeps it reachable as a separate stop, same as
             // `restoreGlyph`. Adding the suffix here too would make
             // VoiceOver say "shrunk" twice for the same cell.
-            .accessibilityLabel(isDormant
-                ? "\(mediaNoun), not available right now"
-                : (isVideo ? "\(mediaNoun), \(durationText)" : mediaNoun))
-            .accessibilityHint(isDormant ? "" : "Opens a preview of this \(mediaNoun.lowercased())")
+            .accessibilityLabel(cellLabel)
+            .accessibilityHint(isDormant ? "" : previewHint)
             // Do not add `.isButton` or a default `.accessibilityAction`
             // to this container. Either one makes the container a leaf
             // element. A leaf element hides `trash_restore_<assetKey>`,
             // and VoiceOver cannot reach Restore. A named action gives
             // the preview.
-            .accessibilityAction(named: "Preview") {
+            .accessibilityAction(named: String(localized: "Preview")) {
                 guard !isDormant else { return }
                 onPreviewRequested()
             }
@@ -594,10 +619,8 @@ private struct TrashCell: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("trash_restore_\(entry.assetKey)")
-        .accessibilityLabel(isDormant
-            ? "Restore \(mediaNoun.lowercased()), not available right now"
-            : (isVideo ? "Restore \(mediaNoun.lowercased()), \(durationText)" : "Restore \(mediaNoun.lowercased())"))
-        .accessibilityHint("Removes this \(mediaNoun.lowercased()) from the trash queue")
+        .accessibilityLabel(restoreLabel)
+        .accessibilityHint(restoreHint)
     }
 }
 
@@ -640,7 +663,7 @@ private struct TrashPreviewView: View {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 24))
                             .foregroundStyle(.white)
-                        Text(isPhoto ? "Couldn't load this photo" : "Couldn't load this video")
+                        Text(isPhoto ? String(localized: "Couldn't load this photo") : String(localized: "Couldn't load this video"))
                             .font(.headline)
                             .foregroundStyle(.white)
                     }
@@ -678,8 +701,8 @@ private struct TrashPreviewView: View {
                             Image(systemName: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                         }
                         .accessibilityIdentifier("preview_mute_toggle")
-                        .accessibilityLabel(isMuted ? "Sound off" : "Sound on")
-                        .accessibilityHint("Double tap to turn sound \(isMuted ? "on" : "off")")
+                        .accessibilityLabel(isMuted ? String(localized: "Sound off") : String(localized: "Sound on"))
+                        .accessibilityHint(isMuted ? String(localized: "Double tap to turn sound on") : String(localized: "Double tap to turn sound off"))
                     }
                 }
             }
@@ -698,7 +721,7 @@ private struct TrashPreviewView: View {
                     .frame(maxWidth: .infinity)
                     .accessibilityIdentifier("preview_restore")
                     .accessibilityLabel("Restore")
-                    .accessibilityHint(isPhoto ? "Removes this photo from the trash queue" : "Removes this video from the trash queue")
+                    .accessibilityHint(isPhoto ? String(localized: "Removes this photo from the trash queue") : String(localized: "Removes this video from the trash queue"))
 
                     Button("Close") { dismiss() }
                         .buttonStyle(.bordered)
@@ -816,16 +839,17 @@ enum BinCountLine {
     /// Leaves out a kind with a zero count. Adds "About " before the
     /// bytes when the size is an estimate. Uses singular or plural.
     static func text(videoCount: Int, photoCount: Int, bytes: Int64, estimated: Bool) -> String {
-        let prefix = estimated ? "About " : ""
+        let plainSize = Fmt.bytes(bytes)
+        let size = estimated ? String(localized: "About \(plainSize)") : plainSize
         var kindParts: [String] = []
         if videoCount > 0 {
-            kindParts.append("\(videoCount) \(videoCount == 1 ? "video" : "videos")")
+            kindParts.append(String(localized: "\(videoCount) videos"))
         }
         if photoCount > 0 {
-            kindParts.append("\(photoCount) \(photoCount == 1 ? "photo" : "photos")")
+            kindParts.append(String(localized: "\(photoCount) photos"))
         }
         let kinds = kindParts.joined(separator: " \u{00B7} ")
-        return "\(kinds) \u{00B7} \(prefix)\(Fmt.bytes(bytes))"
+        return "\(kinds) \u{00B7} \(size)"
     }
 }
 

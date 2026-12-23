@@ -280,12 +280,12 @@ struct FeatureRow: View {
 /// shows: iOS 27 has a different title and `Select Photos` as the first button.
 enum PhotosAlertCopy {
     static var title: String {
-        if #available(iOS 27, *) { return "Allow \u{201C}Cloudfull\u{201D} to access your photo library?" }
-        return "\u{201C}Cloudfull\u{201D} Would Like to Access Your Photo Library"
+        if #available(iOS 27, *) { return String(localized: "Allow \u{201C}Cloudfull\u{201D} to access your photo library?") }
+        return String(localized: "\u{201C}Cloudfull\u{201D} Would Like to Access Your Photo Library")
     }
     static var limitedButton: String {
-        if #available(iOS 27, *) { return "Select Photos" }
-        return "Limit Access\u{2026}"
+        if #available(iOS 27, *) { return String(localized: "Select Photos") }
+        return String(localized: "Limit Access\u{2026}")
     }
 }
 
@@ -304,10 +304,10 @@ struct PhotosAlertDrawing: View {
                 .padding(.horizontal, 16)
             VStack(spacing: 8) {
                 answer(PhotosAlertCopy.limitedButton, primary: false)
-                answer("Allow Full Access", primary: true)
+                answer(String(localized: "Allow Full Access"), primary: true)
                     .scaleEffect(1.06)
                     .shadow(color: OnboardingStyle.navy.opacity(0.3), radius: 10)
-                answer("Don\u{2019}t Allow", primary: false)
+                answer(String(localized: "Don\u{2019}t Allow"), primary: false)
             }
             .padding(.horizontal, 16)
             .padding(.top, 14)

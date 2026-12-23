@@ -35,7 +35,7 @@ struct WelcomeScreen: View {
         var body: some View {
             CloudMascot(width: bigCloud(compact), floats: true)
                 .padding(.bottom, 28)
-            SkyTitle(text: "Welcome to\nCloudfull", size: .large,
+            SkyTitle(text: String(localized: "Welcome to\nCloudfull"), size: .large,
                      identifier: "onboarding_title_welcome")
         }
     }
@@ -67,13 +67,13 @@ struct WhatItDoesScreen: View {
         var body: some View {
             CloudMascot(width: bigCloud(compact), floats: true)
                 .padding(.bottom, 24)
-            SkyTitle(text: "Cloudfull shuffles\nyour camera roll", size: .medium,
+            SkyTitle(text: String(localized: "Cloudfull shuffles\nyour camera roll"), size: .medium,
                      identifier: "onboarding_title_whatItDoes")
                 .padding(.bottom, 20)
             VStack(spacing: 10) {
-                FeaturePill(symbol: "memories", text: "Rediscover memories")
-                FeaturePill(symbol: "arrowshape.turn.up.right", text: "Share with friends")
-                FeaturePill(symbol: "trash", text: "Clear storage")
+                FeaturePill(symbol: "memories", text: String(localized: "Rediscover memories"))
+                FeaturePill(symbol: "arrowshape.turn.up.right", text: String(localized: "Share with friends"))
+                FeaturePill(symbol: "trash", text: String(localized: "Clear storage"))
             }
         }
     }
@@ -105,23 +105,23 @@ struct HowItWorksScreen: View {
             CloudMascot(width: smallCloud(compact))
                 .padding(.bottom, 16)
             // Keeps the id of the old tour title: the old tour lives on as this screen.
-            SkyTitle(text: "How it works", size: .large, identifier: "onboarding_title")
+            SkyTitle(text: String(localized: "How it works"), size: .large, identifier: "onboarding_title")
                 .padding(.bottom, 20)
             FeatureCard {
-                FeatureRow(symbol: "hand.draw", title: "Scroll your camera roll",
+                FeatureRow(symbol: "hand.draw", title: String(localized: "Scroll your camera roll"),
                            identifier: "onboarding_row_scroll")
-                FeatureRow(keepCloudTitle: "Keep your favorites safe",
+                FeatureRow(keepCloudTitle: String(localized: "Keep your favorites safe"),
                            identifier: "onboarding_row_keep")
-                FeatureRow(symbol: "arrowshape.turn.up.right", title: "Share with friends",
+                FeatureRow(symbol: "arrowshape.turn.up.right", title: String(localized: "Share with friends"),
                            identifier: "onboarding_row_share")
-                FeatureRow(symbol: "plus.rectangle.on.rectangle", title: "Add to your albums",
+                FeatureRow(symbol: "plus.rectangle.on.rectangle", title: String(localized: "Add to your albums"),
                            identifier: "onboarding_row_album")
-                FeatureRow(symbol: "arrow.down.right.and.arrow.up.left", title: "Shrink",
-                           subtitle: "Turn a 4K video into HD",
+                FeatureRow(symbol: "arrow.down.right.and.arrow.up.left", title: String(localized: "Shrink"),
+                           subtitle: String(localized: "Turn a 4K video into HD"),
                            identifier: "onboarding_row_shrink")
-                FeatureRow(symbol: "trash", title: "Delete media you don't want",
+                FeatureRow(symbol: "trash", title: String(localized: "Delete media you don't want"),
                            identifier: "onboarding_row_delete")
-                FeatureRow(symbol: "photo.on.rectangle", title: "Photos too",
+                FeatureRow(symbol: "photo.on.rectangle", title: String(localized: "Photos too"),
                            identifier: "onboarding_row_photos")
             }
         }
@@ -153,12 +153,12 @@ struct AllowAccessScreen: View {
         var body: some View {
             CloudMascot(width: smallCloud(compact))
                 .padding(.bottom, 16)
-            SkyTitle(text: "Allow full access", size: .medium,
+            SkyTitle(text: String(localized: "Allow full access"), size: .medium,
                      identifier: "onboarding_title_allowAccess")
                 .padding(.bottom, 8)
             SkyBodyText(
-                text: "Cloudfull shuffles everything in your library. To do that it needs full access to your photo library.",
-                forcedBreaks: "Cloudfull shuffles everything in\nyour library. To do that it needs\nfull access to your photo library.")
+                text: String(localized: "Cloudfull shuffles everything in your library. To do that it needs full access to your photo library."),
+                forcedBreaks: String(localized: "Cloudfull shuffles everything in\nyour library. To do that it needs\nfull access to your photo library."))
                 .padding(.bottom, 22)
             PhotosAlertDrawing()
             ScrolledFootnote()
@@ -213,12 +213,12 @@ struct DailyCleanUpScreen: View {
         var body: some View {
             CloudMascot(width: smallCloud(compact))
                 .padding(.bottom, 16)
-            SkyTitle(text: "Daily clean up", size: .medium,
+            SkyTitle(text: String(localized: "Daily clean up"), size: .medium,
                      identifier: "onboarding_title_notifications")
                 .padding(.bottom, 8)
             SkyBodyText(
-                text: "Want a daily notification to sort what you shot on this date?",
-                forcedBreaks: "Want a daily notification to sort\nwhat you shot on this date?")
+                text: String(localized: "Want a daily notification to sort what you shot on this date?"),
+                forcedBreaks: String(localized: "Want a daily notification to sort\nwhat you shot on this date?"))
                 .padding(.bottom, 22)
             NotificationDrawing()
         }
@@ -259,15 +259,15 @@ struct SubscribeOrTryScreen: View {
         var body: some View {
             CloudMascot(width: smallCloud(compact))
                 .padding(.bottom, 16)
-            SkyTitle(text: "Keep the best.\nDelete the rest.", size: .medium,
+            SkyTitle(text: String(localized: "Keep the best.\nDelete the rest."), size: .medium,
                      identifier: "onboarding_title_subscribe")
                 .padding(.bottom, 20)
             FeatureCard {
-                FeatureRow(symbol: "trash", title: "Free up space to save on iCloud costs.")
+                FeatureRow(symbol: "trash", title: String(localized: "Free up space to save on iCloud costs."))
                 FeatureRow(symbol: "arrow.down.right.and.arrow.up.left",
-                           title: "Shrink 4K videos to save even more space.")
-                FeatureRow(symbol: "memories", title: "Relive priceless memories.")
-                FeatureRow(symbol: "hand.draw", title: "Hopescroll your camera roll.")
+                           title: String(localized: "Shrink 4K videos to save even more space."))
+                FeatureRow(symbol: "memories", title: String(localized: "Relive priceless memories."))
+                FeatureRow(symbol: "hand.draw", title: String(localized: "Hopescroll your camera roll."))
             }
         }
     }
@@ -281,7 +281,7 @@ struct SubscribeOrTryScreen: View {
             if isBusy {
                 ProgressView().tint(.white)
             } else {
-                Text(alreadyPaid ? "Continue" : "The money part")
+                Text(alreadyPaid ? String(localized: "Continue") : String(localized: "The money part"))
             }
         }
             .buttonStyle(SkyPrimaryButtonStyle())

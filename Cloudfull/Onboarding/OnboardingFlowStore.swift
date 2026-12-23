@@ -517,7 +517,7 @@ final class OnboardingFlowStore: ObservableObject {
         spinnerHideToken += 1
         spinnerShownAt = ContinuousClock.now
         withAnimation(.easeInOut(duration: 0.25)) { isCountSpinnerVisible = true }
-        UIAccessibility.post(notification: .announcement, argument: "Loading")
+        UIAccessibility.post(notification: .announcement, argument: String(localized: "Loading"))
     }
 
     /// Hides the spinner, but not before it has been up for the minimum time.
