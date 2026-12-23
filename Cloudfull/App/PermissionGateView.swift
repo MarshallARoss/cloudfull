@@ -387,7 +387,7 @@ struct PermissionGateView: View {
             buttonIdentifier: "permission_denied_settings",
             footnote: GateCopy.deniedFootnote
         ) {
-            EmptyView()
+            LimitedGateSteps(identifier: "permission_denied_steps")
         }
     }
 

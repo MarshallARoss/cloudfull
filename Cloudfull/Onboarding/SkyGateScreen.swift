@@ -13,27 +13,29 @@ import SwiftUI
 enum GateCopy {
     static let limitedTitle = "Cloudfull Needs Your Whole Library"
     static let limitedMessage = "You picked a few photos to share. Cloudfull shuffles everything you have, so it needs full access to find your videos."
-    static let limitedFootnote = "In Settings, choose Photos \u{2192} All Photos."
+    static let limitedFootnote = "In Settings, choose Photos \u{2192} Full Access."
     static let deniedTitle = "Photo Access Is Off"
-    static let deniedMessage = "Cloudfull only reads the videos already on your phone. Without access there is nothing to show."
-    static let deniedFootnote = "In Settings, turn on Photos \u{2192} All Photos."
+    static let deniedMessage = "Cloudfull shows the photos and videos already on your phone. They never leave your phone."
+    static let deniedFootnote = "In Settings, choose Photos \u{2192} Full Access."
 }
 
-/// The numbered step list shown only in the `.limited` state. Without it,
+/// The numbered step list shown in the `.limited` and `.denied` states. Without it,
 /// "Open Settings" alone leaves the user in Settings with no indication which
 /// toggle to change.
 struct LimitedGateSteps: View {
+    var identifier = "permission_limited_steps"     // do not change this default; tests depend on it
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("1.  Tap Open Settings")
             Text("2.  Choose Photos")
-            Text("3.  Choose All Photos")
+            Text("3.  Choose Full Access")
         }
         .font(.subheadline)
         .foregroundStyle(OnboardingStyle.navy)
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("permission_limited_steps")     // do not change this identifier; tests depend on it
-        .accessibilityLabel("Step 1, tap Open Settings. Step 2, choose Photos. Step 3, choose All Photos.")
+        .accessibilityIdentifier(identifier)
+        .accessibilityLabel("Step 1, tap Open Settings. Step 2, choose Photos. Step 3, choose Full Access.")
     }
 }
 

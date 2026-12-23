@@ -145,7 +145,7 @@ struct OnboardingLayoutFitTests {
         render(SkyGateScreen(title: GateCopy.deniedTitle, message: GateCopy.deniedMessage,
                              buttonTitle: "Open Settings", buttonIdentifier: "permission_denied_settings",
                              footnote: GateCopy.deniedFootnote, action: {}) {
-            EmptyView()
+            LimitedGateSteps(identifier: "permission_denied_steps")
         }, phone: phone, to: base.appendingPathComponent("10-denied-gate-render.png"))
     }
 
