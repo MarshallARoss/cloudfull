@@ -1,0 +1,1593 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "" : {
+      "comment" : "Empty alert title.",
+      "shouldTranslate" : false
+    },
+    "%@ / month" : {
+      "comment" : "Paywall: monthly price line without a trial. %@ = price, e.g. \"$1\". The price is drawn large, the other words small."
+    },
+    "%@ GB" : {
+      "comment" : "Settings: free space value. %@ = number. GB = gigabytes."
+    },
+    "%@ freed" : {
+      "comment" : "Video and photo feed: space counter. %@ = size. Short."
+    },
+    "%@ of %@" : {
+      "comment" : "Video and photo feed: VoiceOver value: current time of total time.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@"
+          }
+        }
+      }
+    },
+    "%@ pending" : {
+      "comment" : "Video and photo feed: space counter. %@ = size. Short."
+    },
+    "%@ pending. Freed after you empty the bin and Photos clears Recently Deleted." : {
+      "comment" : "Video and photo feed: VoiceOver. %@ = size. APPLE UI TERM: must match iOS in this language."
+    },
+    "%@ reclaimed all time" : {
+      "comment" : "Bin: %@ = size."
+    },
+    "%@ reclaimed all time, across every bin empty" : {
+      "comment" : "Bin: VoiceOver. %@ = size."
+    },
+    "%@ reclaimed this session. Photos frees the space within 30 days." : {
+      "comment" : "Video and photo feed: VoiceOver. %@ = size."
+    },
+    "%@ then %@ / month" : {
+      "comment" : "Paywall: monthly price line with a trial. 1st %@ = trial words (e.g. \"7 days free\"), 2nd %@ = price. Both are drawn large; keep them as %1$@ and %2$@ when you reorder.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ then %2$@ / month"
+          }
+        }
+      }
+    },
+    "%@ to HD, 1080p" : {
+      "comment" : "Shrink sheet: VoiceOver. %@ = current resolution such as \"4K\"."
+    },
+    "%@ will free up once Photos empties Recently Deleted (up to 30 days)." : {
+      "comment" : "Bin: after Empty Bin. %@ = size. APPLE UI TERM: must match iOS in this language."
+    },
+    "%lld" : {
+      "comment" : "A bare number (badge count).",
+      "shouldTranslate" : false
+    },
+    "%lld active" : {
+      "comment" : "Video and photo feed: VoiceOver value. %lld = active filters.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld active"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld active"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld days free" : {
+      "comment" : "Paywall: big bold part of the monthly line. %lld = trial length in days.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld day free"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld days free"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld days free, then %@ a month." : {
+      "comment" : "Paywall: trial sentence on the monthly card. %lld = days, %@ = price.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld day free, then %@ a month."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld days free, then %@ a month."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld free" : {
+      "comment" : "Paywall: fallback for an unknown trial unit. %lld = trial length.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld free"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld free"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld free, then %@ a month." : {
+      "comment" : "Paywall: fallback trial sentence. %lld = trial length, %@ = price.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld free, then %@ a month."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld free, then %@ a month."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld months free" : {
+      "comment" : "Paywall: big bold part of the monthly line. %lld = trial length in months.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld month free"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld months free"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld months free, then %@ a month." : {
+      "comment" : "Paywall: trial sentence on the monthly card. %lld = months, %@ = price.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld month free, then %@ a month."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld months free, then %@ a month."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld photos" : {
+      "comment" : "Bin: count line. %lld = number of photos.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld photos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld videos" : {
+      "comment" : "Bin: count line. %lld = number of videos.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld video"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld videos"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld years free" : {
+      "comment" : "Paywall: big bold part of the monthly line. %lld = trial length in years.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld year free"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld years free"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "%lld years free, then %@ a month." : {
+      "comment" : "Paywall: trial sentence on the monthly card. %lld = years, %@ = price.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld year free, then %@ a month."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld years free, then %@ a month."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "1.  Tap Open Settings" : {
+      "comment" : "Photo permission gate: step 1. Same words as the \"Open Settings\" button."
+    },
+    "2.  Choose Photos" : {
+      "comment" : "Photo permission gate: step 2, an iOS Settings row. APPLE UI TERM: must match iOS in this language."
+    },
+    "2×" : {
+      "comment" : "Speed badge.",
+      "shouldTranslate" : false
+    },
+    "3.  Choose All Photos" : {
+      "comment" : "Photo permission gate: step 3, an iOS Settings option. APPLE UI TERM: must match iOS in this language."
+    },
+    "About %@" : {
+      "comment" : "estimated file size. %@ = size such as \"428 MB\"."
+    },
+    "About %@ pending" : {
+      "comment" : "Video and photo feed: space counter with an estimate. %@ = size. Short."
+    },
+    "About %@ will free up once Photos empties Recently Deleted (up to 30 days)." : {
+      "comment" : "Bin: after Empty Bin, estimate. %@ = size. APPLE UI TERM: must match iOS in this language."
+    },
+    "Add keeps to an album" : {
+      "comment" : "Settings: switch: kept items also go into an album."
+    },
+    "Add to Album" : {
+      "comment" : "Album picker: screen title and share sheet action."
+    },
+    "Add to album" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Add to your albums" : {
+      "comment" : "Onboarding: feature row."
+    },
+    "Added to %@" : {
+      "comment" : "Video and photo feed: message. %@ = album name."
+    },
+    "Added to Album" : {
+      "comment" : "Video and photo feed: message when the album name is unknown."
+    },
+    "Adds this item to %@" : {
+      "comment" : "Album picker: VoiceOver hint. %@ = album name."
+    },
+    "After" : {
+      "comment" : "Shrink sheet: row: size after shrinking."
+    },
+    "Album" : {
+      "comment" : "button: add to an album. Short, under a small icon."
+    },
+    "Allow Full Access" : {
+      "comment" : "Onboarding: drawing of the iOS alert button. APPLE UI TERM: must match iOS in this language."
+    },
+    "Allow full access" : {
+      "comment" : "Onboarding: screen 4 title."
+    },
+    "Allow “Cloudfull” to access your photo library?" : {
+      "comment" : "Onboarding: drawing of the iOS 27 permission alert title. APPLE UI TERM: must match iOS in this language."
+    },
+    "Alphabetical" : {
+      "comment" : "album sort order."
+    },
+    "App icon" : {
+      "comment" : "Settings: picker."
+    },
+    "Assistance" : {
+      "comment" : "Settings: section header."
+    },
+    "Big (over 100 MB)" : {
+      "comment" : "filter."
+    },
+    "Bin" : {
+      "comment" : "Video and photo feed: the app's trash list: button, title."
+    },
+    "Bin Is Empty" : {
+      "comment" : "Bin: empty title."
+    },
+    "Bin, %lld queued" : {
+      "comment" : "Video and photo feed: VoiceOver. %lld = items in the bin.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Bin, %lld queued"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Bin, %lld queued"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Blue" : {
+      "comment" : "Settings: app icon color choice."
+    },
+    "Burst" : {
+      "comment" : "photo badge. APPLE UI TERM: must match iOS in this language."
+    },
+    "Busy" : {
+      "comment" : "button state while the video is being shrunk. Short."
+    },
+    "Buy Lifetime instead…" : {
+      "comment" : "Settings: row that opens the purchase sheet."
+    },
+    "Buy now" : {
+      "comment" : "Paywall: underlined tappable words at the end of the lifetime line."
+    },
+    "Cancel" : {
+      "comment" : "Shrink sheet: button."
+    },
+    "Cancel my plan" : {
+      "comment" : "Paywall: alert button, opens subscription management."
+    },
+    "Cancel or purchase anytime. Your subscription\nfunds updates and new features. Thanks for\nsupporting a small business." : {
+      "comment" : "Paywall: caption in 3 lines on a narrow screen. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry."
+    },
+    "Cancel or purchase anytime. Your subscription funds updates\nand new features. Thanks for supporting a small business." : {
+      "comment" : "Paywall: caption in 2 even lines. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry."
+    },
+    "Cancel or purchase anytime. Your subscription funds updates and new features. Thanks for supporting a small business." : {
+      "comment" : "Paywall: small caption under the monthly price."
+    },
+    "Canceled." : {
+      "comment" : "Shrink sheet: shrink failure reason."
+    },
+    "Check out Marshall’s other projects" : {
+      "comment" : "Settings: section header. Keep the name \"Marshall\"."
+    },
+    "Checking this video…" : {
+      "comment" : "Video and photo feed: why Shrink is disabled."
+    },
+    "Checking your purchase…" : {
+      "comment" : "Settings: status row while loading."
+    },
+    "Choose %@ on the next screen,\nor Cloudfull is just a fluffy brick." : {
+      "comment" : "Onboarding: footnote above the button. %@ = the quoted \"Allow Full Access\". \"Fluffy brick\" = a useless soft object (the mascot is a cloud). Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry."
+    },
+    "Choose %@ on the next screen, or Cloudfull is just a fluffy brick." : {
+      "comment" : "Onboarding: the same footnote on one line. %@ = the quoted \"Allow Full Access\"."
+    },
+    "Cinematic" : {
+      "comment" : "video type filter. APPLE UI TERM: must match iOS in this language."
+    },
+    "Clear storage" : {
+      "comment" : "Onboarding: screen 2 pill."
+    },
+    "Clears every filter and sort and shows the whole library again" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Close" : {
+      "comment" : "Bin: button."
+    },
+    "Closes this preview without changing the trash queue" : {
+      "comment" : "Bin: VoiceOver hint."
+    },
+    "Closes this sheet without shrinking the video" : {
+      "comment" : "Shrink sheet: VoiceOver hint."
+    },
+    "Cloudfull Needs Your Whole Library" : {
+      "comment" : "Photo permission gate: title when access is limited."
+    },
+    "Cloudfull is still checking which photos you kept." : {
+      "comment" : "Video and photo feed: VoiceOver reason a button is disabled."
+    },
+    "Cloudfull is still checking which videos you kept." : {
+      "comment" : "Video and photo feed: VoiceOver reason a button is disabled."
+    },
+    "Cloudfull only reads the videos already on your phone. Without access there is nothing to show." : {
+      "comment" : "Photo permission gate: message."
+    },
+    "Cloudfull plays the videos already in your photo library. Record one, or import one, and it will show up here." : {
+      "comment" : "Video and photo feed: empty screen text."
+    },
+    "Cloudfull shows the photos already in your photo library. Take one, or import one, and it will show up here." : {
+      "comment" : "Video and photo feed: empty screen text."
+    },
+    "Cloudfull shuffles\nyour camera roll" : {
+      "comment" : "Onboarding: screen 2 title. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry."
+    },
+    "Cloudfull shuffles everything in\nyour library. To do that it needs\nfull access to your photo library." : {
+      "comment" : "Onboarding: screen 4 text with line breaks. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry."
+    },
+    "Cloudfull shuffles everything in your library. To do that it needs full access to your photo library." : {
+      "comment" : "Onboarding: screen 4 text."
+    },
+    "Cloudfull website" : {
+      "comment" : "Settings: link row."
+    },
+    "Connect to Wi-Fi to download this video before sharing." : {
+      "comment" : "Video and photo feed: message."
+    },
+    "Contact" : {
+      "comment" : "Settings: link row."
+    },
+    "Continue" : {
+      "comment" : "Onboarding: primary button; also used on other screens."
+    },
+    "Contribute to the source code" : {
+      "comment" : "Settings: link row."
+    },
+    "Could not prepare the export." : {
+      "comment" : "Shrink sheet: shrink failure reason."
+    },
+    "Could not reach the App Store." : {
+      "comment" : "Paywall: restore alert."
+    },
+    "Could not save the shrunk video." : {
+      "comment" : "Shrink sheet: shrink failure reason."
+    },
+    "Couldn't add this item to the album." : {
+      "comment" : "Album picker: error."
+    },
+    "Couldn't load" : {
+      "comment" : "Video and photo feed: error on a photo."
+    },
+    "Couldn't load this photo" : {
+      "comment" : "Bin: preview error."
+    },
+    "Couldn't load this video" : {
+      "comment" : "Video and photo feed: error."
+    },
+    "Couldn't prepare this video to share." : {
+      "comment" : "Video and photo feed: message."
+    },
+    "Couldn't restore that item. Tap it again." : {
+      "comment" : "Bin: error banner."
+    },
+    "Couldn't shrink: %@" : {
+      "comment" : "Video and photo feed: error message. %@ = reason."
+    },
+    "Creates an album and adds this item to it" : {
+      "comment" : "Album picker: VoiceOver hint."
+    },
+    "Current" : {
+      "comment" : "Shrink sheet: row: size now."
+    },
+    "Daily clean up" : {
+      "comment" : "Onboarding: screen 5 title."
+    },
+    "Daily “On this date”" : {
+      "comment" : "Settings: switch for the daily reminder."
+    },
+    "Default tab" : {
+      "comment" : "Settings: picker: which tab the app opens."
+    },
+    "Delete" : {
+      "comment" : "button: put in the bin. Short, under a small icon."
+    },
+    "Delete media you don't want" : {
+      "comment" : "Onboarding: feature row."
+    },
+    "Delete photo" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Delete photo, not ready yet" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Delete video" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Delete video, not ready yet" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Deleted" : {
+      "comment" : "Bin: section header; also in the walk-through drawing. Short."
+    },
+    "Deletes %lld videos from Photos. iOS asks you to confirm." : {
+      "comment" : "Bin: VoiceOver hint. %lld = count.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Deletes %lld videos from Photos. iOS asks you to confirm."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Deletes %lld videos from Photos. iOS asks you to confirm."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Done" : {
+      "comment" : "Bin: button that closes the sheet."
+    },
+    "Don’t Allow" : {
+      "comment" : "Onboarding: drawing of the iOS alert button. APPLE UI TERM: must match iOS in this language."
+    },
+    "Double tap to cancel" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Double tap to open Videos, Photos, and Settings" : {
+      "comment" : "Video and photo feed: VoiceOver hint. Use the tab names."
+    },
+    "Double tap to turn Live Photos off" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Double tap to turn Live Photos on" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Double tap to turn sound off" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Double tap to turn sound on" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Downloading from iCloud" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Edited" : {
+      "comment" : "photo badge."
+    },
+    "Empty Bin" : {
+      "comment" : "Bin: button."
+    },
+    "Empty bin" : {
+      "comment" : "Bin: VoiceOver."
+    },
+    "Empty trash to clear storage" : {
+      "comment" : "Onboarding: walk-through pill."
+    },
+    "Emptying the bin moves these to Recently Deleted in Photos. They stay there 30 days, or until you delete them from there." : {
+      "comment" : "Bin: explainer above the button. APPLE UI TERM: must match iOS in this language."
+    },
+    "Emptying…" : {
+      "comment" : "Bin: button while deleting."
+    },
+    "Enable notifications" : {
+      "comment" : "Onboarding: button."
+    },
+    "Enter a name for this album." : {
+      "comment" : "Album picker: alert text."
+    },
+    "Everything left is kept or queued for deletion. Restore something from the bin, or unkeep a video, to keep scrolling." : {
+      "comment" : "Video and photo feed: empty feed text."
+    },
+    "Exit fullscreen" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Exports a 1080p copy and queues the original for deletion once the copy is saved" : {
+      "comment" : "Shrink sheet: VoiceOver hint."
+    },
+    "Favorite" : {
+      "comment" : "photo badge. APPLE UI TERM: must match iOS in this language."
+    },
+    "Favorites" : {
+      "comment" : "photo filter. APPLE UI TERM: must match iOS in this language."
+    },
+    "Filter and sort" : {
+      "comment" : "Video and photo feed: VoiceOver button label."
+    },
+    "Filter and sort, %lld active" : {
+      "comment" : "Video and photo feed: VoiceOver. %lld = active filters.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Filter and sort, %lld active"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Filter and sort, %lld active"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Filters" : {
+      "comment" : "menu section header and VoiceOver button label."
+    },
+    "Free space on this iPhone" : {
+      "comment" : "Settings: row label."
+    },
+    "Free trial · ends %@" : {
+      "comment" : "Settings: status row. %@ = date."
+    },
+    "Free up space to save on iCloud costs." : {
+      "comment" : "Onboarding: feature row."
+    },
+    "Go to Photos" : {
+      "comment" : "Done-for-today page: button to the Photos tab."
+    },
+    "Go to Videos" : {
+      "comment" : "Done-for-today page: button to the Videos tab."
+    },
+    "HD copies are already in Photos. These are the full-size originals." : {
+      "comment" : "Bin: text under the Shrunk header."
+    },
+    "Hopescroll your camera roll." : {
+      "comment" : "Onboarding: feature row. \"Hopescroll\" is a playful opposite of \"doomscroll\"."
+    },
+    "How it works" : {
+      "comment" : "Onboarding: screen 3 title."
+    },
+    "In Settings, choose Photos → All Photos." : {
+      "comment" : "Photo permission gate: footnote. \"Photos\" and \"All Photos\" are iOS Settings items. APPLE UI TERM: must match iOS in this language."
+    },
+    "In Settings, turn on Photos → All Photos." : {
+      "comment" : "Photo permission gate: footnote when access is off. APPLE UI TERM: must match iOS in this language."
+    },
+    "In: %@" : {
+      "comment" : "Video and photo feed: caption: albums that hold this photo. %@ = album names."
+    },
+    "It may still be downloading from iCloud." : {
+      "comment" : "Video and photo feed: text under the error."
+    },
+    "Just Created" : {
+      "comment" : "Album picker: section header for the new album."
+    },
+    "Keep" : {
+      "comment" : "button that protects an item from deletion. Short, under a small icon."
+    },
+    "Keep scrolling" : {
+      "comment" : "Done-for-today page: button."
+    },
+    "Keep the best.\nDelete the rest." : {
+      "comment" : "Onboarding: last screen title, 2 lines. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry."
+    },
+    "Keep your favorites safe" : {
+      "comment" : "Onboarding: feature row."
+    },
+    "Kept" : {
+      "comment" : "button state: the item is protected. Short."
+    },
+    "Kept videos don't need shrinking" : {
+      "comment" : "Video and photo feed: why Shrink is disabled."
+    },
+    "LIVE" : {
+      "comment" : "small badge on a Live Photo. APPLE UI TERM: must match iOS in this language."
+    },
+    "Left-handed controls" : {
+      "comment" : "Settings: switch."
+    },
+    "Lifetime" : {
+      "comment" : "Paywall: one-time purchase plan name (paywall and Settings status)."
+    },
+    "Lifetime: %@ one payment. %@" : {
+      "comment" : "Paywall: one centered line. 1st %@ = price, 2nd %@ = the underlined \"Buy now\" words. Keep the space before the 2nd %@ if your language uses spaces.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Lifetime: %1$@ one payment. %2$@"
+          }
+        }
+      }
+    },
+    "Limit Access…" : {
+      "comment" : "Onboarding: drawing of the iOS 26 alert button. APPLE UI TERM: must match iOS in this language."
+    },
+    "Live" : {
+      "comment" : "share choice: send as a Live Photo. APPLE UI TERM: must match iOS in this language."
+    },
+    "Live Photo" : {
+      "comment" : "photo type filter and badge. APPLE UI TERM: must match iOS in this language."
+    },
+    "Live Photos off" : {
+      "comment" : "Video and photo feed: VoiceOver label. APPLE UI TERM: must match iOS in this language."
+    },
+    "Live Photos on" : {
+      "comment" : "Video and photo feed: VoiceOver label. APPLE UI TERM: must match iOS in this language."
+    },
+    "Loading" : {
+      "comment" : "Onboarding: VoiceOver: a spinner."
+    },
+    "Loading photo" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Loading photos…" : {
+      "comment" : "Video and photo feed: status pill."
+    },
+    "Loading video" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Loading videos" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Loading videos…" : {
+      "comment" : "Video and photo feed: status pill."
+    },
+    "Local only" : {
+      "comment" : "Settings: value of the iCloud sync row (there is no sync)."
+    },
+    "Longer than a minute" : {
+      "comment" : "filter."
+    },
+    "Manage subscription" : {
+      "comment" : "Settings: row and paywall button."
+    },
+    "Matches" : {
+      "comment" : "Album picker: section header for search results."
+    },
+    "Message Marshall" : {
+      "comment" : "Paywall: link that opens an email to the developer. Keep the name \"Marshall\"."
+    },
+    "Monthly" : {
+      "comment" : "Paywall: small label above the monthly price; also the eyebrow of that card."
+    },
+    "Monthly · cancelled, ends %@" : {
+      "comment" : "Settings: status row. %@ = date."
+    },
+    "Monthly · renews %@" : {
+      "comment" : "Settings: status row. %@ = date."
+    },
+    "Navigation" : {
+      "comment" : "Video and photo feed: VoiceOver label of the tab control."
+    },
+    "New Album" : {
+      "comment" : "Album picker: button and alert title."
+    },
+    "Newest first" : {
+      "comment" : "sort order."
+    },
+    "Next video" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Next →" : {
+      "comment" : "Video and photo feed: button, keep the arrow."
+    },
+    "No Albums" : {
+      "comment" : "Album picker: empty title."
+    },
+    "No Photos" : {
+      "comment" : "Video and photo feed: empty screen title."
+    },
+    "No Videos" : {
+      "comment" : "Video and photo feed: empty screen title."
+    },
+    "No album matches “%@”." : {
+      "comment" : "Album picker: %@ = search text."
+    },
+    "No filters" : {
+      "comment" : "Video and photo feed: VoiceOver value."
+    },
+    "No purchase found for this Apple ID." : {
+      "comment" : "Paywall: restore alert."
+    },
+    "No video in your library matches the filters you picked. Change them, or reset to see everything again." : {
+      "comment" : "Video and photo feed: text under it."
+    },
+    "No videos are queued" : {
+      "comment" : "Bin: VoiceOver hint."
+    },
+    "No videos match" : {
+      "comment" : "Video and photo feed: title when filters hide everything."
+    },
+    "Not available right now" : {
+      "comment" : "Bin: text on a bin item."
+    },
+    "Not now" : {
+      "comment" : "Done-for-today page: button."
+    },
+    "OK" : {
+      "comment" : "Paywall: alert dismiss button."
+    },
+    "Off" : {
+      "comment" : "Video and photo feed: VoiceOver value of a filter."
+    },
+    "Oldest first" : {
+      "comment" : "sort order."
+    },
+    "On" : {
+      "comment" : "Video and photo feed: VoiceOver value of a filter."
+    },
+    "On this date" : {
+      "comment" : "daily notification title, home screen quick action, and filter name."
+    },
+    "Once a day, sort what you shot on this date over the years. Takes a minute." : {
+      "comment" : "Done-for-today page: text under it."
+    },
+    "Only 4K videos can be shrunk" : {
+      "comment" : "Video and photo feed: why Shrink is disabled."
+    },
+    "Open Bin" : {
+      "comment" : "Video and photo feed: button."
+    },
+    "Open Photos" : {
+      "comment" : "Video and photo feed: button that opens Apple's Photos app. APPLE UI TERM: must match iOS in this language."
+    },
+    "Open Settings" : {
+      "comment" : "Photo permission gate: button that opens the iOS Settings app. APPLE UI TERM: must match iOS in this language."
+    },
+    "Open the bin" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Open unmuted" : {
+      "comment" : "Settings: switch: videos start with sound."
+    },
+    "Open-source build" : {
+      "comment" : "Settings: status row in a self-built copy."
+    },
+    "Opens a preview of shrinking this video to 1080p before queuing the original for deletion" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Opens a preview of this photo" : {
+      "comment" : "Bin: VoiceOver hint."
+    },
+    "Opens a preview of this video" : {
+      "comment" : "Bin: VoiceOver hint."
+    },
+    "Opens sort and filter options for the feed" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Opens the album picker for this photo" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Opens the album picker for this video" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Opens the list of videos and photos queued for deletion" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Opens the list of videos queued for deletion" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Opens the share sheet for this photo, including Add to Album" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Opens the share sheet for this video, including Add to Album" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Panorama" : {
+      "comment" : "photo type filter and badge. APPLE UI TERM: must match iOS in this language."
+    },
+    "Payment problem. Check Manage subscription." : {
+      "comment" : "Settings: warning under the status row."
+    },
+    "Photo" : {
+      "comment" : "media type: filter, and bin item (VoiceOver)."
+    },
+    "Photo Access Is Off" : {
+      "comment" : "Photo permission gate: title."
+    },
+    "Photo, not available right now" : {
+      "comment" : "Bin: VoiceOver."
+    },
+    "Photos" : {
+      "comment" : "the app's Photos tab name, home screen quick action, picker option."
+    },
+    "Photos and Settings" : {
+      "comment" : "Onboarding: walk-through pill for the Photos and Settings tabs."
+    },
+    "Photos too" : {
+      "comment" : "Onboarding: feature row: the app works with photos also."
+    },
+    "Play video, %@ long" : {
+      "comment" : "Folded phone right page: VoiceOver. %@ = duration such as \"1:12\"."
+    },
+    "Playback position" : {
+      "comment" : "Video and photo feed: VoiceOver label of the scrubber."
+    },
+    "Playing at 2x speed" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Plays next on the left page" : {
+      "comment" : "Folded phone right page: VoiceOver hint."
+    },
+    "Portrait" : {
+      "comment" : "photo type filter and badge. APPLE UI TERM: must match iOS in this language."
+    },
+    "Pose 6's own paging control — plays the next video without touching the upright half" : {
+      "comment" : "Video and photo feed: VoiceOver hint of the next button on a folded phone (laptop-like position)."
+    },
+    "Pose 6's own paging control — plays the previous video without touching the upright half" : {
+      "comment" : "Video and photo feed: VoiceOver hint of the previous button on a folded phone (laptop-like position)."
+    },
+    "Preferences" : {
+      "comment" : "Settings: section header."
+    },
+    "Preparing Live Photo" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Preparing…" : {
+      "comment" : "Video and photo feed: message."
+    },
+    "Preview" : {
+      "comment" : "Bin: title and VoiceOver action."
+    },
+    "Previous video" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Privacy" : {
+      "comment" : "Paywall: short footer link, space is tight."
+    },
+    "Privacy policy" : {
+      "comment" : "Settings: link row."
+    },
+    "Protected, cannot delete" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Protects this photo so Cloudfull can never delete it" : {
+      "comment" : "Video and photo feed: VoiceOver hint of Keep."
+    },
+    "Protects this video so Cloudfull can never delete it" : {
+      "comment" : "Video and photo feed: VoiceOver hint of Keep."
+    },
+    "Purchase Cloudfull" : {
+      "comment" : "Paywall: title. Keep \"Cloudfull\"."
+    },
+    "Purchases are turned off on this iPhone." : {
+      "comment" : "Paywall: error card."
+    },
+    "Questions about Cloudfull\nor pricing? Message me." : {
+      "comment" : "Paywall: the same note in 2 lines. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry."
+    },
+    "Questions about Cloudfull or pricing? Message me." : {
+      "comment" : "Paywall: note from the developer, one person speaking."
+    },
+    "Queued" : {
+      "comment" : "button state: waiting in the bin. Short."
+    },
+    "Queued for deletion" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Queues this photo for deletion and removes it from the feed" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Queues this video for deletion and moves to the next video" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Random" : {
+      "comment" : "sort order."
+    },
+    "Recent" : {
+      "comment" : "album sort order."
+    },
+    "Rediscover memories" : {
+      "comment" : "Onboarding: screen 2 pill."
+    },
+    "Relive priceless memories." : {
+      "comment" : "Onboarding: feature row."
+    },
+    "Reminder" : {
+      "comment" : "Settings: section header."
+    },
+    "Removes the protection on this photo" : {
+      "comment" : "Video and photo feed: VoiceOver hint of Keep."
+    },
+    "Removes the protection on this video" : {
+      "comment" : "Video and photo feed: VoiceOver hint of Keep."
+    },
+    "Removes this photo from the trash queue" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Removes this video from the trash queue" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Reset" : {
+      "comment" : "menu button that clears filters."
+    },
+    "Reset filters" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Restore" : {
+      "comment" : "Bin: button: take out of the bin."
+    },
+    "Restore Purchases" : {
+      "comment" : "Paywall: button in the paywall footer and in Settings."
+    },
+    "Restore photo" : {
+      "comment" : "Bin: VoiceOver."
+    },
+    "Restore photo, not available right now" : {
+      "comment" : "Bin: VoiceOver."
+    },
+    "Restore video, %@" : {
+      "comment" : "Bin: VoiceOver. %@ = duration."
+    },
+    "Restore video, not available right now" : {
+      "comment" : "Bin: VoiceOver."
+    },
+    "Retry" : {
+      "comment" : "Video and photo feed: button."
+    },
+    "Returns this video to the feed" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "Same day · %@" : {
+      "comment" : "Folded phone right page: header over photos from the same date. %@ = date such as \"Jun 8\"."
+    },
+    "Same week · %@–%@" : {
+      "comment" : "Folded phone right page: header. 1st %@ = first date (\"Jun 3\"), 2nd = last day (\"9\").",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Same week · %1$@–%2$@"
+          }
+        }
+      }
+    },
+    "Save" : {
+      "comment" : "Album picker: alert button."
+    },
+    "Saved about %@. Original moved to bin." : {
+      "comment" : "Video and photo feed: message after a shrink. %@ = size."
+    },
+    "Saves about %@" : {
+      "comment" : "Shrink sheet: VoiceOver. %@ = size."
+    },
+    "Saving…" : {
+      "comment" : "Video and photo feed: progress badge."
+    },
+    "Screen recording" : {
+      "comment" : "video type filter. APPLE UI TERM: must match iOS in this language."
+    },
+    "Screenshot" : {
+      "comment" : "photo type filter and badge. APPLE UI TERM: must match iOS in this language."
+    },
+    "Scroll your camera roll" : {
+      "comment" : "Onboarding: feature row."
+    },
+    "Search albums" : {
+      "comment" : "Album picker: search field placeholder."
+    },
+    "See what you shot on this day in past years." : {
+      "comment" : "daily notification text."
+    },
+    "Select Photos" : {
+      "comment" : "Onboarding: drawing of the iOS 27 alert button. APPLE UI TERM: must match iOS in this language."
+    },
+    "Settings" : {
+      "comment" : "Settings: the app's Settings tab name."
+    },
+    "Share" : {
+      "comment" : "button. Short, under a small icon."
+    },
+    "Share with a friend" : {
+      "comment" : "Onboarding: link after the walk-through."
+    },
+    "Share with friends" : {
+      "comment" : "Onboarding: pill and feature row."
+    },
+    "Show onboarding again" : {
+      "comment" : "Settings: button."
+    },
+    "Shows Still, Video, and Live share options for this photo" : {
+      "comment" : "Video and photo feed: VoiceOver hint. Use the same words as the 3 share choices."
+    },
+    "Shrink" : {
+      "comment" : "button: make a video smaller. Short, under a small icon."
+    },
+    "Shrink 4K videos to save even more space." : {
+      "comment" : "Onboarding: feature row."
+    },
+    "Shrink Video" : {
+      "comment" : "Shrink sheet: sheet title."
+    },
+    "Shrink to HD" : {
+      "comment" : "Shrink sheet: button."
+    },
+    "Shrinkable" : {
+      "comment" : "filter: videos that can be made smaller."
+    },
+    "Shrinking" : {
+      "comment" : "Video and photo feed: label on the progress badge."
+    },
+    "Shrinking in progress, cannot delete" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Shrinking video, %@ complete" : {
+      "comment" : "Video and photo feed: VoiceOver. %@ = percent."
+    },
+    "Shrunk" : {
+      "comment" : "Bin: section header and badge: originals replaced by a smaller copy. Short."
+    },
+    "Shrunk copy saved. The original is liked, so it was kept." : {
+      "comment" : "Video and photo feed: message after a shrink. \"Liked\" = kept by the person."
+    },
+    "Shrunk copy saved. The original was kept." : {
+      "comment" : "Video and photo feed: message."
+    },
+    "Shrunk: the original of a video Cloudfull replaced with a smaller copy" : {
+      "comment" : "Bin: VoiceOver."
+    },
+    "Skip" : {
+      "comment" : "Onboarding: button that skips a step."
+    },
+    "Slo-mo" : {
+      "comment" : "video type filter. APPLE UI TERM: must match iOS in this language."
+    },
+    "Sort" : {
+      "comment" : "menu section header."
+    },
+    "Sort albums" : {
+      "comment" : "Album picker: VoiceOver."
+    },
+    "Sound off" : {
+      "comment" : "Video and photo feed: VoiceOver label: the sound is off."
+    },
+    "Sound on" : {
+      "comment" : "Video and photo feed: VoiceOver label: the sound is on."
+    },
+    "Start %lld free trial" : {
+      "comment" : "Paywall: main purchase button, unknown unit. %lld = trial length.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Start %lld free trial"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Start %lld free trial"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Start %lld-day free trial" : {
+      "comment" : "Paywall: main purchase button. %lld = days.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Start %lld-day free trial"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Start %lld-day free trial"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Start %lld-month free trial" : {
+      "comment" : "Paywall: main purchase button. %lld = months.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Start %lld-month free trial"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Start %lld-month free trial"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Start %lld-year free trial" : {
+      "comment" : "Paywall: main purchase button. %lld = years.",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Start %lld-year free trial"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Start %lld-year free trial"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "Step 1, tap Open Settings. Step 2, choose Photos. Step 3, choose All Photos." : {
+      "comment" : "Photo permission gate: VoiceOver version of the 3 steps. APPLE UI TERM: must match iOS in this language."
+    },
+    "Still" : {
+      "comment" : "share choice: send a Live Photo as one still image."
+    },
+    "Stopped after saving. The shrunk copy is in Photos; your original was kept." : {
+      "comment" : "Video and photo feed: message."
+    },
+    "Storage" : {
+      "comment" : "Settings: section header."
+    },
+    "Subscribe" : {
+      "comment" : "Paywall: purchase button without a trial."
+    },
+    "Subscribe or buy to delete,\nkeep, share, organize,\nshrink videos, and more." : {
+      "comment" : "Paywall: text under the title, 3 lines on a narrow screen. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry."
+    },
+    "Subscribe or buy to delete, keep, share, organize,\nshrink videos, and more." : {
+      "comment" : "Paywall: text under the title, 2 lines. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry."
+    },
+    "Subscribe or buy to delete, keep, share, organize, shrink videos, and more." : {
+      "comment" : "Paywall: text under the title."
+    },
+    "Subscribe or buy to keep, delete, share, shrink, and more." : {
+      "comment" : "Settings: status row, no purchase."
+    },
+    "Subscription" : {
+      "comment" : "Settings: section header."
+    },
+    "Support" : {
+      "comment" : "Paywall: short footer link to the support web page."
+    },
+    "Terms" : {
+      "comment" : "Paywall: short footer link, space is tight."
+    },
+    "Terms of Use" : {
+      "comment" : "Settings: link row."
+    },
+    "Thank you!" : {
+      "comment" : "Settings: alert title after a tip."
+    },
+    "That’s history" : {
+      "comment" : "Done-for-today page: title, a pun on \"On this date\"."
+    },
+    "The 1080p copy keeps this video's date and location. The original moves to the bin once the copy is saved. If the copy would not be meaningfully smaller, Cloudfull keeps the original and tells you." : {
+      "comment" : "Shrink sheet: footer text."
+    },
+    "The App Store did not answer." : {
+      "comment" : "Paywall: error card when products did not load."
+    },
+    "The export timed out." : {
+      "comment" : "Shrink sheet: shrink failure reason."
+    },
+    "The money part" : {
+      "comment" : "Onboarding: button that leads to the paywall."
+    },
+    "The original was deleted during the shrink." : {
+      "comment" : "Shrink sheet: shrink failure reason."
+    },
+    "The purchase did not go through." : {
+      "comment" : "Paywall: purchase error alert."
+    },
+    "The video was liked before the shrink could start." : {
+      "comment" : "Shrink sheet: shrink failure reason. \"Liked\" = kept."
+    },
+    "The video was liked during the shrink." : {
+      "comment" : "Shrink sheet: shrink failure reason."
+    },
+    "This photo is kept, so it can never be queued for deletion" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "This video can't be shrunk right now" : {
+      "comment" : "Video and photo feed: why Shrink is disabled."
+    },
+    "This video is already being shrunk" : {
+      "comment" : "Video and photo feed: why Shrink is disabled."
+    },
+    "This video is already efficiently compressed." : {
+      "comment" : "Shrink sheet: shrink failure reason."
+    },
+    "This video is being shrunk, so it can't be queued for deletion until that finishes" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "This video is liked, so it can never be queued for deletion" : {
+      "comment" : "Video and photo feed: VoiceOver hint."
+    },
+    "This video is no longer available." : {
+      "comment" : "Video and photo feed: message near the share button."
+    },
+    "This video is queued for deletion" : {
+      "comment" : "Video and photo feed: why Shrink is disabled."
+    },
+    "Time" : {
+      "comment" : "Settings: label of the reminder time picker."
+    },
+    "Time-lapse" : {
+      "comment" : "video type filter. APPLE UI TERM: must match iOS in this language."
+    },
+    "Tip %@" : {
+      "comment" : "Settings: VoiceOver label of a tip button. %@ = price."
+    },
+    "Tip jar" : {
+      "comment" : "Settings: section header for optional tips."
+    },
+    "Tips are not available right now." : {
+      "comment" : "Settings: tip jar error."
+    },
+    "Title" : {
+      "comment" : "Album picker: placeholder of the album name field."
+    },
+    "Try & Buy Cloudfull" : {
+      "comment" : "Paywall: title, must fit on one line. Keep \"Cloudfull\"."
+    },
+    "Try again" : {
+      "comment" : "Paywall: button after a load error."
+    },
+    "Turn a 4K video into HD" : {
+      "comment" : "Onboarding: feature row and walk-through chip (one line, small card)."
+    },
+    "Turn on notifications in iOS Settings" : {
+      "comment" : "Settings: button when notifications are denied."
+    },
+    "Type" : {
+      "comment" : "menu section header."
+    },
+    "Unkeep" : {
+      "comment" : "Video and photo feed: VoiceOver: remove the Keep protection."
+    },
+    "Unknown date" : {
+      "comment" : "caption when an item has no date."
+    },
+    "Unlocked. Thanks for buying early." : {
+      "comment" : "Settings: status row for early buyers."
+    },
+    "Updating feed" : {
+      "comment" : "Video and photo feed: VoiceOver."
+    },
+    "Updating feed…" : {
+      "comment" : "Video and photo feed: status pill."
+    },
+    "Version %@ (%@)" : {
+      "comment" : "Settings: footer. 1st %@ = version number, 2nd = build number.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Version %1$@ (%2$@)"
+          }
+        }
+      }
+    },
+    "Video" : {
+      "comment" : "media type: feed filter, share choice, and bin item (VoiceOver)."
+    },
+    "Video, %@" : {
+      "comment" : "Bin: VoiceOver. %@ = duration."
+    },
+    "Video, not available right now" : {
+      "comment" : "Bin: VoiceOver."
+    },
+    "Videos" : {
+      "comment" : "tab name, home screen quick action, picker option."
+    },
+    "Waiting for Wi-Fi to download the original." : {
+      "comment" : "Shrink sheet: shrink failure reason."
+    },
+    "Waiting for approval." : {
+      "comment" : "Paywall: note for a pending Ask to Buy purchase."
+    },
+    "Want a daily notification to sort\nwhat you shot on this date?" : {
+      "comment" : "Onboarding: screen 5 text in 2 lines. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry."
+    },
+    "Want a daily notification to sort what you shot on this date?" : {
+      "comment" : "Onboarding: screen 5 text."
+    },
+    "Want a daily “On this day”?" : {
+      "comment" : "Done-for-today page: question about the daily notification."
+    },
+    "Welcome back. You are unlocked." : {
+      "comment" : "Paywall: alert after a successful restore."
+    },
+    "Welcome to\nCloudfull" : {
+      "comment" : "Onboarding: first screen title. Keep \"Cloudfull\". Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry."
+    },
+    "White" : {
+      "comment" : "Settings: app icon color choice."
+    },
+    "Yes" : {
+      "comment" : "Done-for-today page: button."
+    },
+    "You don't have any albums yet. Tap + to create one." : {
+      "comment" : "Album picker: empty text."
+    },
+    "You own Cloudfull now. Your monthly plan still renews until you cancel it." : {
+      "comment" : "Paywall: alert after a lifetime purchase while a subscription still renews."
+    },
+    "You picked a few photos to share. Cloudfull shuffles everything you have, so it needs full access to find your videos." : {
+      "comment" : "Photo permission gate: message."
+    },
+    "You save" : {
+      "comment" : "Shrink sheet: row label."
+    },
+    "You've seen everything" : {
+      "comment" : "Video and photo feed: empty feed title."
+    },
+    "Your last payment did not go through." : {
+      "comment" : "Paywall: payment problem banner."
+    },
+    "Your monthly plan still renews. Cancel it to stop the charge." : {
+      "comment" : "Settings: warning for a lifetime owner with a live subscription."
+    },
+    "Your pending deletes show up here. You will need to regularly empty the bin to recover your iCloud storage." : {
+      "comment" : "Bin: empty text."
+    },
+    "Your tip helps keep Cloudfull going." : {
+      "comment" : "Settings: alert text after a tip."
+    },
+    "Your videos, a demo of Cloudfull" : {
+      "comment" : "Onboarding: VoiceOver label of the walk-through demo."
+    },
+    "You’ve seen everything from %@." : {
+      "comment" : "Done-for-today page: %@ = month and day."
+    },
+    "iCloud sync" : {
+      "comment" : "Settings: row label."
+    },
+    "now" : {
+      "comment" : "Onboarding: time stamp in a drawing of an iOS notification. APPLE UI TERM: must match iOS in this language."
+    },
+    "one payment" : {
+      "comment" : "Paywall: words after the lifetime price."
+    },
+    "per month" : {
+      "comment" : "Paywall: words after the monthly price."
+    },
+    "sent from cloudfull.app ☁️" : {
+      "comment" : "Video and photo feed: line added to a shared photo or video (Messages, Mail, WhatsApp). Keep \"cloudfull.app\" and the cloud."
+    },
+    "to add to trash" : {
+      "comment" : "Onboarding: walk-through pill after a trash icon (\"tap this to add to trash\")."
+    },
+    "to keep" : {
+      "comment" : "Onboarding: walk-through pill after the Keep icon."
+    },
+    "to share" : {
+      "comment" : "Onboarding: walk-through pill after the share icon."
+    },
+    "to shrink" : {
+      "comment" : "Onboarding: walk-through pill after a shrink icon."
+    },
+    "·" : {
+      "comment" : "Separator.",
+      "shouldTranslate" : false
+    },
+    "“Allow Full Access”" : {
+      "comment" : "Onboarding: quoted button name inside the footnote. Use no-break spaces between words. APPLE UI TERM: must match iOS in this language."
+    },
+    "“Cloudfull” Would Like to Access Your Photo Library" : {
+      "comment" : "Onboarding: drawing of the iOS 26 permission alert title. APPLE UI TERM: must match iOS in this language."
+    },
+    "…" : {
+      "comment" : "Placeholder.",
+      "shouldTranslate" : false
+    },
+    "← Previous" : {
+      "comment" : "Video and photo feed: button, keep the arrow."
+    }
+  },
+  "version" : "1.0"
+}

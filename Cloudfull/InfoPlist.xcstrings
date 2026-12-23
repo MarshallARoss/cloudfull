@@ -1,0 +1,18 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSPhotoLibraryUsageDescription" : {
+      "comment" : "iOS photo access alert, below the title. Keep \"Cloudfull\" and the album name \"Cloudfull keeps\" in English: the app creates the album with that exact name. APPLE UI TERM: \"Recently Deleted\" must match iOS in this language.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull shows the photos and videos already in your library so you can rediscover them and clear space. It also saves what you keep into a \"Cloudfull keeps\" album, and moves what you delete to your Recently Deleted."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
