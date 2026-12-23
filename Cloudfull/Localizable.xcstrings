@@ -3532,7 +3532,7 @@
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Permite el acceso completo"
+            "value" : "Da acceso completo"
           }
         },
         "fr" : {
@@ -3544,7 +3544,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Consenti l’accesso completo"
+            "value" : "Dai accesso completo"
           }
         },
         "ja" : {
@@ -9762,7 +9762,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Comment ça marche"
+            "value" : "Le principe"
           }
         },
         "it" : {
@@ -14311,7 +14311,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Accès aux photos désactivé"
+            "value" : "Photos inaccessibles"
           }
         },
         "it" : {
