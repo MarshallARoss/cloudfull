@@ -15,7 +15,7 @@ enum GateCopy {
     static let limitedMessage = "You picked a few photos to share. Cloudfull shuffles everything you have, so it needs full access to find your videos."
     static let limitedFootnote = "In Settings, choose Photos \u{2192} Full Access."
     static let deniedTitle = "Photo Access Is Off"
-    static let deniedMessage = "Cloudfull shows the photos and videos already on your phone. They never leave your phone."
+    static let deniedMessage = "Cloudfull shows the photos and videos in your library. It never uploads them."
     static let deniedFootnote = "In Settings, choose Photos \u{2192} Full Access."
 }
 

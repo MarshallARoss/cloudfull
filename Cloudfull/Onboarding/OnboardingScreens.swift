@@ -157,8 +157,8 @@ struct AllowAccessScreen: View {
                      identifier: "onboarding_title_allowAccess")
                 .padding(.bottom, 8)
             SkyBodyText(
-                text: "Cloudfull shuffles your whole library, so it needs full access. Your photos and videos never leave your phone.",
-                forcedBreaks: "Cloudfull shuffles your whole library,\nso it needs full access. Your photos\nand videos never leave your phone.")
+                text: "Cloudfull shuffles your whole library, so it needs full access. It never uploads your photos or videos.",
+                forcedBreaks: "Cloudfull shuffles your whole library,\nso it needs full access. It never\nuploads your photos or videos.")
                 .padding(.bottom, 22)
             PhotosAlertDrawing()
             ScrolledFootnote()

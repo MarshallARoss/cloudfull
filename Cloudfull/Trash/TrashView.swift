@@ -414,7 +414,7 @@ struct TrashView: View {
         // "will free up" so it matches what Settings > iPhone Storage
         // shows now.
         withAnimation {
-            freedMessage = "\(prefix)\(Fmt.bytes(freedBytes)) will free up once Photos empties Recently Deleted (up to 30 days)."
+            freedMessage = "\(prefix)\(Fmt.bytes(freedBytes)) will free up when Photos removes these items (within 30 days)."
         }
 
         // The sheet stays open after Empty Bin finishes and shows the
