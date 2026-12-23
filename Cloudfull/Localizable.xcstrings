@@ -3538,7 +3538,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Autorisez l’accès complet"
+            "value" : "Accès complet"
           }
         },
         "it" : {
@@ -5505,7 +5505,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull 需要访问整个图库"
+            "value" : "Cloudfull 需要整个图库"
           }
         }
       }
@@ -5841,7 +5841,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfullがカメラロールを\nシャッフルします"
+            "value" : "Cloudfullが写真を\nシャッフルします"
           }
         },
         "ko" : {
@@ -14323,7 +14323,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "写真へのアクセスがオフです"
+            "value" : "写真アクセスがオフです"
           }
         },
         "ko" : {
@@ -20277,25 +20277,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Suscríbete o compra para\neliminar, conservar, compartir,\norganizar, reducir vídeos y más."
+            "value" : "Suscríbete o compra para\neliminar, conservar, compartir,\nordenar, reducir vídeos y más."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Suscríbete o compra para\neliminar, conservar, compartir,\norganizar, reducir videos y más."
+            "value" : "Suscríbete o compra para\neliminar, conservar, compartir,\nordenar, reducir videos y más."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abonnez-vous ou achetez pour\nsupprimer, garder, partager, ranger,\nréduire des vidéos, et plus."
+            "value" : "Abonnement ou achat pour\nsupprimer, garder, partager, ranger,\nréduire des vidéos, etc."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abbonati o acquista per eliminare,\ntenere, condividere, organizzare,\nridurre video e altro."
+            "value" : "Abbonati o acquista per eliminare,\ntenere, condividere, ordinare,\nridurre video e altro."
           }
         },
         "ja" : {
@@ -20330,31 +20330,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit Abo oder Kauf: löschen, behalten, teilen, sortieren,\nVideos verkleinern und mehr."
+            "value" : "Mit Abo oder Kauf: löschen, behalten, teilen,\nsortieren, Videos verkleinern und mehr."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Suscríbete o compra para eliminar, conservar, compartir,\norganizar, reducir vídeos y más."
+            "value" : "Suscríbete o compra para eliminar, conservar,\ncompartir, ordenar, reducir vídeos y más."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Suscríbete o compra para eliminar, conservar, compartir,\norganizar, reducir videos y más."
+            "value" : "Suscríbete o compra para eliminar, conservar,\ncompartir, ordenar, reducir videos y más."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abonnez-vous ou achetez pour supprimer, garder, partager,\nranger, réduire des vidéos, et plus."
+            "value" : "Abonnement ou achat pour supprimer, garder,\npartager, ranger, réduire des vidéos, etc."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abbonati o acquista per eliminare, tenere, condividere,\norganizzare, ridurre video e altro."
+            "value" : "Abbonati o acquista per eliminare, tenere,\ncondividere, ordinare, ridurre video e altro."
           }
         },
         "ja" : {
@@ -20395,25 +20395,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Suscríbete o compra para eliminar, conservar, compartir, organizar, reducir vídeos y más."
+            "value" : "Suscríbete o compra para eliminar, conservar, compartir, ordenar, reducir vídeos y más."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Suscríbete o compra para eliminar, conservar, compartir, organizar, reducir videos y más."
+            "value" : "Suscríbete o compra para eliminar, conservar, compartir, ordenar, reducir videos y más."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abonnez-vous ou achetez pour supprimer, garder, partager, ranger, réduire des vidéos, et plus."
+            "value" : "Abonnement ou achat pour supprimer, garder, partager, ranger, réduire des vidéos, etc."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abbonati o acquista per eliminare, tenere, condividere, organizzare, ridurre video e altro."
+            "value" : "Abbonati o acquista per eliminare, tenere, condividere, ordinare, ridurre video e altro."
           }
         },
         "ja" : {
@@ -20867,25 +20867,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La copia en 1080p mantiene la fecha y la ubicación del vídeo. El original pasa a la papelera cuando se guarda la copia. Si la copia no fuera bastante más ligera, Cloudfull conserva el original y te avisa."
+            "value" : "La copia 1080p guarda fecha y lugar. Al guardarse, el original va a la papelera. Si no es mucho más ligera, Cloudfull conserva el vídeo original y te avisa."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La copia en 1080p mantiene la fecha y la ubicación del video. El original pasa a la papelera cuando se guarda la copia. Si la copia no fuera bastante más ligera, Cloudfull conserva el original y te avisa."
+            "value" : "La copia 1080p guarda fecha y lugar. Al guardarse, el original va a la papelera. Si no es mucho más ligera, Cloudfull conserva el video original y te avisa."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La copie 1080p conserve la date et le lieu de la vidéo. L’original va à la corbeille une fois la copie enregistrée. Si la copie n’est pas nettement plus légère, Cloudfull conserve l’original et vous le dit."
+            "value" : "La copie 1080p garde la date et le lieu. Une fois enregistrée, l’original va à la corbeille. Si elle n’est pas bien plus légère, Cloudfull garde l’original et vous prévient."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La copia a 1080p mantiene data e luogo del video. Salvata la copia, l’originale va nel cestino. Se la copia non risultasse molto più piccola, Cloudfull tiene l’originale e ti avvisa."
+            "value" : "La copia 1080p mantiene data e luogo. Salvata la copia, l’originale va nel cestino. Se non è molto più piccola, Cloudfull tiene l’originale e ti avvisa."
           }
         },
         "ja" : {

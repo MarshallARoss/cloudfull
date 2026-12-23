@@ -346,8 +346,8 @@ struct PhotoPostView: View {
         let words = width(String(localized: "Keep")) + width(String(localized: "Album"))
             + width(String(localized: "Share")) + trash
         // The row has 370 pt. Glyphs and gaps take 176, or 164 with the
-        // small gaps.
-        return words <= 194 ? 1 : max(0.75, 204 / words)
+        // small gaps, and the trailing `Spacer` adds one more gap.
+        return words <= 180 ? 1 : max(0.75, 188 / words)
     }()
     private static let actionWordSize: CGFloat = 15 * actionScale
     private static let actionSpacing: CGFloat = actionScale < 1 ? 10 : 14
