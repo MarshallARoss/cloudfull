@@ -3821,13 +3821,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Grandes (más de 100 MB)"
+            "value" : "Más de 100 MB"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Grandes (más de 100 MB)"
+            "value" : "Más de 100 MB"
           }
         },
         "fr" : {
@@ -3857,13 +3857,13 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Grandes (mais de 100 MB)"
+            "value" : "Mais de 100 MB"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "大文件（超过 100 MB）"
+            "value" : "大于 100 MB"
           }
         }
       }
