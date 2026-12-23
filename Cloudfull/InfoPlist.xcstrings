@@ -5,10 +5,64 @@
       "comment" : "iOS photo access alert, below the title. Keep \"Cloudfull\" and the album name \"Cloudfull keeps\" in English: the app creates the album with that exact name. APPLE UI TERM: \"Recently Deleted\" must match iOS in this language.",
       "extractionState" : "manual",
       "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull zeigt die Fotos und Videos aus deiner Mediathek, damit du sie neu entdeckst und Platz schaffst. Was du behältst, kommt ins Album „Cloudfull keeps“, was du löschst, nach „Zuletzt gelöscht“."
+          }
+        },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cloudfull shows the photos and videos already in your library so you can rediscover them and clear space. It also saves what you keep into a \"Cloudfull keeps\" album, and moves what you delete to your Recently Deleted."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull muestra las fotos y los vídeos que ya tienes en tu fototeca para que los redescubras y liberes espacio. También guarda lo que conservas en un álbum llamado “Cloudfull keeps” y mueve lo que eliminas a “Eliminados”."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull muestra las fotos y los videos que ya tienes en tu fototeca para que los redescubras y liberes espacio. También guarda lo que conservas en un álbum llamado “Cloudfull keeps” y mueve lo que eliminas a “Eliminados”."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull affiche les photos et vidéos de votre photothèque pour vous aider à les redécouvrir et à faire de la place. Il enregistre aussi ce que vous gardez dans un album « Cloudfull keeps » et place ce que vous supprimez dans l’album Supprimées récemment."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull mostra le foto e i video già nella tua libreria, così puoi riscoprirli e liberare spazio. Salva anche ciò che tieni in un album “Cloudfull keeps” e sposta ciò che elimini in Eliminati di recente."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfullは、ライブラリの写真やビデオを表示して、思い出の再発見と空き容量の確保をお手伝いします。キープした項目は“Cloudfull keeps”アルバムに保存し、削除した項目は「最近削除した項目」に移動します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull은 보관함의 사진과 동영상을 보여줘서 추억을 다시 만나고 공간을 비울 수 있게 해요. 보관한 항목은 ‘Cloudfull keeps’ 앨범에 저장하고, 삭제한 항목은 ‘최근 삭제된 항목’으로 옮겨요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Cloudfull mostra as fotos e os vídeos que já estão na sua fototeca para você redescobri-los e liberar espaço. Ele também salva o que você guarda no álbum “Cloudfull keeps” e move o que você apaga para o álbum Apagados."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 会显示你图库中已有的照片和视频，帮你重温回忆、清理空间。它还会把你保留的内容存入“Cloudfull keeps”相簿，并将你删除的内容移到“最近删除”。"
           }
         }
       }

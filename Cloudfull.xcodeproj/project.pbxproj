@@ -237,6 +237,7 @@
 				en,
 				Base,
 				es,
+				"es-419",
 				fr,
 				de,
 				it,

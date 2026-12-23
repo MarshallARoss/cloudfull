@@ -151,7 +151,7 @@ struct DuoRightPage: View {
         if result.usedWeekFallback, let interval = result.weekInterval {
             let start = interval.start
             let lastDay = Calendar.current.date(byAdding: .day, value: -1, to: interval.end) ?? interval.end
-            return String(localized: "Same week · \(Self.monthDayFormatter.string(from: start))–\(Self.dayFormatter.string(from: lastDay))")
+            return String(localized: "Same week · \(Self.weekRange(from: start, to: lastDay))")
         }
         return String(localized: "Same day · \(Self.monthDayFormatter.string(from: result.referenceDate))")
     }
@@ -179,6 +179,18 @@ struct DuoRightPage: View {
         f.setLocalizedDateFormatFromTemplate("d")
         return f
     }()
+
+    /// English keeps its compact "Apr 24–30". Other languages order the
+    /// day and month differently ("24–30 abr"), so the system formats
+    /// the whole range there.
+    private static func weekRange(from start: Date, to lastDay: Date) -> String {
+        if Bundle.main.preferredLocalizations.first?.hasPrefix("en") ?? true {
+            return "\(monthDayFormatter.string(from: start))–\(dayFormatter.string(from: lastDay))"
+        }
+        let f = DateIntervalFormatter()
+        f.dateTemplate = "MMMd"
+        return f.string(from: start, to: lastDay)
+    }
 
     /// Resolves the centred page's own creation date, then runs the
     /// query — `DuoContextQueries` does the narrowing; this view never
