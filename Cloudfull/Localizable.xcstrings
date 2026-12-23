@@ -20879,7 +20879,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La copie 1080p garde la date et le lieu. Une fois enregistrée, l’original va à la corbeille. Si elle n’est pas bien plus légère, Cloudfull garde l’original et vous prévient."
+            "value" : "La copie 1080p garde date et lieu. Ensuite, l’original va à la corbeille. Si elle n’est pas bien plus légère, Cloudfull garde l’original et le dit."
           }
         },
         "it" : {
@@ -20891,7 +20891,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1080pのコピーには、このビデオの日付と位置情報が残ります。コピーを保存できたら、元のビデオはゴミ箱に移ります。あまり小さくならない場合、Cloudfullは元のビデオを残してお知らせします。"
+            "value" : "1080pのコピーは日付と位置情報を保ちます。保存後、元のビデオはゴミ箱へ。あまり小さくならない場合、Cloudfullは元を残してお知らせします。"
           }
         },
         "ko" : {
@@ -20903,7 +20903,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A cópia em 1080p mantém a data e o local deste vídeo. O original vai para a Lixeira quando a cópia é salva. Se a cópia não for bem menor, o Cloudfull mantém o original e avisa você."
+            "value" : "A cópia 1080p mantém data e local. Salva a cópia, o original vai para a Lixeira. Se ela não for bem menor, o Cloudfull mantém o original e avisa."
           }
         },
         "zh-Hans" : {
@@ -24543,7 +24543,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "pour jeter"
+            "value" : "pour supprimer"
           }
         },
         "it" : {
