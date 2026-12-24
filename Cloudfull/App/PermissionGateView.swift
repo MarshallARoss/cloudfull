@@ -394,7 +394,7 @@ struct PermissionGateView: View {
     ) -> some View {
         ZStack {
             SkyBackground(step: 0, drifts: false)
-            SkyGateScreen(title: title, message: message, buttonTitle: "Open Settings",
+            SkyGateScreen(title: title, message: message, buttonTitle: String(localized: "Open Settings"),
                           buttonIdentifier: buttonIdentifier, footnote: footnote,
                           action: openSettings, extra: extra)
         }

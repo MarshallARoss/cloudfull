@@ -28,18 +28,18 @@ struct FilterMenuView: View {
     var body: some View {
         Menu {
             Section("Sort") {
-                sortItem(.random, id: "feed_sort_random", title: "Random")
-                sortItem(.dateNewest, id: "feed_sort_datenewest", title: "Newest first")
-                sortItem(.dateOldest, id: "feed_sort_dateoldest", title: "Oldest first")
+                sortItem(.random, id: "feed_sort_random", title: String(localized: "Random"))
+                sortItem(.dateNewest, id: "feed_sort_datenewest", title: String(localized: "Newest first"))
+                sortItem(.dateOldest, id: "feed_sort_dateoldest", title: String(localized: "Oldest first"))
             }
             Section("Filters") {
-                toggleItem(id: "feed_filter_shrinkable", title: "Shrinkable",
+                toggleItem(id: "feed_filter_shrinkable", title: String(localized: "Shrinkable"),
                            isOn: store.options.filters.shrinkable) { store.toggleShrinkable() }
-                toggleItem(id: "feed_filter_big", title: "Big (over 100 MB)",
+                toggleItem(id: "feed_filter_big", title: String(localized: "Big (over 100 MB)"),
                            isOn: store.options.filters.big) { store.toggleBig() }
-                toggleItem(id: "feed_filter_long", title: "Longer than a minute",
+                toggleItem(id: "feed_filter_long", title: String(localized: "Longer than a minute"),
                            isOn: store.options.filters.long) { store.toggleLong() }
-                toggleItem(id: "feed_filter_onthisdate", title: "On this date",
+                toggleItem(id: "feed_filter_onthisdate", title: String(localized: "On this date"),
                            isOn: store.options.filters.onThisDate) { store.toggleOnThisDate() }
             }
             Section("Type") {
@@ -117,7 +117,7 @@ struct FilterMenuView: View {
     private var badgeCount: Int { store.options.badgeCount }
 
     private var accessibilityLabel: String {
-        badgeCount > 0 ? "Filter and sort, \(badgeCount) active" : "Filter and sort"
+        badgeCount > 0 ? String(localized: "Filter and sort, \(badgeCount) active") : String(localized: "Filter and sort")
     }
 
     // MARK: - Item builders

@@ -381,10 +381,11 @@ final class PhotoLibraryService: NSObject, ObservableObject {
 
         let date = asset.creationDate.map {
             $0.formatted(.dateTime.month(.wide).day().year()) + " · " + $0.formatted(.dateTime.hour().minute())
-        } ?? "Unknown date"
+        } ?? String(localized: "Unknown date")
         let resolution = Fmt.resolution(CGSize(width: asset.pixelWidth, height: asset.pixelHeight))
         let duration = Fmt.duration(asset.duration)
-        let bytes = (size.isEstimated ? "About " : "") + Fmt.bytes(size.bytes)
+        let plainBytes = Fmt.bytes(size.bytes)
+        let bytes = size.isEstimated ? String(localized: "About \(plainBytes)") : plainBytes
         let pixelSize = CGSize(width: asset.pixelWidth, height: asset.pixelHeight)
 
         return PageFacts(

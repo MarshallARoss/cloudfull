@@ -30,8 +30,8 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .blue: return "Blue"
-        case .light: return "White"
+        case .blue: return String(localized: "Blue")
+        case .light: return String(localized: "White")
         }
     }
 

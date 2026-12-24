@@ -19,7 +19,7 @@ import UniformTypeIdentifiers
 ///
 /// This follows the pattern of `LivePhotoBundleItemSource`.
 final class ShareSignatureItemSource: NSObject, UIActivityItemSource {
-    static let text = "sent from cloudfull.app ☁️"
+    static let text = String(localized: "sent from cloudfull.app ☁️")
 
     /// The only targets that get the line.
     static let activityTypes: Set<UIActivity.ActivityType> = [

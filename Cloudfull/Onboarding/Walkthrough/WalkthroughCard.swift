@@ -132,7 +132,7 @@ struct WalkthroughCard: View {
     private func rail(_ i: Int) -> some View {
         VStack(spacing: 0) {
             railSlot(lit: i == 2 && state.spotlight.contains(.keep), target: i == 2 ? .keep : nil) {
-                RailItemLayout(label: "Keep") {
+                RailItemLayout(label: String(localized: "Keep")) {
                     KeepCloudGlyph(isOn: state.keepFilled && i == 2, width: Rail.glyph,
                                    bounceToken: i == 2 ? (state.pressTokens[.keep] ?? 0) : 0,
                                    // The pretend tap is the keep press token, so the fill rises (0.45 s).
@@ -141,7 +141,7 @@ struct WalkthroughCard: View {
                 }
             }
             railSlot(lit: i == 2 && state.spotlight.contains(.share), target: i == 2 ? .share : nil) {
-                RailItemLayout(label: "Share") {
+                RailItemLayout(label: String(localized: "Share")) {
                     if let fraction = shareDownload, i == 2 {
                         downloadRing(fraction)
                     } else {
@@ -151,22 +151,25 @@ struct WalkthroughCard: View {
                 }
             }
             railSlot(lit: false, target: nil) {
-                RailItem(systemName: "plus.rectangle.on.rectangle", label: "Album", glyphSize: Rail.album)
+                RailItem(systemName: "plus.rectangle.on.rectangle", label: String(localized: "Album"), glyphSize: Rail.album)
             }
             railSlot(lit: i == 1 && state.spotlight.contains(.shrink), target: i == 1 ? .shrink : nil) {
-                RailItemLayout(label: "Shrink") {
+                RailItemLayout(label: String(localized: "Shrink")) {
                     glyph("arrow.down.right.and.arrow.up.left", size: Rail.shrink)
                         .pressed(i == 1 ? .shrink : nil, card: self)
                 }
             }
             railSlot(lit: i == 0 && state.spotlight.contains(.delete), target: i == 0 ? .delete : nil) {
-                RailItemLayout(label: "Delete") {
+                RailItemLayout(label: String(localized: "Delete")) {
                     glyph(state.deleteQueued && i == 0 ? "trash.fill" : "trash", size: Rail.trash)
                         .contentTransition(reduceMotion ? .opacity : .symbolEffect(.replace))
                         .pressed(i == 0 ? .delete : nil, card: self)
                 }
             }
         }
+        // Long words in other languages ("Supprimer") shrink instead of ending in "…".
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
         .allowsHitTesting(false)
     }
 
@@ -405,8 +408,8 @@ struct WalkthroughCard: View {
                 .animation(reduceMotion ? WalkMotion.reduced : WalkMotion.out(0.20).delay(0.12),
                            value: state.binItemsShown)
             HStack(alignment: .top, spacing: -14) {
-                binGroup("Deleted", poster: media.posters[0], fill: Self.pageFills[0], delay: 0)
-                binGroup("Shrunk", poster: media.posters[1], fill: Self.pageFills[1], delay: 0.06)
+                binGroup(String(localized: "Deleted"), poster: media.posters[0], fill: Self.pageFills[0], delay: 0)
+                binGroup(String(localized: "Shrunk"), poster: media.posters[1], fill: Self.pageFills[1], delay: 0.06)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 0)
@@ -435,7 +438,7 @@ struct WalkthroughCard: View {
     }
 
     private var binSubtitle: String {
-        guard media.binBytes > 0 else { return "2 videos" }
+        guard media.binBytes > 0 else { return String(localized: "\(2) videos") }
         return BinCountLine.text(videoCount: 2, photoCount: 0, bytes: media.binBytes, estimated: true)
     }
 

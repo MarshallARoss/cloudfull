@@ -2007,7 +2007,8 @@ struct DuoLayout {
     /// but accepted as a flagged gap, not as real coverage.
     private static let railVisualHalfWidth: CGFloat = {
         let font = UIFont.systemFont(ofSize: 10, weight: .semibold)
-        let labels = ["Keep", "Share", "Album", "Shrink", "Delete"]
+        let labels = [String(localized: "Keep"), String(localized: "Share"), String(localized: "Album"),
+                      String(localized: "Shrink"), String(localized: "Delete")]
         let widestLabel = labels.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
         return max(Rail.hit, widestLabel) / 2
     }()

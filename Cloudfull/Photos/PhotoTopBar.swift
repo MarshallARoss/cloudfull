@@ -164,8 +164,8 @@ struct PhotoTopBar: View {
         // controls, since Photos mode has no fullscreen mode to hide it
         // for.
         .accessibilityIdentifier("live_toggle")
-        .accessibilityLabel(isLiveOn ? "Live Photos on" : "Live Photos off")
-        .accessibilityHint("Double tap to turn Live Photos \(isLiveOn ? "off" : "on")")
+        .accessibilityLabel(isLiveOn ? String(localized: "Live Photos on") : String(localized: "Live Photos off"))
+        .accessibilityHint(isLiveOn ? String(localized: "Double tap to turn Live Photos off") : String(localized: "Double tap to turn Live Photos on"))
     }
 
     // MARK: - Space counter (mirrors FeedView.counterCapsule)
@@ -191,12 +191,12 @@ struct PhotoTopBar: View {
     }
 
     private var pendingSpaceText: String {
-        let prefix = trashService.hasEstimatedSizes ? "About " : ""
-        return "\(prefix)\(Fmt.bytes(trashService.pendingBytes)) pending"
+        let bytes = Fmt.bytes(trashService.pendingBytes)
+        return trashService.hasEstimatedSizes ? String(localized: "About \(bytes) pending") : String(localized: "\(bytes) pending")
     }
 
     private var pendingSpaceAccessibilityLabel: String {
-        "\(Fmt.bytes(trashService.pendingBytes)) pending. Freed after you empty the bin and Photos clears Recently Deleted."
+        String(localized: "\(Fmt.bytes(trashService.pendingBytes)) pending. Freed after you empty the bin and Photos clears Recently Deleted.")
     }
 
     // MARK: - Bin (mirrors FeedView.binButton)
@@ -228,7 +228,7 @@ struct PhotoTopBar: View {
         // Do not add the byte figure to this label. A test that filters
         // digits would read "314" instead of "3". `binBadgeText` shows the
         // bytes on screen, and `space_counter` announces them.
-        .accessibilityLabel(trashService.count > 0 ? "Bin, \(trashService.count) queued" : "Bin")
+        .accessibilityLabel(trashService.count > 0 ? String(localized: "Bin, \(trashService.count) queued") : String(localized: "Bin"))
         .accessibilityHint("Opens the list of videos and photos queued for deletion")
     }
 

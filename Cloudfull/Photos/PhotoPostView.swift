@@ -299,9 +299,9 @@ struct PhotoPostView: View {
     private static let sharePickerCollapseSettle: TimeInterval = 0.28
 
     private static let shareItems: [LiquidSegmentedControl<ShareKind>.Item] = [
-        .init(value: .still, title: "Still", symbolName: "camera", identifier: "photo_share_still"),
-        .init(value: .video, title: "Video", symbolName: "video", identifier: "photo_share_video"),
-        .init(value: .live, title: "Live", symbolName: "livephoto", identifier: "photo_share_live"),
+        .init(value: .still, title: String(localized: "Still"), symbolName: "camera", identifier: "photo_share_still"),
+        .init(value: .video, title: String(localized: "Video"), symbolName: "video", identifier: "photo_share_video"),
+        .init(value: .live, title: String(localized: "Live"), symbolName: "livephoto", identifier: "photo_share_live"),
     ]
 
     // MARK: - Optical glyph sizes
@@ -335,6 +335,22 @@ struct PhotoPostView: View {
     /// width hug the ink leaves every gap to the `HStack`'s own
     /// spacing alone.
     private static let actionGlyphBox: CGFloat = 28
+    /// 1 when the four words fit the row at 15 pt, as in English. A language
+    /// with longer words ("Garder", "Partager", "Supprimer") gets smaller
+    /// words and gaps, so the row never grows past the screen.
+    private static let actionScale: CGFloat = {
+        let font = UIFont.systemFont(ofSize: 15)
+        func width(_ word: String) -> CGFloat { (word as NSString).size(withAttributes: [.font: font]).width }
+        let trash = [String(localized: "Delete"), String(localized: "Kept"), String(localized: "Queued")]
+            .map(width).max() ?? 0
+        let words = width(String(localized: "Keep")) + width(String(localized: "Album"))
+            + width(String(localized: "Share")) + trash
+        // The row has 370 pt. Glyphs and gaps take 176, or 164 with the
+        // small gaps, and the trailing `Spacer` adds one more gap.
+        return words <= 180 ? 1 : max(0.75, 188 / words)
+    }()
+    private static let actionWordSize: CGFloat = 15 * actionScale
+    private static let actionSpacing: CGFloat = actionScale < 1 ? 10 : 14
 
     /// The duration of the crush animation.
     private static let crushDuration: TimeInterval = 0.5
@@ -855,15 +871,15 @@ struct PhotoPostView: View {
 
     private func badgeLabel(_ badge: PhotoMetadata.Badge) -> String {
         switch badge {
-        case .live: return "Live Photo"
-        case .screenshot: return "Screenshot"
-        case .portrait: return "Portrait"
-        case .panorama: return "Panorama"
+        case .live: return String(localized: "Live Photo")
+        case .screenshot: return String(localized: "Screenshot")
+        case .portrait: return String(localized: "Portrait")
+        case .panorama: return String(localized: "Panorama")
         case .hdr: return "HDR"
         case .raw: return "RAW"
-        case .favorite: return "Favorite"
-        case .burst: return "Burst"
-        case .edited: return "Edited"
+        case .favorite: return String(localized: "Favorite")
+        case .burst: return String(localized: "Burst")
+        case .edited: return String(localized: "Edited")
         }
     }
 
@@ -1345,9 +1361,9 @@ struct PhotoPostView: View {
     }
 
     private var loadingRingAccessibilityLabel: String {
-        if isLiveFetchingRingVisible || liveRingFinishing { return "Preparing Live Photo" }
-        if isRemoteOriginal { return "Downloading from iCloud" }
-        return "Loading photo"
+        if isLiveFetchingRingVisible || liveRingFinishing { return String(localized: "Preparing Live Photo") }
+        if isRemoteOriginal { return String(localized: "Downloading from iCloud") }
+        return String(localized: "Loading photo")
     }
 
     #if DEBUG
@@ -1487,7 +1503,7 @@ struct PhotoPostView: View {
         // this one stays untouched; the mirrored branch is unchanged.
         Group {
             if isMirrored {
-                HStack(spacing: 14) {
+                HStack(spacing: Self.actionSpacing) {
                     trashButton
                     shareButton
                     albumButton
@@ -1495,7 +1511,7 @@ struct PhotoPostView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .trailing)
             } else {
-                HStack(spacing: 14) {
+                HStack(spacing: Self.actionSpacing) {
                     keepButton
                     albumButton
                     shareButton
@@ -1515,7 +1531,7 @@ struct PhotoPostView: View {
                                animationToken: likeAnimationToken)
                     .frame(height: Self.actionGlyphBox)
                 Text("Keep")
-                    .font(.system(size: 15, weight: .regular))
+                    .font(.system(size: Self.actionWordSize, weight: .regular))
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -1525,11 +1541,11 @@ struct PhotoPostView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(isCurrent ? "photo_rail_like" : "")
-        .accessibilityLabel(isKept ? "Unkeep" : "Keep")
+        .accessibilityLabel(isKept ? String(localized: "Unkeep") : String(localized: "Keep"))
         .accessibilityAddTraits(isKept ? .isSelected : [])
         .accessibilityHint(isKept
-            ? "Removes the protection on this photo"
-            : "Protects this photo so Cloudfull can never delete it")
+            ? String(localized: "Removes the protection on this photo")
+            : String(localized: "Protects this photo so Cloudfull can never delete it"))
     }
 
     /// Mirrors the video rail's own share button (`FeedView.shareButton`):
@@ -1802,7 +1818,7 @@ struct PhotoPostView: View {
                     .frame(height: Self.actionGlyphBox)
             }
             Text("Share")
-                .font(.system(size: 15, weight: .regular))
+                .font(.system(size: Self.actionWordSize, weight: .regular))
                 .lineLimit(1)
                 .fixedSize()
         }
@@ -1850,7 +1866,7 @@ struct PhotoPostView: View {
                     .font(.system(size: Self.albumGlyphSize))
                     .frame(height: Self.actionGlyphBox)
                 Text("Album")
-                    .font(.system(size: 15))
+                    .font(.system(size: Self.actionWordSize))
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -1877,7 +1893,7 @@ struct PhotoPostView: View {
                     .contentTransition(.symbolEffect(.replace))
                     .frame(height: Self.actionGlyphBox)
                 Text(trashLabelText)
-                    .font(.system(size: 15, weight: .regular))
+                    .font(.system(size: Self.actionWordSize, weight: .regular))
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -1905,21 +1921,21 @@ struct PhotoPostView: View {
     }
 
     private var trashLabelText: String {
-        if isKept { return "Kept" }
-        if !deleteEnabled { return "Delete" }
-        return isQueuedForDeletion ? "Queued" : "Delete"
+        if isKept { return String(localized: "Kept") }
+        if !deleteEnabled { return String(localized: "Delete") }
+        return isQueuedForDeletion ? String(localized: "Queued") : String(localized: "Delete")
     }
 
     private var trashAccessibilityLabel: String {
-        if isKept { return "Protected, cannot delete" }
-        if !resolver.isDestructiveActionSafe { return "Delete photo, not ready yet" }
-        return isQueuedForDeletion ? "Queued for deletion" : "Delete photo"
+        if isKept { return String(localized: "Protected, cannot delete") }
+        if !resolver.isDestructiveActionSafe { return String(localized: "Delete photo, not ready yet") }
+        return isQueuedForDeletion ? String(localized: "Queued for deletion") : String(localized: "Delete photo")
     }
 
     private var trashAccessibilityHint: String {
-        if isKept { return "This photo is kept, so it can never be queued for deletion" }
-        if !resolver.isDestructiveActionSafe { return "Cloudfull is still checking which photos you kept." }
-        return "Queues this photo for deletion and removes it from the feed"
+        if isKept { return String(localized: "This photo is kept, so it can never be queued for deletion") }
+        if !resolver.isDestructiveActionSafe { return String(localized: "Cloudfull is still checking which photos you kept.") }
+        return String(localized: "Queues this photo for deletion and removes it from the feed")
     }
 
     // MARK: - Actions, scoped to this post's own asset

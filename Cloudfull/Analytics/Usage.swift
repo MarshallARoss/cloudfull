@@ -445,6 +445,8 @@ final class Usage {
     /// A tap on "Turn on notifications in iOS Settings", the button shown
     /// only once the daily reminder's notification permission is denied.
     func settingsOpenIOSSettingsTapped() { bump("settingsOpenIOSSettingsTapped") }
+    /// A tap on the Language row in Settings. It opens the app's page in the iOS Settings app.
+    func settingsLanguageTapped() { bump("settings.language.tapped") }
     // Tip jar. `tipTapped` fires on the button tap, before StoreKit's
     // purchase sheet appears; `tipOutcome` fires once StoreKit returns.
     // Never records a price, only the fixed tier.

@@ -609,7 +609,7 @@ struct FeedView: View {
                 // photos loading states below.
                 ZStack {
                     Color.black.opacity(0.35)
-                    FeedStatusPill(text: "Updating feed…")
+                    FeedStatusPill(text: String(localized: "Updating feed…"))
                 }
                 .ignoresSafeArea()
                 .transition(.opacity)
@@ -918,7 +918,7 @@ struct FeedView: View {
                     if showVideosLoading {
                         // The same `FeedStatusPill` used for "Updating
                         // feed…," not a separate `ProgressView` block.
-                        FeedStatusPill(text: "Loading videos…")
+                        FeedStatusPill(text: String(localized: "Loading videos…"))
                             .accessibilityIdentifier("videos_loading")
                             .accessibilityElement(children: .combine)
                             .accessibilityLabel("Loading videos")
@@ -1097,7 +1097,7 @@ struct FeedView: View {
                             Usage.shared.onThisDateEnd(mode: .videos, tap: .keepScrolling)
                             optionsStore.reset()
                         },
-                        otherModeTitle: "Go to Photos",
+                        otherModeTitle: String(localized: "Go to Photos"),
                         onGoToOtherMode: {
                             Usage.shared.onThisDateEnd(mode: .videos, tap: .toPhotos)
                             Usage.shared.modeSwitch(to: .photos, via: .endPage)
@@ -1957,11 +1957,11 @@ struct FeedView: View {
                 .opacity(laptopCaptionDateLineCenterY == nil ? 0 : 1)
             }
             if let pager = duoLayout.laptopPagerCenters(containerSize: containerSize, safeAreaBottom: safeAreaBottom) {
-                laptopPagerButton(title: "← Previous", identifier: "duo_prev",
+                laptopPagerButton(title: String(localized: "← Previous"), identifier: "duo_prev", isPrevious: true,
                                    center: pager.previous, width: pager.width, height: pager.height,
                                    isEnabled: laptopPagerIndex.map { $0 > 0 } ?? false,
                                    action: { laptopGoToPreviousPage() })
-                laptopPagerButton(title: "Next →", identifier: "duo_next",
+                laptopPagerButton(title: String(localized: "Next →"), identifier: "duo_next", isPrevious: false,
                                    center: pager.next, width: pager.width, height: pager.height,
                                    isEnabled: laptopPagerIndex.map { $0 + 1 < viewModel.deck.count } ?? false,
                                    action: { laptopGoToNextPage() })
@@ -1972,7 +1972,7 @@ struct FeedView: View {
     /// One pill of the Previous/Next pair — `DuoLayout
     /// .laptopPagerCenters`'s own live width/height, disabled and
     /// dimmed at either end of the deck.
-    private func laptopPagerButton(title: String, identifier: String, center: CGPoint, width: CGFloat, height: CGFloat, isEnabled: Bool, action: @escaping () -> Void) -> some View {
+    private func laptopPagerButton(title: String, identifier: String, isPrevious: Bool, center: CGPoint, width: CGFloat, height: CGFloat, isEnabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
@@ -1985,8 +1985,10 @@ struct FeedView: View {
         .opacity(isEnabled ? 1 : 0.4)
         .position(center)
         .accessibilityIdentifier(identifier)
-        .accessibilityLabel(title == "← Previous" ? "Previous video" : "Next video")
-        .accessibilityHint("Pose 6's own paging control — plays the \(title == "← Previous" ? "previous" : "next") video without touching the upright half")
+        .accessibilityLabel(isPrevious ? String(localized: "Previous video") : String(localized: "Next video"))
+        .accessibilityHint(isPrevious
+            ? String(localized: "Pose 6's own paging control — plays the previous video without touching the upright half")
+            : String(localized: "Pose 6's own paging control — plays the next video without touching the upright half"))
     }
 
     /// The deck's own index into `viewModel.deck` — `currentPageID`'s
@@ -2098,8 +2100,8 @@ struct FeedView: View {
         // condition that actually hides this row — the same pattern
         // every other top-chrome control uses.
         .accessibilityIdentifier(hidesGlobalChrome ? "" : "feed_mute_toggle")
-        .accessibilityLabel(muteProbeState ? "Sound off" : "Sound on")
-        .accessibilityHint("Double tap to turn sound \(muteProbeState ? "on" : "off")")
+        .accessibilityLabel(muteProbeState ? String(localized: "Sound off") : String(localized: "Sound on"))
+        .accessibilityHint(muteProbeState ? String(localized: "Double tap to turn sound on") : String(localized: "Double tap to turn sound off"))
         // Owner re-adapt (pose pass): marked ONCE here, not at each of
         // the 4 call sites above — this is the one shared `muteButton`
         // every one of them mounts, so its own real frame is correct
@@ -2295,7 +2297,7 @@ struct FeedView: View {
         // "· 14 MB" would hand it "314" instead of "3". The byte figure
         // is on screen in `binBadgeText`. VoiceOver reads it from the
         // invisible `space_counter` text above.
-        .accessibilityLabel(trashService.count > 0 ? "Bin, \(trashService.count) queued" : "Bin")
+        .accessibilityLabel(trashService.count > 0 ? String(localized: "Bin, \(trashService.count) queued") : String(localized: "Bin"))
         .accessibilityHint("Opens the list of videos queued for deletion")
         // See `muteButton`'s identical comment: one shared view, one
         // mark, correct for every one of its 4 call sites.
@@ -2339,7 +2341,7 @@ struct FeedView: View {
         .accessibilityIdentifier(hidesGlobalChrome ? "" : "bin_open")
         // Same label/hint pair as `binButton` — see that view's own
         // comment on why the byte figure never joins this string.
-        .accessibilityLabel(trashService.count > 0 ? "Bin, \(trashService.count) queued" : "Bin")
+        .accessibilityLabel(trashService.count > 0 ? String(localized: "Bin, \(trashService.count) queued") : String(localized: "Bin"))
         .accessibilityHint("Opens the list of videos queued for deletion")
         .duoGuideMark("top.bin", color: .teal)
         .background(
@@ -2536,7 +2538,7 @@ struct FeedView: View {
                 .frame(width: 1, height: containerSize.height)
                 .position(x: x, y: containerSize.height / 2)
                 .allowsHitTesting(false)
-            Text("ringX \(Int(x))")
+            Text(verbatim: "ringX \(Int(x))")
                 .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(.yellow)
                 .padding(2)
@@ -2824,7 +2826,7 @@ struct FeedView: View {
     private func duoGuideLegend(duoLayout: DuoLayout, containerSize: CGSize) -> some View {
         if duoGuideLegendExpanded {
             VStack(alignment: .leading, spacing: 2) {
-                Text("pose \(duoLayout.pose.rawValue) \(Int(containerSize.width))×\(Int(containerSize.height)) (tap to hide)")
+                Text(verbatim: "pose \(duoLayout.pose.rawValue) \(Int(containerSize.width))×\(Int(containerSize.height)) (tap to hide)")
                     .font(.system(size: 9, weight: .bold, design: .monospaced))
                     .foregroundStyle(.white)
                     .padding(.bottom, 2)
@@ -2849,7 +2851,7 @@ struct FeedView: View {
             .position(x: containerSize.width / 2, y: 110)
             .onTapGesture { duoGuideLegendExpanded = false }
         } else {
-            Text("legend")
+            Text(verbatim: "legend")
                 .font(.system(size: 8, weight: .bold, design: .monospaced))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 6)
@@ -3052,12 +3054,12 @@ struct FeedView: View {
     /// Shows pending bytes, as `"<About >X pending"`. The `"About "`
     /// prefix appears when `hasEstimatedSizes` is true.
     private var pendingSpaceText: String {
-        let prefix = trashService.hasEstimatedSizes ? "About " : ""
-        return "\(prefix)\(Fmt.bytes(trashService.pendingBytes)) pending"
+        let bytes = Fmt.bytes(trashService.pendingBytes)
+        return trashService.hasEstimatedSizes ? String(localized: "About \(bytes) pending") : String(localized: "\(bytes) pending")
     }
 
     private var pendingSpaceAccessibilityLabel: String {
-        "\(Fmt.bytes(trashService.pendingBytes)) pending. Freed after you empty the bin and Photos clears Recently Deleted."
+        String(localized: "\(Fmt.bytes(trashService.pendingBytes)) pending. Freed after you empty the bin and Photos clears Recently Deleted.")
     }
 
     /// Reports `TrashService.reclaimedBytes` as "<X> freed" — bytes
@@ -3066,11 +3068,11 @@ struct FeedView: View {
     private var reclaimedSpaceText: String {
         // "freed", not "reclaimed": the longer word wraps the counter
         // onto two lines next to "pending".
-        "\(Fmt.bytes(trashService.reclaimedBytes)) freed"
+        String(localized: "\(Fmt.bytes(trashService.reclaimedBytes)) freed")
     }
 
     private var reclaimedSpaceAccessibilityLabel: String {
-        "\(Fmt.bytes(trashService.reclaimedBytes)) reclaimed this session. Photos frees the space within 30 days."
+        String(localized: "\(Fmt.bytes(trashService.reclaimedBytes)) reclaimed this session. Photos frees the space within 30 days.")
     }
 
     // MARK: - Shrink progress badge and done toast
@@ -3110,7 +3112,7 @@ struct FeedView: View {
             let percent = Int((progress * 100).rounded())
             return "\(min(max(percent, 0), 99))%"
         case .saving:
-            return "Saving…"
+            return String(localized: "Saving…")
         case .done, .doneOriginalKept, .failed:
             return nil
         }
@@ -3178,7 +3180,7 @@ struct FeedView: View {
             case .done(_, let savedBytes):
                 toastedShrinkJobIDs.insert(job.id)
                 presentShrinkToast(
-                    "Saved about \(Fmt.bytes(max(savedBytes, 0))). Original moved to bin.",
+                    String(localized: "Saved about \(Fmt.bytes(max(savedBytes, 0))). Original moved to bin."),
                     kind: .reclaimed,
                     retryAssetID: nil
                 )
@@ -3190,17 +3192,17 @@ struct FeedView: View {
                 let message: String
                 switch reason {
                 case .liked:
-                    message = "Shrunk copy saved. The original is liked, so it was kept."
+                    message = String(localized: "Shrunk copy saved. The original is liked, so it was kept.")
                 case .cancelled:
-                    message = "Stopped after saving. The shrunk copy is in Photos; your original was kept."
+                    message = String(localized: "Stopped after saving. The shrunk copy is in Photos; your original was kept.")
                 case .queueRefused:
-                    message = "Shrunk copy saved. The original was kept."
+                    message = String(localized: "Shrunk copy saved. The original was kept.")
                 }
                 presentShrinkToast(message, kind: .kept, retryAssetID: nil)
             case .failed(let reason):
                 toastedShrinkJobIDs.insert(job.id)
                 presentShrinkToast(
-                    "Couldn't shrink: \(reason)",
+                    String(localized: "Couldn't shrink: \(reason)"),
                     kind: .failed,
                     retryAssetID: job.id
                 )
@@ -3558,7 +3560,7 @@ private struct FeedPageContent: View {
             queued: false,
             jobbed: false,
             canShrink: false,
-            shrinkDisabledReason: "Checking this video…",
+            shrinkDisabledReason: String(localized: "Checking this video…"),
             deleteEnabled: false
         )
     }
@@ -3600,17 +3602,17 @@ private struct FeedPageContent: View {
         if canShrink {
             reason = nil
         } else if !destructiveSafe {
-            reason = "Cloudfull is still checking which videos you kept."
+            reason = String(localized: "Cloudfull is still checking which videos you kept.")
         } else if jobbed {
-            reason = "This video is already being shrunk"
+            reason = String(localized: "This video is already being shrunk")
         } else if liked {
-            reason = "Kept videos don't need shrinking"
+            reason = String(localized: "Kept videos don't need shrinking")
         } else if queued {
-            reason = "This video is queued for deletion"
+            reason = String(localized: "This video is queued for deletion")
         } else if !aboveShrinkThreshold {
-            reason = "Only 4K videos can be shrunk"
+            reason = String(localized: "Only 4K videos can be shrunk")
         } else {
-            reason = "This video can't be shrunk right now"
+            reason = String(localized: "This video can't be shrunk right now")
         }
         let deleteEnabled = !liked && !jobbed && destructiveSafe && meta.isLoaded
         return RailState(
@@ -4509,7 +4511,7 @@ private struct FeedPageContent: View {
             // all four edges of its box. A cloud, an arrow, and a trash
             // can only touch theirs at a few points. At an equal point
             // size, the rectangle looks larger.
-            RailItem(systemName: "plus.rectangle.on.rectangle", label: "Album", glyphSize: Rail.album)
+            RailItem(systemName: "plus.rectangle.on.rectangle", label: String(localized: "Album"), glyphSize: Rail.album)
                 .symbolEffect(.bounce, options: .speed(1.4), value: albumBounceToken)
         }
         .buttonStyle(.plain)
@@ -4520,7 +4522,7 @@ private struct FeedPageContent: View {
 
     private func likeButton(_ rail: RailState) -> some View {
         Button(action: toggleLike) {
-            RailItemLayout(label: "Keep") {
+            RailItemLayout(label: String(localized: "Keep")) {
                 KeepCloudGlyph(isOn: rail.liked, width: Rail.glyph, bounceToken: likeBounceToken,
                                animationToken: likeAnimationToken)
             }
@@ -4530,8 +4532,8 @@ private struct FeedPageContent: View {
         .accessibilityLabel("Keep")
         .accessibilityAddTraits(rail.liked ? .isSelected : [])
         .accessibilityHint(rail.liked
-            ? "Removes the protection on this video"
-            : "Protects this video so Cloudfull can never delete it")
+            ? String(localized: "Removes the protection on this video")
+            : String(localized: "Protects this video so Cloudfull can never delete it"))
     }
 
     /// Always present on the rail, disabled rather than hidden when
@@ -4548,7 +4550,7 @@ private struct FeedPageContent: View {
         } label: {
             RailItem(
                 systemName: "arrow.down.right.and.arrow.up.left",
-                label: "Shrink",
+                label: String(localized: "Shrink"),
                 tint: rail.canShrink ? .white : .white.opacity(0.4),
                 glyphSize: Rail.shrink
             )
@@ -4559,8 +4561,8 @@ private struct FeedPageContent: View {
         .accessibilityIdentifier(isActive && !hideForFullscreen ? "rail_shrink" : "")
         .accessibilityLabel("Shrink")
         .accessibilityHint(rail.canShrink
-            ? "Opens a preview of shrinking this video to 1080p before queuing the original for deletion"
-            : rail.shrinkDisabledReason ?? "This video can't be shrunk right now")
+            ? String(localized: "Opens a preview of shrinking this video to 1080p before queuing the original for deletion")
+            : rail.shrinkDisabledReason ?? String(localized: "This video can't be shrunk right now"))
     }
 
     /// Opens the system share sheet for this page's video. Never
@@ -4604,7 +4606,7 @@ private struct FeedPageContent: View {
                 .feedShadow()
                 .contentShape(Rectangle())
             } else {
-                RailItem(systemName: "arrowshape.turn.up.right", label: "Share")
+                RailItem(systemName: "arrowshape.turn.up.right", label: String(localized: "Share"))
             }
         }
         .buttonStyle(.plain)
@@ -4646,26 +4648,26 @@ private struct FeedPageContent: View {
     }
 
     private func trashLabel(_ rail: RailState) -> String {
-        if rail.liked { return "Kept" }
-        if rail.jobbed { return "Busy" }
-        if !rail.deleteEnabled { return "Delete" }
-        return rail.queued ? "Queued" : "Delete"
+        if rail.liked { return String(localized: "Kept") }
+        if rail.jobbed { return String(localized: "Busy") }
+        if !rail.deleteEnabled { return String(localized: "Delete") }
+        return rail.queued ? String(localized: "Queued") : String(localized: "Delete")
     }
 
     private func trashAccessibilityLabel(_ rail: RailState) -> String {
-        if rail.liked { return "Protected, cannot delete" }
-        if rail.jobbed { return "Shrinking in progress, cannot delete" }
-        if !rail.deleteEnabled { return "Delete video, not ready yet" }
-        return rail.queued ? "Queued for deletion" : "Delete video"
+        if rail.liked { return String(localized: "Protected, cannot delete") }
+        if rail.jobbed { return String(localized: "Shrinking in progress, cannot delete") }
+        if !rail.deleteEnabled { return String(localized: "Delete video, not ready yet") }
+        return rail.queued ? String(localized: "Queued for deletion") : String(localized: "Delete video")
     }
 
     private func trashAccessibilityHint(_ rail: RailState) -> String {
-        if rail.liked { return "This video is liked, so it can never be queued for deletion" }
-        if rail.jobbed { return "This video is being shrunk, so it can't be queued for deletion until that finishes" }
-        if !rail.deleteEnabled { return "Cloudfull is still checking which videos you kept." }
+        if rail.liked { return String(localized: "This video is liked, so it can never be queued for deletion") }
+        if rail.jobbed { return String(localized: "This video is being shrunk, so it can't be queued for deletion until that finishes") }
+        if !rail.deleteEnabled { return String(localized: "Cloudfull is still checking which videos you kept.") }
         return rail.queued
-            ? "Removes this video from the trash queue"
-            : "Queues this video for deletion and moves to the next video"
+            ? String(localized: "Removes this video from the trash queue")
+            : String(localized: "Queues this video for deletion and moves to the next video")
     }
 
     // MARK: - Exhausted card
@@ -4918,7 +4920,7 @@ struct MainStallReadoutView: View {
         if diagnostics.isOn {
             VStack(alignment: .trailing, spacing: 1) {
                 Text(playback.line)
-                Text("stalls \(watchdog.stallCount) · worst \(watchdog.worstGapMs)ms @ \(watchdog.worstMark)")
+                Text(verbatim: "stalls \(watchdog.stallCount) · worst \(watchdog.worstGapMs)ms @ \(watchdog.worstMark)")
                 ForEach(Array(watchdog.recentStalls.enumerated()), id: \.offset) { _, line in
                     Text(line)
                 }

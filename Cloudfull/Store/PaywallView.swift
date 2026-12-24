@@ -28,14 +28,14 @@ enum PaywallMetrics {
     static let messageFont = Font.system(.subheadline, design: .rounded)
     static let linkFont = Font.footnote.weight(.semibold)
     static let linkSpacing: CGFloat = 18
-    static let bodyBreaks = "Subscribe or buy to delete, keep, share, organize,\nshrink videos, and more."
+    static let bodyBreaks = String(localized: "Subscribe or buy to delete, keep, share, organize,\nshrink videos, and more.")
     /// Three lines for a narrow screen (375 pt): none holds 1 or 2 words.
-    static let bodyNarrowBreaks = "Subscribe or buy to delete,\nkeep, share, organize,\nshrink videos, and more."
+    static let bodyNarrowBreaks = String(localized: "Subscribe or buy to delete,\nkeep, share, organize,\nshrink videos, and more.")
     /// The support sentence in two lines, for a narrow screen.
-    static let supportBreaks = "Questions about Cloudfull\nor pricing? Message me."
+    static let supportBreaks = String(localized: "Questions about Cloudfull\nor pricing? Message me.")
     /// The monthly card's caption in two even lines (402 pt), and in three for a narrow screen (375 pt).
-    static let captionBreaks = "Cancel or purchase anytime. Your subscription funds updates\nand new features. Thanks for supporting a small business."
-    static let captionNarrowBreaks = "Cancel or purchase anytime. Your subscription\nfunds updates and new features. Thanks for\nsupporting a small business."
+    static let captionBreaks = String(localized: "Cancel or purchase anytime. Your subscription funds updates\nand new features. Thanks for supporting a small business.")
+    static let captionNarrowBreaks = String(localized: "Cancel or purchase anytime. Your subscription\nfunds updates and new features. Thanks for\nsupporting a small business.")
     /// THE SWITCH for the monthly card's trial wording (1.3.3). Default `true` (the owner approved
     /// the trial-primary layout, 2026-12-18). `true`: the trial is the big primary
     /// line ("7 days free", then "then $1.00 per month" under it). `false`: the Apple-safe layout,
@@ -540,32 +540,19 @@ struct PaywallView: View {
     /// "Start 7-day free trial" with a trial, today's "Subscribe" without one.
     static func monthlyButtonTitle(_ trial: PaywallTrialLine?) -> String {
         guard let trial else { return PaywallCopy.subscribeButton }
-        return String(format: PaywallCopy.trialButton, trial.adjective)
+        return trial.button
     }
 
     /// The trial wording for one offer period and the localized price. Internal for the copy tests.
     static func trialLine(value: Int, unit: Product.SubscriptionPeriod.Unit, price: String) -> PaywallTrialLine {
-        let length = trialLengthText(value: value, unit: unit)
         return PaywallTrialLine(
-            primary: String(format: PaywallCopy.trialPrimary, length),
-            safeLine: String(format: PaywallCopy.trialSafeLine, length, price),
-            adjective: trialAdjective(value: value, unit: unit))
+            primary: PaywallCopy.trialPrimary(value: value, unit: unit),
+            safeLine: PaywallCopy.trialSafeLine(value: value, unit: unit, price: price),
+            adjective: trialAdjective(value: value, unit: unit),
+            button: PaywallCopy.trialButton(value: value, unit: unit))
     }
 
-    /// "7 days" for a `P1W` or `P7D` offer; falls back to the unit name
-    /// for anything else, so no trial length is ever hard-coded.
-    static func trialLengthText(value: Int, unit: Product.SubscriptionPeriod.Unit) -> String {
-        let period = (value: value, unit: unit)
-        switch period.unit {
-        case .day: return "\(period.value) day\(period.value == 1 ? "" : "s")"
-        case .week: return "\(period.value * 7) days"
-        case .month: return "\(period.value) month\(period.value == 1 ? "" : "s")"
-        case .year: return "\(period.value) year\(period.value == 1 ? "" : "s")"
-        @unknown default: return "\(period.value)"
-        }
-    }
-
-    /// "7-day" for the button: `Start 7-day free trial`.
+    /// "7-day". Not shown: the button is one localized sentence (`PaywallCopy.trialButton`).
     static func trialAdjective(value: Int, unit: Product.SubscriptionPeriod.Unit) -> String {
         let period = (value: value, unit: unit)
         switch period.unit {
@@ -739,8 +726,10 @@ struct PaywallTrialLine: Equatable {
     let primary: String
     /// "7 days free, then $1 a month.": the bold line of the Apple-safe layout.
     let safeLine: String
-    /// "7-day": for the button, `Start 7-day free trial`.
+    /// "7-day". Not shown on screen.
     let adjective: String
+    /// "Start 7-day free trial".
+    let button: String
 }
 
 /// The monthly card (1.3.3): the eyebrow, one price line, and the owner's caption. No button: the
@@ -789,11 +778,25 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
         .background(RoundedRectangle(cornerRadius: PaywallMetrics.cardRadius, style: .continuous).fill(.white))
     }
 
-    private func bigText(_ s: String) -> Text {
-        Text(s).font(.system(size: priceSize, weight: .bold)).foregroundStyle(OnboardingStyle.navy).monospacedDigit()
-    }
-    private func smallText(_ s: String, weight: Font.Weight) -> Text {
-        Text(s).font(.subheadline.weight(weight)).foregroundStyle(OnboardingStyle.body)
+    /// The localized price line with its parts styled: the trial and the price large and bold, the other
+    /// words small and gray (semibold before the price, medium after it).
+    private func styledPriceLine(_ sentence: String, trial: String?, price: String) -> Text {
+        var line = AttributedString(sentence)
+        line.font = .subheadline.weight(.medium)
+        line.foregroundColor = OnboardingStyle.body
+        let big = Font.system(size: priceSize, weight: .bold).monospacedDigit()
+        let trialRange = trial.flatMap { line.range(of: $0) }
+        // The price is searched outside the trial words, which also hold a number.
+        var priceRange = line.range(of: price, options: .backwards)
+        if let t = trialRange, let p = priceRange, p.overlaps(t) { priceRange = line.range(of: price) }
+        if trialRange != nil, let p = priceRange {
+            line[line.startIndex..<p.lowerBound].font = .subheadline.weight(.semibold)
+        }
+        for range in [trialRange, priceRange].compactMap({ $0 }) {
+            line[range].font = big
+            line[range].foregroundColor = OnboardingStyle.navy
+        }
+        return Text(line)
     }
 
     /// "7 days free then $1 / month", or "$1 / month". One line that scales down to fit (a 375 pt phone); at the
@@ -803,9 +806,10 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
         let price = priceString(configuration)
         let line: Text = {
             if let trial, PaywallMetrics.trialIsPrimary {
-                return Text("\(bigText(trial.primary))\(smallText(PaywallCopy.trialThenWord, weight: .semibold))\(bigText(price))\(smallText(PaywallCopy.perMonthSuffix, weight: .medium))")
+                return styledPriceLine(PaywallCopy.trialPriceLine(trial: trial.primary, price: price),
+                                       trial: trial.primary, price: price)
             }
-            return Text("\(bigText(price))\(smallText(PaywallCopy.perMonthSuffix, weight: .medium))")
+            return styledPriceLine(PaywallCopy.monthlyPriceLine(price: price), trial: nil, price: price)
         }()
         PaywallPriceLine(text: line)
             .accessibilityIdentifier("paywall_price_line")
@@ -881,12 +885,20 @@ private struct PaywallLifetimeLineStyle: ProductViewStyle {
             default: return false
             }
         }()
-        let label = String(format: PaywallCopy.lifetimeLine, price).trimmingCharacters(in: .whitespaces)
         let buyNow = PaywallCopy.lifetimeBuyNow.replacingOccurrences(of: " ", with: "\u{00A0}")
+        let sentence = PaywallCopy.lifetimeSentence(price: price, buyNow: buyNow)
+            .replacingOccurrences(of: " " + buyNow, with: "\u{00A0}" + buyNow)
+        var line = AttributedString(sentence)
+        line.font = .subheadline
+        line.foregroundColor = OnboardingStyle.body
+        if let range = line.range(of: buyNow) {
+            line[range].underlineStyle = .single
+            line[range].foregroundColor = OnboardingStyle.navy
+        }
         return Button {
             configuration.purchase()
         } label: {
-            Text("\(Text(label).font(.subheadline).foregroundStyle(OnboardingStyle.body))\u{00A0}\(Text(buyNow).font(.subheadline).underline().foregroundStyle(OnboardingStyle.navy))")
+            Text(line)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 44)
@@ -894,7 +906,7 @@ private struct PaywallLifetimeLineStyle: ProductViewStyle {
         }
         .buttonStyle(.plain)
         .disabled(configuration.product == nil)
-        .accessibilityLabel("\(PaywallCopy.lifetimeLine.replacingOccurrences(of: "%@", with: price)) \(PaywallCopy.lifetimeBuyNow)")
+        .accessibilityLabel(PaywallCopy.lifetimeSentence(price: price, buyNow: PaywallCopy.lifetimeBuyNow))
         .accessibilityIdentifier("paywall_lifetime")
         .onAppear { if unavailable { onUnavailable(.lifetime) } }
     }

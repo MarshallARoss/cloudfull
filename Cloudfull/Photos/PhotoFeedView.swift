@@ -737,7 +737,7 @@ struct PhotoFeedView: View {
     /// overlay, share `FeedStatusPill` rather than each defining its own
     /// `ProgressView`.
     private var loadingIndicator: some View {
-        FeedStatusPill(text: "Loading photos…")
+        FeedStatusPill(text: String(localized: "Loading photos…"))
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("photos_loading")
     }
@@ -829,7 +829,7 @@ struct PhotoFeedView: View {
                             Usage.shared.onThisDateEnd(mode: .photos, tap: .keepScrolling)
                             photoOptionsStore.reset()
                         },
-                        otherModeTitle: "Go to Videos",
+                        otherModeTitle: String(localized: "Go to Videos"),
                         onGoToOtherMode: {
                             Usage.shared.onThisDateEnd(mode: .photos, tap: .toVideos)
                             Usage.shared.modeSwitch(to: .videos, via: .endPage)

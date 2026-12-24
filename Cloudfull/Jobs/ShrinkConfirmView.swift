@@ -17,6 +17,7 @@ struct ShrinkConfirmView: View {
     let assetID: String
     @ObservedObject var shrinkService: ShrinkService
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private let library = PhotoLibraryService.shared
 
@@ -35,8 +36,8 @@ struct ShrinkConfirmView: View {
         NavigationStack {
             List {
                 Section {
-                    infoRow("Current", currentValue)
-                    infoRow("After", afterValue)
+                    infoRow(String(localized: "Current"), currentValue)
+                    infoRow(String(localized: "After"), afterValue)
                     savedRow
                 } header: {
                     formatBadges
@@ -52,7 +53,10 @@ struct ShrinkConfirmView: View {
                 actions
             }
         }
-        .presentationDetents([.medium])
+        // A little taller than `.medium`: at half height the actions hide
+        // the last line of the English note. In landscape the sheet keeps
+        // the full height, as `.medium` did there.
+        .presentationDetents(verticalSizeClass == .compact ? [.large] : [.fraction(0.62)])
         .presentationDragIndicator(.visible)
         .task {
             resolvedPixelSize = library.pixelSize(for: assetID)
@@ -113,7 +117,7 @@ struct ShrinkConfirmView: View {
         HStack {
             Text("You save")
             Spacer()
-            Text("About " + Fmt.bytes(savedBytes))
+            Text("About \(Fmt.bytes(savedBytes))")
                 .fontWeight(.semibold)
                 .monospacedDigit()
                 .contentTransition(.numericText())

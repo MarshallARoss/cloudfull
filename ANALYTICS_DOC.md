@@ -301,6 +301,7 @@ on a change of shape/mode or at the end of a session.
 | `showWelcomeTapped` | "Show welcome screen" was tapped in Settings. Sent up to 1.1. The button was removed after 1.1, so the app no longer sends this key. Old records keep it. | Exact integer, running total. |
 | `showOnboardingAgainTapped` | "Show onboarding again" was tapped in Settings. Meaning shift, after 1.1: it starts a replay of all six onboarding screens. Up to 1.1 it showed the old tour again. | Exact integer, running total. |
 | `settingsOpenIOSSettingsTapped` | "Turn on notifications in iOS Settings" was tapped in Settings (shown only after the daily reminder's notification permission is denied). | Exact integer, running total. |
+| `settings.language.tapped` | The Language row was tapped in Settings. It opens the app's page in the iOS Settings app, where the person picks the app language. | Exact integer, running total. |
 | `tip.tapped.<tier>` | A tip jar button was tapped, by price tier (`tier` = `1`, `10`, `100`). Never the product's actual price or currency. | Exact integer, running total. |
 | `tip.outcome.<tier>.<outcome>` | How a tapped tip purchase ended (`outcome` = `success`, `cancelled`, `pending`). | Exact integer, running total. |
 | `tip.unavailable.<reason>` | The tip jar had no products to show (`reason` = `loadFailed` when StoreKit's load threw, `empty` when it returned zero products). | Exact integer, running total. |

@@ -142,7 +142,7 @@ enum PhotoMetadata {
 
         let dateText = asset.creationDate.map {
             $0.formatted(.dateTime.month(.abbreviated).day().year()) + " · " + $0.formatted(.dateTime.hour().minute())
-        } ?? "Unknown date"
+        } ?? String(localized: "Unknown date")
         let timeSinceText = asset.creationDate.map {
             $0.formatted(.relative(presentation: .named))
         } ?? ""
@@ -378,7 +378,7 @@ enum PhotoMetadata {
         // pixel-count equivalent of `PhotoLibraryService.assetSize`'s
         // bits-per-pixel video estimate.
         let estimate = Int64(Double(asset.pixelWidth * asset.pixelHeight) * 0.35)
-        return "About " + Fmt.bytes(max(estimate, 0))
+        return String(localized: "About \(Fmt.bytes(max(estimate, 0)))")
     }
 
     private static func numeric(_ value: Any?) -> Double? {

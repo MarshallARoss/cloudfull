@@ -50,7 +50,8 @@ struct LimitedAccessBar: View {
 
     /// The exact owner-approved text. One item is "1 item", else "N items".
     nonisolated static func text(count: Int) -> String {
-        "You shared \(count) \(count == 1 ? "item" : "items"). Give Full Access to see everything."
+        // One catalog key with plural variants (one: "item", other: "items") in every language.
+        String(localized: "You shared \(count) items. Give Full Access to see everything.")
     }
 
     var body: some View {
