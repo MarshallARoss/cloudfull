@@ -97,3 +97,46 @@ struct LimitedPassThroughTests {
         #expect(try ctx.fetch(FetchDescriptor<DeckOrder>()).count == 1, "full access persists as before")
     }
 }
+
+/// 1.3.8 follow-ups.
+@Suite("LimitedFollowUpTests", .serialized)
+@MainActor
+struct LimitedFollowUpTests {
+
+    @Test("N1: limited, every shared video seen: the deal ignores seen history (and clears nothing)")
+    func limitedAllSeenDealsAgain() {
+        let pool = ["a", "b"]
+        let seen: Set<String> = ["a", "b", "z"]
+        #expect(DeckViewModel.seenKeysForDeal(isLimited: true, poolIDs: pool, seenKeys: seen).isEmpty)
+        #expect(DeckViewModel.seenKeysForDeal(isLimited: true, poolIDs: pool, seenKeys: ["a"]) == ["a"], "not all seen: unchanged")
+        #expect(DeckViewModel.seenKeysForDeal(isLimited: false, poolIDs: pool, seenKeys: seen) == seen, "full access: unchanged")
+        #expect(DeckViewModel.seenKeysForDeal(isLimited: true, poolIDs: [], seenKeys: seen) == seen, "empty pool: unchanged")
+    }
+
+    @Test("N3: markReprimePending makes the resolver unsafe at once; priming again makes it safe")
+    func reprimePendingIsUnsafe() throws {
+        let schema = Schema([DeckState.self, DeckOrder.self, SeenEntry.self, LikedEntry.self, TrashEntry.self,
+                             PhotoDeckState.self, PhotoSeenEntry.self, PhotoMetaRecord.self])
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true, cloudKitDatabase: .none))
+        let ctx = ModelContext(container)
+        let resolver = AssetKeyResolver.shared
+        _ = resolver.primeSynchronously(libraryIDs: ["A"], authStatus: .limited, modelContext: ctx)
+        #expect(resolver.isDestructiveActionSafe)
+        resolver.markReprimePending()
+        #expect(!resolver.isDestructiveActionSafe)
+        _ = resolver.primeSynchronously(libraryIDs: ["A", "B"], authStatus: .authorized, modelContext: ctx)
+        #expect(resolver.isDestructiveActionSafe)
+    }
+
+    @Test("N5: the notice has its own tap key; the bar key counts only the bar")
+    func noticeKey() {
+        let name = "LimitedFollowUpTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let usage = Usage(defaults: defaults)
+        usage.beginSession(cold: true)
+        usage.limitedNoticeTapped()
+        #expect(usage.current.counts["limitedNotice.tapped"] == 1)
+        #expect(usage.current.counts["limitedBar.tapped"] == nil)
+    }
+}

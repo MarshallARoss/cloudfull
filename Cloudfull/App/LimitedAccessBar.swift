@@ -113,7 +113,7 @@ struct LimitedAccessNotice: View {
                     .multilineTextAlignment(.center)
             }
             Button("Open Settings") {
-                Usage.shared.limitedBarTapped()
+                Usage.shared.limitedNoticeTapped()
                 AppSettingsOpener.open()
             }
             .buttonStyle(.borderedProminent)

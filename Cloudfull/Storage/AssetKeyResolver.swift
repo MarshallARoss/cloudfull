@@ -265,6 +265,14 @@ final class AssetKeyResolver: ObservableObject {
         // asset, so a not-shared row is skipped, never deleted.
     }
 
+    /// Called at once, before the async re-prime of `reprimeAfterAccessUpgrade`, so no destructive
+    /// action runs on the stale subset snapshot in between. Does nothing before the first prime.
+    func markReprimePending() {
+        guard state != .unprimed else { return }
+        state = .pending
+        recompute()
+    }
+
     /// Limited to Full while the app runs (1.3.8). Primes again from a fresh list of video ids,
     /// then resolves the rotation candidates, as a launch under full access does. Does nothing
     /// before the first prime.

@@ -137,7 +137,7 @@ final class PhotoDeck: ObservableObject {
         return replacingDeck ? .resetInMemoryOnly : .showLimitedEnd
     }
     private var limitedObserver: LibraryObserverToken?
-    private var lastLimitedRefresh = Date.distantPast
+    private var limitedRefreshTask: Task<Void, Never>?
 
     private init() {}
 
@@ -250,9 +250,14 @@ final class PhotoDeck: ObservableObject {
 
         // Limited access (1.3.8): a photo added with "Select More Photos" reaches the deck at once.
         limitedObserver = PhotoLibraryService.shared.addLibraryChangeObserver { [weak self] in
-            guard let self, self.isLimited, Date().timeIntervalSince(self.lastLimitedRefresh) > 2 else { return }
-            self.lastLimitedRefresh = Date()
-            self.refreshPoolAfterExternalChange()
+            guard let self, self.isLimited else { return }
+            // Trailing debounce: the refresh runs once, 1.5 s after the last notice of a burst.
+            self.limitedRefreshTask?.cancel()
+            self.limitedRefreshTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard !Task.isCancelled, let self, self.isLimited else { return }
+                self.refreshAfterLimitedChange()
+            }
         }
 
         // O(1) on the library: a lazy fetch plus its count. This is the
@@ -615,6 +620,33 @@ final class PhotoDeck: ObservableObject {
             await self.resyncSortedIndex()
             self.refreshPoolCount()
             self.scheduleBinPhotoIDRefresh()
+        }
+    }
+
+    /// A change notice under Limited access (1.3.8 follow-up): the shared set may have grown or
+    /// shrunk. Refreshes the pool, drops upcoming photos the person stopped sharing, clears the end
+    /// card, and deals a window of the newly shared photos (consumed ones are excluded, so only
+    /// new photos appear). Changes nothing on disk.
+    private func refreshAfterLimitedChange() {
+        enqueueDeckWork { [weak self] in
+            guard let self, self.isLimited else { return }
+            self.assetCount = await self.pool.refresh()
+            await self.resyncSortedIndex()
+            self.refreshPoolCount()
+            let ids = Array(Set(self.entries.map(\.assetID)))
+            let existence = await Task.detached(priority: .utility) {
+                PhotoLibraryService.existingIdentifiers(among: ids)
+            }.value
+            if !existence.libraryIsEmpty {
+                // Only upcoming rows leave; the page on screen stays.
+                var index = self.entries.count - 1
+                while index > self.currentIndex {
+                    if !existence.found.contains(self.entries[index].assetID) { self.entries.remove(at: index) }
+                    index -= 1
+                }
+            }
+            self.isLimitedEnd = false
+            await self.dealWindow(replacingDeck: false)
         }
     }
 
