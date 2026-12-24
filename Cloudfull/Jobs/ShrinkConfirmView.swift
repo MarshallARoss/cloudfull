@@ -17,6 +17,7 @@ struct ShrinkConfirmView: View {
     let assetID: String
     @ObservedObject var shrinkService: ShrinkService
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     private let library = PhotoLibraryService.shared
 
@@ -52,7 +53,10 @@ struct ShrinkConfirmView: View {
                 actions
             }
         }
-        .presentationDetents([.medium])
+        // A little taller than `.medium`: at half height the actions hide
+        // the last line of the English note. In landscape the sheet keeps
+        // the full height, as `.medium` did there.
+        .presentationDetents(verticalSizeClass == .compact ? [.large] : [.fraction(0.62)])
         .presentationDragIndicator(.visible)
         .task {
             resolvedPixelSize = library.pixelSize(for: assetID)
