@@ -158,4 +158,20 @@ struct BinNotSharedTests {
         #expect(TrashService.countNotShared(assetKeys: ["a", "b"], resolves: { live.contains($0) }) == 0)
         #expect(TrashService.countNotShared(assetKeys: [], resolves: { live.contains($0) }) == 0)
     }
+
+    @Test("Language row: the value is the language's own name, capitalized; the tap has its own key")
+    func languageRow() {
+        #expect(AppLanguageName.name(forLanguageCode: "en") == "English")
+        #expect(AppLanguageName.name(forLanguageCode: "de") == "Deutsch")
+        #expect(AppLanguageName.name(forLanguageCode: "es") == "Español")
+        #expect(AppLanguageName.name(forLanguageCode: "ja") == "日本語")
+        #expect(!AppLanguageName.current.isEmpty)
+        let name = "LanguageRowTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let usage = Usage(defaults: defaults)
+        usage.beginSession(cold: true)
+        usage.settingsLanguageTapped()
+        #expect(usage.current.counts["settings.language.tapped"] == 1)
+    }
 }

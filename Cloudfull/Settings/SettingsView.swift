@@ -354,6 +354,23 @@ struct SettingsView: View {
             }
             .accessibilityIdentifier("settings_app_icon")
             .onChange(of: appIcon) { _, choice in AppIconChoice.apply(choice) }
+            // Language: iOS keeps the per-app language choice in the app's page in the iOS Settings app.
+            Button {
+                Usage.shared.settingsLanguageTapped()
+                AppSettingsOpener.open()
+            } label: {
+                HStack {
+                    Text("Language")
+                    Spacer()
+                    Text(AppLanguageName.current)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Image(systemName: "arrow.up.right")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .foregroundStyle(.primary)
+            .accessibilityIdentifier("settings_language")
             // Left-handed: moves the rail, the chin, and the stage's own
             // alignment to the LEADING edge wherever `DuoLayout.isMirrored`
             // reads it. Hidden on the Duo (owner, 2026-10-12), where it
@@ -799,5 +816,17 @@ private enum SettingsLinks {
         case instagram: return .instagram
         default: return nil
         }
+    }
+}
+
+/// The name of the language the app shows now, in that language (for example "Deutsch").
+enum AppLanguageName {
+    static var current: String { name(forLanguageCode: Bundle.main.preferredLocalizations.first ?? "en") }
+
+    /// Capitalized as iOS does in the Settings app: "español", "Deutsch" start with a capital letter.
+    static func name(forLanguageCode code: String) -> String {
+        let locale = Locale(identifier: code)
+        let name = locale.localizedString(forIdentifier: code) ?? locale.localizedString(forLanguageCode: code) ?? code
+        return name.prefix(1).capitalized(with: locale) + name.dropFirst()
     }
 }

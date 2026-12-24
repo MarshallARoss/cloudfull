@@ -850,8 +850,8 @@ private final class TrashPreviewPlayerContainerView: UIView {
 /// The Limited-access line in the Bin (1.3.8): rows whose asset is not shared stay in the bin.
 enum BinNotSharedLine {
     nonisolated static func text(count: Int) -> String {
-        count == 1 ? "1 item is not shared and stays in the bin."
-                   : "\(count) items are not shared and stay in the bin."
+        // One catalog key with plural variants (one / other) in every language.
+        String(localized: "\(count) items are not shared and stay in the bin.")
     }
 }
 
