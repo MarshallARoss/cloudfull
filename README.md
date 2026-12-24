@@ -22,7 +22,7 @@ full statement.
 App Store: https://apps.apple.com/app/id6816547769
 
 Cloudfull is free to download. Using it needs a monthly plan, which
-starts with a free trial for new subscribers, or a one-time purchase. The
+starts with a 7-day free trial for new subscribers, or a one-time purchase. The
 source code is here, under GPL-3.0.
 
 ## Building from source
