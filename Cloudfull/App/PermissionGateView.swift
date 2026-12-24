@@ -28,7 +28,7 @@ struct PermissionGateView: View {
     @MainActor private static var wasBackgrounded = false
     /// A gate's "Open Settings" button was tapped. The next `.active` state
     /// records the access level the user returns with.
-    @MainActor private static var sentToSettings = false
+    @MainActor static var sentToSettings = false
     @StateObject private var sessionHolder = SessionHolder()
     /// The first-run onboarding: six screens over the feed while photo access
     /// is not answered yet, and the screens after the answer that a quit
@@ -102,8 +102,9 @@ struct PermissionGateView: View {
             #if DEBUG
             // `GateProbes` mounts here, not in `FeedView`. This keeps the
             // probes readable in every authorization state, including
-            // `.limited` and `.denied`, where `authorizedView` never
-            // builds an `AuthorizedSession` or a `TrashService`. The
+            // `.denied`, where `authorizedView` never builds an
+            // `AuthorizedSession` or a `TrashService`. (Limited access builds
+            // them like full access since 1.3.8.) The
             // probes it shows are `space_probe_`, `trash_rows_`,
             // `trash_entry_`, `rowcount_`, and `rowcountnil_`.
             //
@@ -196,14 +197,20 @@ struct PermissionGateView: View {
                 Usage.shared.accessAfterSettingsReturn(library.authStatus)
             }
         }
-        .onChange(of: library.authStatus, initial: true) { _, status in
+        .onChange(of: library.authStatus, initial: true) { old, status in
+            // Limited to Full or Full to Limited while the app runs (1.3.8): both decks deal again.
+            if old != status, old == .limited || status == .limited,
+               PhotosAccess(old).canReadPhotos, PhotosAccess(status).canReadPhotos {
+                sessionHolder.current?.deck.accessChanged()
+                PhotoDeck.shared.accessChanged()
+            }
             switch status {
             case .notDetermined: Usage.shared.gateShown(.welcome)
             case .denied, .restricted: Usage.shared.gateShown(.denied)
             default: break
             }
             onboarding.send(.photosChanged(PhotosAccess(status)))
-            if status == .authorized { onboarding.refreshNotificationStatus() }
+            if PhotosAccess(status).canReadPhotos { onboarding.refreshNotificationStatus() }
         }
         .onAppear {
             // What the first-run flow reads when it ends: was the feed under

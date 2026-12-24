@@ -16,6 +16,7 @@ import os
 /// FeedView is a vertical pager. It shows one video per screen, from a
 /// persistent, shuffled deck.
 struct FeedView: View {
+    @ObservedObject private var library = PhotoLibraryService.shared
     @StateObject private var viewModel: DeckViewModel
     @StateObject private var trashService: TrashService
     @StateObject private var shrinkService: ShrinkService
@@ -1254,12 +1255,19 @@ struct FeedView: View {
         ContentUnavailableView {
             Label("No Videos", systemImage: "video.slash")
         } description: {
-            Text("Cloudfull plays the videos already in your photo library. Record one, or import one, and it will show up here.")
+            // Limited access (1.3.8): the library is not empty, the person shared no video.
+            if library.authStatus == .limited {
+                LimitedAccessNotice()
+            } else {
+                Text("Cloudfull plays the videos already in your photo library. Record one, or import one, and it will show up here.")
+            }
         } actions: {
-            Button("Open Photos") { openPhotosApp() }
-                .buttonStyle(.borderedProminent)
-                .accentButtonLabel()
-                .accessibilityIdentifier("empty_library_open_photos")
+            if library.authStatus != .limited {
+                Button("Open Photos") { openPhotosApp() }
+                    .buttonStyle(.borderedProminent)
+                    .accentButtonLabel()
+                    .accessibilityIdentifier("empty_library_open_photos")
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.ignoresSafeArea())
@@ -3380,6 +3388,7 @@ struct ChromeBinCapsuleHeightKey: PreferenceKey {
 /// fully interactive; only the identifier is missing, never the tap
 /// target.
 private struct FeedPageContent: View {
+    @ObservedObject private var library = PhotoLibraryService.shared
     let entry: DeckEntry
     let isActive: Bool
     let isFinalExhausted: Bool
@@ -4670,10 +4679,14 @@ private struct FeedPageContent: View {
                 .font(.headline)
                 .foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
-            Text("Everything left is kept or queued for deletion. Restore something from the bin, or unkeep a video, to keep scrolling.")
-                .font(.footnote)
-                .foregroundStyle(.white.opacity(0.85))
-                .multilineTextAlignment(.center)
+            if library.authStatus == .limited {
+                LimitedAccessNotice()   // 1.3.8: the same words as the bar
+            } else {
+                Text("Everything left is kept or queued for deletion. Restore something from the bin, or unkeep a video, to keep scrolling.")
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .multilineTextAlignment(.center)
+            }
             Button("Open Bin") { onOpenBinRequested() }
                 .buttonStyle(.borderedProminent)
                 .tint(.white)
