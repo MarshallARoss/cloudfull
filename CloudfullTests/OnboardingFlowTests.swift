@@ -300,7 +300,7 @@ struct OnboardingFlowTests {
         for stage in stages {
             let s = OnboardingFlowState(stage: stage, photos: .full, unlock: .locked, testShortcut: false)
             #expect(s.isPresented(photos: .notDetermined), "notDetermined always presents")
-            #expect(!s.isPresented(photos: .limited), "limited shows the gate, stage \(String(describing: stage))")
+            #expect(s.isPresented(photos: .limited) == (stage == .photos || stage == .walkthrough || stage == .notifications || stage == .subscribe), "limited passes through like full, stage \(String(describing: stage))")
             #expect(!s.isPresented(photos: .denied))
             let inProgress = stage == .photos || stage == .walkthrough || stage == .notifications || stage == .subscribe
             #expect(s.isPresented(photos: .full) == inProgress, "full, stage \(String(describing: stage))")
@@ -314,32 +314,38 @@ struct OnboardingFlowTests {
 
     // MARK: 6 Limited or denied, then full later
 
-    @Test("Limited, then full later: 5, 6, feed once")
-    func limitedThenFull() {
+    @Test("Limited at the Photos answer: the flow goes on like full (walk-through, notifications, subscribe), feed once")
+    func limitedPassesThrough() {
         var sim = walkToAllowAccess()
         sim.tap(.continue)
         sim.send(.photosChanged(.limited))
-        #expect(sim.s.screen == nil)
-        #expect(sim.s.busy == nil)
-        #expect(!sim.s.isPresented(photos: .limited))
-        #expect(sim.s.stage == .photos)
-        #expect(sim.s.holdsFeed)
-        sim.send(.photosChanged(.full))
         #expect(sim.s.screen == .notifications)
         #expect(sim.s.stage == .notifications)
+        #expect(sim.s.isPresented(photos: .limited))
         sim.send(.slideFinished(sim.s.screen))
         sim.tap(.skip)
         sim.send(.slideFinished(sim.s.screen))
         sim.tap(.continue)
         sim.send(.paywallClosed)
         #expect(sim.s.stage == .done)
-        let completed = sim.tracks.filter { $0 == .completed }.count
-        #expect(completed == 1)
+        #expect(sim.tracks.filter { $0 == .completed }.count == 1)
+        #expect(sim.tracks.filter { $0 == .postPhotosStarted }.count == 1)
         let before = sim.all.count
-        sim.send(.photosChanged(.limited))
         sim.send(.photosChanged(.full))
+        sim.send(.photosChanged(.limited))
         #expect(sim.all.count == before, "after done the flow never routes again")
         #expect(sim.s.screen == nil)
+    }
+
+    @Test("Limited, then full later in the same flow: the stage is not repeated")
+    func limitedThenFullKeepsStage() {
+        var sim = walkToAllowAccess()
+        sim.tap(.continue)
+        sim.send(.photosChanged(.limited))
+        let stage = sim.s.stage
+        sim.send(.photosChanged(.full))
+        #expect(sim.s.stage == stage)
+        #expect(sim.tracks.filter { $0 == .postPhotosStarted }.count == 1)
     }
 
     @Test("Denied, then full later: 5, 6, feed once")
@@ -363,11 +369,10 @@ struct OnboardingFlowTests {
         #expect(sim.tracks.filter { $0 == .postPhotosStarted }.count == 1)
     }
 
-    @Test("A relaunch while limited keeps the stage and the gate, full later continues")
+    @Test("A relaunch while limited goes on like full, full later continues")
     func limitedAtLaunchThenFull() {
         var sim = Sim(stage: .photos, photos: .limited)
-        #expect(sim.s.screen == nil)
-        #expect(sim.all.isEmpty)
+        #expect(sim.s.screen == .notifications, "limited at launch goes on like full")
         sim.send(.photosChanged(.full))
         #expect(sim.s.screen == .notifications)
     }
@@ -984,9 +989,9 @@ struct OnboardingFlowTests {
 
     // MARK: Fix round 1
 
-    @Test("Replay: Photos access drops to limited or denied, the replay ends and the gate shows")
+    @Test("Replay: Photos access drops to denied, the replay ends and the gate shows")
     func replayEndsWhenPhotosDrop() {
-        for dropped in [PhotosAccess.limited, .denied] {
+        for dropped in [PhotosAccess.denied] {
             var sim = Sim(stage: .done, photos: .full)
             sim.send(.replayRequested)
             sim.tapAndSettle(.continue)
@@ -1020,7 +1025,7 @@ struct OnboardingFlowTests {
         // PermissionGateView sends the live Photos answer before .paywallClosed.
         // The first half shows that a Photos drop clears the paywall wait; the
         // .paywallClosed that follows is then ignored (busy is nil).
-        sim.send(.photosChanged(.limited))
+        sim.send(.photosChanged(.denied))
         #expect(sim.s.busy == nil)
         sim.send(.paywallClosed)
         #expect(sim.s.stage == .subscribe)
@@ -1030,7 +1035,7 @@ struct OnboardingFlowTests {
         var guarded = Sim(stage: .subscribe, photos: .full)
         guarded.send(.slideFinished(guarded.s.screen))
         guarded.tap(.continue)
-        guarded.s.photos = .limited
+        guarded.s.photos = .denied
         guarded.send(.paywallClosed)
         #expect(guarded.s.stage == .subscribe)
         #expect(guarded.s.busy == nil)
@@ -1047,7 +1052,7 @@ struct OnboardingFlowTests {
         sim.send(.slideFinished(sim.s.screen))
         sim.tap(.continue)
         #expect(sim.s.busy == .paywall)
-        sim.send(.photosChanged(.limited))
+        sim.send(.photosChanged(.denied))
         #expect(sim.s.busy == nil)
         #expect(sim.s.isReplay == false)
         #expect(sim.s.screen == nil)
@@ -1675,7 +1680,7 @@ struct OnboardingFlowTests {
         var sim = Sim(stage: .walkthrough, photos: .full, videos: 3)
         sim.send(.walkthrough(.ended(secondsFromFirstFrame: 26)))
         #expect(sim.s.walkthroughEnded)
-        sim.send(.photosChanged(.limited))
+        sim.send(.photosChanged(.denied))
         #expect(sim.s.screen == nil)
         sim.send(.photosChanged(.full))
         #expect(sim.s.screen == .walkthrough)
@@ -1683,10 +1688,10 @@ struct OnboardingFlowTests {
         #expect(sim.s.walkthroughCounted.steps.contains(.end), "what was counted stays")
     }
 
-    @Test("Launch with limited or denied access at walkthrough, notifications or subscribe: the gate, nothing else")
+    @Test("Launch with denied access at walkthrough, notifications or subscribe: the gate, nothing else")
     func gateAtLaunchForEachStage() {
         for stage in [OnboardingStage.walkthrough, .notifications, .subscribe] {
-            for photos in [PhotosAccess.limited, .denied] {
+            for photos in [PhotosAccess.denied] {
                 let sim = Sim(stage: stage, photos: photos, videos: 3)
                 #expect(sim.s.screen == nil, "\(stage) \(photos)")
                 #expect(sim.all.isEmpty)
@@ -1741,7 +1746,7 @@ struct OnboardingFlowTests {
         var sim = Sim(stage: .notifications, photos: .full, notifications: .undecided)
         sim.send(.slideFinished(.notifications))
         sim.tap(.enableNotifications)
-        sim.send(.photosChanged(.limited))
+        sim.send(.photosChanged(.denied))
         #expect(sim.s.busy == nil)
         sim.send(.notificationRequestFinished)
         #expect(sim.last.isEmpty)
@@ -2112,7 +2117,7 @@ struct OnboardingFlowTests {
         #expect(state(.photos, shortcut: true).feedMayStart, "the UI-test shortcut")
         // Photos access is not part of the rule: a Limited to Full switch in
         // Settings mid-walk-through must not open the gate for a moment.
-        #expect(!state(.walkthrough, photos: .limited).feedMayStart)
+        #expect(!state(.walkthrough, photos: .limited).feedMayStart, "limited behaves like full: same rule")
         #expect(!state(.walkthrough, photos: .denied).feedMayStart)
         #expect(state(.notifications, photos: .limited).feedMayStart)
     }
@@ -2137,7 +2142,7 @@ struct OnboardingFlowTests {
         #expect(gateStore(stage: "subscribe").feedGate.isOpen, "a relaunch at subscribe")
         #expect(gateStore(stage: "done").feedGate.isOpen)
         #expect(gateStore(stage: nil).feedGate.isOpen)
-        #expect(!gateStore(stage: "walkthrough", photos: .limited).feedGate.isOpen)
+        #expect(!gateStore(stage: "walkthrough", photos: .limited).feedGate.isOpen, "limited behaves like full")
         #expect(!gateStore(stage: "walkthrough", photos: .denied).feedGate.isOpen)
     }
 
@@ -2228,7 +2233,7 @@ struct OnboardingFlowTests {
         #expect(full == 1, "once, with the count, for full access")
         var limited = 0
         _ = store(stage: "walkthrough", photos: .limited) { limited += 1 }
-        #expect(limited == 0, "never for limited")
+        #expect(limited == 1, "limited behaves like full (1.3.8)")
         var denied = 0
         _ = store(stage: "walkthrough", photos: .denied) { denied += 1 }
         #expect(denied == 0, "never for denied")
@@ -2257,7 +2262,8 @@ struct OnboardingFlowTests {
         // Fails when `if state.photos == .full` is removed from requestVideoCount():
         // a replay reaches that call with limited access too.
         #expect(replayStarts(photos: .full) == 1, "a full-access replay starts one prefetch")
-        #expect(replayStarts(photos: .limited) == 0, "a limited-access replay starts none")
+        #expect(replayStarts(photos: .limited) == 1, "a limited-access replay starts one, like full (1.3.8)")
+        #expect(replayStarts(photos: .denied) == 0, "a denied-access replay starts none")
     }
 
     @Test("A relaunch counts nothing twice: K1 steps, the end, F2, F7 and the ad event once per install")
@@ -2410,9 +2416,12 @@ struct OnboardingFlowTests {
         var midFlow = Sim(stage: .subscribe, photos: .full, unlock: .locked)
         midFlow.send(.hardGateRestart)
         #expect(!midFlow.s.isReplay)
+        var denied = Sim(stage: .done, photos: .denied, unlock: .locked)
+        denied.send(.hardGateRestart)
+        #expect(!denied.s.isReplay)
         var limited = Sim(stage: .done, photos: .limited, unlock: .locked)
         limited.send(.hardGateRestart)
-        #expect(!limited.s.isReplay)
+        #expect(limited.s.isReplay, "limited restarts like full (1.3.8)")
         var shortcut = Sim(stage: .done, photos: .full, shortcut: true)
         shortcut.send(.hardGateRestart)
         #expect(!shortcut.s.isReplay)
@@ -2461,7 +2470,7 @@ struct OnboardingFlowTests {
         #expect(hardStore(stage: "done", verdict: false).state.screen == nil)
         #expect(hardStore(stage: "notifications", verdict: true).state.isReplay == false)
         #expect(hardStore(stage: nil, verdict: true).state.isReplay == false, "a stage that was never saved is not done")
-        #expect(hardStore(stage: "done", photos: .limited, verdict: true).state.isReplay == false)
+        #expect(hardStore(stage: "done", photos: .denied, verdict: true).state.isReplay == false)
         // The settled-gate restart also needs stage done at launch.
         let mid = hardStore(stage: "subscribe", verdict: false)
         #expect(!mid.restartForHardGate())
@@ -2499,7 +2508,7 @@ struct OnboardingFlowTests {
         store.send(.videosCounted(0))
         #expect(!store.restartForHardGate(), "already running")
         // The replay ends (Photos dropped). A later gate change in the same process starts nothing.
-        store.send(.photosChanged(.limited))
+        store.send(.photosChanged(.denied))
         #expect(!store.state.isReplay)
         store.send(.photosChanged(.full))
         #expect(!store.restartForHardGate(), "once per process: a return from the background never repeats it")

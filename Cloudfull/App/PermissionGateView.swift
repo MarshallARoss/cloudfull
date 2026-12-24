@@ -53,7 +53,7 @@ struct PermissionGateView: View {
     private var usesSkyLook: Bool {
         if overlayUp { return true }
         switch library.authStatus {
-        case .limited, .denied, .restricted: return true
+        case .denied, .restricted: return true
         default: return false
         }
     }
@@ -66,12 +66,11 @@ struct PermissionGateView: View {
                     // Under the onboarding overlay. It also shows for the
                     // frame before the overlay builds.
                     SkyBackground(step: 0, drifts: false)
-                case .authorized:
+                case .authorized, .limited:
+                    // Limited access passes through like full access (1.3.8); the feed shows a small bar.
                     // The app under the sky layer is always dark, as on main; only
                     // the sky layer and the two photo gates are light.
                     authorizedView.environment(\.colorScheme, .dark)
-                case .limited:
-                    limitedView
                 case .denied, .restricted:
                     deniedView
                 @unknown default:
@@ -142,7 +141,7 @@ struct PermissionGateView: View {
                 // access just left `.authorized`, that view and its cover
                 // are gone, but a stale request would re-raise the old
                 // paywall, uncounted, when access returns.
-                if library.authStatus != .authorized { Entitlements.shared.clearPaywall() }
+                if !PhotosAccess(library.authStatus).canReadPhotos { Entitlements.shared.clearPaywall() }
                 Task { await Entitlements.shared.refresh() }
             }
             // One session per real foreground. A change from `.inactive`
@@ -200,7 +199,6 @@ struct PermissionGateView: View {
         .onChange(of: library.authStatus, initial: true) { _, status in
             switch status {
             case .notDetermined: Usage.shared.gateShown(.welcome)
-            case .limited: Usage.shared.gateShown(.limited)
             case .denied, .restricted: Usage.shared.gateShown(.denied)
             default: break
             }
@@ -280,7 +278,7 @@ struct PermissionGateView: View {
     /// access (the feed is what it covers) and no onboarding screen up (the flow raises its own
     /// paywall at its end).
     private func enforceHardGate() {
-        let canPresent = library.authStatus == .authorized && !overlayUp
+        let canPresent = PhotosAccess(library.authStatus).canReadPhotos && !overlayUp
         // A sheet or cover from a screen below blocks the paywall cover, or a raise was lost: fix it first.
         switch HardCoverGuard.action(gateHard: entitlements.gate == .hardPaywall && canPresent,
                                      requested: entitlements.paywallRequest != nil,
@@ -290,7 +288,7 @@ struct PermissionGateView: View {
         case .closeSheetsAndRaise:
             entitlements.clearPaywall()
             HardCoverGuard.closeSheets { [self] in
-                entitlements.enforceHardGate(canPresent: library.authStatus == .authorized && !overlayUp)
+                entitlements.enforceHardGate(canPresent: PhotosAccess(library.authStatus).canReadPhotos && !overlayUp)
             }
             return
         case .raiseAgain:
@@ -369,17 +367,6 @@ struct PermissionGateView: View {
 
     // MARK: - Permission gate states
 
-    private var limitedView: some View {
-        gate(
-            title: GateCopy.limitedTitle,
-            message: GateCopy.limitedMessage,
-            buttonIdentifier: "permission_limited_settings",
-            footnote: GateCopy.limitedFootnote
-        ) {
-            LimitedGateSteps()
-        }
-    }
-
     private var deniedView: some View {
         gate(
             title: GateCopy.deniedTitle,
@@ -408,7 +395,7 @@ struct PermissionGateView: View {
 
     private func openSettings() {
         guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-        Usage.shared.gateLeft(library.authStatus == .limited ? .limited : .denied, via: "openSettings")
+        Usage.shared.gateLeft(.denied, via: "openSettings")
         Self.sentToSettings = true
         UIApplication.shared.open(url)
     }

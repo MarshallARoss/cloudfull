@@ -1017,7 +1017,8 @@ final class PhotoDeck: ObservableObject {
 
     /// Appends one more window to the deck.
     private func extendDeck() async {
-        guard PhotoLibraryService.shared.authStatus == .authorized else { return }
+        // Limited access (1.3.8) deals from the picked set; a deal only appends a window.
+        guard PhotosAccess(PhotoLibraryService.shared.authStatus).canReadPhotos else { return }
         await dealWindow(replacingDeck: false)
     }
 

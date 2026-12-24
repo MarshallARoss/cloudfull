@@ -122,6 +122,11 @@ struct RootView: View {
             MainStallReadoutView()
             #endif
         }
+        // The Limited-access bar (1.3.8). An inset, not an overlay: the feed lays out
+        // below it, so it never covers a feed control. Shown on the two feeds only.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if modeStore.mode != .settings { LimitedAccessBar() }
+        }
     }
 
     #if DEBUG
