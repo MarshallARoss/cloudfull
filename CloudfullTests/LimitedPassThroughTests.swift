@@ -140,3 +140,22 @@ struct LimitedFollowUpTests {
         #expect(usage.current.counts["limitedBar.tapped"] == nil)
     }
 }
+
+@Suite("BinNotSharedTests", .serialized)
+@MainActor
+struct BinNotSharedTests {
+    @Test("Bin line: both text forms")
+    func text() {
+        #expect(BinNotSharedLine.text(count: 1) == "1 item is not shared and stays in the bin.")
+        #expect(BinNotSharedLine.text(count: 2) == "2 items are not shared and stay in the bin.")
+        #expect(BinNotSharedLine.text(count: 15) == "15 items are not shared and stay in the bin.")
+    }
+
+    @Test("Bin count: only rows that do not resolve count; none when all resolve")
+    func count() {
+        let live: Set<String> = ["a", "b"]
+        #expect(TrashService.countNotShared(assetKeys: ["a", "b", "c", "d"], resolves: { live.contains($0) }) == 2)
+        #expect(TrashService.countNotShared(assetKeys: ["a", "b"], resolves: { live.contains($0) }) == 0)
+        #expect(TrashService.countNotShared(assetKeys: [], resolves: { live.contains($0) }) == 0)
+    }
+}

@@ -43,6 +43,34 @@ final class TrashService: ObservableObject {
     /// rows whose asset is gone. This set does not change it.
     @Published private(set) var confirmedDeadIDs: Set<String> = []
 
+    /// Under Limited access (1.3.8): how many bin rows do not resolve to an asset the app can see.
+    /// These rows stay in the bin; `emptyBin()` skips them. Always 0 under Full access.
+    @Published private(set) var notSharedCount = 0
+
+    /// Pure count: rows whose key does not resolve. Tested apart from PhotoKit.
+    nonisolated static func countNotShared(assetKeys: [String], resolves: (String) -> Bool) -> Int {
+        assetKeys.filter { !resolves($0) }.count
+    }
+
+    /// Recomputes `notSharedCount` with the check `emptyBin()` uses: the resolver first, then this
+    /// service's own spot check. Does nothing under Full access.
+    func refreshNotSharedCount() async {
+        guard library.authStatus == .limited, !entries.isEmpty else {
+            if notSharedCount != 0 { notSharedCount = 0 }
+            return
+        }
+        let snapshot = entries
+        let (found, resolvedByCloudKey, libraryIsEmpty) = await spotCheckLiveness(for: snapshot)
+        guard library.authStatus == .limited else { return }
+        let byKey = Dictionary(snapshot.map { ($0.assetKey, $0) }, uniquingKeysWith: { a, _ in a })
+        let count = Self.countNotShared(assetKeys: snapshot.map(\.assetKey)) { key in
+            guard let entry = byKey[key] else { return false }
+            if resolver.currentLocalIdentifier(assetKey: entry.assetKey, cloudKey: entry.cloudKey) != nil { return true }
+            return !libraryIsEmpty && liveIdentifier(for: entry, found: found, resolvedByCloudKey: resolvedByCloudKey) != nil
+        }
+        if count != notSharedCount { notSharedCount = count }
+    }
+
     private let library: PhotoLibraryService
     private let modelContext: ModelContext
     private let resolver = AssetKeyResolver.shared
