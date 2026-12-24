@@ -998,6 +998,8 @@ final class Usage {
         bump("limitedBar.shown", userEvent: false)
     }
     func limitedBarTapped() { bump("limitedBar.tapped") }
+    /// The Open Settings button on a Limited end or empty state (1.3.8 follow-up). Apart from the bar.
+    func limitedNoticeTapped() { bump("limitedNotice.tapped") }
 
     func gateShown(_ gate: Gate, at: Date = Date()) { bump("gateScreen.\(gate.rawValue).shown"); gateShownAt = at }
     func gateLeft(_ gate: Gate, via: String, at: Date = Date()) {

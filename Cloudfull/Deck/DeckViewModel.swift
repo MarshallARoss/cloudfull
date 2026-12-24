@@ -363,6 +363,9 @@ final class DeckViewModel: ObservableObject {
         // A row whose key is absent from this fetch stays dormant. Nothing
         // here deletes it.
         var seenKeys = await seenStore.seenKeys(limitedTo: idsSet)
+        // Limited access: a person who saw every shared video still gets them again, in memory.
+        // The seen table is never cleared for this (1.3.8 follow-up).
+        seenKeys = Self.seenKeysForDeal(isLimited: isLimited, poolIDs: poolIDs, seenKeys: seenKeys)
 
         // "Completed" is judged against the eligible pool, not the raw
         // library. If everything left is liked or trash-queued, the pool is
@@ -439,6 +442,14 @@ final class DeckViewModel: ObservableObject {
         writeDeckSignature()
     }
 
+    /// The seen keys a fresh deal uses. Under Limited access, when every eligible shared video is
+    /// already seen, the deal ignores seen history so the feed is not empty on every launch. A
+    /// pure function: it clears nothing in the store.
+    nonisolated static func seenKeysForDeal(isLimited: Bool, poolIDs: [String], seenKeys: Set<String>) -> Set<String> {
+        guard isLimited, !poolIDs.isEmpty, poolIDs.allSatisfy({ seenKeys.contains($0) }) else { return seenKeys }
+        return []
+    }
+
     /// Photo access moved between Limited and Full while the app runs (1.3.8). Drops the cached
     /// deck state and order (the in-memory ones and the persisted ones are different objects)
     /// and deals a fresh deck for the new access, like a filter change. Does nothing before the
@@ -453,9 +464,41 @@ final class DeckViewModel: ObservableObject {
         isApplyingOptions = true
         let previous = options
         enqueueDeckWork { [weak self] in
-            await self?.performApply(previous: previous)
-            self?.isApplyingOptions = false
+            guard let self else { return }
+            // Limited to Full: the saved full-library order is still on disk. Replay it, like a
+            // launch does, rather than deal fresh (a fresh deal prunes the saved cycles).
+            if !self.isLimited, await self.restorePersistedDeckAfterUpgrade() {
+                self.isApplyingOptions = false
+                return
+            }
+            await self.performApply(previous: previous)
+            self.isApplyingOptions = false
         }
+    }
+
+    /// The restore half of `performStart`, for a Limited to Full switch. Returns false when the
+    /// saved order cannot be replayed (the caller then deals fresh).
+    private func restorePersistedDeckAfterUpgrade() async -> Bool {
+        await refreshIndex()
+        let ids = index.map(\.id)
+        let idsSet = Set(ids)
+        let state = fetchOrCreateDeckState()
+        deckState = state
+        let order = fetchOrCreateDeckOrder()
+        deckOrder = order
+        guard !isSortedMode, readDeckSignature() == options.probeToken, order.schemaVersion == 1,
+              let restored = rebuildDeck(order: order, libraryIDs: ids) else { return false }
+        let seenKeys = await seenStore.seenKeys(limitedTo: idsSet)
+        let dealtIDs = Set(restored.map(\.assetID))
+        deck = restored
+        currentIndex = deck.firstIndex { $0.position >= state.cursor } ?? max(deck.count - 1, 0)
+        refreshPreloadableSlots()
+        trimConsumedHistory(order: order)
+        mergeNewImports(order: order, libraryIDs: ids, alreadyDealt: dealtIDs, seenKeys: seenKeys)
+        currentEntryID = deck.indices.contains(currentIndex) ? deck[currentIndex].id : nil
+        lastExtendedPosition = nil
+        saveDeck()
+        return true
     }
 
     // MARK: - Applying new options
@@ -534,7 +577,8 @@ final class DeckViewModel: ObservableObject {
         let poolIDs = index.filter { resolver.isEligible($0.id) }.map(\.id)
         // Reads seen history on `SeenStore`'s own background actor, instead
         // of on the main actor.
-        let seenKeys = await seenStore.seenKeys(limitedTo: idsSet)
+        var seenKeys = await seenStore.seenKeys(limitedTo: idsSet)
+        seenKeys = Self.seenKeysForDeal(isLimited: isLimited, poolIDs: poolIDs, seenKeys: seenKeys)
 
         dealFreshCycle(order: order, state: state, poolIDs: poolIDs, seenKeys: seenKeys)
         writeDeckSignature()
