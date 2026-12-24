@@ -338,7 +338,7 @@ struct TrashView: View {
     /// `dynamicTypeSize.isAccessibilitySize` are exact opposites), so the
     /// identifier always resolves to exactly one element.
     private var explainerText: some View {
-        Text("Emptying the bin moves these to Recently Deleted in Photos. They stay there 30 days, or until you delete them from there.")
+        Text("Emptying the bin moves these to Recently Deleted in Photos for up to 30 days. If your iCloud is over its limit, Photos removes them right away and you can't get them back.")
             .font(.footnote)
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
@@ -415,8 +415,8 @@ struct TrashView: View {
         // shows now.
         withAnimation {
             freedMessage = isEstimated
-                ? String(localized: "About \(freed) will free up once Photos empties Recently Deleted (up to 30 days).")
-                : String(localized: "\(freed) will free up once Photos empties Recently Deleted (up to 30 days).")
+                ? String(localized: "About \(freed) will free up when Photos removes these items (within 30 days).")
+                : String(localized: "\(freed) will free up when Photos removes these items (within 30 days).")
         }
 
         // The sheet stays open after Empty Bin finishes and shows the

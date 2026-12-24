@@ -233,23 +233,11 @@ final class AssetKeyResolver: ObservableObject {
         // pool-count change.
         rebuildFromStore(resolvingWithCache: !cloudToLocal.isEmpty)
 
-        // The `.limited` check must run before the empty-candidates
-        // short-circuit. `collectRotationCandidates()` finds a candidate
-        // only when its `cloudKey` is non-nil. On a fresh install, or
-        // before the cloud-key backfill sets `cloudKey`, every row's
-        // `cloudKey` is nil, so `candidates` also reads empty under
-        // Limited access. This order keeps `state` out of `.clean` under
-        // Limited access when no row needs rotation resolution. That is
-        // the common case.
-        guard authStatus != .limited else {
-            // No resolution runs, and the resolver judges no row.
-            // `isDestructiveActionSafe` is false, because the visible
-            // library is a subset. A row's absent key proves nothing here.
-            state = .partial
-            recompute()
-            return []
-        }
-
+        // 1.3.8: Limited access primes like full access. The resolver
+        // only decides membership of shields and queue rows; it never
+        // judges a row "deleted". Every "missing means deleted" path
+        // (reconcile, backfill, cycle reset) keeps its own `.authorized`
+        // guard, so a not-shared row is never treated as gone.
         let candidates = collectRotationCandidates()
         guard !candidates.isEmpty else {
             state = .clean
@@ -272,9 +260,21 @@ final class AssetKeyResolver: ObservableObject {
     /// `.unprimed` is already unsafe. It also does nothing when `state` is
     /// already `.partial`.
     func handleAuthDowngradeToLimited() {
-        guard state != .unprimed, state != .partial else { return }
-        state = .partial
-        recompute()
+        // 1.3.8: a downgrade no longer makes the resolver unsafe. The
+        // destructive paths act only on rows that resolve to a visible
+        // asset, so a not-shared row is skipped, never deleted.
+    }
+
+    /// Limited to Full while the app runs (1.3.8). Primes again from a fresh list of video ids,
+    /// then resolves the rotation candidates, as a launch under full access does. Does nothing
+    /// before the first prime.
+    func reprimeAfterAccessUpgrade(authStatus: PHAuthorizationStatus) async {
+        guard state != .unprimed, let modelContext else { return }
+        let ids = await Task.detached(priority: .userInitiated) {
+            Set(PhotoLibraryService.allVideoIDsOffMain())
+        }.value
+        let candidates = primeSynchronously(libraryIDs: ids, authStatus: authStatus, modelContext: modelContext)
+        await resolveCandidates(candidates)
     }
 
     /// The asynchronous half of priming. It resolves the candidates'

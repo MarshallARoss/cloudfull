@@ -589,3 +589,40 @@ struct OnboardingUsageTests {
         func flowVersionDecided(_ version: String) { versions.append(version) }
     }
 }
+
+/// The Limited-access bar (1.3.8): its text and its two new Usage keys.
+@Suite("LimitedAccessBarTests", .serialized)
+@MainActor
+struct LimitedAccessBarTests {
+
+    @Test("The bar text: 1 item for one, N items otherwise, exact owner words")
+    func barText() {
+        #expect(LimitedAccessBar.text(count: 1) == "You shared 1 item. Give Full Access to see everything.")
+        #expect(LimitedAccessBar.text(count: 0) == "You shared 0 items. Give Full Access to see everything.")
+        #expect(LimitedAccessBar.text(count: 37) == "You shared 37 items. Give Full Access to see everything.")
+    }
+
+    @Test("The bar keys: shown once for each session with the item count, tapped for each tap; no old key changes")
+    func barKeys() {
+        let name = "LimitedAccessBarTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let usage = Usage(defaults: defaults)
+        usage.beginSession(cold: true)
+        usage.limitedBarShown(items: 12)
+        usage.limitedBarShown(items: 13)
+        usage.limitedBarTapped()
+        #expect(usage.current.counts["limitedBar.shown"] == 1)
+        #expect(usage.current.counts["limitedBar.tapped"] == 1)
+        #expect(usage.current.facts["limitedBarItems"] == "13")
+        #expect(usage.current.counts["gateScreen.limited.shown"] == nil)
+    }
+
+    @Test("PhotosAccess.canReadPhotos: full and limited read, denied and notDetermined do not")
+    func canRead() {
+        #expect(PhotosAccess.full.canReadPhotos)
+        #expect(PhotosAccess.limited.canReadPhotos)
+        #expect(!PhotosAccess.denied.canReadPhotos)
+        #expect(!PhotosAccess.notDetermined.canReadPhotos)
+    }
+}

@@ -666,61 +666,61 @@
         }
       }
     },
-    "%@ will free up once Photos empties Recently Deleted (up to 30 days)." : {
+    "%@ will free up when Photos removes these items (within 30 days)." : {
       "comment" : "Bin: after Empty Bin. %@ = size. APPLE UI TERM: must match iOS in this language.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ werden frei, sobald Fotos „Zuletzt gelöscht“ leert (bis zu 30 Tage)."
+            "value" : "%@ werden frei, sobald Fotos diese Objekte entfernt (innerhalb von 30 Tagen)."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se liberarán %@ cuando Fotos vacíe “Eliminados” (hasta 30 días)."
+            "value" : "Se liberarán %@ cuando Fotos elimine estos elementos (en un plazo de 30 días)."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se liberarán %@ cuando Fotos vacíe “Eliminados” (hasta 30 días)."
+            "value" : "Se liberarán %@ cuando Fotos elimine estos elementos (en un plazo de 30 días)."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ seront libérés quand Photos videra l’album Supprimées récemment (sous 30 jours)."
+            "value" : "%@ seront libérés quand Photos supprimera ces éléments (sous 30 jours)."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ si libereranno quando Foto svuoterà Eliminati di recente (entro 30 giorni)."
+            "value" : "%@ si libereranno quando Foto rimuoverà questi elementi (entro 30 giorni)."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "写真アプリが「最近削除した項目」を消去すると、%@の空きができます（最長30日）。"
+            "value" : "写真アプリがこれらの項目を削除すると、%@の空きができます（30日以内）。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사진 앱이 ‘최근 삭제된 항목’을 비우면 %@의 공간이 생겨요(최대 30일)."
+            "value" : "사진 앱이 이 항목들을 삭제하면 %@의 공간이 생겨요(30일 이내)."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ serão liberados quando o app Fotos esvaziar o álbum Apagados (em até 30 dias)."
+            "value" : "%@ serão liberados quando o app Fotos remover estes itens (em até 30 dias)."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“照片”清空“最近删除”后将释放 %@（最长 30 天）。"
+            "value" : "“照片”移除这些项目后将释放 %@（30 天内）。"
           }
         }
       }
@@ -2688,7 +2688,7 @@
       "comment" : "Speed badge.",
       "shouldTranslate" : false
     },
-    "3.  Choose All Photos" : {
+    "3.  Choose Full Access" : {
       "comment" : "Photo permission gate: step 3, an iOS Settings option. APPLE UI TERM: must match iOS in this language.",
       "localizations" : {
         "de" : {
@@ -2865,61 +2865,61 @@
         }
       }
     },
-    "About %@ will free up once Photos empties Recently Deleted (up to 30 days)." : {
+    "About %@ will free up when Photos removes these items (within 30 days)." : {
       "comment" : "Bin: after Empty Bin, estimate. %@ = size. APPLE UI TERM: must match iOS in this language.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Etwa %@ werden frei, sobald Fotos „Zuletzt gelöscht“ leert (bis zu 30 Tage)."
+            "value" : "Etwa %@ werden frei, sobald Fotos diese Objekte entfernt (innerhalb von 30 Tagen)."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se liberarán unos %@ cuando Fotos vacíe “Eliminados” (hasta 30 días)."
+            "value" : "Se liberarán unos %@ cuando Fotos elimine estos elementos (en un plazo de 30 días)."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se liberarán unos %@ cuando Fotos vacíe “Eliminados” (hasta 30 días)."
+            "value" : "Se liberarán unos %@ cuando Fotos elimine estos elementos (en un plazo de 30 días)."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Environ %@ seront libérés quand Photos videra l’album Supprimées récemment (sous 30 jours)."
+            "value" : "Environ %@ seront libérés quand Photos supprimera ces éléments (sous 30 jours)."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Circa %@ si libereranno quando Foto svuoterà Eliminati di recente (entro 30 giorni)."
+            "value" : "Circa %@ si libereranno quando Foto rimuoverà questi elementi (entro 30 giorni)."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "写真アプリが「最近削除した項目」を消去すると、約%@の空きができます（最長30日）。"
+            "value" : "写真アプリがこれらの項目を削除すると、約%@の空きができます（30日以内）。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사진 앱이 ‘최근 삭제된 항목’을 비우면 약 %@의 공간이 생겨요(최대 30일)."
+            "value" : "사진 앱이 이 항목들을 삭제하면 약 %@의 공간이 생겨요(30일 이내)."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cerca de %@ serão liberados quando o app Fotos esvaziar o álbum Apagados (em até 30 dias)."
+            "value" : "Cerca de %@ serão liberados quando o app Fotos remover estes itens (em até 30 dias)."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“照片”清空“最近删除”后将释放约 %@（最长 30 天）。"
+            "value" : "“照片”移除这些项目后将释放约 %@（30 天内）。"
           }
         }
       }
@@ -5628,65 +5628,6 @@
         }
       }
     },
-    "Cloudfull only reads the videos already on your phone. Without access there is nothing to show." : {
-      "comment" : "Photo permission gate: message.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull liest nur die Videos, die schon auf deinem iPhone sind. Ohne Zugriff gibt es nichts zu zeigen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull solo lee los vídeos que ya están en tu móvil. Sin acceso no hay nada que enseñar."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull solo lee los videos que ya están en tu teléfono. Sin acceso no hay nada que mostrar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull lit seulement les vidéos déjà sur votre téléphone. Sans accès, il n’y a rien à montrer."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull legge solo i video già sul tuo telefono. Senza accesso non c’è niente da mostrare."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfullは、このiPhoneにあるビデオを読み込むだけです。アクセスがないと何も表示できません。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull은 휴대폰에 이미 있는 동영상만 읽어요. 접근을 허용하지 않으면 보여드릴 게 없어요."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Cloudfull só lê os vídeos que já estão no seu celular. Sem acesso, não há nada para mostrar."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull 只读取手机上已有的视频。没有访问权限，就没有内容可看。"
-          }
-        }
-      }
-    },
     "Cloudfull plays the videos already in your photo library. Record one, or import one, and it will show up here." : {
       "comment" : "Video and photo feed: empty screen text.",
       "localizations" : {
@@ -5805,6 +5746,65 @@
         }
       }
     },
+    "Cloudfull shows the photos and videos in your library. It never uploads them." : {
+      "comment" : "Photo permission gate: message when access is off.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull zeigt die Fotos und Videos in deiner Mediathek. Es lädt sie nie hoch."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull muestra las fotos y los vídeos de tu fototeca. Nunca los sube."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull muestra las fotos y los videos de tu fototeca. Nunca los sube."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull affiche les photos et les vidéos de votre photothèque. Il ne les envoie jamais."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull mostra le foto e i video della tua libreria. Non li carica mai."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfullはライブラリにある写真とビデオを表示します。アップロードすることはありません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull은 보관함의 사진과 동영상을 보여줘요. 업로드하지는 않아요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Cloudfull mostra as fotos e os vídeos da sua fototeca. Ele nunca os envia."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 会显示你图库中的照片和视频，绝不会上传它们。"
+          }
+        }
+      }
+    },
     "Cloudfull shuffles\nyour camera roll" : {
       "comment" : "Onboarding: screen 2 title. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry.",
       "localizations" : {
@@ -5864,120 +5864,120 @@
         }
       }
     },
-    "Cloudfull shuffles everything in\nyour library. To do that it needs\nfull access to your photo library." : {
-      "comment" : "Onboarding: screen 4 text with line breaks. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry.",
+    "Cloudfull shuffles your whole library,\nso it needs full access. It never\nuploads your photos or videos." : {
+      "comment" : "Onboarding: screen 4 text with line breaks. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry. At most 3 lines.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull mischt alles in deiner\nMediathek. Dafür braucht es vollen\nZugriff auf deine Fotomediathek."
+            "value" : "Cloudfull mischt deine ganze Mediathek\nund braucht deshalb vollen Zugriff.\nEs lädt deine Fotos und Videos nie hoch."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull mezcla todo lo que hay\nen tu fototeca. Para eso necesita\nacceso total a ella."
+            "value" : "Cloudfull mezcla toda tu fototeca,\nasí que necesita acceso total.\nNunca sube tus fotos ni tus vídeos."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull mezcla todo lo que hay\nen tu fototeca. Para eso necesita\nacceso completo a ella."
+            "value" : "Cloudfull mezcla toda tu fototeca,\nasí que necesita acceso completo.\nNunca sube tus fotos ni tus videos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull mélange toute votre\nphotothèque. Pour ça, il lui faut\nun accès complet à vos photos."
+            "value" : "Cloudfull mélange toute votre photothèque,\nil lui faut donc un accès complet.\nIl n’envoie jamais vos photos ni vos vidéos."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull mescola tutto quello che hai\nnella libreria. Per farlo ha bisogno\ndell’accesso completo alle tue foto."
+            "value" : "Cloudfull mescola tutta la tua libreria,\nquindi ha bisogno dell’accesso completo.\nNon carica mai le tue foto o i tuoi video."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfullはライブラリの中身を\nまるごとシャッフルします。そのため、\n写真へのフルアクセスが必要です。"
+            "value" : "Cloudfullはライブラリ全体を\nシャッフルするので、フルアクセスが必要です。\n写真もビデオもアップロードしません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull은 보관함의 모든 것을\n섞어서 보여줘요. 그러려면\n사진 보관함 전체 접근이 필요해요."
+            "value" : "Cloudfull은 보관함 전체를 섞어서\n보여줘서 전체 접근이 필요해요.\n사진과 동영상은 업로드하지 않아요."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Cloudfull embaralha tudo que há\nna sua fototeca. Para isso, precisa\nde acesso total a ela."
+            "value" : "O Cloudfull embaralha toda a sua fototeca,\nentão precisa de acesso total.\nEle nunca envia suas fotos nem seus vídeos."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull 会随机播放图库里的\n所有内容，因此需要\n完全访问你的照片图库。"
+            "value" : "Cloudfull 会随机播放整个图库，\n因此需要完全访问。\n它绝不会上传你的照片或视频。"
           }
         }
       }
     },
-    "Cloudfull shuffles everything in your library. To do that it needs full access to your photo library." : {
-      "comment" : "Onboarding: screen 4 text.",
+    "Cloudfull shuffles your whole library, so it needs full access. It never uploads your photos or videos." : {
+      "comment" : "Onboarding: screen 4 text. \"full access\" = the iOS Photos permission Full Access.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull mischt alles in deiner Mediathek. Dafür braucht es vollen Zugriff auf deine Fotomediathek."
+            "value" : "Cloudfull mischt deine ganze Mediathek und braucht deshalb vollen Zugriff. Es lädt deine Fotos und Videos nie hoch."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull mezcla todo lo que hay en tu fototeca. Para eso necesita acceso total a ella."
+            "value" : "Cloudfull mezcla toda tu fototeca, así que necesita acceso total. Nunca sube tus fotos ni tus vídeos."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull mezcla todo lo que hay en tu fototeca. Para eso necesita acceso completo a ella."
+            "value" : "Cloudfull mezcla toda tu fototeca, así que necesita acceso completo. Nunca sube tus fotos ni tus videos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull mélange toute votre photothèque. Pour ça, il lui faut un accès complet à vos photos."
+            "value" : "Cloudfull mélange toute votre photothèque, il lui faut donc un accès complet. Il n’envoie jamais vos photos ni vos vidéos."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull mescola tutto quello che hai nella libreria. Per farlo ha bisogno dell’accesso completo alle tue foto."
+            "value" : "Cloudfull mescola tutta la tua libreria, quindi ha bisogno dell’accesso completo. Non carica mai le tue foto o i tuoi video."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfullはライブラリの中身をまるごとシャッフルします。そのため、写真へのフルアクセスが必要です。"
+            "value" : "Cloudfullはライブラリ全体をシャッフルするため、フルアクセスが必要です。写真やビデオをアップロードすることはありません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull은 보관함의 모든 것을 섞어서 보여줘요. 그러려면 사진 보관함 전체 접근이 필요해요."
+            "value" : "Cloudfull은 보관함 전체를 섞어서 보여줘요. 그래서 전체 접근이 필요해요. 사진이나 동영상을 업로드하지는 않아요."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Cloudfull embaralha tudo que há na sua fototeca. Para isso, precisa de acesso total a ela."
+            "value" : "O Cloudfull embaralha toda a sua fototeca, então precisa de acesso total. Ele nunca envia suas fotos nem seus vídeos."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull 会随机播放图库里的所有内容，因此需要完全访问你的照片图库。"
+            "value" : "Cloudfull 会随机播放整个图库，因此需要完全访问。它绝不会上传你的照片或视频。"
           }
         }
       }
@@ -8509,61 +8509,61 @@
         }
       }
     },
-    "Emptying the bin moves these to Recently Deleted in Photos. They stay there 30 days, or until you delete them from there." : {
+    "Emptying the bin moves these to Recently Deleted in Photos for up to 30 days. If your iCloud is over its limit, Photos removes them right away and you can't get them back." : {
       "comment" : "Bin: explainer above the button. APPLE UI TERM: must match iOS in this language.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beim Leeren wandert alles in Fotos nach „Zuletzt gelöscht“. Dort bleibt es 30 Tage oder bis du es dort löschst."
+            "value" : "Beim Leeren wandert alles in Fotos nach „Zuletzt gelöscht“, bis zu 30 Tage lang. Ist dein iCloud-Speicher über dem Limit, entfernt Fotos alles sofort und du kannst es nicht zurückholen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al vaciar la papelera, todo pasa a “Eliminados” en Fotos. Se queda ahí 30 días, o hasta que lo elimines desde allí."
+            "value" : "Al vaciar la papelera, todo pasa a “Eliminados” en Fotos hasta 30 días. Si tu iCloud supera su límite, Fotos los elimina de inmediato y no podrás recuperarlos."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al vaciar la papelera, todo pasa a “Eliminados” en Fotos. Se queda ahí 30 días, o hasta que lo elimines desde ahí."
+            "value" : "Al vaciar la papelera, todo pasa a “Eliminados” en Fotos hasta 30 días. Si tu iCloud supera su límite, Fotos los elimina de inmediato y no podrás recuperarlos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vider la corbeille envoie ces éléments dans l’album Supprimées récemment de Photos. Ils y restent 30 jours, sauf si vous les y supprimez avant."
+            "value" : "Vider la corbeille envoie ces éléments dans l’album Supprimées récemment de Photos, jusqu’à 30 jours. Si votre iCloud dépasse sa limite, Photos les supprime aussitôt et vous ne pourrez pas les récupérer."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Svuotando il cestino, questi elementi passano in Eliminati di recente nell’app Foto. Restano lì 30 giorni, o finché non li elimini da lì."
+            "value" : "Svuotando il cestino, questi elementi passano in Eliminati di recente nell’app Foto per un massimo di 30 giorni. Se iCloud ha superato il limite, Foto li rimuove subito e non potrai recuperarli."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ゴミ箱を空にすると、写真アプリの「最近削除した項目」に移ります。30日間、またはそこから自分で削除するまで残ります。"
+            "value" : "ゴミ箱を空にすると、写真アプリの「最近削除した項目」に最長30日間移ります。iCloudの容量が上限を超えている場合は、写真アプリがすぐに削除し、元に戻せません。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "휴지통을 비우면 사진 앱의 ‘최근 삭제된 항목’으로 옮겨져요. 30일 동안, 또는 거기서 직접 삭제할 때까지 남아 있어요."
+            "value" : "휴지통을 비우면 사진 앱의 ‘최근 삭제된 항목’으로 최대 30일 동안 옮겨져요. iCloud가 한도를 넘었다면 사진 앱이 바로 삭제하고, 되돌릴 수 없어요."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ao esvaziar a Lixeira, estes itens vão para o álbum Apagados no app Fotos. Eles ficam nesse álbum por 30 dias, ou até você apagá-los de lá."
+            "value" : "Ao esvaziar a Lixeira, estes itens vão para o álbum Apagados no app Fotos por até 30 dias. Se o seu iCloud passou do limite, o Fotos os remove na hora e você não consegue recuperá-los."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "清空垃圾桶会将这些项目移到“照片”的“最近删除”。它们会保留 30 天，除非你提前在那里删除。"
+            "value" : "清空垃圾桶会将这些项目移到“照片”的“最近删除”，最长保留 30 天。如果你的 iCloud 超出容量上限，“照片”会立即删除它们，且无法恢复。"
           }
         }
       }
@@ -9797,8 +9797,8 @@
         }
       }
     },
-    "In Settings, choose Photos → All Photos." : {
-      "comment" : "Photo permission gate: footnote. \"Photos\" and \"All Photos\" are iOS Settings items. APPLE UI TERM: must match iOS in this language.",
+    "In Settings, choose Photos → Full Access." : {
+      "comment" : "Photo permission gate: footnote, for both the no-access state. \"Photos\" and \"Full Access\" are iOS Settings items. APPLE UI TERM: must match iOS in this language.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -9846,65 +9846,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Em Ajustes, escolha Fotos → Acesso Total."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在“设置”中，选取“照片”→“完全访问”。"
-          }
-        }
-      }
-    },
-    "In Settings, turn on Photos → All Photos." : {
-      "comment" : "Photo permission gate: footnote when access is off. APPLE UI TERM: must match iOS in this language.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aktiviere in den Einstellungen „Fotos“ → „Voller Zugriff“."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En Ajustes, activa Fotos → Acceso total."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "En Configuración, activa Fotos → Acceso completo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dans Réglages, activez Photos → Accès complet."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In Impostazioni, attiva Foto → Accesso completo."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「設定」で「写真」→「フルアクセス」を選んでください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "설정에서 ‘사진’ → ‘전체 접근’을 선택하세요."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Em Ajustes, ative Fotos → Acesso Total."
           }
         },
         "zh-Hans" : {
@@ -19970,7 +19911,7 @@
         }
       }
     },
-    "Step 1, tap Open Settings. Step 2, choose Photos. Step 3, choose All Photos." : {
+    "Step 1, tap Open Settings. Step 2, choose Photos. Step 3, choose Full Access." : {
       "comment" : "Photo permission gate: VoiceOver version of the 3 steps. APPLE UI TERM: must match iOS in this language.",
       "localizations" : {
         "de" : {
@@ -23807,6 +23748,173 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可节省"
+          }
+        }
+      }
+    },
+    "You shared %lld items. Give Full Access to see everything." : {
+      "comment" : "Limited-access bar above the feed and end/empty states. %lld = number of items shared. Plural. \"Full Access\" is the iOS Photos permission: APPLE UI TERM, must match iOS in this language. Must fit one line.",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Du hast %lld Objekt geteilt. Erlaube „Voller Zugriff“, um alles zu sehen."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Du hast %lld Objekte geteilt. Erlaube „Voller Zugriff“, um alles zu sehen."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You shared %lld item. Give Full Access to see everything."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "You shared %lld items. Give Full Access to see everything."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Compartiste %lld elemento. Da Acceso total para verlo todo."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Compartiste %lld elementos. Da Acceso total para verlo todo."
+                }
+              }
+            }
+          }
+        },
+        "es-419" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Compartiste %lld elemento. Da Acceso completo para verlo todo."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Compartiste %lld elementos. Da Acceso completo para verlo todo."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vous avez partagé %lld élément. Accordez l’accès complet pour tout voir."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Vous avez partagé %lld éléments. Accordez l’accès complet pour tout voir."
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Hai condiviso %lld elemento. Dai l’accesso completo per vedere tutto."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Hai condiviso %lld elementi. Dai l’accesso completo per vedere tutto."
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld件を共有しています。すべて見るには「フルアクセス」を許可してください。"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld개를 공유했어요. 모두 보려면 ‘전체 접근’을 허용해 주세요."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Você compartilhou %lld item. Dê Acesso Total para ver tudo."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Você compartilhou %lld itens. Dê Acesso Total para ver tudo."
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "你已共享 %lld 个项目。授予“完全访问”即可查看全部内容。"
+                }
+              }
+            }
           }
         }
       }

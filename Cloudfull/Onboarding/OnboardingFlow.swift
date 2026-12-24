@@ -38,6 +38,10 @@ struct WalkthroughCounted: Equatable {
 /// Restricted and unknown values count as `denied`.
 enum PhotosAccess: Equatable {
     case notDetermined, full, limited, denied
+
+    /// True when the app can read photos: full access, or limited access (1.3.8).
+    /// Limited access passes through the flow exactly like full access.
+    var canReadPhotos: Bool { self == .full || self == .limited }
 }
 
 /// The iOS notification status, reduced to what the flow needs (1.3.6). Authorized, provisional and ephemeral are
@@ -133,17 +137,17 @@ struct OnboardingFlowState: Equatable {
     }
 
     /// True while the onboarding overlay must be on screen, given the live
-    /// Photos answer. Limited and denied show the photo gates instead.
+    /// Photos answer. Denied shows the photo gate instead (limited passes through like full, 1.3.8).
     func isPresented(photos live: PhotosAccess) -> Bool {
         if isReplay { return true }
         switch live {
         case .notDetermined: return true
-        case .full:
+        case .full, .limited:
             switch stage {
             case .photos?, .walkthrough?, .notifications?, .subscribe?: return true
             case .done?, nil: return false
             }
-        case .limited, .denied: return false
+        case .denied: return false
         }
     }
 
@@ -155,8 +159,8 @@ struct OnboardingFlowState: Equatable {
     /// `subscribe` when the notifications screen is skipped. A finished
     /// person (`done`), a person this build never started a flow for
     /// (`nil`), a replay and the UI-test shortcut start the feed at once.
-    /// Photos access is not part of the rule: no feed mounts under limited
-    /// or denied access, and a switch back to full resumes the same stage.
+    /// Photos access is not part of the rule: no feed mounts under denied
+    /// access, and a switch back to full resumes the same stage.
     var feedMayStart: Bool {
         if isReplay || testShortcut { return true }
         switch stage {
@@ -519,7 +523,7 @@ private struct Machine {
             }
         case .paywallClosed:
             guard s.busy == .paywall else { return }
-            if s.isReplay { endReplay() } else if s.photos == .full {
+            if s.isReplay { endReplay() } else if s.photos.canReadPhotos {
                 finish()
             } else {
                 // Photos dropped while the paywall was up: the flow is not done.
@@ -535,7 +539,7 @@ private struct Machine {
             s.isTransitioning = false   // the overlay is built with this screen: no slide runs
         case .hardGateRestart:
             // Only a person the first run is finished for, with full access, and no overlay up.
-            guard !s.isPresented(photos: s.photos), s.photos == .full, !s.testShortcut, s.unlock != .unlocked else { return }
+            guard !s.isPresented(photos: s.photos), s.photos.canReadPhotos, !s.testShortcut, s.unlock != .unlocked else { return }
             s.isReplay = true
             s.hardReplay = true
             s.videosFound = nil
@@ -550,14 +554,14 @@ private struct Machine {
         case .factsWaitTimedOut:
             guard s.busy == .facts else { return }
             s.busy = nil
-            if s.isReplay { endReplay(completed: false) } else if s.photos == .full {
+            if s.isReplay { endReplay(completed: false) } else if s.photos.canReadPhotos {
                 track(.moneyPartFailOpen)
                 finish()
             }
         case .factsSettledFull:
             guard s.busy == .facts, !s.gateHard else { return }
             s.busy = nil
-            if s.isReplay { endReplay(completed: false) } else if s.photos == .full {
+            if s.isReplay { endReplay(completed: false) } else if s.photos.canReadPhotos {
                 if s.unlock == .unknown { track(.moneyPartFailOpen) }   // a payer (or a settled no-plan person) is never counted as fail open
                 finish()
             }
@@ -717,12 +721,13 @@ private struct Machine {
             setStage(.photos)
             s.screen = .welcome
             track(.screenShown(.welcome))
-        case (.full, .photos?):
+        case (.full, .photos?), (.limited, .photos?):
             // Access was granted outside the app.
             setStage(.walkthrough)
             track(.postPhotosStarted)
             routePostPhotos()
-        case (.full, .walkthrough?), (.full, .notifications?), (.full, .subscribe?):
+        case (.full, .walkthrough?), (.full, .notifications?), (.full, .subscribe?),
+             (.limited, .walkthrough?), (.limited, .notifications?), (.limited, .subscribe?):
             track(.resumed)
             if let stage = s.stage { track(.resumedAt(stage)) }
             routePostPhotos()
@@ -741,7 +746,7 @@ private struct Machine {
             // access there is no feed and no paywall cover, so a stuck replay
             // would hide the photo gate: end it (not counted as finished),
             // then let the first-run rules below place the person.
-            if p == .full { return }
+            if p.canReadPhotos { return }
             endReplay(completed: false)
         }
         if s.testShortcut {
@@ -761,7 +766,7 @@ private struct Machine {
                 setStage(.photos)
                 show(.welcome)
             }
-        case .full:
+        case .full, .limited:
             switch s.stage {
             case .photos?:
                 s.busy = nil
@@ -773,7 +778,7 @@ private struct Machine {
             case .done?, nil:
                 clearScreen()
             }
-        case .limited, .denied:
+        case .denied:
             s.busy = nil
             clearScreen()   // the photo gate shows; the stage stays as it is
         }
@@ -840,7 +845,7 @@ private struct Machine {
     mutating func replayTap(_ b: OnboardingButton, _ on: OnboardingScreen) {
         switch (b, on) {
         case (.continue, .welcome), (.continue, .whatItDoes), (.continue, .howItWorks):
-            if s.hardReplay, on == .howItWorks, s.photos == .full {
+            if s.hardReplay, on == .howItWorks, s.photos.canReadPhotos {
                 showAfterAccessInReplay()   // Photos is already allowed: no Allow access screen
             } else if let next = on.next {
                 show(next)

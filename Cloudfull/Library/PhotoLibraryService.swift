@@ -198,9 +198,15 @@ final class PhotoLibraryService: NSObject, ObservableObject {
     func refreshAuthStatus() {
         let status = PHPhotoLibrary.authorizationStatus(for: .readWrite)
         guard status != authStatus else { return }
+        let previous = authStatus
         authStatus = status
         if status == .authorized || status == .limited {
             registerChangeObserverIfNeeded()
+        }
+        // Limited to Full while the app runs (1.3.8): the visible library just grew. Prime the
+        // resolver again with the fresh video ids, so delete and shrink work without a relaunch.
+        if previous == .limited, status == .authorized {
+            Task { await AssetKeyResolver.shared.reprimeAfterAccessUpgrade(authStatus: status) }
         }
         // A downgrade observed mid-session must not leave
         // `AssetKeyResolver` reporting a stale `.clean` or `.resolved`
