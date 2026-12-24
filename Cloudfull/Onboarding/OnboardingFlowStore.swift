@@ -436,7 +436,7 @@ final class OnboardingFlowStore: ObservableObject {
         // A replay always needs the count (also under the UI-test shortcut:
         // without it the replay would wait on the sky).
         guard state.isReplay
-                || (!state.testShortcut && state.stage == .walkthrough && state.photos == .full) else { return }
+                || (!state.testShortcut && state.stage == .walkthrough && state.photos.canReadPhotos) else { return }
         requestVideoCount()
     }
 
@@ -446,7 +446,7 @@ final class OnboardingFlowStore: ObservableObject {
     private func requestVideoCount() {
         // The walk-through's candidate read starts with the count, in parallel.
         // Only here: the count is requested for full access only.
-        if state.photos == .full { candidatesPrefetch() }
+        if state.photos.canReadPhotos { candidatesPrefetch() }
         countToken += 1
         countInFlight = true
         let token = countToken

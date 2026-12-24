@@ -54,6 +54,7 @@ final class PhotoRowFrameStore {
 /// There is no fixed page size to paginate against, unlike in
 /// `FeedView`'s video pager.
 struct PhotoFeedView: View {
+    @ObservedObject private var library = PhotoLibraryService.shared
     @ObservedObject private var deck = PhotoDeck.shared
     /// A first-run onboarding keeps the feed idle until its notifications stage.
     @ObservedObject private var feedGate = FeedStartGate.shared
@@ -808,6 +809,19 @@ struct PhotoFeedView: View {
                 }
                 // The end of "this date" is one full-height last row, in
                 // a plain layout, not a glass card.
+                // Limited access (1.3.8): every shared photo was dealt. The words of the bar, and a way to share more.
+                if deck.isLimitedEnd {
+                    VStack(spacing: 10) {
+                        Text("You've seen everything")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .accessibilityAddTraits(.isHeader)
+                        LimitedAccessNotice()
+                    }
+                    .padding(.horizontal, 24)
+                    .containerRelativeFrame([.horizontal, .vertical])
+                    .accessibilityIdentifier("photo_limited_end")
+                }
                 if deck.isDoneForToday {
                     DoneForTodayPage(
                         mode: .photos,
@@ -1263,7 +1277,12 @@ struct PhotoFeedView: View {
         ContentUnavailableView {
             Label("No Photos", systemImage: "photo.on.rectangle.angled")
         } description: {
-            Text("Cloudfull shows the photos already in your photo library. Take one, or import one, and it will show up here.")
+            // Limited access (1.3.8): the library is not empty, the person shared no photo.
+            if library.authStatus == .limited {
+                LimitedAccessNotice()
+            } else {
+                Text("Cloudfull shows the photos already in your photo library. Take one, or import one, and it will show up here.")
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.ignoresSafeArea())

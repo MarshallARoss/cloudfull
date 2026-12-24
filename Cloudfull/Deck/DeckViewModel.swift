@@ -178,6 +178,15 @@ final class DeckViewModel: ObservableObject {
     private let seenStore: SeenStore
     private var deckState: DeckState?
     private var deckOrder: DeckOrder?
+    /// Under Limited access (1.3.8) the deck lives in memory only. The persisted `DeckOrder`,
+    /// `DeckState`, deck signature and sorted cursor describe the whole library. A deck dealt
+    /// from the shared subset must never overwrite them, or drop a not-shared video as "gone".
+    /// These two objects are never inserted into the model context, so nothing saves them.
+    private var ephemeralState: DeckState?
+    private var ephemeralOrder: DeckOrder?
+    /// A test replaces the live access status with this value.
+    var limitedOverrideForTests: Bool?
+    private var isLimited: Bool { limitedOverrideForTests ?? (library.authStatus == .limited) }
     private var libraryChangeTask: Task<Void, Never>?
     private var observerToken: LibraryObserverToken?
     /// This view model outlives `FeedView`: `RootView`'s mode switch only
@@ -398,7 +407,7 @@ final class DeckViewModel: ObservableObject {
         // A saved random cycle replays only when today's options match the
         // ones it was dealt under. Any mismatch, including a switch into
         // sorted mode, falls through to a fresh deal for that mode.
-        if !isSortedMode, readDeckSignature() == options.probeToken,
+        if !isLimited, !isSortedMode, readDeckSignature() == options.probeToken,
            order.schemaVersion == 1, let restored = rebuildDeck(order: order, libraryIDs: ids) {
             let dealtIDs = Set(restored.map(\.assetID))
             deck = restored
@@ -428,6 +437,25 @@ final class DeckViewModel: ObservableObject {
 
         dealFreshCycle(order: order, state: state, poolIDs: poolIDs, seenKeys: seenKeys)
         writeDeckSignature()
+    }
+
+    /// Photo access moved between Limited and Full while the app runs (1.3.8). Drops the cached
+    /// deck state and order (the in-memory ones and the persisted ones are different objects)
+    /// and deals a fresh deck for the new access, like a filter change. Does nothing before the
+    /// first deal.
+    func accessChanged() {
+        guard didStart else { return }
+        deckState = nil
+        deckOrder = nil
+        ephemeralState = nil
+        ephemeralOrder = nil
+        isPoolExhausted = false
+        isApplyingOptions = true
+        let previous = options
+        enqueueDeckWork { [weak self] in
+            await self?.performApply(previous: previous)
+            self?.isApplyingOptions = false
+        }
     }
 
     // MARK: - Applying new options
@@ -567,6 +595,7 @@ final class DeckViewModel: ObservableObject {
     }
 
     private func writeDeckSignature() {
+        guard !isLimited else { return }
         UserDefaults.standard.set(options.probeToken, forKey: Self.deckSignatureKey)
     }
 
@@ -589,7 +618,7 @@ final class DeckViewModel: ObservableObject {
     /// be nowhere near where the user actually was browsing. The entry
     /// just before it is the real page the user was last on.
     private func persistSortedCursor() {
-        guard isSortedMode, deck.indices.contains(currentIndex) else { return }
+        guard !isLimited, isSortedMode, deck.indices.contains(currentIndex) else { return }
         var index = currentIndex
         while deck.indices.contains(index), deck[index].isTransient {
             index -= 1
@@ -600,10 +629,12 @@ final class DeckViewModel: ObservableObject {
     }
 
     private func readSortedCursor() -> String? {
-        UserDefaults.standard.string(forKey: Self.sortedCursorKey)
+        guard !isLimited else { return nil }
+        return UserDefaults.standard.string(forKey: Self.sortedCursorKey)
     }
 
     private func clearSortedCursor() {
+        guard !isLimited else { return }
         UserDefaults.standard.removeObject(forKey: Self.sortedCursorKey)
     }
 
@@ -1322,7 +1353,12 @@ final class DeckViewModel: ObservableObject {
         // are accurate for the visible subset, so stop here: no deck
         // rebuild, no exception, no `DeckOrder` write. A hidden asset is
         // not a gone asset.
-        guard library.authStatus == .authorized else {
+        //
+        // 1.3.8: under `.limited` the deck is in memory only (`isLimited`), so this pass may
+        // run: a newly shared video joins the deck at once, and a video the person no longer
+        // shares leaves the live deck. `ephemeralOrder` takes the bookkeeping; nothing is
+        // written to `DeckOrder`, `DeckState` or the seen table.
+        guard PhotosAccess(library.authStatus).canReadPhotos else {
             return
         }
 
@@ -1631,7 +1667,12 @@ final class DeckViewModel: ObservableObject {
     /// The one place the deck commits to SwiftData. Applies whatever
     /// cursor write the page-change tick deferred first, so a deck save
     /// can never commit a stale cursor.
-    private func saveDeck() {
+    func saveDeck() {
+        if isLimited {   // in memory only: write nothing
+            pendingCursor = nil
+            pendingSortedCursorAssetID = nil
+            return
+        }
         applyPendingCursorValue()
         try? modelContext.save()
         #if DEBUG
@@ -1691,6 +1732,11 @@ final class DeckViewModel: ObservableObject {
     func flushPendingWrites() {
         cursorFlushTask?.cancel()
         cursorFlushTask = nil
+        if isLimited {
+            pendingCursor = nil
+            pendingSortedCursorAssetID = nil
+            return
+        }
         applyPendingCursorValue()
         try? modelContext.save()
     }
@@ -1851,6 +1897,12 @@ final class DeckViewModel: ObservableObject {
     }
 
     private func fetchOrCreateDeckState() -> DeckState {
+        if isLimited {
+            if let ephemeralState { return ephemeralState }
+            let state = DeckState()
+            ephemeralState = state
+            return state
+        }
         #if DEBUG
         FetchCounters.swiftData += 1
         #endif
@@ -1945,7 +1997,13 @@ final class DeckViewModel: ObservableObject {
     /// See `refreshWarmWindow`.
     private var warmWindowRefreshPending = false
 
-    private func fetchOrCreateDeckOrder() -> DeckOrder {
+    func fetchOrCreateDeckOrder() -> DeckOrder {
+        if isLimited {
+            if let ephemeralOrder { return ephemeralOrder }
+            let order = DeckOrder()
+            ephemeralOrder = order
+            return order
+        }
         #if DEBUG
         FetchCounters.swiftData += 1
         #endif

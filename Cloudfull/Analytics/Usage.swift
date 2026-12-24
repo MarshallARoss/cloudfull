@@ -990,6 +990,15 @@ final class Usage {
     func keepAlbumFailed() { bump("keepAlbum.failed", userEvent: false) }
 
     // First run and gates
+    /// The Limited-access bar above the feed (1.3.8). New keys only: `limitedBar.shown`
+    /// (once for each foreground session), `limitedBar.tapped`, and the fact `limitedBarItems`.
+    func limitedBarShown(items: Int) {
+        set("limitedBarItems", String(items))
+        guard current.counts["limitedBar.shown"] == nil else { return }
+        bump("limitedBar.shown", userEvent: false)
+    }
+    func limitedBarTapped() { bump("limitedBar.tapped") }
+
     func gateShown(_ gate: Gate, at: Date = Date()) { bump("gateScreen.\(gate.rawValue).shown"); gateShownAt = at }
     func gateLeft(_ gate: Gate, via: String, at: Date = Date()) {
         bump("gateScreen.\(gate.rawValue).\(via)")

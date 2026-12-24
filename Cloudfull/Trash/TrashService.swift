@@ -311,7 +311,7 @@ final class TrashService: ObservableObject {
     /// reported an error, or the queue is not currently safe to act on.
     /// The queue is not safe to act on when
     /// `AssetKeyResolver.isDestructiveActionSafe` is false, or access is
-    /// not `.authorized`. A `nil` result means PhotoKit deleted no asset,
+    /// neither full nor limited. Under limited, only rows whose asset the app can see are deleted. A `nil` result means PhotoKit deleted no asset,
     /// but rows for liked assets can still be removed from the queue
     /// before that call runs.
     ///
@@ -322,7 +322,7 @@ final class TrashService: ObservableObject {
     @discardableResult
     func emptyBin() async -> Set<String>? {
         await ensureResolverPrimedIfNeeded()
-        guard library.authStatus == .authorized, resolver.isDestructiveActionSafe else { return nil }
+        guard PhotosAccess(library.authStatus).canReadPhotos, resolver.isDestructiveActionSafe else { return nil }
 
         // Plain copies of what the counts need, taken before the
         // SwiftData delete below. A deleted `@Model` object must not be
@@ -361,7 +361,8 @@ final class TrashService: ObservableObject {
             let deadNow = Set(liveSnapshot.compactMap { entry in
                 liveIdentifier(for: entry, found: spotFound, resolvedByCloudKey: spotResolvedByCloudKey) == nil ? entry.assetKey : nil
             })
-            if deadNow != confirmedDeadIDs { confirmedDeadIDs = deadNow }
+            // Under Limited access a not-shared row is not dead: do not mark it.
+            if library.authStatus != .limited, deadNow != confirmedDeadIDs { confirmedDeadIDs = deadNow }
         }
         let targets: [(entry: TrashEntry, liveID: String)] = entries.compactMap { entry in
             if let live = resolver.currentLocalIdentifier(assetKey: entry.assetKey, cloudKey: entry.cloudKey) {
@@ -515,7 +516,8 @@ final class TrashService: ObservableObject {
     /// bin sheet opens. `reconcileWithLibrary()` and `emptyBin()` use
     /// their own spot check, so they do not call it.
     func refreshLiveness() async {
-        guard !entries.isEmpty else {
+        guard !entries.isEmpty, library.authStatus != .limited else {
+            // Under Limited access a not-shared row is not dead: mark none.
             if !confirmedDeadIDs.isEmpty { confirmedDeadIDs = [] }
             return
         }
