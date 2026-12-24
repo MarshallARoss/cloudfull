@@ -28,6 +28,7 @@ struct TrashView: View {
     /// instead. See `explainerText`.
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    @ObservedObject private var library = PhotoLibraryService.shared
     @State private var isEmptying = false
     @State private var freedMessage: String?
     /// True when a cell's restore attempt fails, for example a SwiftData
@@ -138,6 +139,10 @@ struct TrashView: View {
         // during the delete lets the user believe they can still restore
         // an item that PhotoKit is about to delete.
         .interactiveDismissDisabled(isEmptying)
+        // Limited access (1.3.8): count the rows whose asset is not shared.
+        .task(id: "\(trashService.entries.count)-\(library.authStatus.rawValue)") {
+            await trashService.refreshNotSharedCount()
+        }
         // The failed-restore banner applies only to one visit of this sheet.
         // Leaving the sheet clears it, so a stale message does not appear
         // the next time the bin opens.
@@ -356,6 +361,15 @@ struct TrashView: View {
             Divider()
             VStack(spacing: 12) {
                 emptyButton
+                if library.authStatus == .limited, trashService.notSharedCount > 0 {
+                    Text(BinNotSharedLine.text(count: trashService.notSharedCount))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityIdentifier("trash_not_shared")
+                }
                 // At an accessibility Dynamic Type size the button alone
                 // can already need the chin's full height; the explainer
                 // moves into the scroll content below the grid instead
@@ -832,6 +846,14 @@ private final class TrashPreviewPlayerContainerView: UIView {
 
 
 // MARK: - Shared Bin parts
+
+/// The Limited-access line in the Bin (1.3.8): rows whose asset is not shared stay in the bin.
+enum BinNotSharedLine {
+    nonisolated static func text(count: Int) -> String {
+        count == 1 ? "1 item is not shared and stays in the bin."
+                   : "\(count) items are not shared and stay in the bin."
+    }
+}
 
 /// The Bin's count line: "x videos · y photos · <bytes>". Shared by
 /// `TrashView` and the onboarding walk-through.
