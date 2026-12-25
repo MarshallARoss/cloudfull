@@ -853,6 +853,7 @@ struct PhotoFeedView: View {
                             ReviewPrompt.shared.consider(.reachedHistoryEnd, stillValid: { isEndPageShowing })
                         }
                     }
+                    .onDisappear { isEndPageShowing = false }
                 }
             }
             // Placed inside the scroll content, so walking up from this

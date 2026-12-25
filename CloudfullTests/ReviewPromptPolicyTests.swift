@@ -297,4 +297,16 @@ struct ReviewPromptPolicyTests {
         // The first read passed (sheet ignored), the second still saw the sheet: no request.
         #expect(p.pendingTrigger == nil)
     }
+
+    @Test("A second markRequested for the same trigger records nothing")
+    @MainActor func secondMarkRecordsNothing() async throws {
+        let (defaults, cleanup) = try suite(); defer { cleanup() }
+        let recorder = Recorder()
+        let p = prompt(Script([open()]), defaults: defaults, recorded: recorder)
+        p.consider(.shrinkFinished)
+        await p.waitForPending()
+        p.markRequested(.shrinkFinished)
+        p.markRequested(.shrinkFinished)
+        #expect(recorder.items == [.shrinkFinished])
+    }
 }

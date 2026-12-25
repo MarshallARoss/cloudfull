@@ -131,6 +131,8 @@ final class ReviewPrompt: ObservableObject {
     private let analytics: @MainActor (Usage.ReviewTrigger) -> Void
     private let delay: Duration
     private var task: Task<Void, Never>?
+    /// When `pendingTrigger` was set. A request that no host handles within 5 seconds is dropped.
+    private var pendingSince: Date?
 
     init(store: ReviewPromptStore = ReviewPromptStore(),
          delay: Duration = ReviewPrompt.defaultDelay,
@@ -145,6 +147,7 @@ final class ReviewPrompt: ObservableObject {
     /// Call at the point where the action is known to have succeeded.
     /// `stillValid` runs again after the delay (for example "still on the end page").
     func consider(_ trigger: ReviewPromptTrigger, stillValid: @escaping @MainActor () -> Bool = { true }) {
+        if let since = pendingSince, Date().timeIntervalSince(since) > 5 { pendingTrigger = nil; pendingSince = nil }
         guard task == nil, pendingTrigger == nil else { return }
         // First check only: a sheet that is closing may still be in the presented chain.
         var first = stateProvider(Date())
@@ -156,15 +159,18 @@ final class ReviewPrompt: ObservableObject {
             // The screen can change in 1.5 seconds (a sheet, the paywall, a swipe away). Check all again.
             guard stillValid(), ReviewPromptPolicy.shouldAsk(trigger, state: stateProvider(Date())) else { return }
             pendingTrigger = trigger
+            pendingSince = Date()
         }
     }
 
     /// The host calls this right after `requestReview()`. Records the request and counts it.
     func markRequested(_ trigger: ReviewPromptTrigger) {
+        guard pendingTrigger == trigger else { return }
         let now = Date()
         store.recordRequest(date: now, version: stateProvider(now).currentVersion)
         analytics(trigger.analyticsKind)
         pendingTrigger = nil
+        pendingSince = nil
     }
 
     /// Waits for a running check to end. For tests.
@@ -201,11 +207,12 @@ final class ReviewPrompt: ObservableObject {
 /// `ReviewPrompt` publishes a pending request.
 private struct ReviewPromptHost: ViewModifier {
     @Environment(\.requestReview) private var requestReview
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var prompt = ReviewPrompt.shared
 
     func body(content: Content) -> some View {
         content.onChange(of: prompt.pendingTrigger) { _, trigger in
-            guard let trigger else { return }
+            guard let trigger, scenePhase == .active, prompt.pendingTrigger == trigger else { return }
             requestReview()
             prompt.markRequested(trigger)
         }
