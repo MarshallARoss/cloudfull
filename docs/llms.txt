@@ -1,0 +1,21 @@
+# Cloudfull
+
+> Cloudfull is an iPhone app that turns your camera roll into a feed you scroll. For each photo or video you keep it, share it, shrink it to 1080p, or delete it into an in-app Bin. Cloudfull never uploads your photos or videos. It needs iOS 26 or later. Cloudfull has a paid plan with a 7-day trial on the monthly plan, or a one-time purchase.
+
+## Pages
+
+- [Home](https://cloudfull.app/): what Cloudfull does and the App Store link
+- [Guides](https://cloudfull.app/guides/): plain guides for a full iPhone or a full iCloud
+- [Support](https://cloudfull.app/support/): help and contact
+- [Privacy](https://cloudfull.app/privacy/): what data Cloudfull handles
+
+## Guides
+
+- [iCloud still full after deleting photos](https://cloudfull.app/icloud-full-after-deleting-photos/): what else uses iCloud space and how to clear it
+- [Does deleting from iPhone delete from iCloud?](https://cloudfull.app/delete-photos-iphone-icloud/): how iCloud Photos sync deletes
+- [Stop paying for iCloud storage](https://cloudfull.app/stop-paying-for-icloud/): save your originals, then downgrade or cancel iCloud+
+- [Find and delete large videos on iPhone](https://cloudfull.app/delete-large-videos-iphone/): check each video's size and delete the big ones
+- [Move to a new iPhone with a full iCloud](https://cloudfull.app/new-iphone-icloud-full/): Quick Start and Apple's temporary iCloud storage
+- [Do shared albums use iCloud storage?](https://cloudfull.app/shared-albums-use-icloud-storage/): what Apple says about albums made in iOS 27 or later and before
+- [Delete screenshots on iPhone](https://cloudfull.app/delete-screenshots-iphone/): find screenshots under Media Types and delete them
+- [How to fix a full iPhone](https://cloudfull.app/iphone-storage-full/): steps to try before you pay for more iCloud storage
