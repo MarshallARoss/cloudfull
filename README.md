@@ -47,3 +47,7 @@ first.
 
 Website: https://cloudfull.app
 Support email: fluffy@cloudfull.app
+
+## Engineering notes
+
+- [Shrink and delete in PhotoKit without losing the wrong video](https://cloudfull.app/engineering/shrink-and-delete-in-photokit/)
