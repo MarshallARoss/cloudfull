@@ -1179,6 +1179,14 @@ struct FeedView: View {
                 Usage.shared.swipe(mode: .videos, up: to < from)
             }
             viewModel.pageBecameCurrent(newValue)
+            // The end page ("That's history") is the current page and the scroll has settled: a success moment.
+            if newValue == Self.doneForTodayPageID {
+                Task { @MainActor in
+                    await ScrollPhaseGate.shared.waitUntilIdle()
+                    guard currentPageID == Self.doneForTodayPageID else { return }
+                    ReviewPrompt.shared.consider(.reachedHistoryEnd, stillValid: { currentPageID == Self.doneForTodayPageID })
+                }
+            }
             // A user swipe reports here once the pager has settled, so
             // pruning binned pages is safe. The trash tap's own
             // programmatic advance reports here at the start of its

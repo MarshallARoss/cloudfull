@@ -31,6 +31,8 @@ struct TrashView: View {
     @ObservedObject private var library = PhotoLibraryService.shared
     @State private var isEmptying = false
     @State private var freedMessage: String?
+    /// Net bytes freed by Empty Bin during this visit of the sheet. The rating request waits for the sheet to close.
+    @State private var freedBytesThisVisit: Int64 = 0
     /// True when a cell's restore attempt fails, for example a SwiftData
     /// save error on a device with no storage left. A failed restore in any
     /// cell sets it. The next successful restore in any cell clears it.
@@ -146,7 +148,14 @@ struct TrashView: View {
         // The failed-restore banner applies only to one visit of this sheet.
         // Leaving the sheet clears it, so a stale message does not appear
         // the next time the bin opens.
-        .onDisappear { restoreFailed = false }
+        .onDisappear {
+            restoreFailed = false
+            // The sheet is closing after an Empty Bin that freed bytes: a success moment (the policy checks the size).
+            if freedBytesThisVisit > 0 {
+                ReviewPrompt.shared.consider(.binEmptied(bytesFreed: freedBytesThisVisit))
+                freedBytesThisVisit = 0
+            }
+        }
         .sheet(item: $previewTarget) { target in
             TrashPreviewView(assetKey: target.id, trashService: trashService)
         }
@@ -421,6 +430,7 @@ struct TrashView: View {
         // `TrashService.pendingBytes` and `reclaimedBytes`. This message
         // and the reclaimed pill then show the same figure.
         let freedBytes = freedEntries.reduce(Int64(0)) { $0 + max($1.bytes - $1.replacementBytes, 0) }
+        freedBytesThisVisit += freedBytes
         let isEstimated = freedEntries.contains { $0.isEstimatedBytes }
         let freed = Fmt.bytes(freedBytes)
         // iOS keeps a deleted asset in Photos > Recently Deleted for 30

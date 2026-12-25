@@ -86,6 +86,7 @@ struct SettingsView: View {
     /// `FeedView.horizontalSizeClass`/`verticalSizeClass`.
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.purchase) private var purchase
+    @Environment(\.openURL) private var openURL
     @Environment(\.verticalSizeClass) private var verticalSizeClass
 
     /// `DuoLayout.current`, behind the `#available` check its own
@@ -532,6 +533,13 @@ struct SettingsView: View {
                 linkRow(String(localized: "Cloudfull website"))
             }
             .accessibilityIdentifier("settings_website")
+            Button {
+                Usage.shared.settingsRateTapped()
+                openURL(SettingsLinks.rate)
+            } label: {
+                linkRow(String(localized: "Rate Cloudfull on the App Store"))
+            }
+            .accessibilityIdentifier("settings_rate")
             Link(destination: SettingsLinks.support) {
                 linkRow(String(localized: "Contact"))
             }
@@ -788,6 +796,8 @@ struct SettingsView: View {
 private enum SettingsLinks {
     static let website = URL(string: "https://cloudfull.app")!
     static let support = URL(string: "https://cloudfull.app/support/")!
+    /// The App Store's write-review page. Not mapped in `link(for:)`: the row counts `settings.rate.tapped` itself.
+    static let rate = URL(string: "https://apps.apple.com/app/id6816547769?action=write-review")!
     static let privacy = URL(string: "https://cloudfull.app/privacy/")!
     static let terms = URL(string: "https://cloudfull.app/terms/")!
     static let sourceCode = URL(string: "https://github.com/MarshallARoss/cloudfull")!

@@ -447,6 +447,12 @@ final class Usage {
     func settingsOpenIOSSettingsTapped() { bump("settingsOpenIOSSettingsTapped") }
     /// A tap on the Language row in Settings. It opens the app's page in the iOS Settings app.
     func settingsLanguageTapped() { bump("settings.language.tapped") }
+    /// A tap on the "Rate Cloudfull on the App Store" row in Settings. It opens the App Store's write-review page.
+    func settingsRateTapped() { bump("settings.rate.tapped") }
+    /// Which success moment raised an App Store rating request (`review.requested.<trigger>`).
+    enum ReviewTrigger: String { case binEmptied, shrinkFinished, historyEnd }
+    /// The app asked iOS to show the rating prompt. iOS decides whether it shows. Not a user event.
+    func reviewRequested(_ trigger: ReviewTrigger) { bump("review.requested.\(trigger.rawValue)", userEvent: false, poseTwin: false) }
     // Tip jar. `tipTapped` fires on the button tap, before StoreKit's
     // purchase sheet appears; `tipOutcome` fires once StoreKit returns.
     // Never records a price, only the fixed tier.
@@ -769,6 +775,8 @@ final class Usage {
     private var installFacts: [String: String] {
         defaults.dictionary(forKey: Self.installFactsKey) as? [String: String] ?? [:]
     }
+    /// When this install first ran, or `nil` when unknown. `ReviewPrompt` reads the install age from it.
+    var installDate: Date? { defaults.object(forKey: Self.installedAtKey) as? Date }
     /// Whole days from install to now, the same count `daysToFirst.*` uses.
     func daysSinceInstallNow() -> Int { Self.daysSinceInstall(defaults: defaults) }
     /// Whole days from install to `date` (for example a transaction's purchase date), never below 0.
