@@ -308,4 +308,28 @@ struct ReviewPromptPolicyTests {
         p.markRequested(.shrinkFinished)
         #expect(recorder.items == [.shrinkFinished])
     }
+
+    @MainActor private final class Clock { var now = Date(timeIntervalSince1970: 1_000) }
+
+    @Test("A pending request that no host handles is dropped after 5 seconds, and a new one can follow")
+    @MainActor func unhandledPendingDropped() async throws {
+        let (defaults, cleanup) = try suite(); defer { cleanup() }
+        let clock = Clock()
+        let p = ReviewPrompt(store: ReviewPromptStore(defaults: defaults), delay: .zero,
+                             stateProvider: { _ in self.open() }, analytics: { _ in },
+                             clock: { clock.now })
+        p.consider(.shrinkFinished)
+        await p.waitForPending()
+        #expect(p.pendingTrigger == .shrinkFinished)
+        // 4 s later: still pending, a second call changes nothing.
+        clock.now = clock.now.addingTimeInterval(4)
+        p.consider(.reachedHistoryEnd)
+        await p.waitForPending()
+        #expect(p.pendingTrigger == .shrinkFinished)
+        // 6 s after it was set: dropped, and the new call can raise its own request.
+        clock.now = clock.now.addingTimeInterval(2)
+        p.consider(.reachedHistoryEnd)
+        await p.waitForPending()
+        #expect(p.pendingTrigger == .reachedHistoryEnd)
+    }
 }
