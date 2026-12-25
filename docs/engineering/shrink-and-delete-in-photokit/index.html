@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shrink and delete in PhotoKit without losing the wrong video</title>
+<meta name="description" content="How Cloudfull queues deletes, survives PhotoKit identifier changes, and shrinks 4K video to 1080p without deleting the original first.">
+<link rel="canonical" href="https://cloudfull.app/engineering/shrink-and-delete-in-photokit/">
+<meta property="og:title" content="Shrink and delete in PhotoKit without losing the wrong video">
+<meta property="og:description" content="How Cloudfull queues deletes, survives PhotoKit identifier changes, and shrinks 4K video to 1080p without deleting the original first.">
+<meta property="og:site_name" content="Cloudfull">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://cloudfull.app/engineering/shrink-and-delete-in-photokit/">
+<meta property="og:image" content="https://cloudfull.app/icon.png">
+<meta property="og:image:width" content="1024">
+<meta property="og:image:height" content="1024">
+<meta name="twitter:card" content="summary">
+<meta name="apple-itunes-app" content="app-id=6816547769, affiliate-data=pt=120504839&amp;ct=cfwas-eng1b&amp;mt=8">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="../../guides/guide.css">
+<style>
+.byline { color: var(--muted); font-size: 14px; margin: 0 0 8px; }
+h2 { font-size: 20px; font-weight: 700; text-transform: none; letter-spacing: normal; color: var(--fg); margin: 28px 0 8px; }
+p { font-size: 16px; line-height: 1.6; margin: 0 0 14px; }
+ul, ol { font-size: 16px; line-height: 1.6; margin: 0 0 14px; padding-left: 24px; }
+li { margin: 0 0 6px; }
+pre { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; margin: 0 0 16px; overflow-x: auto; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+pre code { font: inherit; background: none; padding: 0; border-radius: 0; white-space: pre; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9em; background: rgba(255,255,255,0.7); border-radius: 4px; padding: 1px 4px; overflow-wrap: anywhere; }
+hr { border: 0; border-top: 1px solid var(--border); margin: 28px 0 20px; }
+</style>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@graph": [
+  {
+   "@type": "BreadcrumbList",
+   "itemListElement": [
+    {
+     "@type": "ListItem",
+     "position": 1,
+     "name": "Cloudfull",
+     "item": "https://cloudfull.app/"
+    },
+    {
+     "@type": "ListItem",
+     "position": 2,
+     "name": "Engineering article",
+     "item": "https://cloudfull.app/engineering/shrink-and-delete-in-photokit/"
+    }
+   ]
+  },
+  {
+   "@type": "TechArticle",
+   "headline": "Shrink and delete in PhotoKit without losing the wrong video",
+   "description": "How Cloudfull queues deletes, survives PhotoKit identifier changes, and shrinks 4K video to 1080p without deleting the original first.",
+   "datePublished": "2026-12-25",
+   "dateModified": "2026-12-25",
+   "author": {
+    "@type": "Organization",
+    "name": "Cloudfull",
+    "url": "https://cloudfull.app/"
+   },
+   "publisher": {
+    "@type": "Organization",
+    "name": "Cloudfull",
+    "url": "https://cloudfull.app/",
+    "logo": {
+     "@type": "ImageObject",
+     "url": "https://cloudfull.app/icon.png"
+    }
+   },
+   "mainEntityOfPage": "https://cloudfull.app/engineering/shrink-and-delete-in-photokit/",
+   "image": "https://cloudfull.app/icon.png"
+  }
+ ]
+}
+</script>
+</head>
+<body>
+<main>
+  <a class="back" href="../../">&larr; Cloudfull</a>
+  <h1>Shrink and delete in PhotoKit without losing the wrong video</h1>
+  <p class="byline">Cloudfull engineering &middot; December 25, 2026</p>
+<p>Cloudfull shows your camera roll as a vertical feed, one photo or video per screen. Two of its four actions destroy something. Delete removes an item. Shrink re-encodes a large video to 1080p and then sends the original to the Bin. Both act on what is often the only copy of someone's memories, usually on a phone that is already short of space.</p>
+<p>This article is about the code that decides when the app is allowed to delete, and what PhotoKit taught us while we wrote it. The excerpts come from the public repository, with file paths. They are trimmed only where marked.</p>
+<h2>Delete is a queue, not a call</h2>
+<p>A tap on Delete deletes nothing and makes no synchronous PhotoKit call. <code>TrashService.queue(assetID:)</code> inserts a SwiftData row, a <code>TrashEntry</code>, and returns. The real delete runs only when the person opens the Bin and taps Empty. Then every queued asset that still resolves goes into one <code>PHAssetChangeRequest.deleteAssets</code> call, so iOS shows a single system confirmation for the whole batch. Undo is a row delete and needs no system prompt, because the asset never left the library.</p>
+<p>The tap path does almost nothing on purpose. The row is inserted with <code>bytes: 0</code>, <code>isEstimatedBytes: true</code> and no cloud key. A repair pass fills in the real size off the main actor a moment later. Reading a size means a <code>PHAsset</code> fetch plus a <code>PHAssetResource</code> read, and we did not want that on a button tap.</p>
+<p>The size read itself is one of the less pleasant parts. <code>PHAssetResource</code> has no public size property, so the size read in <code>PhotoLibraryService.assetSize(for:)</code> is best effort. It can come back empty for an iCloud original that has not downloaded. In that case we fall back to an estimate of 0.1 bits per pixel per frame at 30 fps, and the UI says "about" in front of the number.</p>
+<p>The delete call reports what PhotoKit actually matched, not what we asked for:</p>
+<pre><code class="language-swift">// Cloudfull/Library/PhotoLibraryService.swift (trimmed)
+func deleteAssets(ids: [String]) async -&gt; Set&lt;String&gt;? {
+    guard !ids.isEmpty else { return [] }
+    let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
+    guard assets.count &gt; 0 else {
+        // None of these ids resolve to a real asset anymore. This
+        // is not a completed deletion.
+        return []
+    }
+    var matchedIDs = Set&lt;String&gt;()
+    assets.enumerateObjects { asset, _, _ in
+        matchedIDs.insert(asset.localIdentifier)
+    }
+    do {
+        try await PHPhotoLibrary.shared().performChanges {
+            PHAssetChangeRequest.deleteAssets(assets)
+        }
+        return matchedIDs
+    } catch {
+        return nil
+    }
+}</code></pre>
+<p><code>nil</code> means the person cancelled or PhotoKit failed, and the Bin stays exactly as it was. An empty set means nothing resolved, and <code>emptyBin()</code> leaves those rows in place instead of reporting space freed. Just before that call, <code>emptyBin()</code> checks every row against the Keep list one more time and drops any row for a kept item. It is the last check before a call that cannot be undone.</p>
+<p>Emptying the Bin moves items to Recently Deleted in Photos, and that is not always a safety net. When the person's iCloud storage is over its limit, Photos removes deleted items right away. The Bin's own text now says this (commit <code>f2e6f10</code>).</p>
+<h2>Local identifiers are not forever</h2>
+<p>Every row is keyed on a <code>PHAsset.localIdentifier</code>. A comment at the top of <code>AssetKeyResolver</code> records why that is not enough: a local identifier can change when the device restores or migrates data. Apple's <code>PHCloudIdentifier</code> documentation says only that a local identifier is valid in the context of the local device. A Keep row that no longer matches its video stops protecting it. A Bin row that no longer matches cannot delete its video.</p>
+<p>So each row also carries an optional <code>cloudKey</code>, the string form of a <code>PHCloudIdentifier</code>. A new Bin row is written without one, to keep PhotoKit off the tap. <code>CloudKeyBackfiller</code>, an <code>@ModelActor</code>, fills in missing keys. It runs once per launch, only under full access, and starts 2 seconds in, so it does not compete with the first deal of the feed for PhotoKit. A row queued during a session gets its key on the next launch. When PhotoKit returns no cloud identifier, the row keeps <code>nil</code>, and a rotation cannot be repaired for that row.</p>
+<p>At launch, <code>AssetKeyResolver</code> reads the stored Keep and Bin rows from SwiftData, with no PhotoKit call. Any row whose raw key is not in the library snapshot, and that has a cloud key, becomes a rotation candidate. All candidates resolve in one batched <code>localIdentifierMappings(for:)</code> call off the main actor. Until that finishes, every destructive path is closed:</p>
+<pre><code class="language-swift">// Cloudfull/Storage/AssetKeyResolver.swift (trimmed)
+enum ResolutionState: String {
+    /// `primeSynchronously` has not run for this session.
+    case unprimed
+    /// Every stored row's raw key names a live asset, or no row needed
+    /// resolution.
+    case clean
+    /// PhotoKit resolved the rotation candidates for this session.
+    case resolved
+    /// Rotation candidates exist. Resolution is not complete yet.
+    case pending
+    // ...
+}
+
+var isDestructiveActionSafe: Bool { state == .clean || state == .resolved }</code></pre>
+<p><code>TrashService.queue</code>, <code>emptyBin</code>, the reconcile pass and both Keep checks in <code>ShrinkService</code> read this property. The feed does not wait for it. It deals right after the synchronous half, then removes any item that resolution later shows to be kept or queued.</p>
+<p>The set of kept identifiers is over-inclusive by design. It holds each row's stored key and its resolved live key. The code comment gives the reason. It treats local identifiers as UUID-based and never reused, so an extra member names nothing and cannot protect the wrong asset. A missing member, on the other hand, exposes a kept video to Delete.</p>
+<p>The Bin also has to notice when an asset disappears on its own, for example after a delete in the Photos app. A missing row must not read as "deleted" because PhotoKit had a slow moment. The spot check asks only about the ids in the Bin, never the whole library, and adds one cheap guard:</p>
+<pre><code class="language-swift">// Cloudfull/Library/PhotoLibraryService.swift
+nonisolated static func existingIdentifiers(among ids: [String]) -&gt; (found: Set&lt;String&gt;, libraryIsEmpty: Bool) {
+    #if DEBUG
+    FetchCounters.bumpPhotoKit(2)
+    #endif
+    let libraryIsEmpty = PHAsset.fetchAssets(with: PHFetchOptions()).count == 0
+    guard !ids.isEmpty else { return ([], libraryIsEmpty) }
+    let found = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
+    var out = Set&lt;String&gt;()
+    found.enumerateObjects { asset, _, _ in out.insert(asset.localIdentifier) }
+    return (out, libraryIsEmpty)
+}</code></pre>
+<p>If the whole library reads as empty, the reconcile pass stops and marks nothing. Otherwise, a row that does not resolve gets a <code>dormantSince</code> date. Reconcile removes the row only when a second pass still cannot resolve it, at least 60 seconds later. It runs only under full access. Under Limited access, PhotoKit returns only the items the person shared, so every other row would look gone.</p>
+<h2>Shrink: save the copy, then queue the original</h2>
+<p>Shrink appears only for videos whose short side is 2160 pixels or more. Jobs run one at a time from a FIFO. <code>runJob</code> is written so that every early return before the save leaves the original untouched. In order, it does this:</p>
+<ol>
+<li>If the original is only in iCloud and the network is expensive or constrained (from <code>NWPathMonitor</code>), the job fails with "Waiting for Wi-Fi to download the original." An unreadable local state counts as not local.</li>
+<li>If the video is kept, the job stops before any export starts.</li>
+<li>It asks <code>PHImageManager</code> for an export session with <code>AVAssetExportPresetHEVC1920x1080</code>, network access allowed.</li>
+<li>It exports to a temp <code>.mov</code> and polls <code>session.progress</code> every 200 ms, because the SDK header says that property is not key-value observable. It publishes only when the rounded percent changes. The iOS 27 SDK deprecates <code>progress</code> in favor of <code>states(updateInterval:)</code>, and the code does not use that yet.</li>
+<li>It checks again that the original still exists and is still not kept. The Photos app can delete it during a long export.</li>
+<li>It applies the 90% rule, below.</li>
+<li>It saves the new file, then hands the original to the same Bin that Delete uses.</li>
+</ol>
+<p>The creation date and location are read when the job is queued, not when it saves. The original can be deleted during the export, and a later read would return <code>nil</code> for both. Here is the end of the pipeline:</p>
+<pre><code class="language-swift">// Cloudfull/Jobs/ShrinkService.swift
+let freshOriginalBytes = library.fileSize(for: assetID).bytes
+let referenceBytes = freshOriginalBytes &gt; 0 ? freshOriginalBytes : job.originalBytes
+let requiredCeiling = Int64(Double(referenceBytes) * 0.9)
+guard referenceBytes &gt; 0, newBytes &lt; requiredCeiling else {
+    try? FileManager.default.removeItem(at: tempURL)
+    fail(assetID, reason: "This video is already efficiently compressed.")
+    return
+}
+
+guard let newAssetID = await library.saveVideo(
+    fileURL: tempURL,
+    creationDate: job.creationDate,
+    location: job.location?.location
+) else {
+    try? FileManager.default.removeItem(at: tempURL)
+    fail(assetID, reason: "Could not save the shrunk video.")
+    return
+}</code></pre>
+<p>The 90% rule exists because a 4K clip with a low bitrate can come out of the fixed-rate 1080p preset larger than it went in. Without the rule we would use more storage and delete the better copy.</p>
+<p>The original is never deleted by the shrink. It goes into the Bin with <code>replacementBytes</code> set, so the space counter shows the net saving, and the person still confirms the system delete. The hand-off returns a <code>Bool</code>. If the queue refuses, for example because the person tapped Keep in the last moment, the job ends in <code>.doneOriginalKept</code>, never in a false <code>.done</code>.</p>
+<p><code>saveVideo</code> does not trust the placeholder id from the change block. It re-fetches the new asset id, and waits 300 ms and tries once more if the commit is not visible yet:</p>
+<pre><code class="language-swift">// Cloudfull/Library/PhotoLibraryService.swift
+let box = IdentifierBox()
+do {
+    try await PHPhotoLibrary.shared().performChanges {
+        let creationRequest = PHAssetCreationRequest.forAsset()
+        let resourceOptions = PHAssetResourceCreationOptions()
+        resourceOptions.shouldMoveFile = false
+        creationRequest.addResource(with: .video, fileURL: fileURL, options: resourceOptions)
+        creationRequest.creationDate = creationDate
+        creationRequest.location = location
+        box.id = creationRequest.placeholderForCreatedAsset?.localIdentifier
+    }
+} catch {
+    return nil
+}
+
+guard let candidate = box.id else { return nil }
+if asset(for: candidate) != nil { return candidate }
+try? await Task.sleep(nanoseconds: 300_000_000)
+guard asset(for: candidate) != nil else { return nil }
+return candidate</code></pre>
+<h2>Callbacks that never come</h2>
+<p>The code assumes that a PhotoKit completion handler may never fire. One stuck export session request would block the FIFO forever, so both the session request and the export race a <code>Task.sleep</code> in a task group. The limit is 10 minutes, because an iCloud download of several gigabytes can take minutes. Thumbnail and album calls use a 20 second limit through <code>withPhotoKitTimeout</code>.</p>
+<pre><code class="language-swift">// Cloudfull/Jobs/ShrinkService.swift (trimmed)
+let outcome = await withTaskGroup(of: Outcome.self) { group -&gt; Outcome in
+    group.addTask {
+        do {
+            try await session.export(to: url, as: .mov)
+            return .success
+        } catch {
+            return .failure(error)
+        }
+    }
+    group.addTask {
+        try? await Task.sleep(nanoseconds: Self.jobTimeoutNanoseconds)
+        return .timedOut
+    }
+    let first = await group.next() ?? .timedOut
+    group.cancelAll()
+    return first
+}</code></pre>
+<p>On <code>.timedOut</code>, the code also calls <code>session.cancelExport()</code>. Apple documents that a task cancel stops <code>export(to:as:)</code>, but the code does not depend on that alone. Cancellation after the save is its own case. A Swift cancel cannot undo a save that <code>performChanges</code> has already committed, so a cancel that arrives after the commit keeps both files and ends in <code>.doneOriginalKept(.cancelled)</code>.</p>
+<p>Temp exports live in a dedicated <code>cloudfull-shrink</code> subdirectory of <code>temporaryDirectory</code>, and <code>init</code> empties it on every launch. A force quit mid-export leaves a partial file behind. iOS may purge the temp directory, but people who use this app are often in the low-storage state where we least want to wait for that.</p>
+<h2>What we test, and what is still rough</h2>
+<p>The UI test gate checks results against the simulator's own <code>Photos.sqlite</code>. After an Empty, a debug build logs the exact ids it deleted, and <code>scripts/gate_all.sh</code> compares that set with the database, so a correct count cannot hide the wrong assets. <code>M3ShrinkTests</code> include a clip that cannot compress (<code>testShrinkRefusesAlreadyEfficientClip</code>) and a kept video (<code>testShrinkDisabledForLiked</code>).</p>
+<p>Some parts are not finished:</p>
+<ul>
+<li>A shrunk copy carries the creation date and location, and nothing else. <code>saveVideo</code> does not copy album membership or the Favorite flag, so the new video drops out of the person's albums.</li>
+<li>Shrink jobs live only in memory. An app kill loses the job. The original is safe, because nothing touches it before the save, but the work is gone. A short background task gives a nearly finished export a chance to complete, and that is all.</li>
+<li>The UI test that simulates an identifier rotation, <code>testQueuedVideoSurvivesIdentifierRotation</code>, is skipped in the gate today (commit <code>25eec3f</code>). The cloud-key path runs in the app, but this end-to-end check of it is parked.</li>
+<li>Priming the resolver still reads every video id in the library, off the main actor. That cost grows with the library.</li>
+</ul>
+<p>The general lesson is plain. On someone's camera roll, every destructive step should be a separate, checked, and refusable step, and an unknown state should count as unsafe.</p>
+<hr>
+<p>Cloudfull is an iPhone app that turns your camera roll into a feed you keep, share, shrink or delete from. Cloudfull never uploads your photos or videos. A place-name caption sends only that photo's coordinate to Apple Maps. The source is public at <a href="https://github.com/MarshallARoss/cloudfull">https://github.com/MarshallARoss/cloudfull</a>, and the app is on the App Store at <a href="https://apps.apple.com/app/apple-store/id6816547769?pt=120504839&amp;ct=cfwas-eng1&amp;mt=8">https://apps.apple.com/app/apple-store/id6816547769?pt=120504839&amp;ct=cfwas-eng1&amp;mt=8</a>.</p>
+  <footer>&copy; 2026 Marshall Ross</footer>
+</main>
+</body>
+</html>

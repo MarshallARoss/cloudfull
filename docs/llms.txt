@@ -19,3 +19,7 @@
 - [Do shared albums use iCloud storage?](https://cloudfull.app/shared-albums-use-icloud-storage/): what Apple says about albums made in iOS 27 or later and before
 - [Delete screenshots on iPhone](https://cloudfull.app/delete-screenshots-iphone/): find screenshots under Media Types and delete them
 - [How to fix a full iPhone](https://cloudfull.app/iphone-storage-full/): steps to try before you pay for more iCloud storage
+
+## Engineering
+
+- [Shrink and delete in PhotoKit without losing the wrong video](https://cloudfull.app/engineering/shrink-and-delete-in-photokit/): how the open-source app queues deletes and saves a shrunk video before it queues the original
