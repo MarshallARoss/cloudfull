@@ -36,7 +36,7 @@ A = {  # Apple source pages, by short key
 
 OVER_LIMIT = (
     "If iCloud is over its limit, be careful.",
-    "Anything you delete is removed at once, and you can't get it back from Recently Deleted.",
+    "Photos and videos you delete are removed at once, and you can't get them back from Recently Deleted.",
 )
 
 GUIDES = [
@@ -50,15 +50,15 @@ GUIDES = [
         "lead": "If your iCloud storage is still full after you deleted photos, check what else uses the space. Backups, Messages, Mail and iCloud Drive all share it. Recently Deleted is not the cause: Apple says items in it don't count toward your iCloud storage.",
         "steps": [
             ("See what uses the space.", "Open Settings > your name > iCloud > Storage (or Manage Account Storage). Start with the biggest item."),
-            ("Check that your deletes synced.", "A deleted photo only leaves iCloud if iCloud Photos is on. Look at Settings > your name > iCloud > Photos > Sync this iPhone."),
-            ("Delete old backups.", "On the Storage screen, tap Backups and remove backups of phones you no longer use. Deleting a backup also turns off iCloud Backup for that device."),
-            ("Trim Messages and Mail.", "With Messages in iCloud on, your texts and attachments use iCloud storage. So do the emails in your iCloud Mail."),
+            ("Check iCloud Photos.", "Open Settings > your name > iCloud > Photos, then look at Sync this iPhone. If it is off, your photos are in your iCloud Backup instead, so check the size of that backup."),
+            ("Delete old backups.", "On the Storage screen, tap Backups and delete backups of phones you no longer use. This also turns off iCloud Backup for that device."),
+            ("Trim Messages and Mail.", "With Messages in iCloud on, texts and attachments use iCloud storage. So do emails in iCloud Mail."),
             (OVER_LIMIT[0], OVER_LIMIT[1] + " Save what you want to keep first."),
             ("Photos still the biggest item? Sort it with Cloudfull.", "Swipe through your photos and videos, and keep, shrink or bin each one."),
         ],
         "faq": [
-            ("Do I need to empty Recently Deleted to free up iCloud storage?", "No. Apple says items in Recently Deleted don't count toward your iCloud storage. Emptying it frees space on the iPhone itself, but you can't get those items back."),
-            ("I deleted photos. Why are they still in iCloud?", "Deletes only sync when iCloud Photos is on, and syncing takes time. Apple says how long your photos and videos take to update across your devices depends on your internet speed. Stay on Wi-Fi."),
+            ("Do I need to empty Recently Deleted to free up iCloud storage?", "No. Apple says items in Recently Deleted don't count toward your iCloud storage. If you empty it, you can't get those items back."),
+            ("I deleted photos. Why are they still in iCloud?", "Syncing takes time. Apple says how long your photos and videos take to update across your devices depends on your internet speed. If iCloud Photos is off, your photos are in your iCloud Backup instead."),
             ("Why does my iPhone say storage is full when iCloud has space?", "iPhone storage and iCloud storage are separate. Check the phone in Settings > General > iPhone Storage. Buying more iCloud storage does not make your phone bigger."),
             ("How much iCloud storage is free?", "Apple gives you 5 GB for free. Backups, iCloud Photos, iCloud Drive and more all share it."),
         ],
@@ -94,10 +94,10 @@ GUIDES = [
         "title": "How to Stop Paying for iCloud Storage Without Losing Photos",
         "desc": "Downgrade or cancel iCloud+ safely: save your originals, get under your new limit, then change the plan in Settings. Apple's steps and the traps to avoid.",
         "h1": "How to stop paying for iCloud storage without losing photos",
-        "lead": "Save your originals, get your iCloud under the free 5 GB, then downgrade or cancel iCloud+ in Settings. The change starts when your current billing period ends.",
+        "lead": "Save your originals, get your iCloud under your new plan's limit, then downgrade or cancel iCloud+ in Settings. The change starts when your current billing period ends.",
         "steps": [
-            ("Check what you use.", "Open Settings > your name > iCloud > Storage (or Manage Account Storage). For the free plan, everything has to fit in 5 GB."),
-            ("Save your originals.", "In Photos, tap Select, pick your photos and videos, then tap Share > Export Unmodified Originals. Save them to On My iPhone or a connected USB drive in Files, not iCloud Drive."),
+            ("Check what you use.", "Open Settings > your name > iCloud > Storage (or Manage Account Storage). If you cancel, everything has to fit in the free 5 GB."),
+            ("Save your originals.", "In Photos, tap Select, pick your photos and videos, then tap Share > Export Unmodified Originals. In Files, save them to a connected USB drive, not iCloud Drive."),
             (OVER_LIMIT[0], OVER_LIMIT[1] + " Save first, delete second."),
             ("Make your iCloud smaller.", "Delete the photos and videos you don't want, and remove old device backups. Don't just turn off iCloud Photos: with iCloud Backup on, your photos are backed up there instead and still fill your storage."),
             ("Sort faster with Cloudfull.", "Swipe through your library to keep or bin each item, and shrink large videos to 1080p."),
@@ -105,7 +105,7 @@ GUIDES = [
         ],
         "faq": [
             ("What happens to my photos if I stop paying for iCloud?", "The change starts when your billing period ends. If you then use more than your plan holds, iCloud stops syncing and iCloud backups stop until you free space or upgrade. Save your originals first."),
-            ("Can I keep my photos only on my iPhone?", "Yes, if the originals fit on the phone. Turn off iCloud Photos on the iPhone and choose to keep a copy of your photos on it. With iCloud Backup on, they are then backed up in your iCloud Backup."),
+            ("Can I keep my photos only on my iPhone?", "Yes, if the originals fit on the phone. Turn off iCloud Photos on the iPhone and choose to keep a copy of your photos on it. The copies in iCloud still use storage. To remove them, open Settings > your name > iCloud > Storage > iCloud Photos and tap Turn Off and Delete Photos. Apple deletes them 30 days later."),
             ("How do I downgrade iCloud storage on an older iPhone?", "On iOS 18 to 18.3, open Settings > your name > iCloud > Manage Plan > Downgrade Options. On iOS 17 or earlier, open Settings > your name > iCloud > Manage Account Storage > Downgrade Options."),
             ("Is there a free way to get more than 5 GB of iCloud storage?", "The free plan is 5 GB. For a move to a new iPhone, Apple also offers temporary extra iCloud storage for the backup."),
         ],
@@ -129,8 +129,8 @@ GUIDES = [
         ],
         "faq": [
             ("Can I sort videos by size in the iPhone Photos app?", "No. Apple lists two ways to sort the library: by date added and by date captured. To see a video's size, open it and swipe up."),
-            ("I deleted videos and my iPhone storage is still full. Why?", "They are probably still in Recently Deleted. Items stay there for 30 days unless you delete them from that album."),
-            ("Can I make a video smaller without deleting it?", "Yes, by shrinking it. Shrinking saves a smaller copy and then removes the original, so you lose the higher resolution. Keep a copy elsewhere if the original matters."),
+            ("I deleted videos and my iPhone storage is still full. Why?", "Check Recently Deleted. Deleted items stay there for 30 days unless you delete them from that album."),
+            ("Can I make a video smaller without deleting it?", "Yes, with Cloudfull. It saves a smaller 1080p copy, then moves the original to its Bin. You lose the higher resolution, so keep a copy elsewhere if the original matters."),
             ("Where do I see how much space Photos uses on my iPhone?", "Open Settings > General > iPhone Storage. It shows recommendations and a list of apps with their storage use."),
         ],
         "sources": ["sort", "info", "delete", "storage", "phonestorage"],
@@ -146,7 +146,7 @@ GUIDES = [
         "steps": [
             ("Start Quick Start.", "Connect the old iPhone to Wi-Fi and turn on Bluetooth. Turn on the new iPhone, place it next to the old one, and follow the steps on screen."),
             ("Choose the direct transfer.", "When asked how to transfer your data, pick the transfer from your old iPhone, not the iCloud download. Keep both phones close and plugged in until it finishes."),
-            ("Or use Apple's free temporary backup.", "Update the old iPhone. Then open Settings > General > Transfer or Reset iPhone, and tap Get Started under Prepare for New iPhone. On the new iPhone, choose Restore from iCloud Backup."),
+            ("Or use Apple's free temporary backup.", "Update the old iPhone. Then open Settings > General > Transfer or Reset iPhone, and tap Get Started under Prepare for New iPhone. When the backup finishes, choose Restore from iCloud Backup on the new iPhone."),
             ("Check before you erase the old iPhone.", "Open Photos on the new iPhone and look at old and recent items. When iCloud is full, new photos don't upload, so some may exist only on the old phone."),
             ("Carry less with Cloudfull.", "Swipe through your photos and videos, bin what you don't need, and shrink large videos."),
         ],
@@ -181,7 +181,7 @@ def typo(s):
 
 
 def esc(s):
-    return html.escape(typo(s), quote=False)
+    return html.escape(typo(s), quote=False).replace("\u00a0", "&nbsp;")
 
 
 def glue(s):
@@ -219,7 +219,7 @@ def head(title, desc, url, og_type, ld, css):
 <link rel="icon" href="/icon.png">
 <link rel="stylesheet" href="{css}">
 <script type="application/ld+json">
-{json.dumps(ld, ensure_ascii=False, indent=1)}
+{json.dumps(ld, ensure_ascii=False, indent=1).replace("</", "<\\/")}
 </script>
 </head>
 """
@@ -442,11 +442,12 @@ details.card summary {
 details.card summary::-webkit-details-marker { display: none; }
 details.card summary::after {
   content: "+";
+  content: "+" / "";
   flex: none;
   font-weight: 400;
   color: var(--muted);
 }
-details.card[open] summary::after { content: "\\2212"; }
+details.card[open] summary::after { content: "\\2212"; content: "\\2212" / ""; }
 details.card p {
   margin: 0;
   padding: 0 14px 14px;

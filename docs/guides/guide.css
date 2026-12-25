@@ -89,11 +89,12 @@ details.card summary {
 details.card summary::-webkit-details-marker { display: none; }
 details.card summary::after {
   content: "+";
+  content: "+" / "";
   flex: none;
   font-weight: 400;
   color: var(--muted);
 }
-details.card[open] summary::after { content: "\2212"; }
+details.card[open] summary::after { content: "\2212"; content: "\2212" / ""; }
 details.card p {
   margin: 0;
   padding: 0 14px 14px;
