@@ -1,6 +1,6 @@
 # Cloudfull
 
-> Cloudfull is an iPhone app that turns your camera roll into a feed you scroll. For each photo or video you keep it, share it, shrink it to 1080p, or delete it into an in-app Bin. Cloudfull never uploads your photos or videos. It needs iOS 26 or later. Cloudfull has a paid plan with a 7-day trial on the monthly plan, or a one-time purchase.
+> Cloudfull is an iPhone app that turns your camera roll into a feed you scroll. For each photo or video you keep it, share it, or delete it into an in-app Bin, and you can shrink a video to 1080p. Cloudfull never uploads your photos or videos. It needs iOS 26 or later. Cloudfull offers a monthly plan with a 7-day trial, or a one-time purchase.
 
 ## Pages
 
