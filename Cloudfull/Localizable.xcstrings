@@ -318,7 +318,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ por liberar. El espacio se libera cuando vacías la papelera y Fotos vacía “Eliminados”."
+            "value" : "%@ por liberar. El espacio se libera cuando vacías la papelera y Fotos vacía “Eliminado recientemente”."
           }
         },
         "es-419" : {
@@ -5961,7 +5961,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Cloudfull mostra as fotos e os vídeos da sua fototeca. Ele nunca os envia."
+            "value" : "O Cloudfull mostra as fotos e os vídeos da sua fototeca. Ele nunca faz upload deles."
           }
         },
         "zh-Hans" : {
@@ -6079,7 +6079,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Cloudfull embaralha toda a sua fototeca,\nentão precisa de acesso total.\nEle nunca envia suas fotos nem seus vídeos."
+            "value" : "O Cloudfull embaralha toda a sua fototeca,\nentão precisa de acesso total.\nNunca faz upload das suas fotos ou vídeos."
           }
         },
         "zh-Hans" : {
@@ -6138,7 +6138,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O Cloudfull embaralha toda a sua fototeca, então precisa de acesso total. Ele nunca envia suas fotos nem seus vídeos."
+            "value" : "O Cloudfull embaralha toda a sua fototeca, então precisa de acesso total. Ele nunca faz upload das suas fotos ou vídeos."
           }
         },
         "zh-Hans" : {
@@ -8092,7 +8092,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Doppeltippen, um Videos, Fotos und Einstellungen zu öffnen"
+            "value" : "Doppeltippen, um Videos, Fotos und Optionen zu öffnen"
           }
         },
         "es" : {
@@ -8104,7 +8104,7 @@
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Toca dos veces para abrir Videos, Fotos y Configuración"
+            "value" : "Toca dos veces para abrir Videos, Fotos y Ajustes"
           }
         },
         "fr" : {
@@ -8688,7 +8688,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al vaciar la papelera, todo pasa a “Eliminados” en Fotos hasta 30 días. Si tu iCloud supera su límite, Fotos los elimina de inmediato y no podrás recuperarlos."
+            "value" : "Al vaciar la papelera, todo pasa a “Eliminado recientemente” en Fotos hasta 30 días. Si tu iCloud supera su límite, Fotos los elimina de inmediato y no podrás recuperarlos."
           }
         },
         "es-419" : {
@@ -14637,7 +14637,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fotos und Einstellungen"
+            "value" : "Fotos und Optionen"
           }
         },
         "es" : {
@@ -14649,7 +14649,7 @@
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fotos y Configuración"
+            "value" : "Fotos y Ajustes"
           }
         },
         "fr" : {
