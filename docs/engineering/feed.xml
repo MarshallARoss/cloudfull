@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel>
+<title>Cloudfull engineering notes</title>
+<link>https://cloudfull.app/engineering/</link>
+<description>How Cloudfull works inside, with code from the public repository.</description>
+<language>en</language>
+<lastBuildDate>Fri, 25 Dec 2026 08:00:00 GMT</lastBuildDate>
+<atom:link rel="self" type="application/rss+xml" href="https://cloudfull.app/engineering/feed.xml"/>
+<item>
+<title>Shrink and delete in PhotoKit without losing the wrong video</title>
+<link>https://cloudfull.app/engineering/shrink-and-delete-in-photokit/</link>
+<guid isPermaLink="true">https://cloudfull.app/engineering/shrink-and-delete-in-photokit/</guid>
+<pubDate>Fri, 25 Dec 2026 08:00:00 GMT</pubDate>
+<dc:creator>Cloudfull</dc:creator>
+<description>How Cloudfull queues deletes, survives PhotoKit identifier changes, and shrinks 4K video to 1080p without deleting the original first.</description>
+</item>
+</channel>
+</rss>
