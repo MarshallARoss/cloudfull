@@ -22,4 +22,5 @@
 
 ## Engineering
 
+- [Engineering notes](https://cloudfull.app/engineering/): how Cloudfull works inside, with code from the public repository
 - [Shrink and delete in PhotoKit without losing the wrong video](https://cloudfull.app/engineering/shrink-and-delete-in-photokit/): how the open-source app queues deletes and saves a shrunk video before it queues the original
