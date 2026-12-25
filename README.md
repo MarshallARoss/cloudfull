@@ -9,9 +9,9 @@ through your library and act on each item with a simple set of tools:
 - **Delete** the rest — safely, through a Bin, so nothing is lost by
   accident.
 
-There is no account and no sign-in. Your photos and videos never leave your
-device, except that a place-name caption (such as "Encino, CA") sends that
-photo's own embedded coordinate to Apple Maps to look up the name. Cloudfull
+There is no account and no sign-in. Cloudfull never uploads your photos or
+videos. A place-name caption (such as "Encino, CA") sends that photo's own
+embedded coordinate to Apple Maps to look up the name. Cloudfull
 does collect anonymous usage counts through CloudKit, to understand how the
 app is used. See [ANALYTICS_DOC.md](ANALYTICS_DOC.md) for exactly what is
 counted, and [our privacy policy](https://cloudfull.app/privacy/) for the
