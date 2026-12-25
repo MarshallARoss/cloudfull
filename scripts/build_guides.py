@@ -15,9 +15,9 @@ import os
 import sys
 
 SITE = "https://cloudfull.app"
-PUBLISHED = "2026-12-23"
-MODIFIED = "2026-12-24"
-UPDATED_TEXT = "Updated December 24, 2026"
+PUBLISHED = "2026-12-23"  # default; a guide can set its own "published"
+MODIFIED = "2026-12-25"
+UPDATED_TEXT = "Updated December 25, 2026"
 STORE = "https://apps.apple.com/app/apple-store/id6816547769?pt=120504839&ct={ct}&mt=8"
 
 A = {  # Apple source pages, by short key
@@ -32,6 +32,11 @@ A = {  # Apple source pages, by short key
     "phonestorage": ("Check the storage on your iPhone", "https://support.apple.com/en-us/108429"),
     "quickstart": ("Use Quick Start to transfer data", "https://support.apple.com/en-us/102659"),
     "temporary": ("Get temporary iCloud storage", "https://support.apple.com/en-us/104980"),
+    "albumlimits": ("Shared Albums limits", "https://support.apple.com/en-us/148868"),
+    "sharedalbums": ("How to use Shared Albums in Photos", "https://support.apple.com/en-us/108314"),
+    "screenshot": ("Take a screenshot on iPhone", "https://support.apple.com/guide/iphone/take-a-screenshot-iphc872c0115/ios"),
+    "screenrec": ("Take a screen recording on iPhone", "https://support.apple.com/guide/iphone/take-a-screen-recording-iph52f6e1987/ios"),
+    "deleteguide": ("Delete or hide photos and videos on iPhone", "https://support.apple.com/guide/iphone/delete-or-hide-photos-and-videos-iphb4defbde9/ios"),
 }
 
 OVER_LIMIT = (
@@ -54,7 +59,7 @@ GUIDES = [
             ("Delete old backups.", "On the Storage screen, tap Backups and delete backups of phones you no longer use. This also turns off iCloud Backup for that device."),
             ("Trim Messages and Mail.", "With Messages in iCloud on, texts and attachments use iCloud storage. So do emails in iCloud Mail."),
             (OVER_LIMIT[0], OVER_LIMIT[1] + " Save what you want to keep first."),
-            ("Photos still the biggest item? Sort it with Cloudfull.", "Swipe through your photos and videos, and keep, shrink or bin each one."),
+            ("Photos still the biggest item? Sort it with Cloudfull.", "Swipe through your photos and videos, keep or bin each one, and shrink large videos."),
         ],
         "faq": [
             ("Do I need to empty Recently Deleted to free up iCloud storage?", "No. Apple says items in Recently Deleted don't count toward your iCloud storage. If you empty it, you can't get those items back."),
@@ -100,7 +105,7 @@ GUIDES = [
             ("Save your originals.", "In Photos, tap Select, pick your photos and videos, then tap Share > Export Unmodified Originals. In Files, save them to a connected USB drive, not iCloud Drive."),
             (OVER_LIMIT[0], OVER_LIMIT[1] + " Save first, delete second."),
             ("Make your iCloud smaller.", "Delete the photos and videos you don't want, and remove old device backups. Don't just turn off iCloud Photos: with iCloud Backup on, your photos are backed up there instead and still fill your storage."),
-            ("Sort faster with Cloudfull.", "Swipe through your library to keep or bin each item, and shrink large videos to 1080p."),
+            ("Sort faster with Cloudfull.", "Swipe through your library, keep or bin each item, and shrink large videos to 1080p."),
             ("Change the plan.", "On iOS 18.4 or later, open Settings > your name > Subscriptions > iCloud+ (under Active). Tap See All Plans to downgrade, or Cancel Subscription to cancel."),
         ],
         "faq": [
@@ -158,6 +163,55 @@ GUIDES = [
         ],
         "sources": ["quickstart", "temporary", "storage"],
     },
+    {
+        "slug": "shared-albums-use-icloud-storage",
+        "ct": "cfwas-g6",
+        "published": "2026-12-25",
+        "link": "Do shared albums use iCloud storage?",
+        "title": "Do Shared Albums Use iCloud Storage? What Apple Says",
+        "desc": "Shared albums made in iOS 27 or later count toward the owner's iCloud storage, unless temporary. Albums made before iOS 27 do not. Apple's details.",
+        "h1": "Do shared albums use iCloud storage?",
+        "lead": "Yes, if the shared album was made in iOS 27 or later and is not a temporary album. Everything in it, including photos other people add, counts toward the iCloud storage of the person who made the album. Apple says shared albums made in iOS 26 or earlier don't count toward iCloud storage.",
+        "steps": [
+            ("Find your shared albums.", "Open Photos and tap Collections. Scroll down to Shared Albums, then tap Shared Albums."),
+            ("Check your iCloud storage.", "Open Settings > your name > iCloud, then tap Storage (or Manage Account Storage)."),
+            ("Save a copy of what you want to keep.", "Tap the photo or video, tap the Share button, then tap Save Image or Save Video. Apple says photos deleted from a shared album are deleted at once."),
+            ("Make the album temporary, or delete it.", "Open the shared album, tap the More button, then tap Delete Shared Album. In iOS 27 or later you can tap Make Album Temporary instead, and the album is deleted in 30 days. Deleting an album permanently deletes its photos, so save first."),
+            ("Sorting your own photos first? Use Cloudfull.", "Cloudfull shows your own camera roll as a feed. Swipe up through your photos and tap Keep or Delete on each one, before you add the best ones to an album."),
+        ],
+        "faq": [
+            ("Do photos my friends add count toward my iCloud storage?", "Yes, in a shared album made in iOS 27 or later. Apple says the photos and videos that participants add to your shared album also count toward your iCloud storage."),
+            ("Do shared albums made before iOS 27 use iCloud storage?", "No. Apple says photos and videos in shared albums made in iOS 26 or earlier are kept in iCloud, but they don't count toward your iCloud storage."),
+            ("Do temporary shared albums use iCloud storage?", "No. Apple says temporary shared albums don't count toward your iCloud storage. One temporary album holds up to 5,000 photos and videos from all contributors."),
+            ("Is there a size limit for a shared album?", "In shared albums made in iOS 27 or later, Apple says there is no limit on albums or items beyond the owner's available iCloud storage. An album can have up to 100 participants, including the owner."),
+        ],
+        "sources": ["albumlimits", "storage", "sharedalbums"],
+    },
+    {
+        "slug": "delete-screenshots-iphone",
+        "ct": "cfwas-g7",
+        "published": "2026-12-25",
+        "link": "Delete screenshots on iPhone",
+        "title": "How to Delete All Screenshots on iPhone | Cloudfull",
+        "desc": "Find every screenshot in Photos under Media Types, select them and delete them. Screen recordings too. Plus how to get them back within 30 days.",
+        "h1": "How do I delete all screenshots on my iPhone?",
+        "lead": "Open Photos, tap Collections, scroll down to Media Types, then tap Screenshots. Tap Select, choose the screenshots, and tap the Trash button. Apple keeps deleted photos and videos in Recently Deleted for 30 days.",
+        "steps": [
+            ("Open the Screenshots collection.", "Open Photos and tap Collections. Scroll down to Media Types, then tap Screenshots."),
+            ("Select the screenshots.", "Tap Select, then tap the screenshots, or slide your finger across them to select more than one."),
+            OVER_LIMIT,
+            ("Delete them.", "Tap the Trash button, then confirm. For screen recordings, go back to Media Types and tap Screen Recordings. With iCloud Photos on, deleted items are deleted from iCloud and your other devices too."),
+            ("Empty Recently Deleted for good.", "Deleted items stay there for 30 days. To remove them now, open Collections > Recently Deleted (under Utilities) > View Album, then unlock it. Tap Select, tap the More button, then tap Delete. This can't be undone."),
+            ("Want to keep some? Use Cloudfull.", "In Cloudfull, tap Photos at the bottom of the screen. Tap the Filters button, then under Type, tap Screenshot. Swipe up through them: tap Keep on the receipts and Delete on the rest."),
+        ],
+        "faq": [
+            ("Where do screenshots go on my iPhone?", "Apple says screenshots are saved to your photo library. To see them, open Photos, tap Collections, scroll down to Media Types, then tap Screenshots."),
+            ("Can I delete screen recordings the same way?", "Yes. Open Photos, tap Collections, scroll down to Media Types, then tap Screen Recordings. Apple says screen recordings are saved to your photo library as videos."),
+            ("Can I get a deleted screenshot back?", "Yes, for 30 days, unless iCloud is over its limit. Open Photos > Collections > Recently Deleted (under Utilities) > View Album, select the item, tap the More button, then tap Recover. After 30 days it is permanently deleted."),
+            ("Does deleting screenshots on my iPhone delete them from iCloud?", "Yes, if you use iCloud Photos. Apple says an item you delete on one device is deleted on all other devices where you're signed in with the same Apple Account, and from iCloud."),
+        ],
+        "sources": ["screenshot", "screenrec", "delete", "deleteguide", "storage"],
+    },
 ]
 
 # The owner's own guide. It is linked from every page and never rewritten here.
@@ -197,7 +251,7 @@ def attr(s):
     return html.escape(typo(s), quote=True)
 
 
-def head(title, desc, url, og_type, ld, css):
+def head(title, desc, url, og_type, ld, css, ct):
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -215,6 +269,7 @@ def head(title, desc, url, og_type, ld, css):
 <meta property="og:image:width" content="1024">
 <meta property="og:image:height" content="1024">
 <meta name="twitter:card" content="summary">
+<meta name="apple-itunes-app" content="app-id=6816547769, affiliate-data=pt=120504839&amp;ct={ct}b&amp;mt=8">
 <link rel="apple-touch-icon" href="/icon.png">
 <link rel="icon" href="/icon.png">
 <link rel="stylesheet" href="{css}">
@@ -246,7 +301,7 @@ def guide_page(g):
                 "@type": "Article",
                 "headline": typo(g["h1"]),
                 "description": typo(g["desc"]),
-                "datePublished": PUBLISHED,
+                "datePublished": g.get("published", PUBLISHED),
                 "dateModified": MODIFIED,
                 "author": org(),
                 "publisher": dict(org(), logo={"@type": "ImageObject", "url": SITE + "/icon.png"}),
@@ -302,7 +357,7 @@ def guide_page(g):
 </body>
 </html>
 """
-    return head(g["title"], g["desc"], url, "article", ld, "../guides/guide.css") + body
+    return head(g["title"], g["desc"], url, "article", ld, "../guides/guide.css", g["ct"]) + body
 
 
 def index_page():
@@ -348,7 +403,7 @@ def index_page():
 </body>
 </html>
 """
-    return head(INDEX["title"], INDEX["desc"], url, "website", ld, "guide.css") + body
+    return head(INDEX["title"], INDEX["desc"], url, "website", ld, "guide.css", "cfwas-hub") + body
 
 
 CSS = """/* Guide pages and the guides list. Same colors and shapes as the homepage. */
@@ -490,6 +545,7 @@ def main():
     repo = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     docs = os.path.join(repo, "docs")
     for g in GUIDES:
+        os.makedirs(os.path.join(docs, g["slug"]), exist_ok=True)
         with open(os.path.join(docs, g["slug"], "index.html"), "w") as f:
             f.write(guide_page(g))
     with open(os.path.join(docs, "guides", "index.html"), "w") as f:
