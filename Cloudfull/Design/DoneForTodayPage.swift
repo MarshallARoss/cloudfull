@@ -89,6 +89,7 @@ struct DoneForTodayPage: View {
         .onAppear {
             DailyReminder.shared.noteDoneForToday()
             Usage.shared.onThisDateEndReached(mode: mode)
+            ReviewPrompt.shared.consider(.reachedHistoryEnd)
         }
     }
 }

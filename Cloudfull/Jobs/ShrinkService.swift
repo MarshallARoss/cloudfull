@@ -494,7 +494,7 @@ final class ShrinkService: ObservableObject {
             updateJob(assetID) { $0.state = .done(newAssetID: newAssetID, savedBytes: savedBytes) }
             // Bytes count as freed only here. When the original is kept,
             // the phone holds both files, and nothing was actually saved.
-            Task { @MainActor in Usage.shared.shrinkOutcome("done"); Usage.shared.shrinkSaved(bytes: savedBytes) }
+            Task { @MainActor in Usage.shared.shrinkOutcome("done"); Usage.shared.shrinkSaved(bytes: savedBytes); ReviewPrompt.shared.consider(.shrinkFinished) }
         } else {
             // Find which of the two remaining reasons applies.
             // `FeedView.handleShrinkJobsChanged` uses it for the toast.

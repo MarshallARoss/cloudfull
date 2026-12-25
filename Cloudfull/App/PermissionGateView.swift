@@ -348,6 +348,8 @@ struct PermissionGateView: View {
             // VoiceOver must not read the feed under the onboarding. This
             // sits before the paywall cover below, so the cover is unaffected.
             .accessibilityHidden(overlayUp)
+            // Answers a rating request from `ReviewPrompt` with SwiftUI's `requestReview`.
+            .reviewPromptHost()
             // The paywall. It covers both feeds, every Duo pose, and
             // Settings, for a person the gate keeps out (HARD) only.
             // It also presents above the onboarding overlay (screen 6).

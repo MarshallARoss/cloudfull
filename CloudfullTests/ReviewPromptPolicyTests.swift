@@ -1,0 +1,183 @@
+//
+//  ReviewPromptPolicyTests.swift
+//  CloudfullTests
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import Testing
+import Foundation
+@testable import Cloudfull
+
+/// The policy is pure, and the store takes its own `UserDefaults` suite, so
+/// nothing here touches `UserDefaults.standard` and no suite needs `.serialized`.
+@Suite("ReviewPromptPolicyTests")
+struct ReviewPromptPolicyTests {
+
+    private static let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private static let day: TimeInterval = 24 * 60 * 60
+
+    /// A state where every gate is open.
+    private func open(_ edit: (inout ReviewPromptState) -> Void = { _ in }) -> ReviewPromptState {
+        var state = ReviewPromptState(
+            entitled: true,
+            installDate: Self.now.addingTimeInterval(-3 * Self.day),
+            now: Self.now,
+            lastRequestDate: nil,
+            lastRequestVersion: nil,
+            currentVersion: "1.3.9",
+            isOnboarding: false,
+            isPaywallShown: false,
+            isSheetPresented: false
+        )
+        edit(&state)
+        return state
+    }
+
+    private let bigBin = ReviewPromptTrigger.binEmptied(bytesFreed: 500_000_000)
+
+    // MARK: Triggers
+
+    @Test("Each trigger asks when every gate is open")
+    func eachTrigger() {
+        #expect(ReviewPromptPolicy.shouldAsk(bigBin, state: open()))
+        #expect(ReviewPromptPolicy.shouldAsk(.shrinkFinished, state: open()))
+        #expect(ReviewPromptPolicy.shouldAsk(.reachedHistoryEnd, state: open()))
+    }
+
+    @Test("The analytics kind of each trigger")
+    func analyticsKinds() {
+        #expect(bigBin.analyticsKind == .binEmptied)
+        #expect(ReviewPromptTrigger.shrinkFinished.analyticsKind == .shrinkFinished)
+        #expect(ReviewPromptTrigger.reachedHistoryEnd.analyticsKind == .historyEnd)
+        #expect(Usage.ReviewTrigger.binEmptied.rawValue == "binEmptied")
+        #expect(Usage.ReviewTrigger.shrinkFinished.rawValue == "shrinkFinished")
+        #expect(Usage.ReviewTrigger.historyEnd.rawValue == "historyEnd")
+    }
+
+    // MARK: 100 MB edge (decimal)
+
+    @Test("Bin empty: 100 MB exactly asks, one byte less does not")
+    func binThresholdEdge() {
+        #expect(ReviewPromptPolicy.minimumBinBytesFreed == 100_000_000)
+        #expect(ReviewPromptPolicy.shouldAsk(.binEmptied(bytesFreed: 100_000_000), state: open()))
+        #expect(!ReviewPromptPolicy.shouldAsk(.binEmptied(bytesFreed: 99_999_999), state: open()))
+        #expect(!ReviewPromptPolicy.shouldAsk(.binEmptied(bytesFreed: 0), state: open()))
+    }
+
+    @Test("The 100 MB rule is for the bin only")
+    func thresholdIsBinOnly() {
+        #expect(ReviewPromptPolicy.shouldAsk(.shrinkFinished, state: open()))
+        #expect(ReviewPromptPolicy.shouldAsk(.reachedHistoryEnd, state: open()))
+    }
+
+    // MARK: Gates
+
+    @Test("Not entitled never asks")
+    func notEntitled() {
+        let state = open { $0.entitled = false }
+        #expect(!ReviewPromptPolicy.shouldAsk(bigBin, state: state))
+        #expect(!ReviewPromptPolicy.shouldAsk(.shrinkFinished, state: state))
+        #expect(!ReviewPromptPolicy.shouldAsk(.reachedHistoryEnd, state: state))
+    }
+
+    @Test("Entitled means trial or paid")
+    func entitledAccess() {
+        let trial = Access.monthly(expiresAt: nil, isTrial: true, willAutoRenew: true, inGracePeriod: false)
+        let paid = Access.monthly(expiresAt: nil, isTrial: false, willAutoRenew: true, inGracePeriod: false)
+        #expect(ReviewPromptPolicy.isEntitled(trial))
+        #expect(ReviewPromptPolicy.isEntitled(paid))
+        #expect(ReviewPromptPolicy.isEntitled(.lifetime))
+        #expect(ReviewPromptPolicy.isEntitled(.legacy))
+        #expect(!ReviewPromptPolicy.isEntitled(.locked))
+        #expect(!ReviewPromptPolicy.isEntitled(.unknown))
+        #expect(!ReviewPromptPolicy.isEntitled(.fork))
+    }
+
+    @Test("Install age: 24 hours exactly asks, one second less does not")
+    func installAgeEdge() {
+        let exact = open { $0.installDate = Self.now.addingTimeInterval(-24 * 60 * 60) }
+        let short = open { $0.installDate = Self.now.addingTimeInterval(-(24 * 60 * 60 - 1)) }
+        #expect(ReviewPromptPolicy.shouldAsk(.shrinkFinished, state: exact))
+        #expect(!ReviewPromptPolicy.shouldAsk(.shrinkFinished, state: short))
+    }
+
+    @Test("An unknown install date does not ask")
+    func unknownInstallDate() {
+        #expect(!ReviewPromptPolicy.shouldAsk(.shrinkFinished, state: open { $0.installDate = nil }))
+    }
+
+    @Test("Onboarding blocks")
+    func onboardingBlocks() {
+        #expect(!ReviewPromptPolicy.shouldAsk(.shrinkFinished, state: open { $0.isOnboarding = true }))
+    }
+
+    @Test("A paywall on screen blocks")
+    func paywallBlocks() {
+        #expect(!ReviewPromptPolicy.shouldAsk(.shrinkFinished, state: open { $0.isPaywallShown = true }))
+    }
+
+    @Test("A sheet on screen blocks")
+    func sheetBlocks() {
+        #expect(!ReviewPromptPolicy.shouldAsk(.reachedHistoryEnd, state: open { $0.isSheetPresented = true }))
+    }
+
+    // MARK: Once per version, 30 days apart
+
+    @Test("Once per app version")
+    func oncePerVersion() {
+        // Long ago, but the same version: no.
+        let same = open {
+            $0.lastRequestDate = Self.now.addingTimeInterval(-400 * Self.day)
+            $0.lastRequestVersion = "1.3.9"
+        }
+        #expect(!ReviewPromptPolicy.shouldAsk(.shrinkFinished, state: same))
+        // Long ago, a different version: yes.
+        let other = open {
+            $0.lastRequestDate = Self.now.addingTimeInterval(-400 * Self.day)
+            $0.lastRequestVersion = "1.3.8"
+        }
+        #expect(ReviewPromptPolicy.shouldAsk(.shrinkFinished, state: other))
+    }
+
+    @Test("30 days apart: exactly 30 asks, one second less does not")
+    func spacingEdge() {
+        let exact = open {
+            $0.lastRequestDate = Self.now.addingTimeInterval(-30 * Self.day)
+            $0.lastRequestVersion = "1.3.8"
+        }
+        let short = open {
+            $0.lastRequestDate = Self.now.addingTimeInterval(-(30 * Self.day - 1))
+            $0.lastRequestVersion = "1.3.8"
+        }
+        #expect(ReviewPromptPolicy.shouldAsk(.shrinkFinished, state: exact))
+        #expect(!ReviewPromptPolicy.shouldAsk(.shrinkFinished, state: short))
+    }
+
+    @Test("A recent request on a new version still waits for the 30 days")
+    func recentRequestNewVersion() {
+        let state = open {
+            $0.lastRequestDate = Self.now.addingTimeInterval(-5 * Self.day)
+            $0.lastRequestVersion = "1.3.8"
+        }
+        #expect(!ReviewPromptPolicy.shouldAsk(.reachedHistoryEnd, state: state))
+    }
+
+    // MARK: Store (injected suite)
+
+    @Test("The store keeps the last request in its own suite")
+    func storeRoundTrip() throws {
+        let name = "ReviewPromptPolicyTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let store = ReviewPromptStore(defaults: defaults)
+        #expect(store.lastRequestDate == nil)
+        #expect(store.lastRequestVersion == nil)
+        store.recordRequest(date: Self.now, version: "1.3.9")
+        #expect(store.lastRequestDate == Self.now)
+        #expect(store.lastRequestVersion == "1.3.9")
+        #expect(defaults.object(forKey: "review.lastRequestDate") != nil)
+        #expect(defaults.string(forKey: "review.lastRequestVersion") == "1.3.9")
+    }
+}

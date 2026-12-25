@@ -447,6 +447,10 @@ final class Usage {
     func settingsOpenIOSSettingsTapped() { bump("settingsOpenIOSSettingsTapped") }
     /// A tap on the Language row in Settings. It opens the app's page in the iOS Settings app.
     func settingsLanguageTapped() { bump("settings.language.tapped") }
+    /// Which success moment raised an App Store rating request (`review.requested.<trigger>`).
+    enum ReviewTrigger: String { case binEmptied, shrinkFinished, historyEnd }
+    /// The app asked iOS to show the rating prompt. iOS decides whether it shows. Not a user event.
+    func reviewRequested(_ trigger: ReviewTrigger) { bump("review.requested.\(trigger.rawValue)", userEvent: false, poseTwin: false) }
     // Tip jar. `tipTapped` fires on the button tap, before StoreKit's
     // purchase sheet appears; `tipOutcome` fires once StoreKit returns.
     // Never records a price, only the fixed tier.
@@ -1259,7 +1263,7 @@ final class Usage {
     private static let pendingCountsKey = "usage.pendingCounts"
     private static let currentKey = "usage.session.current"
     private static let installKey = "usage.install"
-    private static let installedAtKey = "usage.installedAt"
+    static let installedAtKey = "usage.installedAt"   // read by `ReviewPrompt` (install age)
     private static let sessionCountKey = "usage.sessionCount"        // sessions begun on this phone, ever
     private static let pendingKey = "usage.session.pending"   // finished, not yet uploaded
     private static let installFactsKey = "usage.installFacts"  // facts written into every session (F3, F4, F6)
