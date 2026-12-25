@@ -29,7 +29,8 @@ struct ReviewPromptPolicyTests {
             currentVersion: "1.3.9",
             isOnboarding: false,
             isPaywallShown: false,
-            isSheetPresented: false
+            isSheetPresented: false,
+            isAppActive: true
         )
         edit(&state)
         return state
@@ -93,6 +94,17 @@ struct ReviewPromptPolicyTests {
         #expect(!ReviewPromptPolicy.isEntitled(.locked))
         #expect(!ReviewPromptPolicy.isEntitled(.unknown))
         #expect(!ReviewPromptPolicy.isEntitled(.fork))
+    }
+
+    @Test("An app that is not active does not ask")
+    func inactiveApp() {
+        #expect(!ReviewPromptPolicy.shouldAsk(.shrinkFinished, state: open { $0.isAppActive = false }))
+    }
+
+    @Test("A monthly plan in its grace period is entitled")
+    func gracePeriodEntitled() {
+        let grace = Access.monthly(expiresAt: nil, isTrial: false, willAutoRenew: true, inGracePeriod: true)
+        #expect(ReviewPromptPolicy.isEntitled(grace))
     }
 
     @Test("Install age: 24 hours exactly asks, one second less does not")
@@ -179,5 +191,110 @@ struct ReviewPromptPolicyTests {
         #expect(store.lastRequestVersion == "1.3.9")
         #expect(defaults.object(forKey: "review.lastRequestDate") != nil)
         #expect(defaults.string(forKey: "review.lastRequestVersion") == "1.3.9")
+    }
+
+    // MARK: Coordinator (scripted state, zero delay, recorder closure)
+
+    /// Hands out the scripted states in order; the last one repeats.
+    @MainActor
+    private final class Script {
+        var states: [ReviewPromptState]
+        var reads = 0
+        init(_ states: [ReviewPromptState]) { self.states = states }
+        func next(_ now: Date) -> ReviewPromptState {
+            defer { reads += 1 }
+            var state = states[min(reads, states.count - 1)]
+            state.now = now
+            return state
+        }
+    }
+
+    private func suite() throws -> (UserDefaults, () -> Void) {
+        let name = "ReviewPromptCoordinatorTests-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: name))
+        return (defaults, { defaults.removePersistentDomain(forName: name) })
+    }
+
+    @MainActor
+    private func prompt(_ script: Script, defaults: UserDefaults, recorded: Recorder) -> ReviewPrompt {
+        ReviewPrompt(store: ReviewPromptStore(defaults: defaults),
+                     delay: .zero,
+                     stateProvider: { script.next($0) },
+                     analytics: { recorded.items.append($0) })
+    }
+
+    @MainActor
+    private final class Recorder { var items: [Usage.ReviewTrigger] = [] }
+
+    @Test("Both checks pass: a request is pending, and nothing is recorded until the host marks it")
+    @MainActor func requestPending() async throws {
+        let (defaults, cleanup) = try suite(); defer { cleanup() }
+        let recorder = Recorder()
+        let p = prompt(Script([open()]), defaults: defaults, recorded: recorder)
+        p.consider(.shrinkFinished)
+        await p.waitForPending()
+        #expect(p.pendingTrigger == .shrinkFinished)
+        #expect(recorder.items.isEmpty)
+        #expect(ReviewPromptStore(defaults: defaults).lastRequestVersion == nil)
+        p.markRequested(.shrinkFinished)
+        #expect(p.pendingTrigger == nil)
+        #expect(recorder.items == [.shrinkFinished])
+        #expect(ReviewPromptStore(defaults: defaults).lastRequestVersion == "1.3.9")
+    }
+
+    @Test("The second check fails: no request and nothing recorded")
+    @MainActor func secondCheckFails() async throws {
+        let (defaults, cleanup) = try suite(); defer { cleanup() }
+        let recorder = Recorder()
+        let script = Script([open(), open { $0.isPaywallShown = true }])
+        let p = prompt(script, defaults: defaults, recorded: recorder)
+        p.consider(.reachedHistoryEnd)
+        await p.waitForPending()
+        #expect(p.pendingTrigger == nil)
+        #expect(recorder.items.isEmpty)
+        #expect(ReviewPromptStore(defaults: defaults).lastRequestDate == nil)
+    }
+
+    @Test("stillValid false after the delay: no request")
+    @MainActor func stillValidFalse() async throws {
+        let (defaults, cleanup) = try suite(); defer { cleanup() }
+        let p = prompt(Script([open()]), defaults: defaults, recorded: Recorder())
+        p.consider(.reachedHistoryEnd, stillValid: { false })
+        await p.waitForPending()
+        #expect(p.pendingTrigger == nil)
+    }
+
+    @Test("Two quick calls make one request")
+    @MainActor func twoQuickCalls() async throws {
+        let (defaults, cleanup) = try suite(); defer { cleanup() }
+        let recorder = Recorder()
+        let p = prompt(Script([open()]), defaults: defaults, recorded: recorder)
+        p.consider(.shrinkFinished)
+        p.consider(.reachedHistoryEnd)
+        await p.waitForPending()
+        #expect(p.pendingTrigger == .shrinkFinished)
+        p.markRequested(.shrinkFinished)
+        #expect(recorder.items == [.shrinkFinished])
+    }
+
+    @Test("An app that is not active makes no request")
+    @MainActor func coordinatorInactive() async throws {
+        let (defaults, cleanup) = try suite(); defer { cleanup() }
+        let recorder = Recorder()
+        let p = prompt(Script([open { $0.isAppActive = false }]), defaults: defaults, recorded: recorder)
+        p.consider(.shrinkFinished)
+        await p.waitForPending()
+        #expect(p.pendingTrigger == nil)
+        #expect(recorder.items.isEmpty)
+    }
+
+    @Test("The first check ignores a closing sheet; the check after the delay does not")
+    @MainActor func firstCheckIgnoresSheet() async throws {
+        let (defaults, cleanup) = try suite(); defer { cleanup() }
+        let p = prompt(Script([open { $0.isSheetPresented = true }]), defaults: defaults, recorded: Recorder())
+        p.consider(.binEmptied(bytesFreed: 500_000_000))
+        await p.waitForPending()
+        // The first read passed (sheet ignored), the second still saw the sheet: no request.
+        #expect(p.pendingTrigger == nil)
     }
 }

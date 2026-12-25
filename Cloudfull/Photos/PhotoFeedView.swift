@@ -82,6 +82,8 @@ struct PhotoFeedView: View {
     /// target makes the pager snap to a post. `currentPostID` above is
     /// promoted from this value on settle.
     @State private var scrollAnchorID: String?
+    /// True while the "That's history" row covers most of the viewport (see the rating request at the end page).
+    @State private var isEndPageShowing = false
     /// Each mounted row's own frame, in `Self.viewportSpace` coordinates.
     /// The outer, non-scrolling container anchors this coordinate space,
     /// not the scrolling content, so the coordinates are screen-relative.
@@ -837,6 +839,20 @@ struct PhotoFeedView: View {
                         }
                     )
                     .containerRelativeFrame([.horizontal, .vertical])
+                    // The end page covers most of the screen and the scroll has settled: a success moment.
+                    // `isEndPageShowing` is read again after the rating request's delay.
+                    .onGeometryChange(for: Bool.self) { proxy in
+                        let frame = proxy.frame(in: .named(Self.viewportSpace))
+                        return frame.minY <= viewportHeight * 0.25 && frame.maxY >= viewportHeight * 0.75
+                    } action: { _, showing in
+                        isEndPageShowing = showing
+                        guard showing else { return }
+                        Task { @MainActor in
+                            await ScrollPhaseGate.shared.waitUntilIdle()
+                            guard isEndPageShowing else { return }
+                            ReviewPrompt.shared.consider(.reachedHistoryEnd, stillValid: { isEndPageShowing })
+                        }
+                    }
                 }
             }
             // Placed inside the scroll content, so walking up from this

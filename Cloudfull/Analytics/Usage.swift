@@ -775,6 +775,8 @@ final class Usage {
     private var installFacts: [String: String] {
         defaults.dictionary(forKey: Self.installFactsKey) as? [String: String] ?? [:]
     }
+    /// When this install first ran, or `nil` when unknown. `ReviewPrompt` reads the install age from it.
+    var installDate: Date? { defaults.object(forKey: Self.installedAtKey) as? Date }
     /// Whole days from install to now, the same count `daysToFirst.*` uses.
     func daysSinceInstallNow() -> Int { Self.daysSinceInstall(defaults: defaults) }
     /// Whole days from install to `date` (for example a transaction's purchase date), never below 0.
@@ -1265,7 +1267,7 @@ final class Usage {
     private static let pendingCountsKey = "usage.pendingCounts"
     private static let currentKey = "usage.session.current"
     private static let installKey = "usage.install"
-    static let installedAtKey = "usage.installedAt"   // read by `ReviewPrompt` (install age)
+    private static let installedAtKey = "usage.installedAt"
     private static let sessionCountKey = "usage.sessionCount"        // sessions begun on this phone, ever
     private static let pendingKey = "usage.session.pending"   // finished, not yet uploaded
     private static let installFactsKey = "usage.installFacts"  // facts written into every session (F3, F4, F6)

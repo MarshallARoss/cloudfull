@@ -118,6 +118,10 @@ struct CloudfullApp: App {
     /// lifetime|legacy>`. Never persisted, and never compiled into
     /// a release build. See `Entitlements.refresh()`.
     static let accessArgument = "-cloudfull-access="
+
+    /// Launch argument `-cloudfull-review-force`: the App Store rating policy treats the person as entitled,
+    /// old enough and never asked, so a Debug build can show the prompt. See `ReviewPrompt`. Debug builds only.
+    static let reviewForceArgument = "-cloudfull-review-force"
     #endif
 
     init() {

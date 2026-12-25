@@ -8,6 +8,7 @@
 
 import SwiftUI
 import StoreKit
+import UIKit
 
 /// A moment the app knows an action succeeded, where a rating request is
 /// allowed to follow.
@@ -43,6 +44,8 @@ struct ReviewPromptState: Equatable {
     var isOnboarding: Bool
     var isPaywallShown: Bool
     var isSheetPresented: Bool
+    /// The app is in the foreground (`UIApplication.applicationState == .active`). The system shows no rating prompt otherwise.
+    var isAppActive: Bool
 }
 
 /// Decides whether to ask for an App Store rating now. Pure logic: no UIKit,
@@ -63,6 +66,7 @@ enum ReviewPromptPolicy {
 
     static func shouldAsk(_ trigger: ReviewPromptTrigger, state: ReviewPromptState) -> Bool {
         guard state.entitled else { return false }
+        guard state.isAppActive else { return false }
         guard !state.isOnboarding, !state.isPaywallShown, !state.isSheetPresented else { return false }
         guard let installDate = state.installDate,
               state.now.timeIntervalSince(installDate) >= minimumInstallAge else { return false }
@@ -108,72 +112,103 @@ struct ReviewPromptStore {
 }
 
 /// Runs the policy at the three success moments. When the policy says yes, it
-/// waits 1.5 seconds, reads the screen again, and only then raises
-/// `requestTick`. `ReviewPromptHost` (a view on screen) answers the tick with
-/// SwiftUI's `requestReview` action.
+/// waits 1.5 seconds, reads the screen again, checks that the moment still
+/// holds, and only then publishes `pendingTrigger`. `ReviewPromptHost` (a view
+/// on screen) answers with SwiftUI's `requestReview` and then calls
+/// `markRequested`, which uses up the once-per-version slot. With no host
+/// mounted, nothing is recorded.
 @MainActor
 final class ReviewPrompt: ObservableObject {
     static let shared = ReviewPrompt()
 
-    /// Goes up by one for each request. The host view calls `requestReview`.
-    @Published private(set) var requestTick = 0
+    /// A request waiting for the host view. The host clears it through `markRequested`.
+    @Published private(set) var pendingTrigger: ReviewPromptTrigger?
 
     static let defaultDelay: Duration = .milliseconds(1500)
 
     private let store: ReviewPromptStore
     private let stateProvider: @MainActor (Date) -> ReviewPromptState
+    private let analytics: @MainActor (Usage.ReviewTrigger) -> Void
     private let delay: Duration
-    private var waiting = false
+    private var task: Task<Void, Never>?
 
     init(store: ReviewPromptStore = ReviewPromptStore(),
          delay: Duration = ReviewPrompt.defaultDelay,
-         stateProvider: (@MainActor (Date) -> ReviewPromptState)? = nil) {
+         stateProvider: (@MainActor (Date) -> ReviewPromptState)? = nil,
+         analytics: @escaping @MainActor (Usage.ReviewTrigger) -> Void = { Usage.shared.reviewRequested($0) }) {
         self.store = store
         self.delay = delay
+        self.analytics = analytics
         self.stateProvider = stateProvider ?? { [store] now in Self.liveState(now: now, store: store) }
     }
 
     /// Call at the point where the action is known to have succeeded.
-    func consider(_ trigger: ReviewPromptTrigger) {
-        guard !waiting, ReviewPromptPolicy.shouldAsk(trigger, state: stateProvider(Date())) else { return }
-        waiting = true
-        Task { @MainActor in
-            defer { waiting = false }
+    /// `stillValid` runs again after the delay (for example "still on the end page").
+    func consider(_ trigger: ReviewPromptTrigger, stillValid: @escaping @MainActor () -> Bool = { true }) {
+        guard task == nil, pendingTrigger == nil else { return }
+        // First check only: a sheet that is closing may still be in the presented chain.
+        var first = stateProvider(Date())
+        first.isSheetPresented = false
+        guard ReviewPromptPolicy.shouldAsk(trigger, state: first) else { return }
+        task = Task { @MainActor in
+            defer { task = nil }
             try? await Task.sleep(for: delay)
-            // The screen can change in 1.5 seconds (a sheet, the paywall). Read it again.
-            let now = Date()
-            let state = stateProvider(now)
-            guard ReviewPromptPolicy.shouldAsk(trigger, state: state) else { return }
-            store.recordRequest(date: now, version: state.currentVersion)
-            Usage.shared.reviewRequested(trigger.analyticsKind)
-            requestTick += 1
+            // The screen can change in 1.5 seconds (a sheet, the paywall, a swipe away). Check all again.
+            guard stillValid(), ReviewPromptPolicy.shouldAsk(trigger, state: stateProvider(Date())) else { return }
+            pendingTrigger = trigger
         }
     }
 
+    /// The host calls this right after `requestReview()`. Records the request and counts it.
+    func markRequested(_ trigger: ReviewPromptTrigger) {
+        let now = Date()
+        store.recordRequest(date: now, version: stateProvider(now).currentVersion)
+        analytics(trigger.analyticsKind)
+        pendingTrigger = nil
+    }
+
+    /// Waits for a running check to end. For tests.
+    func waitForPending() async { await task?.value }
+
     private static func liveState(now: Date, store: ReviewPromptStore) -> ReviewPromptState {
         let entitlements = Entitlements.shared
-        return ReviewPromptState(
+        var state = ReviewPromptState(
             entitled: ReviewPromptPolicy.isEntitled(entitlements.access),
-            installDate: UserDefaults.standard.object(forKey: Usage.installedAtKey) as? Date,
+            installDate: Usage.shared.installDate,
             now: now,
             lastRequestDate: store.lastRequestDate,
             lastRequestVersion: store.lastRequestVersion,
             currentVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "",
             isOnboarding: OnboardingFlowStore.shared.state.isPresented(photos: PhotosAccess(PhotoLibraryService.shared.authStatus)),
             isPaywallShown: entitlements.paywallRequest != nil || entitlements.paywallOnScreen,
-            isSheetPresented: HardCoverGuard.sheetIsOpen()
+            isSheetPresented: HardCoverGuard.sheetIsOpen(),
+            isAppActive: UIApplication.shared.applicationState == .active
         )
+        #if DEBUG
+        // `-cloudfull-review-force`: entitled, old enough, and no earlier request, so a Debug build can show the prompt.
+        if ProcessInfo.processInfo.arguments.contains(CloudfullApp.reviewForceArgument) {
+            state.entitled = true
+            state.installDate = now.addingTimeInterval(-2 * 24 * 60 * 60)
+            state.lastRequestDate = nil
+            state.lastRequestVersion = nil
+        }
+        #endif
+        return state
     }
 }
 
 /// Calls SwiftUI's `requestReview` from a view that is on screen, each time
-/// `ReviewPrompt` raises a request.
+/// `ReviewPrompt` publishes a pending request.
 private struct ReviewPromptHost: ViewModifier {
     @Environment(\.requestReview) private var requestReview
     @ObservedObject private var prompt = ReviewPrompt.shared
 
     func body(content: Content) -> some View {
-        content.onChange(of: prompt.requestTick) { _, _ in requestReview() }
+        content.onChange(of: prompt.pendingTrigger) { _, trigger in
+            guard let trigger else { return }
+            requestReview()
+            prompt.markRequested(trigger)
+        }
     }
 }
 

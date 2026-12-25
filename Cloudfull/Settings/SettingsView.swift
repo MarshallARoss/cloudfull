@@ -539,7 +539,6 @@ struct SettingsView: View {
             } label: {
                 linkRow(String(localized: "Rate Cloudfull on the App Store"))
             }
-            .foregroundStyle(.primary)
             .accessibilityIdentifier("settings_rate")
             Link(destination: SettingsLinks.support) {
                 linkRow(String(localized: "Contact"))
