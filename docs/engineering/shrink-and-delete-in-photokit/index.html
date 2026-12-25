@@ -231,7 +231,6 @@ let outcome = await withTaskGroup(of: Outcome.self) { group -&gt; Outcome in
 <p>The UI test gate checks results against the simulator's own <code>Photos.sqlite</code>. After an Empty, a debug build logs the exact ids it deleted, and <code>scripts/gate_all.sh</code> compares that set with the database, so a correct count cannot hide the wrong assets. <code>M3ShrinkTests</code> include a clip that cannot compress (<code>testShrinkRefusesAlreadyEfficientClip</code>) and a kept video (<code>testShrinkDisabledForLiked</code>).</p>
 <p>Some parts are not finished:</p>
 <ul>
-<li>A shrunk copy carries the creation date and location, and nothing else. <code>saveVideo</code> does not copy album membership or the Favorite flag, so the new video drops out of the person's albums.</li>
 <li>Shrink jobs live only in memory. An app kill loses the job. The original is safe, because nothing touches it before the save, but the work is gone. A short background task gives a nearly finished export a chance to complete, and that is all.</li>
 <li>The UI test that simulates an identifier rotation, <code>testQueuedVideoSurvivesIdentifierRotation</code>, is skipped in the gate today (commit <code>25eec3f</code>). The cloud-key path runs in the app, but this end-to-end check of it is parked.</li>
 <li>Priming the resolver still reads every video id in the library, off the main actor. That cost grows with the library.</li>
