@@ -201,11 +201,10 @@ struct ReviewPromptPolicyTests {
         var states: [ReviewPromptState]
         var reads = 0
         init(_ states: [ReviewPromptState]) { self.states = states }
+        /// The scripted `now` stays as written; the coordinator's own clock is the real one and is not read by the policy tests.
         func next(_ now: Date) -> ReviewPromptState {
             defer { reads += 1 }
-            var state = states[min(reads, states.count - 1)]
-            state.now = now
-            return state
+            return states[min(reads, states.count - 1)]
         }
     }
 
