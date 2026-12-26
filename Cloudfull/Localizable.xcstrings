@@ -266,7 +266,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@，總時長 %2$@"
+            "value" : "%1$@，總長度 %2$@"
           }
         }
       }
@@ -3009,7 +3009,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1.  輕點「開啟設定」"
+            "value" : "1.  點一下「開啟設定」"
           }
         }
       }
@@ -3988,7 +3988,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允許完整取用權限"
+            "value" : "允許完整取用"
           }
         }
       }
@@ -4053,7 +4053,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允許完整取用權限"
+            "value" : "允許完整取用"
           }
         }
       }
@@ -4118,7 +4118,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "允許「Cloudfull」取用你的照片資料庫？"
+            "value" : "要允許「Cloudfull」取用你的照片圖庫嗎？"
           }
         }
       }
@@ -5792,7 +5792,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "電影模式"
+            "value" : "電影級"
           }
         }
       }
@@ -5922,7 +5922,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "清除所有篩選和排序，重新顯示整個資料庫"
+            "value" : "清除所有篩選和排序，重新顯示整個圖庫"
           }
         }
       }
@@ -6182,7 +6182,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull 需要整個資料庫"
+            "value" : "Cloudfull 需要整個圖庫"
           }
         }
       }
@@ -6377,7 +6377,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull 播放你照片資料庫裡已有的影片。拍一部或匯入一部，它就會出現在這裡。"
+            "value" : "Cloudfull 播放你照片圖庫裡已有的影片。拍一部或匯入一部，它就會出現在這裡。"
           }
         }
       }
@@ -6442,7 +6442,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull 顯示你照片資料庫裡已有的照片。拍一張或匯入一張，它就會出現在這裡。"
+            "value" : "Cloudfull 顯示你照片圖庫裡已有的照片。拍一張或匯入一張，它就會出現在這裡。"
           }
         }
       }
@@ -6507,7 +6507,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull 會顯示你資料庫中的照片和影片，絕不會上傳它們。"
+            "value" : "Cloudfull 會顯示你圖庫中的照片和影片，絕不會上傳它們。"
           }
         }
       }
@@ -6637,7 +6637,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull 會隨機播放整個資料庫，\n因此需要完整取用權限。\n它絕不會上傳你的照片或影片。"
+            "value" : "Cloudfull 會隨機播放整個圖庫，\n因此需要完整取用權限。\n它絕不會上傳你的照片或影片。"
           }
         }
       }
@@ -6702,7 +6702,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull 會隨機播放整個資料庫，因此需要完整取用權限。它絕不會上傳你的照片或影片。"
+            "value" : "Cloudfull 會隨機播放整個圖庫，因此需要完整取用權限。它絕不會上傳你的照片或影片。"
           }
         }
       }
@@ -7612,7 +7612,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "無法回復該項目，請再輕點一次。"
+            "value" : "無法回復該項目，請再點一下。"
           }
         }
       }
@@ -8831,7 +8831,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連點兩下以取消"
+            "value" : "點兩下以取消"
           }
         }
       }
@@ -8896,7 +8896,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連點兩下以開啟「影片」、「照片」和「設定」"
+            "value" : "點兩下以開啟「影片」、「照片」和「設定」"
           }
         }
       }
@@ -8961,7 +8961,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連點兩下以關閉原況照片"
+            "value" : "點兩下以關閉原況照片"
           }
         }
       }
@@ -9026,7 +9026,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連點兩下以開啟原況照片"
+            "value" : "點兩下以開啟原況照片"
           }
         }
       }
@@ -9091,7 +9091,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連點兩下以關閉聲音"
+            "value" : "點兩下以關閉聲音"
           }
         }
       }
@@ -9156,7 +9156,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連點兩下以開啟聲音"
+            "value" : "點兩下以開啟聲音"
           }
         }
       }
@@ -9806,7 +9806,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "剩下的內容都已保留或待刪除。從垃圾桶回復一些，或取消保留某部影片，就能繼續刷。"
+            "value" : "剩下的內容都已保留或待刪除。從垃圾桶回復一些，或取消保留某部影片，就能繼續滑。"
           }
         }
       }
@@ -10830,7 +10830,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刷相簿，越刷越開心。"
+            "value" : "滑相簿，越滑越開心。"
           }
         }
       }
@@ -11285,7 +11285,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "繼續刷"
+            "value" : "繼續滑"
           }
         }
       }
@@ -11941,7 +11941,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "限制取用權限…"
+            "value" : "限制取用…"
           }
         }
       }
@@ -13891,7 +13891,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "資料庫中沒有符合所選篩選條件的影片。更改條件，或重置以重新查看全部。"
+            "value" : "圖庫中沒有符合所選篩選條件的影片。更改條件，或重置以重新查看全部。"
           }
         }
       }
@@ -15256,7 +15256,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟資訊流的排序和篩選選項"
+            "value" : "開啟動態的排序和篩選選項"
           }
         }
       }
@@ -15581,7 +15581,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟此照片的分享選單，包括「加入相簿」"
+            "value" : "開啟此照片的分享表單，包括「加入相簿」"
           }
         }
       }
@@ -15646,7 +15646,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟此影片的分享選單，包括「加入相簿」"
+            "value" : "開啟此影片的分享表單，包括「加入相簿」"
           }
         }
       }
@@ -15711,7 +15711,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "全景照片"
+            "value" : "全景"
           }
         }
       }
@@ -16166,7 +16166,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "照片也能刷"
+            "value" : "照片也能滑"
           }
         }
       }
@@ -16231,7 +16231,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "播放影片，時長 %@"
+            "value" : "播放影片，長度 %@"
           }
         }
       }
@@ -17726,7 +17726,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將此照片列為待刪除，並從資訊流中移除"
+            "value" : "將此照片列為待刪除，並從動態中移除"
           }
         }
       }
@@ -17921,7 +17921,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在 App Store 評價 Cloudfull"
+            "value" : "在 App Store 為 Cloudfull 評分"
           }
         }
       }
@@ -19091,7 +19091,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "將此影片放回資訊流"
+            "value" : "將此影片放回動態"
           }
         }
       }
@@ -19611,7 +19611,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "螢幕截圖"
+            "value" : "截圖"
           }
         }
       }
@@ -19676,7 +19676,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "刷你的相簿"
+            "value" : "滑你的相簿"
           }
         }
       }
@@ -19871,7 +19871,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "選擇照片"
+            "value" : "選取照片"
           }
         }
       }
@@ -22212,7 +22212,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "第 1 步，輕點「開啟設定」。第 2 步，選擇「照片」。第 3 步，選擇「完整取用權限」。"
+            "value" : "第 1 步，點一下「開啟設定」。第 2 步，選擇「照片」。第 3 步，選擇「完整取用權限」。"
           }
         }
       }
@@ -25137,7 +25137,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在更新資訊流"
+            "value" : "正在更新動態"
           }
         }
       }
@@ -25202,7 +25202,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在更新資訊流…"
+            "value" : "正在更新動態…"
           }
         }
       }
@@ -26183,7 +26183,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你還沒有相簿。輕點「+」建立一個。"
+            "value" : "你還沒有相簿。點一下「+」建立一個。"
           }
         }
       }
@@ -27666,7 +27666,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「允許完整取用權限」"
+            "value" : "「允許完整取用」"
           }
         }
       }
@@ -27731,7 +27731,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「Cloudfull」想要取用你的照片資料庫"
+            "value" : "「Cloudfull」想要取用你的照片圖庫"
           }
         }
       }

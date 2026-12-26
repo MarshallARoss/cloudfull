@@ -68,7 +68,7 @@
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull 會顯示你資料庫中已有的照片和影片，幫你重溫回憶、清理空間。它還會把你保留的內容存入「Cloudfull keeps」相簿，並將你刪除的內容移到「最近刪除」。"
+            "value" : "Cloudfull 會顯示你圖庫中已有的照片和影片，幫你重溫回憶、清理空間。它還會把你保留的內容存入「Cloudfull keeps」相簿，並將你刪除的內容移到「最近刪除」。"
           }
         }
       }
