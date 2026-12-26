@@ -20,6 +20,11 @@
 - [Delete screenshots on iPhone](https://cloudfull.app/delete-screenshots-iphone/): find screenshots under Media Types and delete them
 - [How to fix a full iPhone](https://cloudfull.app/iphone-storage-full/): steps to try before you pay for more iCloud storage
 
+## Tools
+
+- [What will iCloud cost you by 2037?](https://cloudfull.app/icloud-cost/): a calculator that adds up Apple's US iCloud+ prices for a plan and a number of years
+- [Can you see 4K?](https://cloudfull.app/can-you-see-4k/): a six-round blind test, 4K against 1080p, with the real file sizes
+
 ## Engineering
 
 - [Engineering notes](https://cloudfull.app/engineering/): how Cloudfull works inside, with code from the public repository
