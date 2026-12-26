@@ -1,0 +1,384 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-itunes-app" content="app-id=6816547769, affiliate-data=pt=120504839&amp;ct=cfwas-4kb&amp;mt=8">
+<title>Can you see 4K? A six-round blind test | Cloudfull</title>
+<meta name="description" content="Same video frame, 4K or 1080p. Pick the sharper one, six rounds. See your score, what guessing would get, and the real file sizes.">
+<link rel="canonical" href="https://cloudfull.app/can-you-see-4k/">
+<link rel="icon" href="assets/icon.png">
+<meta name="theme-color" content="#81d3fe" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101321" media="(prefers-color-scheme: dark)">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Can you see 4K?">
+<meta property="og:description" content="A six-round blind test: the same frame in 4K and in 1080p. Guessing gets 3 of 6.">
+<meta property="og:url" content="https://cloudfull.app/can-you-see-4k/">
+<meta property="og:image" content="https://cloudfull.app/can-you-see-4k/assets/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Can you see 4K? A blind test: 4K against 1080p.">
+<meta name="twitter:card" content="summary_large_image">
+<style>
+:root{
+  --sky:#81d3fe; --ink:#1b1e2d; --bg:#81d3fe; --card:#fff; --text:#1b1e2d; --muted:#4a5068;
+  --soft:#eaf7ff; --line:rgba(27,30,45,.16); --btn:#1b1e2d; --btntext:#fff; --focus:#1b1e2d;
+  --round:ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold",Nunito,system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#101321;--card:#1b1e2d;--text:#f2f6ff;--muted:#b4bbd4;--soft:#252a3f;
+    --line:rgba(255,255,255,.16);--btn:#81d3fe;--btntext:#1b1e2d;--focus:#81d3fe}
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--text);font:17px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
+main,footer{max-width:640px;margin:0 auto;padding:0 12px}
+main.wide{max-width:984px}
+header{text-align:center;padding:26px 0 14px}
+h1,h2,h3,button,.cta,.big{font-family:var(--round);font-weight:800;line-height:1.15}
+h1{font-size:clamp(34px,9vw,56px);margin:0;letter-spacing:-.01em}
+h2{font-size:24px;margin:0 0 10px}
+h3{font-size:18px;margin:18px 0 6px}
+h2:focus,.verdict:focus{outline:none}
+.card{background:var(--card);border-radius:24px;padding:20px 16px;margin:0 0 16px;box-shadow:0 8px 28px rgba(27,30,45,.12)}
+p{margin:0 0 12px}
+ul,ol{margin:0 0 12px;padding-left:20px}
+li{margin:0 0 6px}
+.muted{color:var(--muted);font-size:15px}
+a{color:inherit;text-underline-offset:3px}
+button,.cta{font-size:18px;border:0;border-radius:999px;padding:14px 20px;cursor:pointer;background:var(--btn);color:var(--btntext);min-height:50px;touch-action:manipulation}
+button.alt{background:var(--soft);color:var(--text)}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.wfull{width:100%}
+.row{display:flex;gap:10px}
+.row>*{flex:1}
+.stagewrap{display:flex;justify-content:center;margin:0 -8px 10px}
+.stage{position:relative;overflow:hidden;background:#000;border-radius:6px;cursor:pointer;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;flex:none}
+.stage img{position:absolute;display:block;max-width:none;pointer-events:none}
+.tag{position:absolute;left:8px;top:8px;font:800 20px var(--round);background:#1b1e2d;color:#fff;border-radius:999px;min-width:38px;height:38px;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.ab button{background:var(--soft);color:var(--text);border:3px solid transparent}
+.ab button[aria-pressed="true"]{border-color:var(--text)}
+.ab,.picks{margin-bottom:10px}
+.picks button{padding-left:8px;padding-right:8px}
+.verdict{font:800 22px var(--round);margin:6px 0 8px}
+.zoom{display:flex;gap:8px;margin:0 0 8px}
+.zoom figure{margin:0;flex:1;min-width:0}
+.zoom canvas{width:100%;display:block;border-radius:6px;image-rendering:pixelated}
+.zoom figcaption{font-size:15px;text-align:center;font-weight:700}
+.dots{display:flex;gap:6px;margin:0 0 12px}
+.dots i{flex:1;height:8px;border-radius:9px;background:var(--soft)}
+.dots i.ok{background:#1f9d55}.dots i.no{background:#d9480f}.dots i.now{background:var(--text)}
+.big{font-size:clamp(64px,22vw,112px);text-align:center;margin:4px 0}
+table{width:100%;border-collapse:collapse;margin:0 0 12px;font-size:16px}
+th,td{padding:8px 4px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+th+th,td+td{white-space:nowrap;padding-left:10px}
+th:first-child,td:first-child{text-align:left}
+.cta{display:block;text-align:center;text-decoration:none;margin:10px 0}
+textarea{width:100%;font:inherit;border-radius:12px;padding:10px;background:var(--soft);color:var(--text);border:1px solid var(--line)}
+footer{text-align:center;font-size:14px;padding-top:6px;padding-bottom:30px;color:var(--text)}
+footer img{vertical-align:middle;border-radius:7px;margin-right:6px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+</style>
+</head>
+<body>
+<main id="main">
+<header><h1>Can you see 4K?</h1></header>
+<noscript><div class="card"><p>The test needs JavaScript. The method and the file sizes are below.</p></div></noscript>
+
+<section class="card" id="intro">
+  <h2>A six-round blind test</h2>
+  <p>You see the <strong>same video frame</strong> twice. One comes from a 4K file. One comes from a 1080p copy of it. They are called A and B, in random order.</p>
+  <p>Switch between them as often as you like. Then pick the sharper one. If you cannot tell, guess.</p>
+  <ul>
+    <li><strong>Rounds 1 to 5:</strong> a small part of the frame at 1:1. One 4K pixel fills one screen pixel.</li>
+    <li><strong>Round 6:</strong> the whole picture, the way you normally watch it.</li>
+  </ul>
+  <p class="muted">For a fair try: do not pinch or zoom the page, turn your screen brightness up, and hold the screen as you normally would.</p>
+  <button class="wfull" id="start">Start the test</button>
+  <p class="muted" style="margin:12px 0 0;text-align:center">Made by <a href="https://cloudfull.app/">Cloudfull</a>, an app that can shrink 4K video. Check our <a href="#method">method</a>.</p>
+</section>
+
+<section class="card" id="game" hidden aria-labelledby="roundTitle">
+  <div class="dots" id="dots" aria-hidden="true"></div>
+  <h2 id="roundTitle" tabindex="-1"></h2>
+  <p class="muted" id="roundHint"></p>
+  <div class="stagewrap">
+    <div class="stage" id="stage">
+      <img id="imgA" alt="">
+      <img id="imgB" alt="" hidden>
+      <span class="tag" id="tag" aria-hidden="true">A</span>
+    </div>
+  </div>
+  <p class="sr" id="live" aria-live="polite"></p>
+  <p id="loading" class="muted" role="status"></p>
+  <div id="answerArea">
+    <div class="row ab" role="group" aria-label="Which version is on screen">
+      <button id="showA" aria-pressed="true">Show A</button>
+      <button id="showB" aria-pressed="false">Show B</button>
+    </div>
+    <div class="row picks" role="group" aria-label="Your answer">
+      <button id="pickA">A is sharper</button>
+      <button id="pickB">B is sharper</button>
+    </div>
+    <p class="muted">Tap the picture to switch. Keyboard: A, B or the arrow keys switch; 1 picks A, 2 picks B.</p>
+  </div>
+  <div id="reveal" hidden>
+    <p class="verdict" id="verdict" tabindex="-1"></p>
+    <div class="zoom">
+      <figure><canvas id="zA" width="360" height="360" role="img" aria-label="Enlarged detail of version A"></canvas><figcaption id="capA"></figcaption></figure>
+      <figure><canvas id="zB" width="360" height="360" role="img" aria-label="Enlarged detail of version B"></canvas><figcaption id="capB"></figcaption></figure>
+    </div>
+    <p class="muted" id="zoomNote"></p>
+    <button class="wfull" id="next">Next round</button>
+  </div>
+</section>
+
+<div id="result" hidden>
+  <section class="card">
+    <h2 id="resultTitle" tabindex="-1">Your score</h2>
+    <p class="big" id="score"></p>
+    <p id="split" style="text-align:center;font-weight:700"></p>
+    <p id="meaning"></p>
+    <p class="muted">Guessing gets 3 of 6 on average. By luck alone you get 4 or more about 1 time in 3, 5 or more about 1 time in 9, and all 6 about 1 time in 64. Six rounds cannot prove much either way.</p>
+    <div class="row">
+      <button id="share">Share score</button>
+      <button class="alt" id="again">Play again</button>
+    </div>
+    <p id="shareNote" class="muted" role="status" style="margin:10px 0 0"></p>
+    <textarea id="shareText" rows="3" readonly hidden aria-label="Text to share"></textarea>
+  </section>
+  <div id="sizesSlot"></div>
+  <section class="card">
+    <h2>Cloudfull can shrink a 4K video to 1080p</h2>
+    <p>Its Shrink feature uses the same Apple HEVC 1080p export preset as this test. Shrinking removes detail, so keep the 4K file of anything you may crop or show on a big screen.</p>
+    <a class="cta" href="https://apps.apple.com/app/apple-store/id6816547769?pt=120504839&amp;ct=cfwas-4k&amp;mt=8">Get Cloudfull on the App Store</a>
+    <p class="muted" style="text-align:center;margin:0">7 days free, then a paid plan. For iPhone with iOS 26 or later.</p>
+  </section>
+</div>
+
+<div id="sizesHome">
+<section class="card" id="sizes">
+  <h2>The real file sizes</h2>
+  <table>
+    <caption class="sr">Video file sizes, 4K against 1080p</caption>
+    <thead><tr><th scope="col">Clip</th><th scope="col">4K</th><th scope="col">1080p</th></tr></thead>
+    <tbody>
+      <tr><td>Flowers, 29.5 s, 24 fps</td><td>64.6 MB</td><td>28.9 MB</td></tr>
+      <tr><td>Sunflowers, 27.5 s, 60 fps</td><td>108.3 MB</td><td>49.3 MB</td></tr>
+      <tr><td><strong>Both</strong></td><td><strong>172.9 MB</strong></td><td><strong>78.3 MB</strong></td></tr>
+    </tbody>
+  </table>
+  <p>For these two clips, the 1080p copies are 94.6 MB smaller: 55% less. Other videos will give other numbers.</p>
+  <p class="muted">1 MB = 1,000,000 bytes. Both columns are Apple HEVC conversions of the same camera file. The camera files themselves are far bigger (403 MB and 738 MB), so we did not use them for this comparison.</p>
+</section>
+</div>
+
+<section class="card" id="method">
+  <h2>How the test works</h2>
+  <ol>
+    <li>We started from two 3840 × 2160 camera files.</li>
+    <li>We converted each with Apple's own converter, <code>avconvert</code>, twice: preset <code>PresetHEVC3840x2160</code> (the "4K" version) and <code>PresetHEVC1920x1080</code> (the "1080p" version).</li>
+    <li>We took the same frame, by frame number, from both.</li>
+    <li>We scaled the 1080p frame back up to 4K size (bicubic), as a screen or player has to before you can compare it pixel for pixel. The 1080p conversion sits about half a 4K pixel off the 4K one. We lined the two up, so that a tiny jump cannot give the answer away.</li>
+    <li>Rounds 1 to 5 show the same 960 × 960 region of both, at one picture pixel per screen pixel, as your browser reports the screen. Browser zoom or a scaled display setting can change that. Small screens show the middle of the region.</li>
+    <li>Round 6 shows the whole frame. Both are sent at 2560 × 1440 and your browser fits them to your screen.</li>
+    <li>Which one is A is random in every round.</li>
+  </ol>
+  <h3>What this can show</h3>
+  <ul>
+    <li>Whether you can tell these still frames apart on this screen, at this distance.</li>
+    <li>How much smaller Apple's 1080p preset made these two clips.</li>
+  </ul>
+  <h3>What this cannot show</h3>
+  <ul>
+    <li><strong>It does not show that 4K is useless.</strong> A big TV or monitor, sitting close, cropping, zooming and editing all gain from 4K.</li>
+    <li><strong>It does not test moving video.</strong> These are still frames. Motion can make small differences harder or easier to see.</li>
+    <li><strong>It favours 4K.</strong> We picked regions with fine detail, showed them at 1:1 and let you flip between them. Normal viewing is harder than this.</li>
+    <li><strong>A phone is small.</strong> A whole 4K frame has far more pixels than a phone shows, so only a 1:1 crop lets the extra detail through.</li>
+    <li>Two clips, both of plants and landscape, from one camera. Faces, text, night scenes and HDR video are not tested.</li>
+    <li>This is not a controlled study. The answers are in the page, so anyone who wants to can cheat.</li>
+  </ul>
+  <h3>Sources</h3>
+  <p class="muted">Video by Justin Hoot, released as CC0 1.0 (public domain): <a href="https://archive.org/details/justin-hoot-kurdistan-handheld-choman" rel="noopener">flowers</a> and <a href="https://archive.org/details/justin-hoot-kurdistan-handheld-takawl" rel="noopener">sunflowers</a>. The pictures on this page are WebP stills (quality 95 for the crops, 90 for the whole frames).</p>
+</section>
+</main>
+<footer><img src="assets/icon.png" alt="" width="28" height="28" loading="lazy">Cloudfull · <a href="https://cloudfull.app/">cloudfull.app</a></footer>
+
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id)};
+var URL_="https://cloudfull.app/can-you-see-4k/";
+/* z = centre of the enlarged detail, in image pixels */
+var CROPS=[
+  {id:"r1",what:"an orange flower head",z:[500,450]},
+  {id:"r2",what:"an orange flower and leaves",z:[420,330]},
+  {id:"r3",what:"a sunflower in front of a hill",z:[480,375]},
+  {id:"r4",what:"leaves and hanging flowers",z:[360,190]},
+  {id:"r5",what:"a tall sunflower plant",z:[365,800]}
+];
+var WHOLE={id:"r6",what:"a whole frame of flowers in a meadow",z:[1970,475],whole:true};
+var rounds,n,answers,a4k,shown,token=0,cur,shareFile=null;
+
+function coin(){var u=new Uint8Array(1);crypto.getRandomValues(u);return u[0]&1}
+function src(r,is4k){return "assets/"+r.id+"-"+(is4k?"4k":"1080p")+".webp"}
+function shuffle(a){for(var i=a.length-1;i>0;i--){var u=new Uint32Array(1);crypto.getRandomValues(u);var j=u[0]%(i+1),t=a[i];a[i]=a[j];a[j]=t}return a}
+function load(img,url){return new Promise(function(ok,bad){img.onload=function(){ok()};img.onerror=bad;img.src=url})}
+function preload(r){if(r){new Image().src=src(r,true);new Image().src=src(r,false)}}
+
+function start(){
+  rounds=shuffle(CROPS.slice()).concat(WHOLE);n=0;answers=[];
+  $("intro").hidden=true;$("result").hidden=true;$("game").hidden=false;
+  $("sizesHome").appendChild($("sizes"));$("sizesHome").hidden=true;$("method").hidden=true;
+  round();
+}
+
+function dots(){
+  var h="";for(var i=0;i<6;i++){h+='<i class="'+(i<answers.length?(answers[i].ok?"ok":"no"):i===n?"now":"")+'"></i>'}
+  $("dots").innerHTML=h;
+}
+
+/* size the window so one image pixel is one physical pixel (crop rounds) */
+function layout(){
+  if($("game").hidden||!cur)return;
+  var dpr=window.devicePixelRatio||1,wrap=$("stage").parentNode.clientWidth,st=$("stage"),imgs=[$("imgA"),$("imgB")];
+  var w,h,iw,ih,x,y;
+  if(cur.whole){
+    w=iw=wrap;h=ih=wrap*9/16;x=y=0;
+  }else{
+    iw=ih=960/dpr;
+    var side=Math.floor(Math.min(wrap,iw,Math.max(260,window.innerHeight-250))*dpr)/dpr;
+    w=h=side;x=y=-Math.round((iw-side)/2*dpr)/dpr;
+  }
+  st.style.width=w+"px";st.style.height=h+"px";
+  imgs.forEach(function(m){m.style.width=iw+"px";m.style.height=ih+"px";m.style.left=x+"px";m.style.top=y+"px"});
+}
+
+function show(which,quiet){
+  shown=which;
+  $("imgA").hidden=which!=="A";$("imgB").hidden=which!=="B";$("tag").textContent=which;
+  $("showA").setAttribute("aria-pressed",which==="A");$("showB").setAttribute("aria-pressed",which==="B");
+  if(!quiet)$("live").textContent="Showing version "+which;
+}
+function ready(on){["showA","showB","pickA","pickB"].forEach(function(i){$(i).disabled=!on})}
+
+function round(){
+  cur=rounds[n];a4k=coin()===1;var my=++token;
+  $("main").classList.toggle("wide",!!cur.whole);
+  dots();
+  $("roundTitle").textContent="Round "+(n+1)+" of 6: "+(cur.whole?"the whole picture":"1:1 crop");
+  $("roundHint").textContent=cur.whole?"The full frame, fitted to your screen. Which is sharper?":"One small part of the frame, at full size. Look at fine lines and edges.";
+  $("answerArea").hidden=false;$("reveal").hidden=true;$("live").textContent="";
+  $("imgA").alt="Version A of "+cur.what;$("imgB").alt="Version B of "+cur.what;
+  ready(false);$("stage").style.visibility="hidden";$("loading").textContent="Loading the pictures…";
+  layout();
+  Promise.all([load($("imgA"),src(cur,a4k)),load($("imgB"),src(cur,!a4k))]).then(function(){
+    return Promise.all([$("imgA").decode(),$("imgB").decode()]).catch(function(){});
+  }).then(function(){
+    if(my!==token)return;
+    show("A",true);$("stage").style.visibility="";$("loading").textContent="";ready(true);
+    preload(rounds[n+1]);
+  }).catch(function(){
+    if(my!==token)return;
+    $("loading").innerHTML='The pictures did not load. <button class="alt" id="retry">Try again</button>';
+    $("retry").onclick=round;
+  });
+  $("roundTitle").focus({preventScroll:true});
+  $("game").scrollIntoView({block:"start"});
+}
+
+function detail(canvas,img){
+  var g=canvas.getContext("2d"),s=120;
+  g.imageSmoothingEnabled=false;
+  g.drawImage(img,cur.z[0]-s/2,cur.z[1]-s/2,s,s,0,0,canvas.width,canvas.height);
+}
+
+function pick(which){
+  if($("pickA").disabled||!$("reveal").hidden)return;
+  var right=a4k?"A":"B",ok=which===right;
+  answers.push({ok:ok,whole:!!cur.whole});dots();
+  $("answerArea").hidden=true;$("reveal").hidden=false;
+  $("verdict").textContent=(ok?"Right. ":"Not this time. ")+right+" was the 4K one.";
+  detail($("zA"),$("imgA"));detail($("zB"),$("imgB"));
+  $("capA").textContent="A: "+(a4k?"4K":"1080p");$("capB").textContent="B: "+(a4k?"1080p":"4K");
+  $("zoomNote").textContent=cur.whole?"A small detail, enlarged far past what you were watching.":"The same small detail from both, enlarged. Tap the big picture to switch it.";
+  $("next").textContent=n===5?"See my score":"Next round";
+  $("verdict").focus({preventScroll:true});
+  $("reveal").scrollIntoView({block:"nearest"});
+}
+
+function next(){if($("reveal").hidden)return;n++;if(n<6)round();else finish()}
+
+function score(){return answers.filter(function(a){return a.ok}).length}
+function shareString(){return "I got "+score()+" of 6 on “Can you see 4K?”, a blind test of 4K against 1080p. Guessing gets 3. "+URL_}
+
+function finish(){
+  cur=null;token++;
+  var s=score(),crops=answers.filter(function(a){return !a.whole&&a.ok}).length,whole=answers.some(function(a){return a.whole&&a.ok});
+  $("main").classList.remove("wide");
+  $("game").hidden=true;$("result").hidden=false;$("method").hidden=false;
+  $("sizesSlot").appendChild($("sizes"));
+  $("score").textContent=s+" of 6";
+  $("split").textContent="1:1 crops: "+crops+" of 5. Whole picture: "+(whole?"right":"wrong")+".";
+  $("meaning").textContent=
+    s===6?"All six. Luck does that only about 1 time in 64, so you can probably see the difference here. Remember that five rounds were enlarged crops.":
+    s===5?"Five of six. That is better than luck usually does, but luck still gets there about 1 time in 9. Play again to check.":
+    s===4?"One more than guessing. Luck gets 4 or more about 1 time in 3, so this does not show that you can tell them apart.":
+    s>=2?"This is what guessing looks like. In this run, the test found no sign that you could tell 4K from 1080p.":
+    "Lower than guessing usually gets. It can be bad luck, or you may see a difference and prefer the smoother 1080p look.";
+  $("shareNote").textContent="";$("shareText").hidden=true;
+  makeCard(s);
+  $("resultTitle").focus({preventScroll:true});
+  window.scrollTo(0,0);
+}
+
+/* score picture, drawn ahead of the tap so Safari allows sharing it */
+function makeCard(s){
+  shareFile=null;
+  var c=document.createElement("canvas");c.width=c.height=1080;
+  var g=c.getContext("2d"),f='ui-rounded,"SF Pro Rounded","Arial Rounded MT Bold",system-ui,sans-serif';
+  g.fillStyle="#81d3fe";g.fillRect(0,0,1080,1080);
+  g.fillStyle="#fff";g.beginPath();
+  if(g.roundRect)g.roundRect(60,60,960,960,72);else g.rect(60,60,960,960);
+  g.fill();
+  g.fillStyle="#1b1e2d";g.textAlign="center";
+  function line(t,size,y,w){g.font=(w||800)+" "+size+"px "+f;g.fillText(t,540,y,880)}
+  line("Can you see 4K?",96,230);
+  line(s+" / 6",300,580);
+  line("Guessing gets 3.",60,700);
+  line("4K against 1080p, blind",46,790,600);
+  line("cloudfull.app/can-you-see-4k",46,940);
+  c.toBlob(function(b){if(b&&window.File)shareFile=new File([b],"can-you-see-4k.png",{type:"image/png"})},"image/png");
+}
+
+function copy(){
+  var t=shareString();
+  function manual(){var a=$("shareText");a.value=t;a.hidden=false;a.focus();a.select();$("shareNote").textContent="Copy the text below."}
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(function(){$("shareNote").textContent="Copied. Paste it anywhere."},manual);
+  }else manual();
+}
+function share(){
+  if(!navigator.share)return copy();
+  var d={text:shareString()};
+  if(shareFile&&navigator.canShare&&navigator.canShare({files:[shareFile]}))d.files=[shareFile];
+  navigator.share(d).catch(function(e){if(!e||e.name!=="AbortError")copy()});
+}
+
+$("start").onclick=start;$("again").onclick=start;$("next").onclick=next;$("share").onclick=share;
+$("showA").onclick=function(){show("A")};$("showB").onclick=function(){show("B")};
+$("pickA").onclick=function(){pick("A")};$("pickB").onclick=function(){pick("B")};
+$("stage").onclick=function(){show(shown==="A"?"B":"A")};
+document.addEventListener("keydown",function(e){
+  if($("game").hidden||e.metaKey||e.ctrlKey||e.altKey)return;
+  var k=e.key.toLowerCase();
+  if(k==="a"||k==="arrowleft"){show("A");e.preventDefault()}
+  else if(k==="b"||k==="arrowright"){show("B");e.preventDefault()}
+  else if(k==="1")pick("A");
+  else if(k==="2")pick("B");
+});
+window.addEventListener("resize",layout);
+})();
+</script>
+</body>
+</html>
