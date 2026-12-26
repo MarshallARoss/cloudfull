@@ -223,6 +223,21 @@ OWNER_GUIDE = {
     "desc": "Steps to try before you pay for more iCloud storage.",
 }
 
+# Hand-made tool pages. They are linked from every guide and the guides list.
+# This script never writes them.
+TOOLS = [
+    {
+        "slug": "icloud-cost",
+        "link": "What will iCloud cost you by 2037?",
+        "desc": "A calculator with Apple's iCloud+ prices.",
+    },
+    {
+        "slug": "can-you-see-4k",
+        "link": "Can you see 4K?",
+        "desc": "A six-round blind test: 4K against 1080p.",
+    },
+]
+
 INDEX = {
     "title": "iPhone and iCloud Storage Guides | Cloudfull",
     "desc": "Plain guides for a full iPhone or full iCloud: deleting photos, large videos, downgrading iCloud+, and moving to a new iPhone.",
@@ -326,6 +341,7 @@ def guide_page(g):
     )
     others = [o for o in GUIDES if o["slug"] != g["slug"]] + [OWNER_GUIDE]
     more = "\n".join(f"    <li><a href=\"../{o['slug']}/\">{glue(o['link'])}</a></li>" for o in others)
+    tools = "\n".join(f"    <li><a href=\"../{t['slug']}/\">{glue(t['link'])}</a></li>" for t in TOOLS)
     sources = " &middot; ".join(f"<a href=\"{A[k][1]}\">{esc(A[k][0])}</a>" for k in g["sources"])
     store = html.escape(STORE.format(ct=g["ct"]), quote=True)
     body = f"""<body>
@@ -348,6 +364,11 @@ def guide_page(g):
   <h2>More guides</h2>
   <ul class="guides">
 {more}
+  </ul>
+
+  <h2>Try these</h2>
+  <ul class="guides">
+{tools}
   </ul>
 
   <p class="note">Steps checked against Apple Support: {sources}. {UPDATED_TEXT}.</p>
@@ -388,6 +409,10 @@ def index_page():
         f"    <li><a href=\"../{e['slug']}/\">{glue(e['link'])}</a></li>"
         for e in entries
     )
+    tools = "\n".join(
+        f"    <li><a href=\"../{t['slug']}/\">{glue(t['link'])}</a></li>"
+        for t in TOOLS
+    )
     body = f"""<body>
 <main>
   <a class="back" href="../">&larr; Cloudfull</a>
@@ -396,6 +421,11 @@ def index_page():
 
   <ul class="guides">
 {items}
+  </ul>
+
+  <h2>Try these</h2>
+  <ul class="guides">
+{tools}
   </ul>
 
   <footer>
