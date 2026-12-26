@@ -29,7 +29,8 @@
   :root{--bg:#101321;--card:#1b1e2d;--text:#f2f6ff;--muted:#b4bbd4;--soft:#252a3f;
     --line:rgba(255,255,255,.16);--btn:#81d3fe;--btntext:#1b1e2d;--focus:#81d3fe}
 }
-*{box-sizing:border-box}
+*{box-sizing:border-box;touch-action:manipulation}
+#reveal{scroll-margin-bottom:120px}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--text);font:17px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%}
 main,footer{max-width:640px;margin:0 auto;padding:0 12px}
@@ -89,12 +90,12 @@ footer img{vertical-align:middle;border-radius:7px;margin-right:6px}
   <h2>A six-round blind test</h2>
   <p>You see the <strong>same video frame</strong> twice. One comes from a 4K file. One comes from a 1080p copy of it. They are called A and B, in random order.</p>
   <p>Switch between them as often as you like. Then pick the sharper one. If you cannot tell, guess.</p>
+  <button class="wfull" id="start" style="margin-bottom:16px">Start the test</button>
   <ul>
     <li><strong>Rounds 1 to 5:</strong> a small part of the frame at 1:1. One 4K pixel fills one screen pixel.</li>
     <li><strong>Round 6:</strong> the whole picture, the way you normally watch it.</li>
   </ul>
   <p class="muted">For a fair try: do not pinch or zoom the page, turn your screen brightness up, and hold the screen as you normally would.</p>
-  <button class="wfull" id="start">Start the test</button>
   <p class="muted" style="margin:12px 0 0;text-align:center">Made by <a href="https://cloudfull.app/">Cloudfull</a>, an app that can shrink 4K video. Check our <a href="#method">method</a>.</p>
 </section>
 
@@ -208,7 +209,7 @@ footer img{vertical-align:middle;border-radius:7px;margin-right:6px}
     <li><a href="https://commons.wikimedia.org/wiki/File:Ansichten_vom_Blauen_Haus_in_Hof_(Saale)_C0145.webm" rel="noopener">Ansichten vom Blauen Haus in Hof (Saale) C0145</a> (building)</li>
     <li><a href="https://commons.wikimedia.org/wiki/File:Leimitz-Formation,_Hof_20230528_C0771.webm" rel="noopener">Leimitz-Formation, Hof 20230528 C0771</a> (hillside)</li>
   </ul>
-  <p class="muted">Changes: converted, single frames taken, cropped, resized and saved as WebP (quality 95 for the crops, 90 for the whole frames). The author has no link to Cloudfull and does not endorse it.</p>
+  <p class="muted">Changes: converted, single frames taken, cropped, resized and saved as WebP (quality 95 for the crops, 90 for the whole frames). The author does not endorse Cloudfull or this page.</p>
 </section>
 </main>
 <footer><img src="assets/icon.png" alt="" width="28" height="28" loading="lazy">Cloudfull · <a href="https://cloudfull.app/">cloudfull.app</a></footer>
