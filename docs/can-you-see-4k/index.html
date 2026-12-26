@@ -390,5 +390,10 @@ document.addEventListener("keydown",function(e){
 window.addEventListener("resize",layout);
 })();
 </script>
+<script>(function(){var x=0,y=0,t0=0;
+document.addEventListener("touchstart",function(e){var t=e.changedTouches[0];x=t.clientX;y=t.clientY;t0=Date.now()},{passive:true});
+document.addEventListener("touchend",function(e){var t=e.changedTouches[0];
+if(!e.cancelable||e.touches.length||Math.abs(t.clientX-x)>10||Math.abs(t.clientY-y)>10||Date.now()-t0>500||e.target.closest("a,textarea,#share"))return;
+e.preventDefault();(e.target.closest("button")||e.target).click()},{passive:false})})();</script>
 </body>
 </html>
