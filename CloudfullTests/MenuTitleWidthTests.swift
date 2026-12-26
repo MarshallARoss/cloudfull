@@ -25,7 +25,7 @@ import UIKit
 
     @Test func everyMenuTitleFitsOnOneLine() throws {
         let languages = Bundle.main.localizations.filter { $0 != "Base" }
-        #expect(languages.count >= 10)
+        #expect(languages.count >= 11)
         for language in languages {
             let path = try #require(Bundle.main.path(forResource: language, ofType: "lproj"))
             let bundle = try #require(Bundle(path: path))

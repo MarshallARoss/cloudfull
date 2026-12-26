@@ -245,6 +245,7 @@
 				ja,
 				ko,
 				"zh-Hans",
+				"zh-Hant",
 			);
 			mainGroup = 8F20116579D0460EBCB15CEC;
 			packageReferences = (
