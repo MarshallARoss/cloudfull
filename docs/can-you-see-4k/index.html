@@ -390,10 +390,23 @@ document.addEventListener("keydown",function(e){
 window.addEventListener("resize",layout);
 })();
 </script>
-<script>(function(){var x=0,y=0,t0=0;
-document.addEventListener("touchstart",function(e){var t=e.changedTouches[0];x=t.clientX;y=t.clientY;t0=Date.now()},{passive:true});
-document.addEventListener("touchend",function(e){var t=e.changedTouches[0];
-if(!e.cancelable||e.touches.length||Math.abs(t.clientX-x)>10||Math.abs(t.clientY-y)>10||Date.now()-t0>500||e.target.closest("a,textarea,#share"))return;
-e.preventDefault();(e.target.closest("button")||e.target).click()},{passive:false})})();</script>
+<script>
+/* Safari zooms on a quick second tap. A short one-finger tap becomes one click() here, so there is no zoom.
+   After a tap on a game button, taps are ignored for 400 ms, so the second tap of a double tap cannot press
+   a button that has just moved under the finger. Links, the text box and Share keep their native tap. */
+(function(){var x=0,y=0,t0=0,multi=false,moving=false,scrolled=0,lock=0;
+window.addEventListener("scroll",function(){scrolled=Date.now()},{passive:true});
+document.addEventListener("touchstart",function(e){if(e.touches.length>1){multi=true;return}
+var t=e.changedTouches[0];multi=false;x=t.clientX;y=t.clientY;t0=Date.now();moving=t0-scrolled<150},{passive:true});
+document.addEventListener("touchend",function(e){var t=e.changedTouches[0],now=Date.now();
+if(!e.cancelable||e.touches.length||multi||Math.abs(t.clientX-x)>10||Math.abs(t.clientY-y)>10)return;
+if(now<lock){e.preventDefault();return}
+if(moving||now-t0>500)return;
+var skip=e.target.closest("a,textarea,#share");
+if(skip){if(skip.id==="share")lock=now+400;return}
+e.preventDefault();var b=e.target.closest("button");
+if(b&&b.id!=="showA"&&b.id!=="showB")lock=now+400;
+(b||e.target).click()},{passive:false})})();
+</script>
 </body>
 </html>
