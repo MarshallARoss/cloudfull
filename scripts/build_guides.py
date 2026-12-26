@@ -34,6 +34,7 @@ A = {  # Apple source pages, by short key
     "temporary": ("Get temporary iCloud storage", "https://support.apple.com/en-us/104980"),
     "albumlimits": ("Shared Albums limits", "https://support.apple.com/en-us/148868"),
     "sharedalbums": ("How to use Shared Albums in Photos", "https://support.apple.com/en-us/108314"),
+    "upgradealbums": ("Upgrade your shared albums", "https://support.apple.com/en-us/108916"),
     "screenshot": ("Take a screenshot on iPhone", "https://support.apple.com/guide/iphone/take-a-screenshot-iphc872c0115/ios"),
     "screenrec": ("Take a screen recording on iPhone", "https://support.apple.com/guide/iphone/take-a-screen-recording-iph52f6e1987/ios"),
     "deleteguide": ("Delete or hide photos and videos on iPhone", "https://support.apple.com/guide/iphone/delete-or-hide-photos-and-videos-iphb4defbde9/ios"),
@@ -181,11 +182,12 @@ GUIDES = [
         ],
         "faq": [
             ("Do photos my friends add count toward my iCloud storage?", "Yes, in a shared album made in iOS 27 or later. Apple says the photos and videos that participants add to your shared album also count toward your iCloud storage."),
-            ("Do shared albums made before iOS 27 use iCloud storage?", "No. Apple says photos and videos in shared albums made in iOS 26 or earlier are kept in iCloud, but they don't count toward your iCloud storage."),
+            ("Do shared albums made before iOS 27 use iCloud storage?", "No. Apple says photos and videos in shared albums made in iOS 26 or earlier are kept in iCloud, but they don't count toward your iCloud storage. That changes for new items if you upgrade the album."),
+            ("What happens to storage when I upgrade an old shared album?", "Apple says that after you upgrade a shared album, the photos and videos already in it don't count toward your iCloud storage. Any new items added to the album count toward the album owner's storage."),
             ("Do temporary shared albums use iCloud storage?", "No. Apple says temporary shared albums don't count toward your iCloud storage. One temporary album holds up to 5,000 photos and videos from all contributors."),
             ("Is there a size limit for a shared album?", "In shared albums made in iOS 27 or later, Apple says there is no limit on albums or items beyond the owner's available iCloud storage. An album can have up to 100 participants, including the owner."),
         ],
-        "sources": ["albumlimits", "storage", "sharedalbums"],
+        "sources": ["albumlimits", "storage", "sharedalbums", "upgradealbums"],
     },
     {
         "slug": "delete-screenshots-iphone",
