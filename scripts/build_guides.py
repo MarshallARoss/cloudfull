@@ -170,9 +170,9 @@ GUIDES = [
         "published": "2026-12-25",
         "link": "Do shared albums use iCloud storage?",
         "title": "Do Shared Albums Use iCloud Storage? What Apple Says",
-        "desc": "Shared albums made in iOS 27 or later count toward the owner's iCloud storage, unless temporary. Albums made before iOS 27 do not. Apple's details.",
+        "desc": "Shared albums made in iOS 27 or later count toward the owner's iCloud storage, unless temporary. Older albums do not, unless upgraded. Apple's details.",
         "h1": "Do shared albums use iCloud storage?",
-        "lead": "Yes, if the shared album was made in iOS 27 or later and is not a temporary album. Everything in it, including photos other people add, counts toward the iCloud storage of the person who made the album. Apple says shared albums made in iOS 26 or earlier don't count toward iCloud storage.",
+        "lead": "Yes, if the shared album was made in iOS 27 or later and is not a temporary album. Everything in it, including photos other people add, counts toward the iCloud storage of the person who made the album. Apple says shared albums made in iOS 26 or earlier don't count toward iCloud storage. If you upgrade one, new items count toward the album owner's storage.",
         "steps": [
             ("Find your shared albums.", "Open Photos and tap Collections. Scroll down to Shared Albums, then tap Shared Albums."),
             ("Check your iCloud storage.", "Open Settings > your name > iCloud, then tap Storage (or Manage Account Storage)."),
@@ -181,8 +181,8 @@ GUIDES = [
             ("Sorting your own photos first? Use Cloudfull.", "Cloudfull shows your own camera roll as a feed. Swipe up through your photos and tap Keep or Delete on each one, before you add the best ones to an album."),
         ],
         "faq": [
-            ("Do photos my friends add count toward my iCloud storage?", "Yes, in a shared album made in iOS 27 or later. Apple says the photos and videos that participants add to your shared album also count toward your iCloud storage."),
-            ("Do shared albums made before iOS 27 use iCloud storage?", "No. Apple says photos and videos in shared albums made in iOS 26 or earlier are kept in iCloud, but they don't count toward your iCloud storage. That changes for new items if you upgrade the album."),
+            ("Do photos my friends add count toward my iCloud storage?", "Yes, in a shared album made in iOS 27 or later, and for new items in an upgraded older album. Apple says the photos and videos that participants add to your shared album also count toward your iCloud storage."),
+            ("Do shared albums made before iOS 27 use iCloud storage?", "No. Apple says photos and videos in shared albums made in iOS 26 or earlier are kept in iCloud, but they don't count toward your iCloud storage. If you upgrade the album, new items then count toward the album owner's storage."),
             ("What happens to storage when I upgrade an old shared album?", "Apple says that after you upgrade a shared album, the photos and videos already in it don't count toward your iCloud storage. Any new items added to the album count toward the album owner's storage."),
             ("Do temporary shared albums use iCloud storage?", "No. Apple says temporary shared albums don't count toward your iCloud storage. One temporary album holds up to 5,000 photos and videos from all contributors."),
             ("Is there a size limit for a shared album?", "In shared albums made in iOS 27 or later, Apple says there is no limit on albums or items beyond the owner's available iCloud storage. An album can have up to 100 participants, including the owner."),
