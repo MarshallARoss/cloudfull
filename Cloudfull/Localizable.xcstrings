@@ -61,6 +61,12 @@
             "state" : "translated",
             "value" : "%@ / 月"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ / 月"
+          }
         }
       }
     },
@@ -116,6 +122,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ GB"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ GB"
@@ -178,6 +190,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已释放 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已釋放 %@"
           }
         }
       }
@@ -244,6 +262,12 @@
             "state" : "translated",
             "value" : "%1$@，总时长 %2$@"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，總長度 %2$@"
+          }
         }
       }
     },
@@ -302,6 +326,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待释放 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待釋放 %@"
           }
         }
       }
@@ -362,6 +392,12 @@
             "state" : "translated",
             "value" : "待释放 %@。清空垃圾桶且“照片”清除“最近删除”后才会释放。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待釋放 %@。清空垃圾桶且「照片」清除「最近刪除」後才會釋放。"
+          }
         }
       }
     },
@@ -420,6 +456,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "累计已释放 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "累計已釋放 %@"
           }
         }
       }
@@ -480,6 +522,12 @@
             "state" : "translated",
             "value" : "历次清空垃圾桶，累计已释放 %@"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歷次清空垃圾桶，累計已釋放 %@"
+          }
         }
       }
     },
@@ -538,6 +586,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "本次已释放 %@。“照片”将在 30 天内腾出这部分空间。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "本次已釋放 %@。「照片」將在 30 天內騰出這部分空間。"
           }
         }
       }
@@ -604,6 +658,12 @@
             "state" : "translated",
             "value" : "%1$@，之后 %2$@ / 月"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@，之後 %2$@ / 月"
+          }
         }
       }
     },
@@ -663,6 +723,12 @@
             "state" : "translated",
             "value" : "%@ 转为 HD，1080p"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 轉為 HD，1080p"
+          }
         }
       }
     },
@@ -721,6 +787,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“照片”移除这些项目后将释放 %@（30 天内）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「照片」移除這些項目後將釋放 %@（30 天內）。"
           }
         }
       }
@@ -893,6 +965,18 @@
               }
             }
           }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "已啟用 %lld 項"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1056,6 +1140,18 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld 天免费"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 天免費"
                 }
               }
             }
@@ -1227,6 +1323,18 @@
               }
             }
           }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "免費試用 %1$lld 天，之後每月 %2$@。"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1390,6 +1498,18 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "免费 %lld"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "免費 %lld"
                 }
               }
             }
@@ -1561,6 +1681,18 @@
               }
             }
           }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "免費試用 %1$lld，之後每月 %2$@。"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -1724,6 +1856,18 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld 个项目未共享，会留在垃圾桶中。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 個項目未共享，會留在垃圾桶中。"
                 }
               }
             }
@@ -1895,6 +2039,18 @@
               }
             }
           }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 個月免費"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2058,6 +2214,18 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "免费试用 %1$lld 个月，之后每月 %2$@。"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "免費試用 %1$lld 個月，之後每月 %2$@。"
                 }
               }
             }
@@ -2229,6 +2397,18 @@
               }
             }
           }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 張照片"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2392,6 +2572,18 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld 个视频"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 部影片"
                 }
               }
             }
@@ -2563,6 +2755,18 @@
               }
             }
           }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld 年免費"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2730,6 +2934,18 @@
               }
             }
           }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "免費試用 %1$lld 年，之後每月 %2$@。"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -2789,6 +3005,12 @@
             "state" : "translated",
             "value" : "1.  轻点“打开设置”"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1.  點一下「開啟設定」"
+          }
         }
       }
     },
@@ -2847,6 +3069,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "2.  选取“照片”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2.  選擇「照片」"
           }
         }
       }
@@ -2911,6 +3139,12 @@
             "state" : "translated",
             "value" : "3.  选取“完全访问”"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "3.  選擇「完整取用權限」"
+          }
         }
       }
     },
@@ -2969,6 +3203,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "约 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "約 %@"
           }
         }
       }
@@ -3029,6 +3269,12 @@
             "state" : "translated",
             "value" : "待释放约 %@"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待釋放約 %@"
+          }
         }
       }
     },
@@ -3087,6 +3333,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“照片”移除这些项目后将释放约 %@（30 天内）。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「照片」移除這些項目後將釋放約 %@（30 天內）。"
           }
         }
       }
@@ -3147,6 +3399,12 @@
             "state" : "translated",
             "value" : "保留项加入相簿"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將保留項目加入相簿"
+          }
         }
       }
     },
@@ -3205,6 +3463,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加到相簿"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入相簿"
           }
         }
       }
@@ -3265,6 +3529,12 @@
             "state" : "translated",
             "value" : "添加到相簿"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入相簿"
+          }
         }
       }
     },
@@ -3323,6 +3593,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "添加到你的相簿"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入你的相簿"
           }
         }
       }
@@ -3383,6 +3659,12 @@
             "state" : "translated",
             "value" : "已添加到“%@”"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已加入「%@」"
+          }
         }
       }
     },
@@ -3441,6 +3723,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已添加到相簿"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已加入相簿"
           }
         }
       }
@@ -3501,6 +3789,12 @@
             "state" : "translated",
             "value" : "将此项目添加到“%@”"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將此項目加入「%@」"
+          }
         }
       }
     },
@@ -3560,6 +3854,12 @@
             "state" : "translated",
             "value" : "压缩后"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮後"
+          }
         }
       }
     },
@@ -3615,6 +3915,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相簿"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "相簿"
@@ -3678,6 +3984,12 @@
             "state" : "translated",
             "value" : "允许完全访问"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許完整取用"
+          }
         }
       }
     },
@@ -3736,6 +4048,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "允许完全访问"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許完整取用"
           }
         }
       }
@@ -3796,6 +4114,12 @@
             "state" : "translated",
             "value" : "允许“Cloudfull”访问照片图库？"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要允許「Cloudfull」取用你的照片圖庫嗎？"
+          }
         }
       }
     },
@@ -3854,6 +4178,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按名称"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "依名稱"
           }
         }
       }
@@ -3914,6 +4244,12 @@
             "state" : "translated",
             "value" : "App 图标"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App 圖像"
+          }
         }
       }
     },
@@ -3972,6 +4308,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "帮助"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "協助"
           }
         }
       }
@@ -4032,6 +4374,12 @@
             "state" : "translated",
             "value" : "大于 100 MB"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "大於 100 MB"
+          }
         }
       }
     },
@@ -4091,6 +4439,12 @@
             "state" : "translated",
             "value" : "垃圾桶"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "垃圾桶"
+          }
         }
       }
     },
@@ -4146,6 +4500,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "垃圾桶是空的"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "垃圾桶是空的"
@@ -4317,6 +4677,18 @@
               }
             }
           }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "垃圾桶，%lld 項待刪除"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -4375,6 +4747,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "蓝色"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "藍色"
           }
         }
       }
@@ -4435,6 +4813,12 @@
             "state" : "translated",
             "value" : "连拍"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "連拍"
+          }
         }
       }
     },
@@ -4493,6 +4877,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "处理中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "處理中"
           }
         }
       }
@@ -4553,6 +4943,12 @@
             "state" : "translated",
             "value" : "改买终身版…"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改買終身版…"
+          }
         }
       }
     },
@@ -4612,6 +5008,12 @@
             "state" : "translated",
             "value" : "立即购买"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即購買"
+          }
         }
       }
     },
@@ -4667,6 +5069,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消"
@@ -4730,6 +5138,12 @@
             "state" : "translated",
             "value" : "取消我的订阅"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消我的訂閱"
+          }
         }
       }
     },
@@ -4788,6 +5202,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可随时取消或购买。订阅费将用于\n更新和新功能。\n感谢你支持我的小本生意。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可隨時取消或購買。訂閱費將用於\n更新和新功能。\n感謝你支持我的小本生意。"
           }
         }
       }
@@ -4848,6 +5268,12 @@
             "state" : "translated",
             "value" : "可随时取消或购买。订阅费将用于更新\n和新功能。感谢你支持我的小本生意。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可隨時取消或購買。訂閱費將用於更新\n和新功能。感謝你支持我的小本生意。"
+          }
         }
       }
     },
@@ -4907,6 +5333,12 @@
             "state" : "translated",
             "value" : "可随时取消或购买。订阅费将用于更新和新功能。感谢你支持我的小本生意。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可隨時取消或購買。訂閱費將用於更新和新功能。感謝你支持我的小本生意。"
+          }
         }
       }
     },
@@ -4962,6 +5394,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已取消。"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "已取消。"
@@ -5025,6 +5463,12 @@
             "state" : "translated",
             "value" : "看看 Marshall 的其他作品"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看看 Marshall 的其他作品"
+          }
         }
       }
     },
@@ -5083,6 +5527,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在检查此视频…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在檢查此影片…"
           }
         }
       }
@@ -5143,6 +5593,12 @@
             "state" : "translated",
             "value" : "正在查询购买记录…"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在查詢購買紀錄…"
+          }
         }
       }
     },
@@ -5201,6 +5657,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下一步请选%@，\n不然 Cloudfull 就只是团软乎乎的摆设。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一步請選擇%@，\n不然 Cloudfull 就只是團軟綿綿的擺設。"
           }
         }
       }
@@ -5261,6 +5723,12 @@
             "state" : "translated",
             "value" : "下一步请选%@，不然 Cloudfull 就只是团软乎乎的摆设。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一步請選擇%@，不然 Cloudfull 就只是團軟綿綿的擺設。"
+          }
         }
       }
     },
@@ -5319,6 +5787,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "电影效果"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "電影級"
           }
         }
       }
@@ -5379,6 +5853,12 @@
             "state" : "translated",
             "value" : "清理空间"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清理儲存空間"
+          }
         }
       }
     },
@@ -5437,6 +5917,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清除所有筛选和排序，重新显示整个图库"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除所有篩選和排序，重新顯示整個圖庫"
           }
         }
       }
@@ -5497,6 +5983,12 @@
             "state" : "translated",
             "value" : "关闭"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉"
+          }
         }
       }
     },
@@ -5555,6 +6047,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭预览，垃圾桶内容保持不变"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉預覽，垃圾桶內容保持不變"
           }
         }
       }
@@ -5615,6 +6113,12 @@
             "state" : "translated",
             "value" : "关闭此面板，不压缩视频"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉此面板，不壓縮影片"
+          }
         }
       }
     },
@@ -5673,6 +6177,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cloudfull 需要整个图库"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 需要整個圖庫"
           }
         }
       }
@@ -5733,6 +6243,12 @@
             "state" : "translated",
             "value" : "Cloudfull 仍在检查你保留了哪些照片。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 仍在檢查你保留了哪些照片。"
+          }
         }
       }
     },
@@ -5791,6 +6307,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cloudfull 仍在检查你保留了哪些视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 仍在檢查你保留了哪些影片。"
           }
         }
       }
@@ -5851,6 +6373,12 @@
             "state" : "translated",
             "value" : "Cloudfull 播放你照片图库里已有的视频。拍一个或导入一个，它就会出现在这里。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 播放你照片圖庫裡已有的影片。拍一部或匯入一部，它就會出現在這裡。"
+          }
         }
       }
     },
@@ -5909,6 +6437,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cloudfull 显示你照片图库里已有的照片。拍一张或导入一张，它就会出现在这里。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 顯示你照片圖庫裡已有的照片。拍一張或匯入一張，它就會出現在這裡。"
           }
         }
       }
@@ -5969,6 +6503,12 @@
             "state" : "translated",
             "value" : "Cloudfull 会显示你图库中的照片和视频，绝不会上传它们。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 會顯示你圖庫中的照片和影片，絕不會上傳它們。"
+          }
         }
       }
     },
@@ -6027,6 +6567,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cloudfull 帮你\n随机翻相册"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 幫你\n隨機翻相簿"
           }
         }
       }
@@ -6087,6 +6633,12 @@
             "state" : "translated",
             "value" : "Cloudfull 会随机播放整个图库，\n因此需要完全访问。\n它绝不会上传你的照片或视频。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 會隨機播放整個圖庫，\n因此需要完整取用權限。\n它絕不會上傳你的照片或影片。"
+          }
         }
       }
     },
@@ -6145,6 +6697,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cloudfull 会随机播放整个图库，因此需要完全访问。它绝不会上传你的照片或视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 會隨機播放整個圖庫，因此需要完整取用權限。它絕不會上傳你的照片或影片。"
           }
         }
       }
@@ -6205,6 +6763,12 @@
             "state" : "translated",
             "value" : "Cloudfull 官网"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 官網"
+          }
         }
       }
     },
@@ -6263,6 +6827,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "分享前请连接无线局域网以下载此视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享前請連接 Wi-Fi 以下載此影片。"
           }
         }
       }
@@ -6323,6 +6893,12 @@
             "state" : "translated",
             "value" : "联系我"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聯絡我"
+          }
         }
       }
     },
@@ -6381,6 +6957,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "继续"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續"
           }
         }
       }
@@ -6441,6 +7023,12 @@
             "state" : "translated",
             "value" : "参与贡献源代码"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "參與貢獻原始碼"
+          }
         }
       }
     },
@@ -6499,6 +7087,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法准备导出。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法準備匯出。"
           }
         }
       }
@@ -6559,6 +7153,12 @@
             "state" : "translated",
             "value" : "无法连接 App Store。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法連線至 App Store。"
+          }
         }
       }
     },
@@ -6617,6 +7217,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法存储压缩后的视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法儲存壓縮後的影片。"
           }
         }
       }
@@ -6677,6 +7283,12 @@
             "state" : "translated",
             "value" : "无法将此项目添加到相簿。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法將此項目加入相簿。"
+          }
         }
       }
     },
@@ -6735,6 +7347,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法载入"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法載入"
           }
         }
       }
@@ -6795,6 +7413,12 @@
             "state" : "translated",
             "value" : "无法载入此照片"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法載入此照片"
+          }
         }
       }
     },
@@ -6853,6 +7477,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法载入此视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法載入此影片"
           }
         }
       }
@@ -6913,6 +7543,12 @@
             "state" : "translated",
             "value" : "无法准备此视频用于分享。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法準備此影片以供分享。"
+          }
         }
       }
     },
@@ -6971,6 +7607,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无法恢复该项目，请再轻点一次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法回復該項目，請再點一下。"
           }
         }
       }
@@ -7031,6 +7673,12 @@
             "state" : "translated",
             "value" : "无法压缩：%@"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法壓縮：%@"
+          }
         }
       }
     },
@@ -7089,6 +7737,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "创建相簿并将此项目添加进去"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "建立相簿並將此項目加入其中"
           }
         }
       }
@@ -7149,6 +7803,12 @@
             "state" : "translated",
             "value" : "当前"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目前"
+          }
         }
       }
     },
@@ -7204,6 +7864,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每日清理"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "每日清理"
@@ -7267,6 +7933,12 @@
             "state" : "translated",
             "value" : "每日“那年今日”"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每日「那年今日」"
+          }
         }
       }
     },
@@ -7325,6 +7997,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "默认标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預設頁籤"
           }
         }
       }
@@ -7385,6 +8063,12 @@
             "state" : "translated",
             "value" : "删除"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除"
+          }
         }
       }
     },
@@ -7443,6 +8127,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删掉不想要的内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪掉不想要的內容"
           }
         }
       }
@@ -7503,6 +8193,12 @@
             "state" : "translated",
             "value" : "删除照片"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除照片"
+          }
         }
       }
     },
@@ -7561,6 +8257,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删除照片，暂不可用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除照片，暫不可用"
           }
         }
       }
@@ -7621,6 +8323,12 @@
             "state" : "translated",
             "value" : "删除视频"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除影片"
+          }
         }
       }
     },
@@ -7680,6 +8388,12 @@
             "state" : "translated",
             "value" : "删除视频，暂不可用"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "刪除影片，暫不可用"
+          }
         }
       }
     },
@@ -7738,6 +8452,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已刪除"
           }
         }
       }
@@ -7906,6 +8626,18 @@
               }
             }
           }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "從「照片」中刪除 %lld 部影片。iOS 會請你確認。"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -7961,6 +8693,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "完成"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "完成"
@@ -8024,6 +8762,12 @@
             "state" : "translated",
             "value" : "不允许"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不允許"
+          }
         }
       }
     },
@@ -8082,6 +8826,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "轻点两下以取消"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點兩下以取消"
           }
         }
       }
@@ -8142,6 +8892,12 @@
             "state" : "translated",
             "value" : "轻点两下以打开“视频”、“照片”和“设置”"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點兩下以開啟「影片」、「照片」和「設定」"
+          }
         }
       }
     },
@@ -8200,6 +8956,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "轻点两下以关闭实况照片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點兩下以關閉原況照片"
           }
         }
       }
@@ -8260,6 +9022,12 @@
             "state" : "translated",
             "value" : "轻点两下以打开实况照片"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點兩下以開啟原況照片"
+          }
         }
       }
     },
@@ -8318,6 +9086,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "轻点两下以关闭声音"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點兩下以關閉聲音"
           }
         }
       }
@@ -8378,6 +9152,12 @@
             "state" : "translated",
             "value" : "轻点两下以打开声音"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點兩下以開啟聲音"
+          }
         }
       }
     },
@@ -8436,6 +9216,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在从 iCloud 下载"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在從 iCloud 下載"
           }
         }
       }
@@ -8496,6 +9282,12 @@
             "state" : "translated",
             "value" : "已编辑"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已編輯"
+          }
         }
       }
     },
@@ -8551,6 +9343,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空垃圾桶"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "清空垃圾桶"
@@ -8614,6 +9412,12 @@
             "state" : "translated",
             "value" : "清空垃圾桶"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空垃圾桶"
+          }
         }
       }
     },
@@ -8672,6 +9476,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "清空垃圾桶，腾出空间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空垃圾桶，騰出儲存空間"
           }
         }
       }
@@ -8732,6 +9542,12 @@
             "state" : "translated",
             "value" : "清空垃圾桶会将这些项目移到“照片”的“最近删除”，最长保留 30 天。如果你的 iCloud 超出容量上限，“照片”会立即删除它们，且无法恢复。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空垃圾桶會將這些項目移到「照片」的「最近刪除」，最長保留 30 天。如果你的 iCloud 超出儲存空間上限，「照片」會立即刪除它們，且無法回復。"
+          }
         }
       }
     },
@@ -8787,6 +9603,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在清空…"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在清空…"
@@ -8850,6 +9672,12 @@
             "state" : "translated",
             "value" : "开启通知"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟通知"
+          }
         }
       }
     },
@@ -8908,6 +9736,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "请输入此相簿的名称。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請輸入此相簿的名稱。"
           }
         }
       }
@@ -8968,6 +9802,12 @@
             "state" : "translated",
             "value" : "剩下的内容都已保留或待删除。从垃圾桶恢复一些，或取消保留某个视频，就能继续刷。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剩下的內容都已保留或待刪除。從垃圾桶回復一些，或取消保留某部影片，就能繼續滑。"
+          }
         }
       }
     },
@@ -9026,6 +9866,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "退出全屏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "結束全螢幕"
           }
         }
       }
@@ -9086,6 +9932,12 @@
             "state" : "translated",
             "value" : "导出 1080p 副本，存储后将原视频列为待删除"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯出 1080p 副本，儲存後將原影片列為待刪除"
+          }
         }
       }
     },
@@ -9144,6 +9996,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "收藏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "喜好項目"
           }
         }
       }
@@ -9204,6 +10062,12 @@
             "state" : "translated",
             "value" : "个人收藏"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "喜好項目"
+          }
         }
       }
     },
@@ -9262,6 +10126,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "筛选与排序"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "篩選與排序"
           }
         }
       }
@@ -9430,6 +10300,18 @@
               }
             }
           }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "篩選與排序，已啟用 %lld 項"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -9488,6 +10370,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "筛选"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "篩選"
           }
         }
       }
@@ -9548,6 +10436,12 @@
             "state" : "translated",
             "value" : "此 iPhone 剩余空间"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 iPhone 的剩餘空間"
+          }
         }
       }
     },
@@ -9606,6 +10500,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "免费试用 · %@结束"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "免費試用 · %@結束"
           }
         }
       }
@@ -9666,6 +10566,12 @@
             "state" : "translated",
             "value" : "腾出空间，省下 iCloud 费用。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "騰出空間，省下 iCloud 費用。"
+          }
         }
       }
     },
@@ -9721,6 +10627,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去看照片"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "去看照片"
@@ -9784,6 +10696,12 @@
             "state" : "translated",
             "value" : "去看视频"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "去看影片"
+          }
         }
       }
     },
@@ -9842,6 +10760,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "HD 副本已在“照片”中。这些是完整大小的原视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HD 副本已在「照片」中。這些是完整大小的原影片。"
           }
         }
       }
@@ -9902,6 +10826,12 @@
             "state" : "translated",
             "value" : "刷相册，越刷越开心。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滑相簿，越滑越開心。"
+          }
         }
       }
     },
@@ -9960,6 +10890,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "玩法介绍"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "玩法介紹"
           }
         }
       }
@@ -10020,6 +10956,12 @@
             "state" : "translated",
             "value" : "在“设置”中，选取“照片”→“完全访问”。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在「設定」中，選擇「照片」→「完整取用權限」。"
+          }
         }
       }
     },
@@ -10075,6 +11017,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所在相簿：%@"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "所在相簿：%@"
@@ -10138,6 +11086,12 @@
             "state" : "translated",
             "value" : "可能仍在从 iCloud 下载。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能仍在從 iCloud 下載。"
+          }
         }
       }
     },
@@ -10197,6 +11151,12 @@
             "state" : "translated",
             "value" : "刚刚创建"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "剛剛建立"
+          }
         }
       }
     },
@@ -10252,6 +11212,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "保留"
@@ -10315,6 +11281,12 @@
             "state" : "translated",
             "value" : "继续刷"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "繼續滑"
+          }
         }
       }
     },
@@ -10373,6 +11345,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "留下最好的，\n删掉其余的。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "留下最好的，\n刪掉其餘的。"
           }
         }
       }
@@ -10433,6 +11411,12 @@
             "state" : "translated",
             "value" : "守护你的心头好"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "守護你的心頭好"
+          }
         }
       }
     },
@@ -10488,6 +11472,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保留"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "已保留"
@@ -10551,6 +11541,12 @@
             "state" : "translated",
             "value" : "已保留的视频无需压缩"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保留的影片無需壓縮"
+          }
         }
       }
     },
@@ -10609,6 +11605,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "实况"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原況"
           }
         }
       }
@@ -10669,6 +11671,12 @@
             "state" : "translated",
             "value" : "语言"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語言"
+          }
         }
       }
     },
@@ -10724,6 +11732,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "左手操作模式"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "左手操作模式"
@@ -10786,6 +11800,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "终身版"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終身版"
           }
         }
       }
@@ -10852,6 +11872,12 @@
             "state" : "translated",
             "value" : "终身版：%1$@，一次性付费。%2$@"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "終身版：%1$@，一次性付費。%2$@"
+          }
         }
       }
     },
@@ -10910,6 +11936,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "限制访问…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "限制取用…"
           }
         }
       }
@@ -10970,6 +12002,12 @@
             "state" : "translated",
             "value" : "实况"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原況"
+          }
         }
       }
     },
@@ -11028,6 +12066,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "实况照片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原況照片"
           }
         }
       }
@@ -11088,6 +12132,12 @@
             "state" : "translated",
             "value" : "实况照片已关闭"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原況照片已關閉"
+          }
         }
       }
     },
@@ -11146,6 +12196,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "实况照片已打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原況照片已開啟"
           }
         }
       }
@@ -11206,6 +12262,12 @@
             "state" : "translated",
             "value" : "正在载入"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在載入"
+          }
         }
       }
     },
@@ -11264,6 +12326,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在载入照片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在載入照片"
           }
         }
       }
@@ -11324,6 +12392,12 @@
             "state" : "translated",
             "value" : "正在载入照片…"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在載入照片…"
+          }
         }
       }
     },
@@ -11382,6 +12456,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在载入视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在載入影片"
           }
         }
       }
@@ -11442,6 +12522,12 @@
             "state" : "translated",
             "value" : "正在载入视频"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在載入影片"
+          }
         }
       }
     },
@@ -11500,6 +12586,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在载入视频…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在載入影片…"
           }
         }
       }
@@ -11560,6 +12652,12 @@
             "state" : "translated",
             "value" : "仅本机"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅限本機"
+          }
         }
       }
     },
@@ -11618,6 +12716,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "超过 1 分钟"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "超過 1 分鐘"
           }
         }
       }
@@ -11678,6 +12782,12 @@
             "state" : "translated",
             "value" : "管理订阅"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "管理訂閱"
+          }
         }
       }
     },
@@ -11736,6 +12846,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "匹配结果"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "符合的結果"
           }
         }
       }
@@ -11796,6 +12912,12 @@
             "state" : "translated",
             "value" : "给 Marshall 发邮件"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "寫信給 Marshall"
+          }
         }
       }
     },
@@ -11851,6 +12973,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按月"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "按月"
@@ -11914,6 +13042,12 @@
             "state" : "translated",
             "value" : "按月 · 已取消，%@结束"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按月 · 已取消，%@結束"
+          }
         }
       }
     },
@@ -11972,6 +13106,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按月 · %@续订"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按月 · %@續訂"
           }
         }
       }
@@ -12032,6 +13172,12 @@
             "state" : "translated",
             "value" : "导航"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "導覽"
+          }
         }
       }
     },
@@ -12090,6 +13236,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新建相簿"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新增相簿"
           }
         }
       }
@@ -12150,6 +13302,12 @@
             "state" : "translated",
             "value" : "最新优先"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最新優先"
+          }
         }
       }
     },
@@ -12208,6 +13366,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "下一个视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一部影片"
           }
         }
       }
@@ -12268,6 +13432,12 @@
             "state" : "translated",
             "value" : "下一个 →"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "下一個 →"
+          }
         }
       }
     },
@@ -12326,6 +13496,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有相簿"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有相簿"
           }
         }
       }
@@ -12386,6 +13562,12 @@
             "state" : "translated",
             "value" : "没有照片"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有照片"
+          }
         }
       }
     },
@@ -12444,6 +13626,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有影片"
           }
         }
       }
@@ -12504,6 +13692,12 @@
             "state" : "translated",
             "value" : "没有与“%@”匹配的相簿。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有與「%@」相符的相簿。"
+          }
         }
       }
     },
@@ -12562,6 +13756,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "无筛选"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無篩選"
           }
         }
       }
@@ -12622,6 +13822,12 @@
             "state" : "translated",
             "value" : "未找到此 Apple 账户的购买记录。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找不到此 Apple 帳號的購買項目。"
+          }
         }
       }
     },
@@ -12680,6 +13886,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "图库中没有符合所选筛选条件的视频。更改条件，或重置以重新查看全部。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "圖庫中沒有符合所選篩選條件的影片。更改條件，或重置以重新查看全部。"
           }
         }
       }
@@ -12740,6 +13952,12 @@
             "state" : "translated",
             "value" : "没有待删除的视频"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有待刪除的影片"
+          }
         }
       }
     },
@@ -12798,6 +14016,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没有匹配的视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "沒有相符的影片"
           }
         }
       }
@@ -12858,6 +14082,12 @@
             "state" : "translated",
             "value" : "暂时无法使用"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫時無法使用"
+          }
         }
       }
     },
@@ -12917,6 +14147,12 @@
             "state" : "translated",
             "value" : "以后再说"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以後再說"
+          }
         }
       }
     },
@@ -12972,6 +14208,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "好"
@@ -13035,6 +14277,12 @@
             "state" : "translated",
             "value" : "关"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關"
+          }
         }
       }
     },
@@ -13093,6 +14341,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最早优先"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最早優先"
           }
         }
       }
@@ -13153,6 +14407,12 @@
             "state" : "translated",
             "value" : "开"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開"
+          }
         }
       }
     },
@@ -13208,6 +14468,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "那年今日"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "那年今日"
@@ -13271,6 +14537,12 @@
             "state" : "translated",
             "value" : "每天整理一次历年今天拍下的内容，只要一分钟。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天整理一次歷年今天拍下的內容，只要一分鐘。"
+          }
         }
       }
     },
@@ -13329,6 +14601,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只能压缩 4K 视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只能壓縮 4K 影片"
           }
         }
       }
@@ -13389,6 +14667,12 @@
             "state" : "translated",
             "value" : "打开垃圾桶"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟垃圾桶"
+          }
         }
       }
     },
@@ -13447,6 +14731,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开“照片”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟「照片」"
           }
         }
       }
@@ -13507,6 +14797,12 @@
             "state" : "translated",
             "value" : "打开设置"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟設定"
+          }
         }
       }
     },
@@ -13565,6 +14861,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开垃圾桶"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟垃圾桶"
           }
         }
       }
@@ -13625,6 +14927,12 @@
             "state" : "translated",
             "value" : "打开时播放声音"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟時播放聲音"
+          }
         }
       }
     },
@@ -13683,6 +14991,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "开源构建版"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開源建置版"
           }
         }
       }
@@ -13743,6 +15057,12 @@
             "state" : "translated",
             "value" : "打开将此视频压缩为 1080p 的预览，确认后原视频列为待删除"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟將此影片壓縮為 1080p 的預覽，確認後原影片列為待刪除"
+          }
         }
       }
     },
@@ -13801,6 +15121,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开此照片的预览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟此照片的預覽"
           }
         }
       }
@@ -13861,6 +15187,12 @@
             "state" : "translated",
             "value" : "打开此视频的预览"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟此影片的預覽"
+          }
         }
       }
     },
@@ -13919,6 +15251,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开信息流的排序和筛选选项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟動態的排序和篩選選項"
           }
         }
       }
@@ -13979,6 +15317,12 @@
             "state" : "translated",
             "value" : "打开此照片的相簿选择器"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟此照片的相簿選擇器"
+          }
         }
       }
     },
@@ -14037,6 +15381,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开此视频的相簿选择器"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟此影片的相簿選擇器"
           }
         }
       }
@@ -14097,6 +15447,12 @@
             "state" : "translated",
             "value" : "打开待删除的视频和照片列表"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟待刪除的影片和照片列表"
+          }
         }
       }
     },
@@ -14155,6 +15511,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开待删除的视频列表"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟待刪除的影片列表"
           }
         }
       }
@@ -14215,6 +15577,12 @@
             "state" : "translated",
             "value" : "打开此照片的共享表单，包括“添加到相簿”"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟此照片的分享表單，包括「加入相簿」"
+          }
         }
       }
     },
@@ -14273,6 +15641,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开此视频的共享表单，包括“添加到相簿”"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟此影片的分享表單，包括「加入相簿」"
           }
         }
       }
@@ -14333,6 +15707,12 @@
             "state" : "translated",
             "value" : "全景照片"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全景"
+          }
         }
       }
     },
@@ -14392,6 +15772,12 @@
             "state" : "translated",
             "value" : "扣款出现问题，请查看“管理订阅”。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "扣款發生問題，請查看「管理訂閱」。"
+          }
         }
       }
     },
@@ -14447,6 +15833,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "照片"
@@ -14510,6 +15902,12 @@
             "state" : "translated",
             "value" : "照片访问权限已关闭"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片取用權限已關閉"
+          }
         }
       }
     },
@@ -14569,6 +15967,12 @@
             "state" : "translated",
             "value" : "照片，暂时无法使用"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片，暫時無法使用"
+          }
         }
       }
     },
@@ -14624,6 +16028,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "照片"
@@ -14687,6 +16097,12 @@
             "state" : "translated",
             "value" : "照片和设置"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片和設定"
+          }
         }
       }
     },
@@ -14745,6 +16161,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "照片也能刷"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "照片也能滑"
           }
         }
       }
@@ -14805,6 +16227,12 @@
             "state" : "translated",
             "value" : "播放视频，时长 %@"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放影片，長度 %@"
+          }
         }
       }
     },
@@ -14864,6 +16292,12 @@
             "state" : "translated",
             "value" : "播放进度"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放進度"
+          }
         }
       }
     },
@@ -14919,6 +16353,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在以 2 倍速播放"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在以 2 倍速播放"
@@ -14982,6 +16422,12 @@
             "state" : "translated",
             "value" : "接下来在左侧页面播放"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "接下來在左側頁面播放"
+          }
         }
       }
     },
@@ -15037,6 +16483,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "人像"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "人像"
@@ -15100,6 +16552,12 @@
             "state" : "translated",
             "value" : "播放下一个视频"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放下一部影片"
+          }
         }
       }
     },
@@ -15158,6 +16616,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "播放上一个视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放上一部影片"
           }
         }
       }
@@ -15218,6 +16682,12 @@
             "state" : "translated",
             "value" : "偏好设置"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "偏好設定"
+          }
         }
       }
     },
@@ -15276,6 +16746,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在准备实况照片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在準備原況照片"
           }
         }
       }
@@ -15336,6 +16812,12 @@
             "state" : "translated",
             "value" : "正在准备…"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在準備…"
+          }
         }
       }
     },
@@ -15394,6 +16876,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "预览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預覽"
           }
         }
       }
@@ -15454,6 +16942,12 @@
             "state" : "translated",
             "value" : "上一个视频"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上一部影片"
+          }
         }
       }
     },
@@ -15512,6 +17006,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "隐私"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱私權"
           }
         }
       }
@@ -15572,6 +17072,12 @@
             "state" : "translated",
             "value" : "隐私政策"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隱私權政策"
+          }
         }
       }
     },
@@ -15630,6 +17136,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已保护，无法删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已保護，無法刪除"
           }
         }
       }
@@ -15690,6 +17202,12 @@
             "state" : "translated",
             "value" : "保护此照片，Cloudfull 永远无法删除它"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保護此照片，Cloudfull 永遠無法刪除它"
+          }
         }
       }
     },
@@ -15748,6 +17266,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "保护此视频，Cloudfull 永远无法删除它"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保護此影片，Cloudfull 永遠無法刪除它"
           }
         }
       }
@@ -15808,6 +17332,12 @@
             "state" : "translated",
             "value" : "购买 Cloudfull"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "購買 Cloudfull"
+          }
         }
       }
     },
@@ -15866,6 +17396,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此 iPhone 已关闭购买功能。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 iPhone 已關閉購買功能。"
           }
         }
       }
@@ -15926,6 +17462,12 @@
             "state" : "translated",
             "value" : "对 Cloudfull 或价格\n有疑问？发消息给我。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對 Cloudfull 或價格\n有疑問？傳訊息給我。"
+          }
         }
       }
     },
@@ -15984,6 +17526,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "对 Cloudfull 或价格有疑问？发消息给我。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "對 Cloudfull 或價格有疑問？傳訊息給我。"
           }
         }
       }
@@ -16044,6 +17592,12 @@
             "state" : "translated",
             "value" : "待删除"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待刪除"
+          }
         }
       }
     },
@@ -16102,6 +17656,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已列为待删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已列為待刪除"
           }
         }
       }
@@ -16162,6 +17722,12 @@
             "state" : "translated",
             "value" : "将此照片列为待删除，并从信息流中移除"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將此照片列為待刪除，並從動態中移除"
+          }
         }
       }
     },
@@ -16220,6 +17786,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "将此视频列为待删除，并跳到下一个视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將此影片列為待刪除，並跳到下一部影片"
           }
         }
       }
@@ -16280,6 +17852,12 @@
             "state" : "translated",
             "value" : "随机"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隨機"
+          }
         }
       }
     },
@@ -16339,6 +17917,12 @@
             "state" : "translated",
             "value" : "在 App Store 评价 Cloudfull"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 App Store 為 Cloudfull 評分"
+          }
         }
       }
     },
@@ -16394,6 +17978,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "最近"
@@ -16457,6 +18047,12 @@
             "state" : "translated",
             "value" : "重温回忆"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重溫回憶"
+          }
         }
       }
     },
@@ -16516,6 +18112,12 @@
             "state" : "translated",
             "value" : "重温无价的回忆。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重溫無價的回憶。"
+          }
         }
       }
     },
@@ -16571,6 +18173,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "提醒"
@@ -16634,6 +18242,12 @@
             "state" : "translated",
             "value" : "取消对此照片的保护"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消對此照片的保護"
+          }
         }
       }
     },
@@ -16692,6 +18306,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消对此视频的保护"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消對此影片的保護"
           }
         }
       }
@@ -16752,6 +18372,12 @@
             "state" : "translated",
             "value" : "将此照片移出垃圾桶"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將此照片移出垃圾桶"
+          }
         }
       }
     },
@@ -16811,6 +18437,12 @@
             "state" : "translated",
             "value" : "将此视频移出垃圾桶"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將此影片移出垃圾桶"
+          }
         }
       }
     },
@@ -16866,6 +18498,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "重置"
@@ -16929,6 +18567,12 @@
             "state" : "translated",
             "value" : "重置筛选条件"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重置篩選條件"
+          }
         }
       }
     },
@@ -16987,6 +18631,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回復"
           }
         }
       }
@@ -17047,6 +18697,12 @@
             "state" : "translated",
             "value" : "恢复购买"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回復購買項目"
+          }
         }
       }
     },
@@ -17105,6 +18761,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复照片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回復照片"
           }
         }
       }
@@ -17165,6 +18827,12 @@
             "state" : "translated",
             "value" : "恢复照片，暂时无法使用"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回復照片，暫時無法使用"
+          }
         }
       }
     },
@@ -17223,6 +18891,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "恢复视频，%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回復影片，%@"
           }
         }
       }
@@ -17283,6 +18957,12 @@
             "state" : "translated",
             "value" : "恢复视频，暂时无法使用"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "回復影片，暫時無法使用"
+          }
         }
       }
     },
@@ -17341,6 +19021,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重试"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重試"
           }
         }
       }
@@ -17401,6 +19087,12 @@
             "state" : "translated",
             "value" : "将此视频放回信息流"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "將此影片放回動態"
+          }
         }
       }
     },
@@ -17456,6 +19148,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同一天 · %@"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "同一天 · %@"
@@ -17519,6 +19217,12 @@
             "state" : "translated",
             "value" : "同一周 · %@"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同一週 · %@"
+          }
         }
       }
     },
@@ -17577,6 +19281,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "存储"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存"
           }
         }
       }
@@ -17637,6 +19347,12 @@
             "state" : "translated",
             "value" : "已省下约 %@，原视频已移到垃圾桶。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已省下約 %@，原影片已移到垃圾桶。"
+          }
         }
       }
     },
@@ -17695,6 +19411,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "约节省 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "約節省 %@"
           }
         }
       }
@@ -17755,6 +19477,12 @@
             "state" : "translated",
             "value" : "正在存储…"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在儲存…"
+          }
         }
       }
     },
@@ -17813,6 +19541,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "录屏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "螢幕錄影"
           }
         }
       }
@@ -17873,6 +19607,12 @@
             "state" : "translated",
             "value" : "截屏"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "截圖"
+          }
         }
       }
     },
@@ -17931,6 +19671,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "刷你的相册"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "滑你的相簿"
           }
         }
       }
@@ -17991,6 +19737,12 @@
             "state" : "translated",
             "value" : "搜索相簿"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋相簿"
+          }
         }
       }
     },
@@ -18049,6 +19801,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "看看往年今天你拍了什么。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看看往年今天你拍了什麼。"
           }
         }
       }
@@ -18109,6 +19867,12 @@
             "state" : "translated",
             "value" : "选择照片"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選取照片"
+          }
         }
       }
     },
@@ -18168,6 +19932,12 @@
             "state" : "translated",
             "value" : "设置"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定"
+          }
         }
       }
     },
@@ -18223,6 +19993,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "分享"
@@ -18286,6 +20062,12 @@
             "state" : "translated",
             "value" : "分享给朋友"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享給朋友"
+          }
         }
       }
     },
@@ -18341,6 +20123,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "和朋友分享"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "和朋友分享"
@@ -18404,6 +20192,12 @@
             "state" : "translated",
             "value" : "重新查看新手引导"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新查看新手導覽"
+          }
         }
       }
     },
@@ -18462,6 +20256,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "显示此照片的“静态”、“视频”和“实况”分享选项"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示此照片的「靜態」、「影片」和「原況」分享選項"
           }
         }
       }
@@ -18522,6 +20322,12 @@
             "state" : "translated",
             "value" : "压缩"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮"
+          }
         }
       }
     },
@@ -18580,6 +20386,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "压缩 4K 视频，省下更多空间。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮 4K 影片，省下更多空間。"
           }
         }
       }
@@ -18640,6 +20452,12 @@
             "state" : "translated",
             "value" : "压缩视频"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮影片"
+          }
         }
       }
     },
@@ -18698,6 +20516,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "压缩为 HD"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮為 HD"
           }
         }
       }
@@ -18758,6 +20582,12 @@
             "state" : "translated",
             "value" : "可压缩"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可壓縮"
+          }
         }
       }
     },
@@ -18816,6 +20646,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "压缩中"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮中"
           }
         }
       }
@@ -18876,6 +20712,12 @@
             "state" : "translated",
             "value" : "正在压缩，无法删除"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在壓縮，無法刪除"
+          }
         }
       }
     },
@@ -18934,6 +20776,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在压缩视频，已完成 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在壓縮影片，已完成 %@"
           }
         }
       }
@@ -18994,6 +20842,12 @@
             "state" : "translated",
             "value" : "已压缩"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已壓縮"
+          }
         }
       }
     },
@@ -19052,6 +20906,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "压缩副本已存储。原视频是你保留的，所以没有删。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮副本已儲存。原影片是你保留的，所以沒有刪除。"
           }
         }
       }
@@ -19112,6 +20972,12 @@
             "state" : "translated",
             "value" : "压缩副本已存储，原视频已保留。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮副本已儲存，原影片已保留。"
+          }
         }
       }
     },
@@ -19170,6 +21036,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已压缩：Cloudfull 用较小副本替换掉的原视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已壓縮：Cloudfull 用較小副本取代掉的原影片"
           }
         }
       }
@@ -19230,6 +21102,12 @@
             "state" : "translated",
             "value" : "跳过"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "略過"
+          }
         }
       }
     },
@@ -19289,6 +21167,12 @@
             "state" : "translated",
             "value" : "慢动作"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "慢動作"
+          }
         }
       }
     },
@@ -19344,6 +21228,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "排序"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "排序"
@@ -19407,6 +21297,12 @@
             "state" : "translated",
             "value" : "相簿排序"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相簿排序"
+          }
         }
       }
     },
@@ -19466,6 +21362,12 @@
             "state" : "translated",
             "value" : "声音已关闭"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聲音已關閉"
+          }
         }
       }
     },
@@ -19524,6 +21426,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "声音已打开"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聲音已開啟"
           }
         }
       }
@@ -19688,6 +21596,18 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "开始免费试用（%lld）"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "開始免費試用（%lld）"
                 }
               }
             }
@@ -19859,6 +21779,18 @@
               }
             }
           }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "開始 %lld 天免費試用"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -20022,6 +21954,18 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "开始 %lld 个月免费试用"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "開始 %lld 個月免費試用"
                 }
               }
             }
@@ -20193,6 +22137,18 @@
               }
             }
           }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "開始 %lld 年免費試用"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -20251,6 +22207,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "第 1 步，轻点“打开设置”。第 2 步，选取“照片”。第 3 步，选取“完全访问”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "第 1 步，點一下「開啟設定」。第 2 步，選擇「照片」。第 3 步，選擇「完整取用權限」。"
           }
         }
       }
@@ -20311,6 +22273,12 @@
             "state" : "translated",
             "value" : "静态"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "靜態"
+          }
         }
       }
     },
@@ -20369,6 +22337,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已在存储后停止。压缩副本在“照片”中，原视频已保留。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已在儲存後停止。壓縮副本在「照片」中，原影片已保留。"
           }
         }
       }
@@ -20429,6 +22403,12 @@
             "state" : "translated",
             "value" : "储存空间"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "儲存空間"
+          }
         }
       }
     },
@@ -20487,6 +22467,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "订阅"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訂閱"
           }
         }
       }
@@ -20547,6 +22533,12 @@
             "state" : "translated",
             "value" : "订阅或买断后即可删除、\n保留、分享、整理、\n压缩视频等。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訂閱或買斷後即可刪除、\n保留、分享、整理、\n壓縮影片等。"
+          }
         }
       }
     },
@@ -20605,6 +22597,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "订阅或买断后即可删除、保留、分享、\n整理、压缩视频等。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訂閱或買斷後即可刪除、保留、分享、\n整理、壓縮影片等。"
           }
         }
       }
@@ -20665,6 +22663,12 @@
             "state" : "translated",
             "value" : "订阅或买断后即可删除、保留、分享、整理、压缩视频等。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訂閱或買斷後即可刪除、保留、分享、整理、壓縮影片等。"
+          }
         }
       }
     },
@@ -20723,6 +22727,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "订阅或买断后即可保留、删除、分享、压缩等。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訂閱或買斷後即可保留、刪除、分享、壓縮等。"
           }
         }
       }
@@ -20783,6 +22793,12 @@
             "state" : "translated",
             "value" : "订阅"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "訂閱"
+          }
         }
       }
     },
@@ -20841,6 +22857,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "技术支持"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "技術支援"
           }
         }
       }
@@ -20901,6 +22923,12 @@
             "state" : "translated",
             "value" : "条款"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "條款"
+          }
         }
       }
     },
@@ -20959,6 +22987,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "使用条款"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用條款"
           }
         }
       }
@@ -21019,6 +23053,12 @@
             "state" : "translated",
             "value" : "谢谢你！"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "謝謝你！"
+          }
         }
       }
     },
@@ -21074,6 +23114,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日往事翻完啦"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "今日往事翻完啦"
@@ -21137,6 +23183,12 @@
             "state" : "translated",
             "value" : "1080p 副本会保留此视频的日期和位置。副本存储后，原视频移到垃圾桶。如果副本小不了多少，Cloudfull 会保留原视频并告诉你。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1080p 副本會保留此影片的日期和位置。副本儲存後，原影片移到垃圾桶。如果副本小不了多少，Cloudfull 會保留原影片並告訴你。"
+          }
         }
       }
     },
@@ -21195,6 +23247,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "App Store 没有响应。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App Store 沒有回應。"
           }
         }
       }
@@ -21255,6 +23313,12 @@
             "state" : "translated",
             "value" : "导出超时。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "匯出逾時。"
+          }
         }
       }
     },
@@ -21313,6 +23377,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "聊聊价钱"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊聊價錢"
           }
         }
       }
@@ -21373,6 +23443,12 @@
             "state" : "translated",
             "value" : "原视频在压缩过程中被删除了。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "原影片在壓縮過程中被刪除了。"
+          }
         }
       }
     },
@@ -21431,6 +23507,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "购买未完成。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "購買未完成。"
           }
         }
       }
@@ -21491,6 +23573,12 @@
             "state" : "translated",
             "value" : "压缩开始前，此视频已被保留。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮開始前，此影片已被保留。"
+          }
         }
       }
     },
@@ -21549,6 +23637,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此视频在压缩过程中被保留了。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此影片在壓縮過程中被保留了。"
           }
         }
       }
@@ -21609,6 +23703,12 @@
             "state" : "translated",
             "value" : "此照片已保留，永远不会列为待删除"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此照片已保留，永遠不會列為待刪除"
+          }
         }
       }
     },
@@ -21667,6 +23767,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此视频暂时无法压缩"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此影片暫時無法壓縮"
           }
         }
       }
@@ -21727,6 +23833,12 @@
             "state" : "translated",
             "value" : "此视频正在压缩中"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此影片正在壓縮中"
+          }
         }
       }
     },
@@ -21785,6 +23897,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此视频的压缩效率已经很高。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此影片的壓縮效率已經很高。"
           }
         }
       }
@@ -21845,6 +23963,12 @@
             "state" : "translated",
             "value" : "此视频正在压缩，完成前无法列为待删除"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此影片正在壓縮，完成前無法列為待刪除"
+          }
         }
       }
     },
@@ -21903,6 +24027,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此视频已保留，永远不会列为待删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此影片已保留，永遠不會列為待刪除"
           }
         }
       }
@@ -21963,6 +24093,12 @@
             "state" : "translated",
             "value" : "此视频已不可用。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此影片已不可用。"
+          }
         }
       }
     },
@@ -22021,6 +24157,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此视频待删除"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此影片待刪除"
           }
         }
       }
@@ -22081,6 +24223,12 @@
             "state" : "translated",
             "value" : "时间"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "時間"
+          }
         }
       }
     },
@@ -22139,6 +24287,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "延时摄影"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "縮時攝影"
           }
         }
       }
@@ -22199,6 +24353,12 @@
             "state" : "translated",
             "value" : "打赏 %@"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "贊助 %@"
+          }
         }
       }
     },
@@ -22257,6 +24417,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打赏"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "贊助"
           }
         }
       }
@@ -22317,6 +24483,12 @@
             "state" : "translated",
             "value" : "暂时无法打赏。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暫時無法贊助。"
+          }
         }
       }
     },
@@ -22375,6 +24547,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "标题"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "標題"
           }
         }
       }
@@ -22435,6 +24613,12 @@
             "state" : "translated",
             "value" : "试用与购买 Cloudfull"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "試用與購買 Cloudfull"
+          }
         }
       }
     },
@@ -22493,6 +24677,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重试"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重試"
           }
         }
       }
@@ -22553,6 +24743,12 @@
             "state" : "translated",
             "value" : "把 4K 视频转成 HD"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把 4K 影片轉成 HD"
+          }
         }
       }
     },
@@ -22611,6 +24807,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在 iOS“设置”中开启通知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在 iOS「設定」中開啟通知"
           }
         }
       }
@@ -22671,6 +24873,12 @@
             "state" : "translated",
             "value" : "类型"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "類型"
+          }
         }
       }
     },
@@ -22726,6 +24934,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消保留"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "取消保留"
@@ -22789,6 +25003,12 @@
             "state" : "translated",
             "value" : "日期未知"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "日期未知"
+          }
         }
       }
     },
@@ -22847,6 +25067,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已解锁。感谢早早支持。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已解鎖。感謝你早早支持。"
           }
         }
       }
@@ -22907,6 +25133,12 @@
             "state" : "translated",
             "value" : "正在更新信息流"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在更新動態"
+          }
         }
       }
     },
@@ -22965,6 +25197,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在更新信息流…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在更新動態…"
           }
         }
       }
@@ -23031,6 +25269,12 @@
             "state" : "translated",
             "value" : "版本 %1$@（%2$@）"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "版本 %1$@（%2$@）"
+          }
         }
       }
     },
@@ -23089,6 +25333,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "视频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "影片"
           }
         }
       }
@@ -23149,6 +25399,12 @@
             "state" : "translated",
             "value" : "视频，%@"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "影片，%@"
+          }
         }
       }
     },
@@ -23207,6 +25463,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "视频，暂时无法使用"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "影片，暫時無法使用"
           }
         }
       }
@@ -23267,6 +25529,12 @@
             "state" : "translated",
             "value" : "视频"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "影片"
+          }
         }
       }
     },
@@ -23325,6 +25593,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在等待无线局域网以下载原视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待 Wi-Fi 以下載原影片。"
           }
         }
       }
@@ -23385,6 +25659,12 @@
             "state" : "translated",
             "value" : "正在等待批准。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在等待核准。"
+          }
         }
       }
     },
@@ -23443,6 +25723,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要不要每天收到通知，\n整理往年今天拍的内容？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要不要每天收到通知，\n整理往年今天拍的內容？"
           }
         }
       }
@@ -23503,6 +25789,12 @@
             "state" : "translated",
             "value" : "要不要每天收到通知，整理往年今天拍的内容？"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要不要每天收到通知，整理往年今天拍的內容？"
+          }
         }
       }
     },
@@ -23561,6 +25853,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "要每天来一次“那年今日”吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要每天來一次「那年今日」嗎？"
           }
         }
       }
@@ -23621,6 +25919,12 @@
             "state" : "translated",
             "value" : "欢迎回来，已为你解锁。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歡迎回來，已為你解鎖。"
+          }
         }
       }
     },
@@ -23680,6 +25984,12 @@
             "state" : "translated",
             "value" : "欢迎来到\nCloudfull"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歡迎來到\nCloudfull"
+          }
         }
       }
     },
@@ -23735,6 +26045,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "白色"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "白色"
@@ -23798,6 +26114,12 @@
             "state" : "translated",
             "value" : "好呀"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好呀"
+          }
         }
       }
     },
@@ -23856,6 +26178,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你还没有相簿。轻点“+”创建一个。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你還沒有相簿。點一下「+」建立一個。"
           }
         }
       }
@@ -23916,6 +26244,12 @@
             "state" : "translated",
             "value" : "Cloudfull 现在归你了。按月订阅仍会续订，直到你取消为止。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 現在歸你了。按月訂閱仍會續訂，直到你取消為止。"
+          }
         }
       }
     },
@@ -23975,6 +26309,12 @@
             "state" : "translated",
             "value" : "你只选了几张照片。Cloudfull 会随机播放你的所有内容，需要完全访问权限才能找到你的视频。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你只選了幾張照片。Cloudfull 會隨機播放你的所有內容，需要完整取用權限才能找到你的影片。"
+          }
         }
       }
     },
@@ -24033,6 +26373,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可节省"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可節省"
           }
         }
       }
@@ -24201,6 +26547,18 @@
               }
             }
           }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "你已共享 %lld 個項目。授予「完整取用權限」即可查看全部內容。"
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -24260,6 +26618,12 @@
             "state" : "translated",
             "value" : "你已经全部看完啦"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已經全部看完啦"
+          }
         }
       }
     },
@@ -24315,6 +26679,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你上次的付款未成功。"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "你上次的付款未成功。"
@@ -24378,6 +26748,12 @@
             "state" : "translated",
             "value" : "你的按月订阅仍会续订。取消订阅即可停止扣费。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的按月訂閱仍會續訂。取消訂閱即可停止扣款。"
+          }
         }
       }
     },
@@ -24436,6 +26812,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "待删除的项目会显示在这里。记得定期清空垃圾桶，才能腾出 iCloud 储存空间。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待刪除的項目會顯示在這裡。記得定期清空垃圾桶，才能騰出 iCloud 儲存空間。"
           }
         }
       }
@@ -24496,6 +26878,12 @@
             "state" : "translated",
             "value" : "你的打赏帮 Cloudfull 继续走下去。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你的贊助幫 Cloudfull 繼續走下去。"
+          }
         }
       }
     },
@@ -24554,6 +26942,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "用你的视频演示 Cloudfull"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用你的影片示範 Cloudfull"
           }
         }
       }
@@ -24614,6 +27008,12 @@
             "state" : "translated",
             "value" : "%@的内容你已经全看完啦。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@的內容你已經全看完啦。"
+          }
         }
       }
     },
@@ -24669,6 +27069,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 同步"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "iCloud 同步"
@@ -24732,6 +27138,12 @@
             "state" : "translated",
             "value" : "现在"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "現在"
+          }
         }
       }
     },
@@ -24791,6 +27203,12 @@
             "state" : "translated",
             "value" : "一次性付费"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次性付費"
+          }
         }
       }
     },
@@ -24846,6 +27264,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "/ 月"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "/ 月"
@@ -24909,6 +27333,12 @@
             "state" : "translated",
             "value" : "发自 cloudfull.app ☁️"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送自 cloudfull.app ☁️"
+          }
         }
       }
     },
@@ -24968,6 +27398,12 @@
             "state" : "translated",
             "value" : "丢进垃圾桶"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "丟進垃圾桶"
+          }
         }
       }
     },
@@ -25023,6 +27459,12 @@
           }
         },
         "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保留"
+          }
+        },
+        "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "保留"
@@ -25086,6 +27528,12 @@
             "state" : "translated",
             "value" : "分享"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享"
+          }
         }
       }
     },
@@ -25144,6 +27592,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "压缩"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "壓縮"
           }
         }
       }
@@ -25208,6 +27662,12 @@
             "state" : "translated",
             "value" : "“允许完全访问”"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「允許完整取用」"
+          }
         }
       }
     },
@@ -25266,6 +27726,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "“Cloudfull”想访问您的照片图库"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「Cloudfull」想要取用你的照片圖庫"
           }
         }
       }
@@ -25329,6 +27795,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "← 上一个"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "← 上一個"
           }
         }
       }

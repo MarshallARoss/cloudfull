@@ -64,6 +64,12 @@
             "state" : "translated",
             "value" : "Cloudfull 会显示你图库中已有的照片和视频，帮你重温回忆、清理空间。它还会把你保留的内容存入“Cloudfull keeps”相簿，并将你删除的内容移到“最近删除”。"
           }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 會顯示你圖庫中已有的照片和影片，幫你重溫回憶、清理空間。它還會把你保留的內容存入「Cloudfull keeps」相簿，並將你刪除的內容移到「最近刪除」。"
+          }
         }
       }
     }
