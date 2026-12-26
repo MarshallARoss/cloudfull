@@ -392,20 +392,21 @@ window.addEventListener("resize",layout);
 </script>
 <script>
 /* Safari zooms on a quick second tap. A short one-finger tap becomes one click() here, so there is no zoom.
-   After a tap on a game button, taps are ignored for 400 ms, so the second tap of a double tap cannot press
-   a button that has just moved under the finger. Links, the text box and Share keep their native tap. */
-(function(){var x=0,y=0,t0=0,multi=false,moving=false,scrolled=0,lock=0;
-window.addEventListener("scroll",function(){scrolled=Date.now()},{passive:true});
+   After a tap on an enabled game button or on Share, every tap is ignored for 400 ms, so the second tap of a
+   double tap cannot press a control that has just moved under the finger. Outside those 400 ms, links, the
+   text box and Share keep their native tap. */
+(function(){var x=0,y=0,t0=0,multi=false,moving=false,scrolled=-1e3,lock=0;
+window.addEventListener("scroll",function(){scrolled=performance.now()},{passive:true});
 document.addEventListener("touchstart",function(e){if(e.touches.length>1){multi=true;return}
-var t=e.changedTouches[0];multi=false;x=t.clientX;y=t.clientY;t0=Date.now();moving=t0-scrolled<150},{passive:true});
-document.addEventListener("touchend",function(e){var t=e.changedTouches[0],now=Date.now();
+var t=e.changedTouches[0];multi=false;x=t.clientX;y=t.clientY;t0=performance.now();moving=t0-scrolled<150},{passive:true});
+document.addEventListener("touchend",function(e){var t=e.changedTouches[0],now=performance.now();
+if(now<lock){if(e.cancelable)e.preventDefault();return}
 if(!e.cancelable||e.touches.length||multi||Math.abs(t.clientX-x)>10||Math.abs(t.clientY-y)>10)return;
-if(now<lock){e.preventDefault();return}
 if(moving||now-t0>500)return;
 var skip=e.target.closest("a,textarea,#share");
 if(skip){if(skip.id==="share")lock=now+400;return}
 e.preventDefault();var b=e.target.closest("button");
-if(b&&b.id!=="showA"&&b.id!=="showB")lock=now+400;
+if(b&&!b.disabled&&b.id!=="showA"&&b.id!=="showB")lock=now+400;
 (b||e.target).click()},{passive:false})})();
 </script>
 </body>
