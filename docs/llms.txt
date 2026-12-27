@@ -31,8 +31,8 @@
 - [Add photos to a photo frame](https://cloudfull.app/add-photos-to-photo-frame-from-iphone/): Two ways to add photos from iPhone to an Aura, Frameo or Skylight frame: Share for one photo, or the frame's app for many. What each help page says.
 - [Timehop alternatives](https://cloudfull.app/timehop-alternatives/): Apps like Timehop for your own photos: Apple Photos, Swipewipe and Cloudfull, with what Timehop's own pages say about cost. December 26, 2026.
 - [One date a day](https://cloudfull.app/one-date-a-day/): 20,000 photos are too many for a weekend, but 55 a day for a year. Each day, look at one date from every year in Photos and delete what you do not need.
-- [iPhone won't let me delete photos](https://cloudfull.app/iphone-wont-let-me-delete-photos/): Is the Trash button gray in Photos? Apple says photos added from a computer can't be deleted on the iPhone. How to stop the sync, and why photos return.
-- [System Data is too big on my iPhone](https://cloudfull.app/iphone-system-data-too-big/): Apple's page names no button that deletes System Data. See what it says is in this storage, what your iPhone removes alone, and what you can check.
+- [iPhone won't let me delete photos](https://cloudfull.app/iphone-wont-let-me-delete-photos/): Is the Trash button gray in Photos? Apple says photos added from a computer can't be deleted on the iPhone. How to stop the sync on a Mac or a PC.
+- [System Data is too big on my iPhone](https://cloudfull.app/iphone-system-data-too-big/): No Apple page that we read names System Data or a button that deletes it. What Apple says about its Other group, and what you can check and delete.
 - [How to fix a full iPhone](https://cloudfull.app/iphone-storage-full/): steps to try before you pay for more iCloud storage
 
 ## Tools
