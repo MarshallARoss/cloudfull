@@ -85,6 +85,11 @@ A = {  # Apple source pages, by short key
     "timehopplus": ("Timehop: What Do I Get with Timehop+?", "https://help.timehop.com/article/1083-what-do-i-get-with-timehop-plus"),
     "timehopremove": ("Timehop: How to Remove Ads", "https://help.timehop.com/article/1082-how-to-remove-ads"),
     "timehopads": ("Timehop: Why Are There Ads in My Timehop?", "https://help.timehop.com/article/739-why-are-there-ads-in-my-timehop"),
+    # One date a day page (batch 4)
+    "searchphotos": ("Search for photos and videos on iPhone", "https://support.apple.com/guide/iphone/search-for-photos-and-videos-iph392d77d5f/ios"),
+    "multicalendars": ("Set up multiple calendars on iPhone", "https://support.apple.com/guide/iphone/use-multiple-calendars-iph3d1110d4/ios"),
+    "threadsdatetrick": ("A Threads post about the date search (August 19, 2026)", "https://www.threads.com/@moderatetexan/post/DcPdfHmGvt6"),
+    "threadssearchwords": ("A Threads post with search words (December 9, 2026)", "https://www.threads.com/@tashatalks_alot/post/Dgvn-E9ICxW"),
 }
 
 OVER_LIMIT = (
@@ -972,7 +977,7 @@ GUIDES = [
         "table": {
             "narrow": True,
             "caption": "Aura, Frameo and Skylight: what each help page says about the two ways to get photos onto the frame. Help pages read on December 26, 2026.",
-            "head": ["Frame app", "Way 1, one photo now: the Share button", "Way 2, many photos: an album", "Limit that its help page names", "Help page"],
+            "head": ["Frame app", "Way 1, one photo now: the Share button", "Way 2, many photos: the frame's app", "Limit that its help page names", "Help page"],
             "rows": [
                 ["Aura", "Share Sheet: select the Aura app icon, choose the frames, confirm with \"send\"", "Upload entire albums from your device. Auto-Add keeps an album in sync with the frame", "Share Sheet: use the Aura Frames app to upload more than 10 files at the same time; Live photos (iOS) can not be uploaded this way. The albums page names no number limit", "How do I add & remove albums on my frame?; Using the Share Sheet; Frame displaying photos / videos that I never added"],
                 ["Frameo", "Use the Share button and find the Frameo app among the other apps", "Pick photos in the app (on an iPhone, the Album button switches between your photo albums)", "Up to 10 photos at once; up to 100 with Frameo+ or Frameo Premium; videos one at a time", "How to Share Photos From Third-Party Apps; How to Switch Between Albums in the App; How to Send Multiple Photos at Once"],
@@ -1034,7 +1039,7 @@ GUIDES = [
             ("Is Timehop free?", "Timehop's help page says: \"Timehop relies on ads to keep the app free and continuously improve the user experience.\" Another Timehop help page says: \"You can easily remove ads by upgrading to Timehop+.\" Its US store page shows $0 to download and lists 10 purchases named Timehop+, from $2.99 to $89.99, with no period named (December 26, 2026). Its store text says: \"Monthly and annual plans are available.\" We did not install the app, so we do not know what you see in it."),
             ("What does Timehop do that Cloudfull does not?", "Timehop's store text says you can connect your Facebook, Google Photos, Dropbox, Flickr, Tumblr and Swarm accounts, and that \"Your Timehop streak tracks how many days in a row you have checked your memories.\" Its help page says Timehop+ adds Time Skip and Streak Pause, among other things. Its store text also names Then & Now, where you compare an old photo with a new one, a way to hide memories, daily alerts, and its Nostalgic News and RetroVideo features. Cloudfull reads only the Photos library on your iPhone, so it shows no posts from other accounts. Timehop runs on iOS 18 or later; Cloudfull needs iOS 26."),
             ("Does Apple's Photos app show photos from this day?", "Apple's page says: \"The Memories collection in the Photos app includes personalized collections of photos and videos that feature a significant person, pet, place, activity, or event from your photo library.\" It does not say that a memory is made from today's date. A second Apple page says: \"You can find and browse the photos and videos taken on a particular date\". We did not test either."),
-            ("Does Cloudfull show ads?", "No. Cloudfull shows no ads, and it has no account and no sign-up. The App Store version has code from Meta, Google, and TikTok that measures Cloudfull's own ads. That code sends them your app activity and a device ID. Meta and TikTok may also use it to target and deliver ads. The privacy page at cloudfull.app/privacy lists what it sends."),
+            ("Does Cloudfull show ads?", "No. Cloudfull shows no ads, and it has no account and no sign-up. The App Store version has code from Meta, Google, and TikTok that measures Cloudfull's own ads. That code sends them your app activity and a device ID. Meta and TikTok may also use this data to target and deliver ads. The privacy page at cloudfull.app/privacy lists what the code sends."),
             ("Does Cloudfull need an account?", "Cloudfull's store text says: \"Cloudfull has no account and no sign-up.\" It reads only the Photos library on your iPhone, and it never uploads your photos or videos. It is 7 days free, then $1 a month, or $10 once."),
             ("How do I cancel Timehop+?", "These are Apple's steps. In Settings, tap your name. Tap Subscriptions. Tap the subscription. Tap Cancel Subscription. You might need to scroll down to find the Cancel Subscription button. If there is no Cancel button or you see an expiration message in red text, the subscription is already canceled. Timehop's store text says the subscription can be managed in your settings in the App Store."),
             ("Is this page from Timehop?", "No. We make Cloudfull. We have no connection with Timehop or with the company named as its seller in the App Store."),
@@ -1043,6 +1048,55 @@ GUIDES = [
         "updated_text": "Updated December 26, 2026",
         "sources_label": "Apple Support, Timehop's help pages and Apple's US store pages",
         "sources": ["memories", "photosbydate", "cancelsub", "storetimehop", "timehopplus", "timehopremove", "timehopads", "storeswipewipe", "storecloudfull"],
+    },
+    {
+        "slug": "one-date-a-day",
+        "ct": "cfwas-g19",
+        "published": "2026-12-26",
+        "link": "One date a day",
+        "title": "Clean Your Camera Roll in a Year: One Date a Day",
+        "desc": "20,000 photos are too many for a weekend. 55 a day is one coffee. Each day, look at one date from every year in Photos and delete what you do not need.",
+        "h1": "Clean your camera roll in a year: one date a day",
+        "lead": "Each day you look at one date, for example January 1, from every year. You delete what you do not need and stop, and after one year you saw your whole camera roll. People report that a search for a date without the year, for example \"January 1\", shows that day from every year. Apple's guide names searches by month or year, so check that it works on your iPhone. The sum: 20,000 photos in 365 days are about 55 a day. The trick is not our idea: people on Threads pass it on, and one post about it had 142,000 views when we looked on December 26, 2026. We make Cloudfull, an iPhone app with a filter named \"On this date\" that shows that day from every year: 7 days free, then $1 a month, or $10 once.",
+        "table": {
+            "narrow": True,
+            "caption": "How many photos a day, for one year.",
+            "head": ["Photos on your iPhone", "Photos a day"],
+            "rows": [
+                ["5,000", "14"],
+                ["10,000", "27"],
+                ["20,000", "55"],
+                ["50,000", "137"],
+            ],
+            "note": "The number of photos divided by 365 days. Some dates have many photos and some have none.",
+        },
+        "steps": [
+            ("Open Photos and try a search for today's date, without the year.", "Apple's steps: go to the Photos app on your iPhone, tap the search button in the bottom-right corner, then type what you are looking for into the search field. People report that a search for a date without the year, for example \"January 1\", shows that day from every year. Apple's guide names \"Date (month or year)\", so check that it works on your iPhone. We did not test it. If it shows nothing, Apple's page on dates says you can browse your library by year or month: swipe down on the photo library grid, then tap Years or Months. It also says that those views are curated and leave out similar photos, screenshots, whiteboards, and receipts, and that you tap All to see every photo and video."),
+            ("Look at each photo and video from that date, and delete what you do not need.", "Apple's steps for one photo: open Photos, select the photo or video that you want to delete, tap the Trash button, then tap Delete Photo. For more than one: tap Select, then tap multiple photos or slide your finger across multiple photos to select more than one. Tap the Trash button, then confirm to delete the items. Then stop. You are done for today."),
+            ("Empty Recently Deleted when you want the space back.", "If iCloud is over its limit, be careful. Photos and videos you delete are removed at once, and you can't get them back from Recently Deleted. Otherwise, deleted items stay in Recently Deleted for 30 days. To remove them now, open Collections > Recently Deleted (under Utilities) > View Album, then unlock it. Tap Select, tap the More button, then tap Delete. This can't be undone."),
+            ("Know what a delete does with iCloud Photos on.", "With iCloud Photos on, deleted items are deleted from iCloud and your other devices too."),
+            ("Missed a day? Look at that date the next day.", "Nothing about your photos changes if you skip a day. The calendar file below has no entry for February 29, so look at that date when you like."),
+            ("Want a line in your calendar each day? Use the calendar file below.", "The file has 400 all-day entries, from December 28, 2026 to January 31, 2028. It has no alarms and needs no account. Each entry names the date to look at and links to this page. Apple's steps to subscribe: go to the Calendar app on your iPhone, tap the Calendars button at the bottom of the screen, then tap Add Calendar. Tap Add Subscription Calendar, enter the URL of the .ics file you want to subscribe to, then tap Find. Apple's page also says: \"You can also subscribe to an iCalendar (.ics) calendar by tapping a link to it.\" We did not test the two links on an iPhone. To remove the calendar, see the questions below."),
+            ("Or do it with one button: Cloudfull.", "We make Cloudfull, an iPhone app, and the trick is not ours. In the Photos feed and in the Videos feed, open the filter menu and tap \"On this date\" under Filters. The feed then shows each photo or video made on today's month and day, in any year, up to 40 years back, this year too. At the end of the feed, a page says \"That's history\" and \"You've seen everything from\" and today's date, with a \"Keep scrolling\" button and a button to the other feed. Cloudfull can send one reminder a day, titled \"On this date\", with the text \"See what you shot on this day in past years.\" The default time is 9:02 in the morning. In Settings you can turn the reminder on or off and pick the time. Touch and hold the Cloudfull icon, then tap \"On this date\", to open the feed with the filter on. It needs iOS 26. Cloudfull never uploads your photos or videos. The feed and its buttons open after you start the trial or buy: 7 days free, then $1 a month, or $10 once."),
+        ],
+        "links": [
+            {"href": "webcal://cloudfull.app/one-date-a-day.ics", "text": "Add the dates to my calendar"},
+            {"href": "/one-date-a-day.ics", "text": "Download the calendar file"},
+        ],
+        "links_note": "The calendar has one all-day entry for each date from December 28, 2026 to January 31, 2028. It has no alarms and needs no account. Each entry names the date to look at and links to this page.",
+        "faq": [
+            ("Does a search for a date without the year work in Photos?", "People report that it does: a search for a date without the year, for example \"January 1\", shows that day from every year. We did not test it. Apple's guide to searching Photos lists \"Date (month or year)\" among the things you can type into the search field. Apple's page on finding photos by date says: \"You can also search for a specific date.\" The Apple pages that we read do not say what a search for a month and a day with no year shows, so check that it works on your iPhone."),
+            ("Who had this idea?", "Not us. People on Threads pass it on. One post about it had 142,000 views when we looked on December 26, 2026. A second way from Threads is to search for words such as receipt, menu, sign or ticket. One list of such words had 1.9 million views on the same day. Both posts are in the sources below."),
+            ("Do deleted photos also go away in iCloud?", "Yes, if you use iCloud Photos. Apple says an item you delete on one device is deleted on all other devices where you're signed in with the same Apple Account, and from iCloud."),
+            ("Can I get a photo back?", "Yes, for 30 days, unless iCloud is over its limit. Open Photos > Collections > Recently Deleted (under Utilities) > View Album, select the item, tap the More button, then tap Recover. After 30 days it is permanently deleted."),
+            ("Photos or videos first?", "The Apple pages that we read do not say which to start with, so we make no claim about space. Cloudfull shows videos and photos in two feeds, and the \"On this date\" filter is in both."),
+            ("How do I remove the calendar?", "These are Apple's steps. Go to the Calendar app on your iPhone. Tap the Calendars button at the bottom of the screen. Tap the Info button next to the calendar you want to unsubscribe from. Tap Unsubscribe, then tap Unsubscribe."),
+            ("What does Cloudfull's \"On this date\" do?", "It is a filter in the Photos feed and in the Videos feed. It shows each photo or video made on today's month and day, in any year, up to 40 years back, this year too. Each item shows once, then a page says \"That's history\". It can send a daily reminder, and you can pick the time in Settings."),
+        ],
+        "modified": "2026-12-26",
+        "updated_text": "Updated December 26, 2026",
+        "sources_label": "Apple Support, the app's own code and two public Threads posts",
+        "sources": ["searchphotos", "photosbydate", "delete", "deleteguide", "storage", "multicalendars", "threadsdatetrick", "threadssearchwords"],
     },
 ]
 
@@ -1205,6 +1259,10 @@ def guide_page(g):
     sources = " &middot; ".join(f"<a href=\"{A[k][1]}\">{esc(A[k][0])}</a>" for k in g["sources"])
     table_html = table_block(g["table"]) if g.get("table") else ""
     store = html.escape(STORE.format(ct=g["ct"]), quote=True)
+    links_html = ""
+    if g.get("links"):
+        li = "\n".join(f"    <li><a href=\"{html.escape(l['href'], quote=True)}\">{glue(l['text'])}</a></li>" for l in g["links"])
+        links_html = f"\n  <ul class=\"guides\">\n{li}\n  </ul>\n  <p class=\"note\">{glue(g.get('links_note', ''))}</p>\n"
     body = f"""<body>
 <main>
   <a class="back" href="../guides/">&larr; Guides</a>
@@ -1214,7 +1272,7 @@ def guide_page(g):
   <ol class="steps">
 {steps}
   </ol>
-
+{links_html}
   <a class="appstore" href="{store}">
     <img src="../app-store-badge.svg" alt="Download Cloudfull on the App Store" width="162" height="54">
   </a>
