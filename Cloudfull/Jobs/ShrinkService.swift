@@ -206,27 +206,21 @@ final class ShrinkService: ObservableObject {
         return Fmt.isAboveShrinkThreshold(size)
     }
 
-    /// This returns the asset's current on-disk size. It also returns an
-    /// estimate of the 1080p export size. The estimate uses the bitrate
-    /// formula from `PhotoLibraryService.fileSize` at 1920x1080 and 30 fps.
-    /// Both numbers are built the same way, so they stay comparable.
-    /// Duration comes from the `PHAsset`, through the existing
+    /// This returns the three numbers for the Shrink confirm sheet: the
+    /// current size, the estimated size of the 1080p copy and the saving.
+    /// `ShrinkEstimate` builds them from measured export bitrates. The
+    /// saving is 0 when the export pipeline would keep the original.
+    /// Duration and slo-mo come from the `PHAsset`, through the existing
     /// `asset(for:)` accessor.
-    func estimate(assetID: String) -> (currentBytes: Int64, estimatedBytes: Int64) {
+    func estimate(assetID: String) -> ShrinkEstimate.Sheet {
         let current = library.fileSize(for: assetID)
-        guard let duration = library.asset(for: assetID)?.duration,
-              duration.isFinite, duration > 0 else {
-            return (current.bytes, current.bytes)
-        }
-        let fps = 30.0
-        let width = 1920.0
-        let height = 1080.0
-        let estimatedBitsPerSecond = width * height * fps * 0.1
-        let estimatedBytes = Int64((estimatedBitsPerSecond * duration) / 8)
-        // Never claim the shrink would grow the file. A low-bitrate source
-        // that sits above the 1080p-class cutoff could otherwise estimate
-        // larger than its own current size.
-        return (current.bytes, min(estimatedBytes, current.bytes))
+        let asset = library.asset(for: assetID)
+        return ShrinkEstimate.sheet(
+            currentBytes: current.bytes,
+            currentIsEstimated: current.isEstimated,
+            duration: asset?.duration ?? 0,
+            isHighFrameRate: asset?.mediaSubtypes.contains(.videoHighFrameRate) ?? false
+        )
     }
 
     /// This returns true for a job currently running — queued, exporting,
@@ -452,7 +446,7 @@ final class ShrinkService: ObservableObject {
         // copy.
         let freshOriginalBytes = library.fileSize(for: assetID).bytes
         let referenceBytes = freshOriginalBytes > 0 ? freshOriginalBytes : job.originalBytes
-        let requiredCeiling = Int64(Double(referenceBytes) * 0.9)
+        let requiredCeiling = Int64(Double(referenceBytes) * ShrinkEstimate.keepOriginalRatio)
         guard referenceBytes > 0, newBytes < requiredCeiling else {
             try? FileManager.default.removeItem(at: tempURL)
             fail(assetID, reason: "This video is already efficiently compressed.")
