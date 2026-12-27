@@ -192,4 +192,27 @@ struct PaywallLayoutTests {
         let h = size(lifetime.frame(width: narrowColumn), width: narrowColumn).height
         #expect(h < lineHeight(.subheadline) * 1.5, "the lifetime line wrapped at 375 pt")
     }
+
+    // MARK: - The saving band (1.3.12)
+
+    @Test("The saving band is one line at 402 pt and at most two lines at 375 pt, in USD, JPY, BRL and EUR")
+    func savingBandFits() {
+        let oneLine = lineHeight(.headline)
+        for amount in ["$24", "\u{FFE5}3,600", "R$\u{00A0}132", "24\u{00A0}\u{20AC}"] {
+            // The band spans the whole card: the column's width.
+            let wide = size(PaywallSavingBand(amount: amount).frame(width: column), width: column)
+            #expect(wide.height < oneLine + 28 + 8, "\(amount) at 402 pt: height \(wide.height)")
+            let narrow = size(PaywallSavingBand(amount: amount).frame(width: narrowColumn), width: narrowColumn)
+            #expect(narrow.height < oneLine * 2 + 28 + 8, "\(amount) at 375 pt: height \(narrow.height)")
+        }
+    }
+
+    @Test("The band sentence has the amount in it, in a heavier weight than the rest")
+    func savingBandSentence() {
+        let text = PaywallSavingBand.sentence("$24")
+        #expect(String(text.characters).contains("$24"))
+        #expect(!String(text.characters).contains("**"))
+        let fonts = text.runs.compactMap { $0.font }
+        #expect(fonts.count == 1)
+    }
 }
