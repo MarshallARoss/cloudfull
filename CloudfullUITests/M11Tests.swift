@@ -86,7 +86,7 @@ final class M11Tests: FeedUITestCase {
 
         // Every type starts selected. Un-ticking "Photo" (the no-special-
         // subtype kind) must narrow the pool on any real library.
-        let photoType = app.buttons["photo_type_photo"]
+        let photoType = photoMenuRow("photo_type_photo")
         XCTAssertTrue(photoType.waitForExistence(timeout: 5), "photo_type_photo is not in the menu")
         photoType.tap()
 
@@ -102,7 +102,7 @@ final class M11Tests: FeedUITestCase {
         // Reset must change the pool count again. This shows that the app
         // clears the predicate.
         filterButton.tap()
-        let reset = app.buttons["photo_filter_reset"]
+        let reset = photoMenuRow("photo_filter_reset")
         XCTAssertTrue(reset.waitForExistence(timeout: 5), "photo_filter_reset is not in the menu")
         reset.tap()
 
@@ -118,6 +118,108 @@ final class M11Tests: FeedUITestCase {
         while Date() < deadline {
             if let now = photoPoolCount(timeout: 2), now != previous { return now }
         }
+        return nil
+    }
+
+    /// Seen history: a small type filter in Random keeps the seen rows. Before 1.3.13, the filtered
+    /// pool reached the count test (`consumed >= poolCount`) and the cycle end wiped the whole
+    /// seen table: `photo_seen_probe_<n>` went to 0. The probe must never drop below the count
+    /// read before the filter, not at the filter and not past the end of the small pool. Needs a
+    /// library with more photos than one deal window plus the extend threshold (more than 75), so
+    /// the nine unfiltered swipes cannot reach a legitimate cycle end, and one type with 1 to 40
+    /// matches. Random is the default sort (see `testPhotoSortMenuOffersThreeSortsAndRandomIsChecked`).
+    func testSmallFilterInRandomKeepsSeenHistory() throws {
+        launch(resettingState: true)
+        selectChinNavTab("chin_nav_photos")
+        XCTAssertTrue(waitFor(timeout: 10) { self.snapshotExists("mode_photos") }, "mode_photos did not appear")
+        guard let unfiltered = photoPoolCount(timeout: 15) else {
+            XCTFail("photo_pool_ probe never appeared")
+            return
+        }
+        guard unfiltered > 8 else {
+            XCTFail("photo_pool_ (\(unfiltered)) is below the floor (need > 8): run scripts/seed_photos.sh before gating")
+            return
+        }
+        guard centeredPhotoPage(timeout: 15) != nil else {
+            XCTFail("No centered photo_page_ element found in Photos")
+            return
+        }
+
+        // 1. Swipe through 9 unfiltered photos. Each seen photo adds a row.
+        for _ in 0..<9 {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.7)
+        }
+        var seenBefore = 0
+        XCTAssertTrue(
+            waitFor(timeout: 15) {
+                seenBefore = self.photoSeenCount(timeout: 2) ?? 0
+                return seenBefore >= 5
+            },
+            "photo_seen_probe_ stayed below 5 after 9 swipes (last read \(seenBefore))"
+        )
+        seenBefore = photoSeenCount(timeout: 5) ?? seenBefore
+        XCTAssertGreaterThanOrEqual(seenBefore, 5)
+
+        // 2. Tick a type with a small, non-empty pool. A type with 0 matches is un-ticked again.
+        var filteredPool: Int?
+        for typeID in ["photo_type_photo", "photo_type_screenshot", "photo_type_live", "photo_type_portrait", "photo_type_panorama"] {
+            let tokenBefore = photoOptionsToken(timeout: 5)
+            tapPhotoMenuItem(typeID)
+            _ = waitFor(timeout: 10) { self.photoOptionsToken(timeout: 1) != tokenBefore }
+            Thread.sleep(forTimeInterval: 2.0)   // the deal of the new pool runs after the token changes
+            let pool = photoPoolCount(timeout: 8)
+            XCTAssertGreaterThanOrEqual(
+                photoSeenCount(timeout: 5) ?? -1, seenBefore,
+                "photo_seen_probe_ dropped below \(seenBefore) when \(typeID) was ticked: the seen history was wiped"
+            )
+            if let pool, pool > 0, pool <= 40 { filteredPool = pool; break }
+            tapPhotoMenuItem(typeID)   // un-tick: empty or too large for a quick pass
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        guard let filteredPool else {
+            XCTFail("No photo type gave a pool of 1 to 40 photos: run scripts/seed_photos.sh before gating")
+            return
+        }
+
+        // 3. Swipe past the end of the filtered pool. The probe must never drop.
+        for swipe in 0..<(filteredPool + 3) {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.7)
+            let seen = photoSeenCount(timeout: 5)
+            XCTAssertNotNil(seen, "photo_seen_probe_ unreadable after filtered swipe \(swipe)")
+            XCTAssertGreaterThanOrEqual(
+                seen ?? -1, seenBefore,
+                "photo_seen_probe_ dropped to \(seen.map(String.init) ?? "?") (was \(seenBefore)) at filtered swipe \(swipe) of a \(filteredPool)-photo pool: the seen history was wiped"
+            )
+        }
+
+        // 4. Reset. The feed shows photos. The probe is NOT checked here: on a small simulator
+        // library the unfiltered feed can reach its own, legitimate cycle end right after Reset,
+        // and that cycle end clears the history by design.
+        tapPhotoMenuItem("photo_filter_reset")
+        Thread.sleep(forTimeInterval: 2.0)
+        XCTAssertNotNil(centeredPhotoPage(timeout: 15), "No photo_page_ element after Reset: the feed is empty")
+    }
+
+    /// Reads "photo_seen_probe_<n>" (`PhotoDeck.debugSeenRowCount`) with two equal reads 0.3 s apart.
+    private func photoSeenCount(timeout: TimeInterval = 5) -> Int? {
+        let prefix = "photo_seen_probe_"
+        let deadline = Date().addingTimeInterval(timeout)
+
+        func sample() -> Int? {
+            guard let identifier = elementSnapshots(withPrefix: prefix).first?.identifier else { return nil }
+            return Int(identifier.dropFirst(prefix.count))
+        }
+
+        repeat {
+            if let firstRead = sample() {
+                Thread.sleep(forTimeInterval: 0.3)
+                if let secondRead = sample(), secondRead == firstRead { return firstRead }
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        } while Date() < deadline
+
         return nil
     }
 
@@ -141,7 +243,7 @@ final class M11Tests: FeedUITestCase {
                 return
             }
         }
-        let randomItem = element("photo_sort_random")
+        let randomItem = photoMenuRow("photo_sort_random")
         guard randomItem.waitForExistence(timeout: 3) else {
             XCTFail("photo_sort_random does not exist in the open photo filter menu")
             return
@@ -795,19 +897,35 @@ final class M11Tests: FeedUITestCase {
     /// Taps `photo_filter_button` and waits for the menu to be open (proven
     /// by `photo_sort_random` existing) — a no-op if it is already open.
     private func openPhotoFilterMenu() {
-        guard !element("photo_sort_random").exists else { return }
+        guard !photoMenuRow("photo_sort_random").exists else { return }
         app.buttons["photo_filter_button"].tap()
-        _ = element("photo_sort_random").waitForExistence(timeout: 5)
+        _ = photoMenuRow("photo_sort_random").waitForExistence(timeout: 5)
+    }
+
+    /// One row of the open photo filter menu. On the iOS 27.0 simulator a SwiftUI `Menu` row does
+    /// not carry its `accessibilityIdentifier` (the row shows only its title), so the row is found
+    /// by its identifier first and by its English title inside the menu's collection view second.
+    private func photoMenuRow(_ id: String) -> XCUIElement {
+        let byID = element(id)
+        if byID.exists { return byID }
+        let titles = [
+            "photo_sort_random": "Random", "photo_sort_datenewest": "Newest first", "photo_sort_dateoldest": "Oldest first",
+            "photo_filter_favorites": "Favorites", "photo_filter_onthisdate": "On this date",
+            "photo_type_photo": "Photo", "photo_type_live": "Live Photo", "photo_type_portrait": "Portrait",
+            "photo_type_panorama": "Panorama", "photo_type_screenshot": "Screenshot", "photo_filter_reset": "Reset"
+        ]
+        guard let title = titles[id] else { return byID }
+        return app.collectionViews.buttons[title].firstMatch
     }
 
     /// Opens the menu if needed, taps `id`, then waits for that item to stop
     /// existing before returning — the menu dismisses on every item tap.
     private func tapPhotoMenuItem(_ id: String) {
         openPhotoFilterMenu()
-        let item = element(id)
+        let item = photoMenuRow(id)
         XCTAssertTrue(item.waitForExistence(timeout: 5), "\(id) did not appear in the open photo filter menu")
         item.tap()
-        _ = waitFor(timeout: 5) { !self.element(id).exists }
+        _ = waitFor(timeout: 5) { !self.photoMenuRow(id).exists }
     }
 
     /// Reads "photo_options_<token>" — `PhotoOptionsStore.options.probeToken`
