@@ -14,7 +14,7 @@ import SwiftUI
 // static builders so a layout test can measure them.
 
 private func bigCloud(_ compact: Bool) -> CGFloat { compact ? 150 : 200 }
-private func smallCloud(_ compact: Bool) -> CGFloat { compact ? 84 : 120 }
+func smallCloud(_ compact: Bool) -> CGFloat { compact ? 84 : 120 }
 
 // MARK: 1 Welcome
 
