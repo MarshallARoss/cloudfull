@@ -83,6 +83,9 @@ struct PaywallView: View {
     /// Analytics, once per visit: the plans that were unavailable, and whether the scroll was counted.
     @State private var reportedUnavailable: Set<String> = []
     @State private var scrolledReported = false
+    /// Analytics, once per visit: the saving band was on screen, or was dropped for a short screen.
+    @State private var savingBandShownReported = false
+    @State private var savingBandDroppedReported = false
     /// The bottom safe-area height, to place the link row.
     @State private var safeBottom: CGFloat = 0
     /// The screen width and the width of the four links in ONE row at the current text size. Measured, so the
@@ -120,9 +123,13 @@ struct PaywallView: View {
 
             // The paywall is a fixed, non-scrolling layout. Only when it cannot fit (the largest
             // text sizes) does it fall back to the scrolling one.
+            // The saving band (1.3.12) comes first. When the fixed layout cannot hold it (a short phone, 375 x 667),
+            // the same fixed layout without the band is next, so the trial button never moves. Only the scrolling
+            // layout of the largest text sizes keeps the band and scrolls.
             ViewThatFits(in: .vertical) {
-                fixedLayout
-                scrollLayout
+                fixedLayout(band: savingBandText)
+                if savingBandText != nil { fixedLayout(band: nil) }
+                scrollLayout(band: savingBandText)
             }
             if linksBelow {
                 // The link row sits under the primary button, in the bottom safe-area zone, so the
@@ -251,14 +258,15 @@ struct PaywallView: View {
 
     /// The hard paywall without a scroll view: hero, monthly card, Message Marshall box, flexible
     /// space, then the lifetime line, the trial button and the links pinned at the bottom.
-    private var fixedLayout: some View {
+    /// `band` is the saving band's amount, or nil for the layout without the band.
+    private func fixedLayout(band: String?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             hero
             if showsPaymentIssueBanner {
                 paymentIssueBanner.padding(.top, 16)
-                productSection.padding(.top, 12)
+                productSection(band: band).padding(.top, 12)
             } else {
-                productSection.padding(.top, 16)
+                productSection(band: band).padding(.top, 16)
             }
             messageCard.padding(.top, 12)
             Spacer(minLength: 6)
@@ -270,6 +278,7 @@ struct PaywallView: View {
         .frame(maxWidth: Self.maxColumnWidth, alignment: .leading)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .reveal(revealed, order: 1, reduceMotion: reduceMotion)
+        .onAppear { reportSavingBand(shown: band != nil) }
         // A one-point marker carries `paywall_root`: an identifier on the stack would overwrite its children's.
         .overlay(alignment: .topLeading) {
             Color.clear.frame(width: 1, height: 1)
@@ -281,7 +290,7 @@ struct PaywallView: View {
     /// The column fills the screen. The purchase controls and the link row are pinned at the
     /// bottom, where the onboarding's primary button is, so a habit tap lands on the trial
     /// button. At the largest text sizes they scroll with the column instead.
-    private var scrollLayout: some View {
+    private func scrollLayout(band: String?) -> some View {
             GeometryReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
@@ -290,11 +299,11 @@ struct PaywallView: View {
                             paymentIssueBanner
                                 .reveal(revealed, order: 1, reduceMotion: reduceMotion)
                                 .padding(.top, 26)
-                            productSection
+                            productSection(band: band)
                                 .reveal(revealed, order: 1, reduceMotion: reduceMotion)
                                 .padding(.top, 16)
                         } else {
-                            productSection
+                            productSection(band: band)
                                 .reveal(revealed, order: 1, reduceMotion: reduceMotion)
                                 .padding(.top, 30)
                         }
@@ -331,6 +340,7 @@ struct PaywallView: View {
                     }
                 }
                 .accessibilityIdentifier("paywall_root")
+                .onAppear { reportSavingBand(shown: band != nil) }
             }
     }
 
@@ -397,7 +407,7 @@ struct PaywallView: View {
     private var pendingNote: Bool { showAskToBuyPendingDeadEnd || entitlements.askToBuyPending }
 
     @ViewBuilder
-    private var productSection: some View {
+    private func productSection(band: String?) -> some View {
         VStack(spacing: 10) {
             if pendingNote {
                 HStack(spacing: 10) {
@@ -413,12 +423,12 @@ struct PaywallView: View {
                 .padding(PaywallMetrics.cardPadding)
                 .background(RoundedRectangle(cornerRadius: PaywallMetrics.cardRadius, style: .continuous).fill(Color.white.opacity(0.6)))
             }
-            productSectionBody
+            productSectionBody(band: band)
         }
     }
 
     @ViewBuilder
-    private var productSectionBody: some View {
+    private func productSectionBody(band: String?) -> some View {
         if let deadEnd {
             VStack(spacing: 14) {
                 Image(systemName: "icloud.slash")
@@ -447,10 +457,41 @@ struct PaywallView: View {
                 eyebrow: PaywallCopy.monthlyEyebrow,
                 priceSize: headlineSize,
                 trial: trialLine,
+                savingBand: band,
                 onUnavailable: reportUnavailable,
                 retry: { Task { await entitlements.refresh() } }
             ))
             .accessibilityIdentifier("paywall_monthly")
+        }
+    }
+
+    // MARK: - The saving band (1.3.12)
+
+    /// The yearly saving ("$24") for the band under the Monthly card, or nil. It shows only for the paywall that the
+    /// numbers screen's "Start saving" raises (`Entitlements.savingBand`) and only for the two onboarding sources.
+    private var savingBandText: String? {
+        Self.savingBandText(band: entitlements.savingBand, source: entitlements.paywallRequest ?? source,
+                            hasDeadEnd: deadEnd != nil)
+    }
+
+    /// The rule for the band, pure for the tests. A dead end shows no card, so it shows no band.
+    static func savingBandText(band: String?, source: Entitlements.PaywallSource, hasDeadEnd: Bool) -> String? {
+        guard let band, !band.isEmpty, !hasDeadEnd, source == .onboardingEnd || source == .hardReplay else { return nil }
+        return band
+    }
+
+    /// The layout that was drawn tells the truth: with the band it counts `paywall.savingsBand.shown` once per visit,
+    /// without it (the band was due but the fixed layout could not hold it) `paywall.savingsBand.droppedCompact`.
+    private func reportSavingBand(shown: Bool) {
+        guard savingBandText != nil else { return }
+        if shown {
+            guard !savingBandShownReported else { return }
+            savingBandShownReported = true
+            Usage.shared.savingsBandShown(source: entitlements.paywallRequest ?? source)
+        } else {
+            guard !savingBandDroppedReported else { return }
+            savingBandDroppedReported = true
+            Usage.shared.savingsBandDroppedCompact()
         }
     }
 
@@ -718,6 +759,49 @@ struct PaywallSupportText: View {
     }
 }
 
+// MARK: - The saving band (1.3.12)
+
+/// The navy band at the bottom of the Monthly card: "Cloudfull can save you $24 a year", with the amount and the
+/// period in a heavier weight. Internal for the layout tests.
+struct PaywallSavingBand: View {
+    /// The formatted yearly saving, for example "$24".
+    let amount: String
+
+    @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 22
+
+    /// The localized sentence with the markdown bold part (`**%@ a year**`) set in heavy (800).
+    static func sentence(_ amount: String) -> AttributedString {
+        var text = AttributedString(localized: "Cloudfull can save you **\(amount) a year**")
+        for run in text.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
+            text[run.range].font = .headline.weight(.heavy)
+        }
+        return text
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "wallet.bifold")
+                .font(.system(size: iconSize))
+                .accessibilityHidden(true)
+            Text(Self.sentence(amount))
+                .font(.headline)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(Color.white)
+        .padding(.horizontal, PaywallMetrics.cardPadding)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(OnboardingStyle.navy,
+                    in: UnevenRoundedRectangle(bottomLeadingRadius: PaywallMetrics.cardRadius,
+                                               bottomTrailingRadius: PaywallMetrics.cardRadius,
+                                               style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("paywall_saving_band")
+    }
+}
+
 // MARK: - Product card style
 
 /// The monthly card's trial wording for one offer (1.3.3). Built from the product, never hard-coded.
@@ -743,6 +827,8 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
     let eyebrow: String
     let priceSize: CGFloat
     var trial: PaywallTrialLine?
+    /// The yearly saving ("$24") for the navy band at the bottom of the card (1.3.12). nil = no band.
+    var savingBand: String? = nil
     var onUnavailable: (Usage.PurchaseProduct) -> Void = { _ in }
     /// Try again, for a monthly product that did not load.
     var retry: () -> Void = {}
@@ -772,6 +858,14 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
 
             PaywallCaptionText()
                 .accessibilityIdentifier("paywall_terms_text")
+
+            if let savingBand {
+                // Flush with the card's sides and bottom: negative padding takes back the card's padding.
+                PaywallSavingBand(amount: savingBand)
+                    .padding(.horizontal, -PaywallMetrics.cardPadding)
+                    .padding(.bottom, -PaywallMetrics.cardPadding)
+                    .padding(.top, 6)
+            }
         }
         .padding(PaywallMetrics.cardPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
