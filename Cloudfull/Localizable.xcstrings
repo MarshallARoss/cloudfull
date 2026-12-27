@@ -224,7 +224,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre photothèque tient dans %@"
+            "value" : "Votre photothèque tient dans %@"
           }
         },
         "it" : {
@@ -1157,7 +1157,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld Go"
+            "value" : "%lld Go"
           }
         },
         "it" : {
@@ -1222,7 +1222,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld To"
+            "value" : "%lld To"
           }
         },
         "it" : {
@@ -6397,7 +6397,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud le moins cher, votre photothèque tient dans %1$@, %2$@"
+            "value" : "iCloud le moins cher, votre photothèque tient dans %1$@, %2$@"
           }
         },
         "it" : {
@@ -7313,7 +7313,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull peut vous faire économiser **%@ par an**"
+            "value" : "Cloudfull peut vous faire économiser **%@ par an**"
           }
         },
         "it" : {
@@ -7337,7 +7337,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Com o Cloudfull, você pode economizar **%@ por ano**"
+            "value" : "Com o Cloudfull, você pode economizar **%@ por ano**"
           }
         },
         "zh-Hans" : {
