@@ -383,7 +383,7 @@ struct SavingsFlowTests {
         #expect(sim.s.stage == .done)
     }
 
-    @Test("S2: Start saving waited for the facts and the gate turns hard: the band paywall, counted as savings.paywallDue")
+    @Test("S2: Start saving waited for the facts and the gate turns hard: the band paywall, with one count for the visit")
     func hardWhileFactsWaitOnSavingsRaisesBand() {
         var sim = atSavings()
         sim.send(.gateChanged(isHard: false))
@@ -393,7 +393,8 @@ struct SavingsFlowTests {
         #expect(sim.s.busy == .paywall)
         #expect(sim.last.contains(.presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.bandText)))
         #expect(!sim.last.contains(.presentPaywall(.onboardingEnd)), "not the plain paywall")
-        #expect(sim.lastTracks.contains(.savingsDue(.shown(Self.offer), replay: false)))
+        // The numbers screen showed earlier and counted the visit then: the band paywall adds no second count.
+        #expect(!sim.lastTracks.contains { if case .savingsDue = $0 { return true } else { return false } })
     }
 
     // MARK: Start of the estimate
@@ -722,10 +723,12 @@ struct SavingsFlowTests {
 
     @Test("Store: an old facts timer does not end a later wait early")
     func oldFactsTimerIgnored() async {
-        let s = store(factsWait: .milliseconds(500), estimator: { self.readyRun(87) })
+        let clock = ContinuousClock()
+        let s = store(factsWait: .seconds(1), estimator: { self.readyRun(87) })
         #expect(await pollUntil { s.state.savingsDecision != nil })
         s.send(.slideFinished(.subscribe))
-        s.send(.tapped(.continue, on: .subscribe))         // wait 1 starts (timer 1 ends at 500 ms)
+        let start = clock.now
+        s.send(.tapped(.continue, on: .subscribe))         // wait 1 starts (timer 1 ends at 1000 ms)
         #expect(s.state.busy == .facts)
         try? await Task.sleep(for: .milliseconds(100))
         s.send(.gateChanged(isHard: true))                 // the numbers screen shows
@@ -733,9 +736,11 @@ struct SavingsFlowTests {
         s.send(.slideFinished(.savings))
         s.send(.gateChanged(isHard: false))
         try? await Task.sleep(for: .milliseconds(100))
-        s.send(.tapped(.startSaving, on: .savings))        // wait 2 starts (timer 2 ends at about 700 ms)
+        s.send(.tapped(.startSaving, on: .savings))        // wait 2 starts (timer 2 ends at about 1200 ms)
         #expect(s.state.busy == .facts)
-        try? await Task.sleep(for: .milliseconds(380))     // about 580 ms: timer 1 has fired, timer 2 has not
+        // Wait on the clock, not by a sum of sleeps: check at 1060 ms after wait 1 began.
+        // Timer 1 has fired (1000 ms) and timer 2 has not (about 1200 ms). Without the token, wait 1's timer ends wait 2.
+        try? await Task.sleep(until: start + .milliseconds(1060), clock: clock)
         #expect(s.state.busy == .facts, "the old timer must not end the new wait")
         #expect(s.state.stage != .done)
         #expect(await pollUntil { s.state.stage == .done }, "the new timer still fails open")

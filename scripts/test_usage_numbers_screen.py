@@ -94,7 +94,7 @@ class NumbersScreen(unittest.TestCase):
         self.assertIn("skips: underFifty=1  overMax=0  noFullAccess=0  notReady=1", t)
         self.assertIn("years selected at Start saving: 1=0  5=1  10=0", t)
         self.assertIn("price screen band shown=1", t)
-        self.assertIn("after the band: trial starts=1  lifetime purchases=0", t)
+        self.assertIn("after the band (trial starts include trials from the message sheet): trial starts=1  lifetime purchases=0", t)
         self.assertIn("estimate median 900 ms", t)
         self.assertIn("USA=100%", t)
 

@@ -407,8 +407,8 @@ private struct Machine {
     mutating func paywallDue(_ entry: OnboardingPaywallEntry) {
         s.pendingPaywall = entry
         // The gate turned hard while "Start saving" waited for the facts: the band paywall, not the plain one.
+        // The visit was already counted when the numbers screen showed, so this branch does not count it again.
         if s.screen == .savings, case .show(let offer)? = s.savingsDecision {
-            track(.savingsDue(.shown(offer), replay: s.isReplay))
             s.busy = .paywall
             fx.append(.presentSavingsPaywall(entry: entry, band: offer.bandText))
             return

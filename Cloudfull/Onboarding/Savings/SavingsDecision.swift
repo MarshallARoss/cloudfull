@@ -31,7 +31,7 @@ struct SavingsStorefrontRead: Equatable, Sendable {
 
 extension SavingsDecision {
     /// The pure decision: the estimate, the storefront read and the price table in; show or skip out. A run with no
-    /// estimate is `notReady`. The price row never causes a skip.
+    /// estimate is `notReady`. The price row never causes a skip, except a damaged price file outside the US.
     static func make(run: LibraryEstimateRun, storefront: SavingsStorefrontRead?, table: ICloudPriceTable) -> SavingsDecision {
         guard let estimate = run.estimate else { return .skip(.notReady) }
         // A damaged or missing price file leaves only the built-in US prices: show them to a US storefront only.

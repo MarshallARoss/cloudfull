@@ -619,11 +619,12 @@ final class Usage {
                 bump("purchase.monthly.trialStart")
                 if let tier { bump("purchase.monthly.\(tier).trialStart") }
                 // 1.3.12: the same trial start, on a paywall that showed the saving band (no join needed in the report).
-                if savingsBandVisit { bump("purchase.monthly.trialStart.afterSavings", userEvent: false, poseTwin: false) }
+                // Only a sale that came from a paywall raise has a source; a `Transaction.updates` sale has none.
+                if savingsBandVisit, source != nil { bump("purchase.monthly.trialStart.afterSavings", userEvent: false, poseTwin: false) }
                 // 1.3.12: the same trial start, when the person began it from the "Message me" sheet.
                 if fromMessageSheet { bump("purchase.monthly.trialStart.fromMessageSheet", userEvent: false, poseTwin: false) }
             }
-            if product == .lifetime, savingsBandVisit {
+            if product == .lifetime, savingsBandVisit, source != nil {
                 bump("purchase.lifetime.success.afterSavings", userEvent: false, poseTwin: false)
             }
             hardOutcome(product == .lifetime ? "lifetimeBought" : (isTrial ? "trialStarted" : "monthlyBought"))

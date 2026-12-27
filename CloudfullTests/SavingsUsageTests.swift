@@ -154,6 +154,19 @@ struct SavingsUsageTests {
         #expect(usage.current.counts["purchase.lifetime.success.afterSavings"] == 1)
     }
 
+    @Test("afterSavings: a sale with no paywall raise (no source) does not count, even when the band flag is still set")
+    func afterSavingsNeedsASource() {
+        let usage = makeUsage()
+        usage.paywallShown(.onboardingEnd, at: t0)
+        usage.savingsBandShown(source: .onboardingEnd)
+        usage.paywallClosed(.purchased, at: t0.addingTimeInterval(5))
+        usage.purchase(.monthly, .success, isTrial: true)
+        usage.purchase(.lifetime, .success)
+        #expect(usage.current.counts["purchase.monthly.trialStart"] == 1)
+        #expect(usage.current.counts["purchase.monthly.trialStart.afterSavings"] == nil)
+        #expect(usage.current.counts["purchase.lifetime.success.afterSavings"] == nil)
+    }
+
     @Test("afterSavings: nothing on a paywall without the band, and the band does not carry to the next paywall")
     func afterSavingsNeedsTheBand() {
         let usage = makeUsage()
