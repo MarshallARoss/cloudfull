@@ -129,6 +129,10 @@ A = {  # Apple source pages, by short key
     "threadscleanwords": ("A Threads post with a list of search words (Threads)", "https://www.threads.com/@tashatalks_alot/post/Dgvn-E9ICxW"),
     "photosview": ("View photos and videos on iPhone", "https://support.apple.com/guide/iphone/view-photos-and-videos-iph3d267610/ios"),
     "camerarollette": ("A game called Camera Rollette (Ryan Hoover, December 27, 2015)", "https://www.ryanhoover.me/post/a-dangerous-new-game-called-camera-rollette"),
+    "livesupport": ("Take and edit Live Photos (Apple Support)", "https://support.apple.com/en-us/104966"),
+    "livetake": ("Take Live Photos with your iPhone camera", "https://support.apple.com/guide/iphone/take-live-photos-iph17471d6de/ios"),
+    "liveedit": ("Edit Live Photos on iPhone", "https://support.apple.com/guide/iphone/edit-live-photos-iphd8dbb3291/ios"),
+    "iphonelifesound": ("How to Hear Live Photos (iPhone Life, April 9, 2025)", "https://www.iphonelife.com/content/live-photos-sound"),
 }
 
 OVER_LIMIT = (
@@ -1375,6 +1379,38 @@ GUIDES = [
         "updated_text": "Updated December 27, 2026",
         "sources_label": "Apple Support, one blog post and the app's own code",
         "sources": ["photosview", "info", "deleteguide", "storage", "cancelsub", "camerarollette"],
+    },
+    {
+        "slug": "live-photo-sound",
+        "ct": "cfwas-g25",
+        "published": "2026-12-27",
+        "link": "How to hear the sound in a Live Photo",
+        "title": "How to Hear the Sound in a Live Photo on iPhone",
+        "desc": "Press and hold a Live Photo to play it. Apple's steps to find one and hear it, what can mute the sound, and how to turn it off before you share.",
+        "h1": "How to hear the sound in a Live Photo on iPhone",
+        "lead": "Yes, a Live Photo has sound. Apple says that a Live Photo captures what happens just before and after you take a photo, including the audio. In the Photos app, you press and hold the photo to play it. If you hear no sound, steps 3 to 6 list what to check, one by one. Here are Apple's steps, the things that can mute the sound, and one warning about private voices. Steps 1 to 6 work without Cloudfull. We make Cloudfull, an iPhone app that plays your camera roll as a feed. To use Cloudfull, a person must first start the 7-day trial or buy it. 7 days free, then $1 a month, or $10 once. It needs iOS 26.",
+        "steps": [
+            ("Find your Live Photos.", "Open the Photos app, then tap Collections. Scroll to Media Types, and tap Live Photos. Tap one of the photos to open it."),
+            ("Play the Live Photo.", "Press and hold the screen to play the Live Photo. Apple says that your iPhone records what happens 1.5 seconds before and after you take a picture. That is about 3 seconds in all."),
+            ("Check that the sound is not muted.", "Apple's steps: open the Live Photo in the Photos app, then tap the Edit button. Tap the Live Photo button. To mute a Live Photo, tap the Mute button at the top of the screen. Tap it again to unmute. Then tap Done."),
+            ("Check the Live button.", "In the same edit view, Apple says: \"Make a still photo: Tap the Live button at the top of the screen to turn off the Live feature. The Live Photo becomes a still of its key photo.\" If the Live button is off, tap it to turn Live back on. Apple also describes a Live menu: open the Live Photo, then tap Live in the top-left corner. Apple says that Live Off \"Turns off the Live video playback feature or applied effect.\" To play it again, choose Live."),
+            ("Check your iPhone.", "The iPhone Life site says: \"Before you begin, make sure your iPhone is not in Silent mode. In order to hear Live Photo audio, you'll need to have your ringer on.\" The Apple pages that we read do not say this. The site says that it tried its tip on iOS 17.4 or later. The same site says: \"If you're still having trouble hearing your Live Photo, make sure the volume is turned up and you're not connected to any Bluetooth speakers or headphones!\" We did not test these two tips."),
+            ("Check how the Live Photo reached you.", "Apple says: \"If you share a Live Photo via Mail, the Live Photo is sent as a still image.\" Apple also says: \"When you receive a Live Photo on your iPhone or iPad via Messages, tap the photo to open it, then press and hold to see it come to life.\" Apple says that you can turn a Live Photo into a short video, for example to share with people not on Apple devices. Open the Live Photo, tap the More button in the top-right corner, then tap Save as Video."),
+            ("Hear Live Photos in Cloudfull.", "First start the 7-day trial or buy. Before that, a price screen covers the feed and its buttons. On a new install, the app opens on Videos. Tap the round button with the video camera icon at the bottom right, then tap Photos. Live Photos play on their own, with sound. In the code of the app, the sound also plays when your iPhone is on silent, with one exception that a question below names. To stop them from playing on their own, tap the Live Photos button at the top left. It turns on again when you come back to Photos. To see only Live Photos, tap the filter button at the top of the Photos screen, then tap Live Photo under Type. Each photo has the buttons Keep, Album, Share and Delete. Delete puts the photo in the Bin of the app."),
+        ],
+        "faq": [
+            ("Is there sound in a Live Photo?", "Yes. Apple says: \"A Live Photo captures what happens just before and after you take a photo, including the audio.\" Apple's page Take and edit Live Photos says that your iPhone records what happens 1.5 seconds before and after you take a picture."),
+            ("Why does my Live Photo have no sound?", "Check these things, one by one. First the Mute button in the edit view. Then the Live button and the Live menu: a Live Photo that you turned into a still, or set to Live Off, does not move. Then the way it reached you: Apple says that a Live Photo that you share via Mail is sent as a still image. Then your iPhone: the iPhone Life site says to turn the ringer on and the volume up. The Apple pages that we read do not say whether silent mode stops the sound."),
+            ("Can a private voice be in a Live Photo?", "Yes, it can. A Live Photo records sound around the moment. Apple's steps to share only the still photo: open the photo, then tap the Share button. Apple says: \"If you want to share the still photo and not the Live Photo, tap LIVE in the upper-left corner of the photo.\" You can also mute the Live Photo in the edit view before you share. We did not test whether a muted Live Photo stays muted in the copy that you send."),
+            ("Does a Live Photo play with sound on a phone that is not an iPhone?", "We do not know. Apple says that you can turn a Live Photo into a short video to share with people not on Apple devices. Open the Live Photo, tap the More button, then tap Save as Video. We did not test the sound in that video."),
+            ("Does Cloudfull play Live Photo sound when my iPhone is on silent?", "Yes, in the code of the app. Cloudfull plays the video part of a Live Photo with its own player, and that player keeps its sound when your iPhone is on silent. If the app cannot load the video part of a Live Photo, that Live Photo plays without sound when your iPhone is on silent. We read this in the code. We did not test it on an iPhone for this page. The Live Photos button at the top left stops the Live Photos from playing on their own, with sound. It turns on again when you come back to Photos."),
+            ("What does Cloudfull cost?", "7 days free, then $1 a month, or $10 once. Cloudfull has no sign-in of its own. Cloudfull never uploads your photos or videos. The feed and its buttons open after you start the trial or buy. It needs iOS 26."),
+            ("Is this page from Apple?", "No. We make Cloudfull. The quotes and the steps that we call Apple's come from the Apple pages named below. The tips from iPhone Life come from the page named below. The facts about Cloudfull come from its own code."),
+        ],
+        "modified": "2026-12-27",
+        "updated_text": "Updated December 27, 2026",
+        "sources_label": "Apple Support, one tips page and the app's own code",
+        "sources": ["livesupport", "livetake", "liveedit", "iphonelifesound"],
     },
 ]
 
