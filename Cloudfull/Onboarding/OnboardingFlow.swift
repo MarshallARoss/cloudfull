@@ -406,6 +406,13 @@ private struct Machine {
     /// The paywall is due (hard gate only). A ready offer shows the numbers screen first. Never waits.
     mutating func paywallDue(_ entry: OnboardingPaywallEntry) {
         s.pendingPaywall = entry
+        // The gate turned hard while "Start saving" waited for the facts: the band paywall, not the plain one.
+        if s.screen == .savings, case .show(let offer)? = s.savingsDecision {
+            track(.savingsDue(.shown(offer), replay: s.isReplay))
+            s.busy = .paywall
+            fx.append(.presentSavingsPaywall(entry: entry, band: offer.bandText))
+            return
+        }
         guard s.screen == .subscribe else {
             s.busy = .paywall
             fx.append(.presentPaywall(entry))

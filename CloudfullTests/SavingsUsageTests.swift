@@ -142,6 +142,18 @@ struct SavingsUsageTests {
         #expect(usage.current.counts["purchase.lifetime.success.afterSavings"] == 1)
     }
 
+    @Test("afterSavings in the REAL order: band shown, the paywall closes as purchased, then the success runs")
+    func afterSavingsRealOrder() {
+        let usage = makeUsage()
+        usage.paywallShown(.onboardingEnd, at: t0)
+        usage.savingsBandShown(source: .onboardingEnd)
+        usage.paywallClosed(.purchased, at: t0.addingTimeInterval(12))   // `paywallRequest = nil` closes the visit first
+        usage.purchase(.monthly, .success, from: .onboardingEnd, isTrial: true)
+        usage.purchase(.lifetime, .success, from: .onboardingEnd)
+        #expect(usage.current.counts["purchase.monthly.trialStart.afterSavings"] == 1)
+        #expect(usage.current.counts["purchase.lifetime.success.afterSavings"] == 1)
+    }
+
     @Test("afterSavings: nothing on a paywall without the band, and the band does not carry to the next paywall")
     func afterSavingsNeedsTheBand() {
         let usage = makeUsage()

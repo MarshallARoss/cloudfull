@@ -81,6 +81,7 @@ struct PaywallView: View {
     @State private var showMessageSheet = false
     /// A button of the sheet was tapped, so a later swipe-down is not "closed without action".
     @State private var messageSheetActed = false
+    @State private var alertAfterSheet: AlertAfterSheet?
     #if DEBUG
     @State private var debugMessageSheetHandled = false
     #endif
@@ -123,7 +124,7 @@ struct PaywallView: View {
             subscriptionGroupID: entitlements.subscriptionGroupID
         ))
         .sheet(isPresented: $showMessageSheet, onDismiss: messageSheetDismissed) {
-            MessageMeSheet(entitlements: entitlements, trialTitle: monthlyButton)
+            MessageMeSheet(entitlements: entitlements, trialTitle: monthlyButton, onMessage: { messageSheetActed = true })
                 .modifier(PaywallPurchaseHandlers(
                     entitlements: entitlements,
                     fromMessageSheet: true,
@@ -265,21 +266,22 @@ struct PaywallView: View {
 
     /// Catches every outbound `Link` of the price screen and of the sheet in one place, the same pattern
     /// `SettingsView` uses. `inMessageSheet`: a tap on "Message Marshall" in the sheet also counts `paywall.messageSheet.message`.
-    static func paywallOpenURL(inMessageSheet: Bool = false) -> OpenURLAction {
+    static func paywallOpenURL(inMessageSheet: Bool = false, onMessage: @escaping () -> Void = {}) -> OpenURLAction {
         OpenURLAction { url in
-            countLinkTap(url, inMessageSheet: inMessageSheet, usage: .shared)
+            countLinkTap(url, inMessageSheet: inMessageSheet, usage: .shared, onMessage: onMessage)
             return .systemAction
         }
     }
 
     /// What one link tap counts. Pure on `usage`, so a test reads the counts.
-    static func countLinkTap(_ url: URL, inMessageSheet: Bool, usage: Usage) {
+    /// `onMessage` runs on a tap of "Message Marshall" in the sheet, so the sheet knows the person acted.
+    static func countLinkTap(_ url: URL, inMessageSheet: Bool, usage: Usage, onMessage: () -> Void = {}) {
         switch url {
         case termsURL: usage.paywallLink(.terms); usage.paywallLeavingViaLink(.terms)
         case privacyURL: usage.paywallLink(.privacy); usage.paywallLeavingViaLink(.privacy)
         case supportURL:
             usage.paywallLink(.support); usage.paywallLeavingViaLink(.support)
-            if inMessageSheet { usage.messageSheetMessage() }
+            if inMessageSheet { usage.messageSheetMessage(); onMessage() }
         case supportPageURL: usage.paywallLink(.supportPage); usage.paywallLeavingViaLink(.supportPage)
         default: break
         }
@@ -325,8 +327,39 @@ struct PaywallView: View {
 
     /// The sheet went away. With no tap on either button, that was a swipe: `paywall.messageSheet.closed`.
     private func messageSheetDismissed() {
-        if !messageSheetActed { Usage.shared.messageSheetClosed() }
+        Self.countSheetDismissal(acted: messageSheetActed, usage: .shared)
         messageSheetActed = true
+        // An alert that waited for the sheet to close (S3) shows now, so SwiftUI cannot drop it.
+        let next = alertAfterSheet
+        alertAfterSheet = nil
+        switch next {
+        case .purchaseFailed?: showPurchaseFailedAlert = true
+        case .askToBuyPending?: showAskToBuyPendingDeadEnd = true
+        case .cancelTrial?: showCancelTrialAlert = true
+        case nil: break
+        }
+    }
+
+    /// The sheet went away: with no tap on either button, that was a swipe and counts `paywall.messageSheet.closed`.
+    static func countSheetDismissal(acted: Bool, usage: Usage) {
+        if !acted { usage.messageSheetClosed() }
+    }
+
+    /// An alert that must wait until the message sheet has closed.
+    private enum AlertAfterSheet { case purchaseFailed, askToBuyPending, cancelTrial }
+
+    /// Shows the alert now, or after the sheet's dismissal when the sheet is up.
+    private func presentAlert(_ alert: AlertAfterSheet) {
+        if showMessageSheet {
+            alertAfterSheet = alert
+            showMessageSheet = false
+            return
+        }
+        switch alert {
+        case .purchaseFailed: showPurchaseFailedAlert = true
+        case .askToBuyPending: showAskToBuyPendingDeadEnd = true
+        case .cancelTrial: showCancelTrialAlert = true
+        }
     }
 
     #if DEBUG
@@ -343,18 +376,15 @@ struct PaywallView: View {
         case .success:
             break   // `handlePurchase` already unlocked and cleared `paywallRequest` (it set `.lifetime`/`.monthly` itself)
         case .successCancelTrialPrompt:
-            showMessageSheet = false
-            showCancelTrialAlert = true
+            presentAlert(.cancelTrial)
         case .unverified, .failed:
-            showMessageSheet = false
-            showPurchaseFailedAlert = true
+            presentAlert(.purchaseFailed)
         case .busy:
             break
         case .userCancelled:
             if !fromMessageSheet { showMessageSheetIfDue(isMonthly: product.id == entitlements.offeredMonthlyID) }
         case .pending:
-            showMessageSheet = false
-            showAskToBuyPendingDeadEnd = true
+            presentAlert(.askToBuyPending)
         }
     }
 

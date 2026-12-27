@@ -548,7 +548,7 @@ final class Usage {
     /// the visit was timed and a clock was running.
     func paywallClosed(_ outcome: PaywallClose, at: Date = Date()) {
         if outcome != .lost { trailAdd("paywallClose.\(outcome.rawValue)", at: at) }
-        defer { paywallTimed = false; paywallClock = nil; paywallAwaitingReturn = false; paywallLinkMarker = nil; paywallSourceNow = nil; savingsBandVisit = false }
+        defer { paywallTimed = false; paywallClock = nil; paywallAwaitingReturn = false; paywallLinkMarker = nil; paywallSourceNow = nil }
         guard paywallTimed, let start = paywallClock, outcome != .lost else { return }
         let seconds = max(0, Int(at.timeIntervalSince(start)))
         // `timedClose.<outcome>` counts the visits whose seconds were added,
@@ -1346,7 +1346,8 @@ final class Usage {
     private var paywallShownThisSession = 0
     /// True while the paywall visit in progress is a hard one (1.3.3). Cleared when the visit closes.
     private var hardPaywallVisit = false
-    /// True while the paywall visit in progress showed the numbers screen's band (1.3.12). `purchase` reads it.
+    /// True while the paywall visit in progress showed the numbers screen's band (1.3.12). `purchase` reads it. A close does
+    /// NOT clear it, because the success of a sale runs after the close; `paywallShown` clears it at the next raise.
     private var savingsBandVisit = false
     private let defaults: UserDefaults
     /// Counts kept while no session was open (`countKept`). Also stored under `pendingCountsKey`.

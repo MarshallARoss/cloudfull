@@ -34,6 +34,8 @@ extension SavingsDecision {
     /// estimate is `notReady`. The price row never causes a skip.
     static func make(run: LibraryEstimateRun, storefront: SavingsStorefrontRead?, table: ICloudPriceTable) -> SavingsDecision {
         guard let estimate = run.estimate else { return .skip(.notReady) }
+        // A damaged or missing price file leaves only the built-in US prices: show them to a US storefront only.
+        if table.readOn.isEmpty, storefront?.countryCode?.uppercased() != "USA" { return .skip(.notReady) }
         let row = table.entry(forStorefront: storefront?.countryCode, productCurrency: storefront?.productCurrency)
         switch SavingsMath.offer(estimate: estimate, prices: row.entry, pricesKey: row.key) {
         case .success(let offer): return .show(offer)

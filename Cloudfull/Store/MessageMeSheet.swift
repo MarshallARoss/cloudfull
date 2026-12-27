@@ -16,6 +16,8 @@ struct MessageMeSheet: View {
     @ObservedObject var entitlements: Entitlements
     /// The live trial words, the same string as the price screen's button ("Start 7-day free trial").
     let trialTitle: String
+    /// Runs when the person taps "Message Marshall", so the sheet's close is not counted as a refusal.
+    var onMessage: () -> Void = {}
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 28
@@ -34,7 +36,7 @@ struct MessageMeSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Color.white)
-        .environment(\.openURL, PaywallView.paywallOpenURL(inMessageSheet: true))
+        .environment(\.openURL, PaywallView.paywallOpenURL(inMessageSheet: true, onMessage: onMessage))
         .preferredColorScheme(.light)
         .presentationDetents(fitsSmallDetent ? [.height(contentHeight)] : [.large])
         .presentationDragIndicator(.visible)

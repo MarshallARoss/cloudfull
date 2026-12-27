@@ -383,6 +383,19 @@ struct SavingsFlowTests {
         #expect(sim.s.stage == .done)
     }
 
+    @Test("S2: Start saving waited for the facts and the gate turns hard: the band paywall, counted as savings.paywallDue")
+    func hardWhileFactsWaitOnSavingsRaisesBand() {
+        var sim = atSavings()
+        sim.send(.gateChanged(isHard: false))
+        sim.tap(.startSaving)
+        #expect(sim.s.busy == .facts)
+        sim.send(.gateChanged(isHard: true))
+        #expect(sim.s.busy == .paywall)
+        #expect(sim.last.contains(.presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.bandText)))
+        #expect(!sim.last.contains(.presentPaywall(.onboardingEnd)), "not the plain paywall")
+        #expect(sim.lastTracks.contains(.savingsDue(.shown(Self.offer), replay: false)))
+    }
+
     // MARK: Start of the estimate
 
     @Test("The estimate starts once, at the walk-through's first frame")
@@ -568,7 +581,8 @@ struct SavingsFlowTests {
     }
 
     private func store(photos: PhotosAccess = .full, calls: Calls = Calls(), sink: RecordingSink? = nil,
-                       timeout: Duration = .seconds(4),
+                       timeout: Duration = .seconds(4), factsWait: Duration = .seconds(10),
+                       prices: ICloudPriceTable? = nil, productCurrency: (() -> String?)? = nil,
                        estimator: @escaping () async -> LibraryEstimateRun,
                        storefront: @escaping () async -> SavingsStorefrontRead = { SavingsStorefrontRead(countryCode: "USA") }) -> OnboardingFlowStore {
         let d = throwawayDefaults()
@@ -581,10 +595,12 @@ struct SavingsFlowTests {
             hold: FeedHold(), holdReleaseDelay: .zero,
             videoCounter: { 0 }, presentPaywall: { calls.paywalls.append($0) }, adTutorial: {},
             candidatesPrefetch: {},
+            factsWait: factsWait,
             savingsEstimator: { calls.estimator += 1; return await estimator() },
             savingsStorefront: storefront,
-            savingsPrices: table,
+            savingsPrices: prices ?? table,
             savingsTimeout: timeout,
+            savingsProductCurrency: productCurrency,
             presentSavingsPaywall: { calls.bands.append(($0, $1)) })
     }
 
@@ -702,6 +718,82 @@ struct SavingsFlowTests {
         #expect(calls.bands.first?.0 == .onboardingEnd)
         if case .show(let offer)? = s.state.savingsDecision { #expect(calls.bands.first?.1 == offer.bandText) }
         #expect(s.state.busy == .paywall)
+    }
+
+    @Test("Store: an old facts timer does not end a later wait early")
+    func oldFactsTimerIgnored() async {
+        let s = store(factsWait: .milliseconds(500), estimator: { self.readyRun(87) })
+        #expect(await pollUntil { s.state.savingsDecision != nil })
+        s.send(.slideFinished(.subscribe))
+        s.send(.tapped(.continue, on: .subscribe))         // wait 1 starts (timer 1 ends at 500 ms)
+        #expect(s.state.busy == .facts)
+        try? await Task.sleep(for: .milliseconds(100))
+        s.send(.gateChanged(isHard: true))                 // the numbers screen shows
+        #expect(s.state.screen == .savings)
+        s.send(.slideFinished(.savings))
+        s.send(.gateChanged(isHard: false))
+        try? await Task.sleep(for: .milliseconds(100))
+        s.send(.tapped(.startSaving, on: .savings))        // wait 2 starts (timer 2 ends at about 700 ms)
+        #expect(s.state.busy == .facts)
+        try? await Task.sleep(for: .milliseconds(380))     // about 580 ms: timer 1 has fired, timer 2 has not
+        #expect(s.state.busy == .facts, "the old timer must not end the new wait")
+        #expect(s.state.stage != .done)
+        #expect(await pollUntil { s.state.stage == .done }, "the new timer still fails open")
+    }
+
+    @Test("Store: the estimator is cancelled at the 4 s limit")
+    func estimatorCancelledAtTimeout() async {
+        final class Box { var cancelled = false }
+        let box = Box()
+        let s = store(timeout: .milliseconds(60), estimator: {
+            do { try await Task.sleep(for: .seconds(5)) } catch { box.cancelled = true }
+            return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0)
+        })
+        #expect(await pollUntil { s.state.savingsDecision != nil })
+        #expect(s.state.savingsDecision == .skip(.notReady))
+        #expect(await pollUntil { box.cancelled }, "the reads must stop at the limit")
+    }
+
+    @Test("Store: the product currency is read again at decision time (Bulgaria: products load late, the store charges euro)")
+    func productCurrencyReadAtDecision() async {
+        let us = ICloudPriceEntry(currency: "USD", monthly: [.gb50: price("0.99"), .gb200: price("2.99"), .tb2: price("9.99"),
+                                                              .tb6: price("29.99"), .tb12: price("59.99")])
+        let bgn = ICloudPriceEntry(currency: "BGN", monthly: [.gb50: price("1.99"), .gb200: price("5.99"), .tb2: price("19.99"),
+                                                               .tb6: price("59.99"), .tb12: price("119.99")])
+        let eur = ICloudPriceEntry(currency: "EUR", monthly: [.gb50: price("0.99"), .gb200: price("2.99"), .tb2: price("9.99"),
+                                                               .tb6: price("29.99"), .tb12: price("59.99")])
+        let prices = ICloudPriceTable(source: "test", readOn: "test", fallback: us, storefronts: ["USA": us, "BGR": bgn, "DEU": eur])
+        var loaded = false
+        // The storefront read has no currency (the products were not loaded then); at decision time they are.
+        let s = store(prices: prices, productCurrency: { loaded ? "EUR" : nil }, estimator: {
+            try? await Task.sleep(for: .milliseconds(150))
+            return self.readyRun(87)
+        }, storefront: { SavingsStorefrontRead(countryCode: "BGR", productCurrency: nil) })
+        loaded = true
+        #expect(await pollUntil { s.state.savingsDecision != nil })
+        if case .show(let offer)? = s.state.savingsDecision {
+            #expect(offer.currency == "EUR")
+            #expect(offer.pricesKey == ICloudPriceTable.euroKey)
+        } else {
+            Issue.record("expected an offer, got \(String(describing: s.state.savingsDecision))")
+        }
+    }
+
+    @Test("A damaged or missing price file (readOn empty) shows only to a US storefront, and skips notReady for any other")
+    func damagedPriceFile() {
+        let us = ICloudPriceEntry(currency: "USD", monthly: [.gb50: price("0.99"), .gb200: price("2.99"), .tb2: price("9.99"),
+                                                              .tb6: price("29.99"), .tb12: price("59.99")])
+        let damaged = ICloudPriceTable(source: "", readOn: "", fallback: us, storefronts: [:])
+        let run = readyRun(87)
+        #expect(SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "JPN"), table: damaged) == .skip(.notReady))
+        #expect(SavingsDecision.make(run: run, storefront: nil, table: damaged) == .skip(.notReady))
+        if case .show? = SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "USA"), table: damaged) {} else {
+            Issue.record("a US storefront still shows the built-in US prices")
+        }
+        // A good table is not affected.
+        if case .show? = SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "JPN"), table: table) {} else {
+            Issue.record("a good table shows")
+        }
     }
 
     @Test("Store: Photos going Limited and back to Full after an offer was made runs no second estimate")

@@ -281,6 +281,12 @@ final class OnboardingFlowStore: ObservableObject {
     /// Raises the paywall with the band. Tests record it.
     private let presentSavingsPaywall: (OnboardingPaywallEntry, String) -> Void
     private var savingsToken = 0
+    /// The estimate task, so the 4 s limit can cancel it.
+    private var savingsEstimateTask: Task<Void, Never>?
+    /// Counts the waits for the facts. A timer of an earlier wait does nothing.
+    private var factsToken = 0
+    /// The currency of the app's products, read again when the offer is decided (the products may load late).
+    private let savingsProductCurrency: () -> String?
     /// The estimator answer and the storefront read of the current estimate. The decision needs both.
     private var savingsRun: LibraryEstimateRun?
     private var savingsFront: SavingsStorefrontRead?
@@ -312,7 +318,9 @@ final class OnboardingFlowStore: ObservableObject {
          savingsStorefront: (() async -> SavingsStorefrontRead)? = nil,
          savingsPrices: ICloudPriceTable? = nil,
          savingsTimeout: Duration = .seconds(4),
+         savingsProductCurrency: (() -> String?)? = nil,
          presentSavingsPaywall: ((OnboardingPaywallEntry, String) -> Void)? = nil) {
+        self.savingsProductCurrency = savingsProductCurrency ?? (inputs != nil ? { nil } : { OnboardingFlowStore.currentProductCurrency() })
         self.factsCannotSettle = factsCannotSettle ?? (inputs != nil ? { false } : { NetworkPath.shared.hasAnswer && !NetworkPath.shared.isSatisfied })
         self.factsWait = factsWait
         self.settleFacts = settleFacts ?? (inputs != nil ? {} : { await Entitlements.shared.settleNow() })
@@ -709,11 +717,16 @@ final class OnboardingFlowStore: ObservableObject {
         return {
             let code: String?
             if let override { code = override } else { code = await Storefront.current?.countryCode }
-            let products = Entitlements.shared.products
-            let monthly = products.first(where: { $0.id == Entitlements.shared.offeredMonthlyID })
-                ?? products.first(where: { StoreProducts.isMonthly($0.id) })
-            return SavingsStorefrontRead(countryCode: code, productCurrency: monthly?.priceFormatStyle.currencyCode)
+            return SavingsStorefrontRead(countryCode: code, productCurrency: currentProductCurrency())
         }
+    }
+
+    /// The currency StoreKit reports for the app's monthly product, or nil while the products are not loaded.
+    private static func currentProductCurrency() -> String? {
+        let products = Entitlements.shared.products
+        let monthly = products.first(where: { $0.id == Entitlements.shared.offeredMonthlyID })
+            ?? products.first(where: { StoreProducts.isMonthly($0.id) })
+        return monthly?.priceFormatStyle.currencyCode
     }
 
     /// Starts the estimate and the storefront read in parallel, with the time limit. Only the newest start counts,
@@ -732,7 +745,8 @@ final class OnboardingFlowStore: ObservableObject {
         let reader = savingsStorefront
         // The first read of the bundled price table parses the JSON file: do it off the main actor.
         if savingsPricesOverride == nil { Task.detached(priority: .utility) { _ = ICloudPriceTable.shared } }
-        Task { [weak self] in
+        savingsEstimateTask?.cancel()
+        savingsEstimateTask = Task { [weak self] in
             let run = await estimator()
             self?.savingsEstimateFinished(run, token: token)
         }
@@ -749,7 +763,7 @@ final class OnboardingFlowStore: ObservableObject {
 
     private func savingsEstimateFinished(_ run: LibraryEstimateRun, token: Int) {
         // The time is a fact of the run, so even a late run reports it. A person who is already unlocked adds nothing.
-        if !state.isUnlocked {
+        if !state.isUnlocked, run.failure != .cancelled {
             analytics.track(.savingsEstimateMs(run.milliseconds))
             if run.failure == .fewSamples { analytics.track(.savingsEstimateFewSamples) }
         }
@@ -777,6 +791,8 @@ final class OnboardingFlowStore: ObservableObject {
         }
         if !state.isUnlocked, savingsRun == nil { analytics.track(.savingsEstimateTimedOut) }
         savingsToken += 1   // the late answer is dropped
+        savingsEstimateTask?.cancel()   // and the reads stop, so a slow run does not load the library while the walk-through plays
+        savingsEstimateTask = nil
         send(.savingsDecided(.skip(.notReady)))
     }
 
@@ -787,7 +803,9 @@ final class OnboardingFlowStore: ObservableObject {
             send(.savingsDecided(.skip(.notReady)))
             return
         }
-        guard let front = savingsFront ?? (allowMissingStorefront ? SavingsStorefrontRead() : nil) else { return }
+        guard var front = savingsFront ?? (allowMissingStorefront ? SavingsStorefrontRead() : nil) else { return }
+        // The products may have loaded after the storefront was read: the euro row needs the product currency now.
+        if let currency = savingsProductCurrency() { front.productCurrency = currency }
         savingsToken += 1
         send(.savingsDecided(SavingsDecision.make(run: run, storefront: front, table: savingsPricesOverride ?? ICloudPriceTable.shared)))
     }
@@ -868,6 +886,8 @@ final class OnboardingFlowStore: ObservableObject {
                 Task { await settle() }
                 let wait = factsWait
                 let cannotSettle = factsCannotSettle
+                factsToken += 1
+                let waitToken = factsToken
                 Task { [weak self] in
                     // Looks every half second: with no network the facts cannot settle, so the wait ends at once
                     // (fail open) and not after the full time. A forced look also ends it by `gateChanged`.
@@ -878,7 +898,8 @@ final class OnboardingFlowStore: ObservableObject {
                         waited += tick
                         if cannotSettle() { break }
                     }
-                    self?.send(.factsWaitTimedOut)
+                    guard let self, waitToken == self.factsToken else { return }   // a later wait owns the state now
+                    self.send(.factsWaitTimedOut)
                 }
             case .tutorialCompleted:
                 adTutorial()

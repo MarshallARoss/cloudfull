@@ -163,6 +163,24 @@ struct MessageSheetTests {
         #expect(usage.current.counts["paywall.messageSheet.message"] == 1)
     }
 
+    @Test("A tap on the mail link, then a swipe: the link runs onMessage, and the close is not counted")
+    func linkThenSwipeIsNotClosed() {
+        let usage = makeUsage()
+        var acted = false
+        PaywallView.countLinkTap(PaywallView.supportURL, inMessageSheet: true, usage: usage, onMessage: { acted = true })
+        #expect(acted)
+        PaywallView.countSheetDismissal(acted: acted, usage: usage)
+        #expect(usage.current.counts["paywall.messageSheet.message"] == 1)
+        #expect(usage.current.counts["paywall.messageSheet.closed"] == nil)
+        // A plain swipe still counts closed, and a price-screen tap or another link never runs onMessage.
+        PaywallView.countSheetDismissal(acted: false, usage: usage)
+        #expect(usage.current.counts["paywall.messageSheet.closed"] == 1)
+        var ran = false
+        PaywallView.countLinkTap(PaywallView.supportURL, inMessageSheet: false, usage: usage, onMessage: { ran = true })
+        PaywallView.countLinkTap(URL(string: "https://cloudfull.app/terms/")!, inMessageSheet: true, usage: usage, onMessage: { ran = true })
+        #expect(!ran)
+    }
+
     @Test("The same link on the price screen counts only the old key")
     func linkOnPriceScreen() {
         let usage = makeUsage()
