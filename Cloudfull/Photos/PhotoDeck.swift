@@ -159,6 +159,13 @@ final class PhotoDeck: ObservableObject {
     private var deckState: PhotoDeckState?
     private var didStart = false
     private var activeOptions: PhotoOptions = .default
+    /// The filters the pool's fetch predicate really holds. `apply(options:)` changes
+    /// `activeOptions` at once, but the pool changes only later, in the queued
+    /// `performApplyOptions`. A cycle-end decision must read the pool's own filter, so a queued
+    /// deal of the old pool never clears the seen table. Set next to each `setFilterPredicate`.
+    /// The pool starts with no predicate, so `.none` is its true state until `performStart`
+    /// applies the saved filter, before the first deal.
+    private var poolFilters: PhotoFilters = .none
     /// True for either date sort, false for Random. Many paths read this
     /// value. A computed property over `activeOptions` cannot disagree with
     /// it, and a second stored flag can.
@@ -257,6 +264,7 @@ final class PhotoDeck: ObservableObject {
         // ordered window and replaces it on screen.
         activeOptions = PhotoOptionsStore.shared.options
         await pool.setFilterPredicate(activeOptions.filters.fetchPredicate)
+        poolFilters = activeOptions.filters
         await pool.setSort(ascending: activeOptions.sort != .dateNewest)
 
         // Limited access (1.3.8): a photo added with "Select More Photos" reaches the deck at once.
@@ -457,6 +465,7 @@ final class PhotoDeck: ObservableObject {
         // the sort direction. Nothing else in this type needs to know
         // filters exist.
         await pool.setFilterPredicate(activeOptions.filters.fetchPredicate)
+        poolFilters = activeOptions.filters
         await pool.setSort(ascending: activeOptions.sort != .dateNewest)
         assetCount = await pool.refresh()
         refreshPoolCount()
@@ -872,7 +881,7 @@ final class PhotoDeck: ObservableObject {
         let seed = UInt64.random(in: UInt64.min...UInt64.max)
         // A non-default filter makes the pool a part of the library. See
         // `cycleEndAction` and `usesCountTest`.
-        let isFiltered = !activeOptions.filters.isDefault
+        let isFiltered = !poolFilters.isDefault
 
         // The cycle-end test is a count, not a search. The pool's
         // consumed count reaching `poolCount` means every eligible photo
@@ -902,9 +911,13 @@ final class PhotoDeck: ObservableObject {
             }
         }
 
+        // "On this date" turned on by hand in Random (Full access): the first deal of a fresh
+        // deck shows the whole day, also the items seen before. No clear is needed. The picked
+        // ids still go into `consumed`, so the next extension ends with the end card.
         var deal = await pool.sample(
             need: windowSize,
             excluding: excluded,
+            ignoringConsumed: replacingDeck && isFiltered && !isLimited && poolFilters.onThisDate,
             seed: seed
         )
         // Limited access (1.3.8): the last partial window of a pass is dealt as it is; the end card
@@ -1161,7 +1174,7 @@ final class PhotoDeck: ObservableObject {
         // Backstop (1.3.8): a cycle end under Limited access is never a reason to clear history.
         // Backstop (1.3.13): a cycle end under a filter is a cycle end of a part of the library,
         // never a reason to clear the history of the whole library.
-        guard !isLimited, activeOptions.filters.isDefault else { return }
+        guard !isLimited, poolFilters.isDefault else { return }
         // The background seen load must not complete after this call and
         // re-populate the set it just emptied.
         await seenLoadTask?.value
