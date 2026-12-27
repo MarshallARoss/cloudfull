@@ -671,6 +671,26 @@ final class PhotoLibraryService: NSObject, ObservableObject {
         return AssetSize(bytes: max(estimatedBytes, 0), isEstimated: true)
     }
 
+    /// The bytes of ALL the asset's resources added together: the original,
+    /// the Live Photo video, the edit and the rest. The numbers screen's
+    /// size estimate uses this. `assetSize(for:)` reads one resource only
+    /// and stays as it is.
+    ///
+    /// It reads the same undocumented `fileSize` key as `assetSize(for:)`.
+    /// It returns nil when no resource reports a size, so a caller can drop
+    /// that sample. It never estimates.
+    nonisolated static func allResourcesBytes(for asset: PHAsset) -> Int64? {
+        var total: Int64 = 0
+        var readAny = false
+        for resource in PHAssetResource.assetResources(for: asset) {
+            if let size = resource.value(forKey: "fileSize") as? Int64, size > 0 {
+                total += size
+                readAny = true
+            }
+        }
+        return readAny ? total : nil
+    }
+
     /// True when the asset's primary video resource is already
     /// downloaded to this device, so exporting it needs no iCloud fetch.
     ///

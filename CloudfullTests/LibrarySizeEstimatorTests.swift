@@ -1,0 +1,313 @@
+//
+//  LibrarySizeEstimatorTests.swift
+//  CloudfullTests
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import Testing
+import Foundation
+@testable import Cloudfull
+
+/// A photo library that is a few numbers, so no test needs PhotoKit or real time. Every size is a function of the
+/// group and the index. It records each read.
+private final class FakeLibrarySource: LibrarySizeSource, @unchecked Sendable {
+    let photos: Int
+    let videos: Int
+    let stratumCounts: [Int]
+    let sizeOf: @Sendable (LibrarySampleGroup, Int) -> Int64?
+    let delay: TimeInterval
+    private let lock = NSLock()
+    private var reads: [(LibrarySampleGroup, Int)] = []
+
+    init(photos: Int, videos: Int? = nil, stratumCounts: [Int] = [0, 0, 0, 0], delay: TimeInterval = 0,
+         sizeOf: @escaping @Sendable (LibrarySampleGroup, Int) -> Int64?) {
+        self.photos = photos
+        self.videos = videos ?? stratumCounts.reduce(0, +)
+        self.stratumCounts = stratumCounts
+        self.sizeOf = sizeOf
+        self.delay = delay
+    }
+
+    func photoCount() -> Int { photos }
+    func videoCount() -> Int { videos }
+    func videoStratumCounts() -> [Int] { stratumCounts }
+
+    func sampleSizes(group: LibrarySampleGroup, indexes: [Int]) -> [Int64?] {
+        if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+        lock.lock()
+        for index in indexes { reads.append((group, index)) }
+        lock.unlock()
+        return indexes.map { sizeOf(group, $0) }
+    }
+
+    var readCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return reads.count
+    }
+
+    var distinctReadCount: Int {
+        lock.lock(); defer { lock.unlock() }
+        return Set(reads.map { "\($0.0)-\($0.1)" }).count
+    }
+}
+
+@Suite("LibrarySizeEstimator")
+struct LibrarySizeEstimatorTests {
+    private typealias Stratum = (count: Int, samples: [Int64])
+
+    // MARK: combine (pure)
+
+    @Test("combine: photo count times the mean photo sample")
+    func photoMean() {
+        let samples = [Int64](repeating: 3_000_000, count: 30) + [Int64](repeating: 5_000_000, count: 10)
+        // Mean = (30 x 3 + 10 x 5) / 40 = 3.5 MB.
+        let total = LibrarySizeEstimator.combine(photoCount: 1_000, photoSamples: samples, strata: [])
+        #expect(total == 3_500_000_000)
+    }
+
+    @Test("combine: adds each stratum as count times its mean")
+    func strataMean() {
+        let strata: [Stratum] = [
+            (count: 100, samples: [10_000_000, 30_000_000]),    // mean 20 MB
+            (count: 10, samples: [200_000_000]),                // mean 200 MB
+        ]
+        let photos = [Int64](repeating: 2_000_000, count: 40)
+        let total = LibrarySizeEstimator.combine(photoCount: 500, photoSamples: photos, strata: strata)
+        // 500 x 2 MB + 100 x 20 MB + 10 x 200 MB = 1000 + 2000 + 2000 MB.
+        #expect(total == 5_000_000_000)
+    }
+
+    @Test("combine: samples with no size (0 or less) are dropped, not counted as zero")
+    func dropsEmptySamples() {
+        let samples = [Int64](repeating: 4_000_000, count: 25) + [Int64](repeating: 0, count: 15)
+        #expect(LibrarySizeEstimator.combine(photoCount: 100, photoSamples: samples, strata: []) == 400_000_000)
+        let withNegative = samples + [-1]
+        #expect(LibrarySizeEstimator.combine(photoCount: 100, photoSamples: withNegative, strata: []) == 400_000_000)
+    }
+
+    @Test("combine: fewer than 20 good photo samples gives nil for a library of 20 photos or more")
+    func fewPhotoSamples() {
+        let nineteen = [Int64](repeating: 4_000_000, count: 19)
+        #expect(LibrarySizeEstimator.combine(photoCount: 1_000, photoSamples: nineteen, strata: []) == nil)
+        let twenty = [Int64](repeating: 4_000_000, count: 20)
+        #expect(LibrarySizeEstimator.combine(photoCount: 1_000, photoSamples: twenty, strata: []) == 4_000_000_000)
+        // 19 good plus 21 empty is still 19 good.
+        let mixed = nineteen + [Int64](repeating: 0, count: 21)
+        #expect(LibrarySizeEstimator.combine(photoCount: 1_000, photoSamples: mixed, strata: []) == nil)
+        #expect(LibrarySizeEstimator.combine(photoCount: 20, photoSamples: nineteen, strata: []) == nil)
+    }
+
+    @Test("combine: a small library needs only one good photo sample")
+    func smallLibrary() {
+        #expect(LibrarySizeEstimator.combine(photoCount: 5, photoSamples: [2_000_000], strata: []) == 10_000_000)
+        #expect(LibrarySizeEstimator.combine(photoCount: 5, photoSamples: [], strata: []) == nil)
+    }
+
+    @Test("combine: no photos means no photo samples are needed")
+    func noPhotos() {
+        let strata: [Stratum] = [(count: 4, samples: [50_000_000])]
+        #expect(LibrarySizeEstimator.combine(photoCount: 0, photoSamples: [], strata: strata) == 200_000_000)
+        #expect(LibrarySizeEstimator.combine(photoCount: 0, photoSamples: [], strata: []) == 0)
+    }
+
+    @Test("combine: a stratum with assets and no good sample gives nil")
+    func emptyStratum() {
+        let photos = [Int64](repeating: 2_000_000, count: 40)
+        let strata: [Stratum] = [(count: 100, samples: [10_000_000]), (count: 5, samples: [])]
+        #expect(LibrarySizeEstimator.combine(photoCount: 500, photoSamples: photos, strata: strata) == nil)
+        let allEmpty: [Stratum] = [(count: 5, samples: [0, 0, 0])]
+        #expect(LibrarySizeEstimator.combine(photoCount: 500, photoSamples: photos, strata: allEmpty) == nil)
+    }
+
+    @Test("combine: a stratum with count 0 is ignored, even with no samples")
+    func zeroCountStratum() {
+        let photos = [Int64](repeating: 2_000_000, count: 40)
+        let strata: [Stratum] = [(count: 0, samples: []), (count: 10, samples: [30_000_000]), (count: 0, samples: [99_000_000])]
+        let total = LibrarySizeEstimator.combine(photoCount: 500, photoSamples: photos, strata: strata)
+        #expect(total == 1_000_000_000 + 300_000_000)
+    }
+
+    // MARK: Sample plan
+
+    @Test("evenIndexes: i x count / samples, in range, ascending and distinct")
+    func evenIndexes() {
+        #expect(LibrarySizeEstimator.evenIndexes(count: 400, samples: 40) == (0..<40).map { $0 * 10 })
+        #expect(LibrarySizeEstimator.evenIndexes(count: 1_000, samples: 8) == [0, 125, 250, 375, 500, 625, 750, 875])
+        #expect(LibrarySizeEstimator.evenIndexes(count: 41, samples: 40).count == 40)
+        let many = LibrarySizeEstimator.evenIndexes(count: 123_457, samples: 40)
+        #expect(many.count == 40)
+        #expect(many.first == 0)
+        #expect(many.allSatisfy { $0 >= 0 && $0 < 123_457 })
+        #expect(many == many.sorted())
+        #expect(Set(many).count == 40)
+    }
+
+    @Test("evenIndexes: a short list is read whole; an empty one gives nothing")
+    func evenIndexesShort() {
+        #expect(LibrarySizeEstimator.evenIndexes(count: 3, samples: 40) == [0, 1, 2])
+        #expect(LibrarySizeEstimator.evenIndexes(count: 40, samples: 40).count == 40)
+        #expect(LibrarySizeEstimator.evenIndexes(count: 0, samples: 40).isEmpty)
+        #expect(LibrarySizeEstimator.evenIndexes(count: -4, samples: 40).isEmpty)
+        #expect(LibrarySizeEstimator.evenIndexes(count: 10, samples: 0).isEmpty)
+    }
+
+    @Test("samplePlan: at most 40 photo reads and 8 per stratum that has assets, 72 in all")
+    func samplePlan() {
+        let plan = LibrarySizeEstimator.samplePlan(photoCount: 44_801, stratumCounts: [1_000, 2_000, 300, 12])
+        #expect(plan.count == 5)
+        #expect(plan[0].group == .photos)
+        #expect(plan[0].indexes.count == 40)
+        #expect(plan.dropFirst().map { $0.indexes.count } == [8, 8, 8, 8])
+        #expect(plan.map { $0.indexes.count }.reduce(0, +) == 72)
+        #expect(plan.dropFirst().map { $0.group } == [.videos(stratum: 0), .videos(stratum: 1), .videos(stratum: 2), .videos(stratum: 3)])
+    }
+
+    @Test("samplePlan: a stratum with no assets and a library with no photos add no reads")
+    func samplePlanEmpty() {
+        let plan = LibrarySizeEstimator.samplePlan(photoCount: 0, stratumCounts: [0, 5, 0, 0])
+        #expect(plan.count == 1)
+        #expect(plan[0].group == .videos(stratum: 1))
+        #expect(plan[0].indexes == [0, 1, 2, 3, 4])
+        #expect(LibrarySizeEstimator.samplePlan(photoCount: 0, stratumCounts: []).isEmpty)
+    }
+
+    @Test("distribute: every read goes to exactly one worker, and the workers carry about the same load")
+    func distribute() {
+        let plan = LibrarySizeEstimator.samplePlan(photoCount: 44_801, stratumCounts: [1_000, 2_000, 300, 12])
+        let buckets = LibrarySizeEstimator.distribute(plan, workers: 4)
+        #expect(buckets.count == 4)
+        let loads = buckets.map { $0.map { $0.indexes.count }.reduce(0, +) }
+        #expect(loads.reduce(0, +) == 72)
+        #expect(loads.allSatisfy { $0 == 18 })
+        var seen = Set<String>()
+        for bucket in buckets {
+            for item in bucket {
+                for index in item.indexes { seen.insert("\(item.group)-\(index)") }
+            }
+        }
+        #expect(seen.count == 72)
+        // Indexes inside a group are ascending.
+        for bucket in buckets {
+            for item in bucket { #expect(item.indexes == item.indexes.sorted()) }
+        }
+    }
+
+    @Test("distribute: zero or one worker gives one bucket with every read")
+    func distributeOneWorker() {
+        let plan = LibrarySizeEstimator.samplePlan(photoCount: 100, stratumCounts: [3, 0, 0, 0])
+        for workers in [0, 1] {
+            let buckets = LibrarySizeEstimator.distribute(plan, workers: workers)
+            #expect(buckets.count == 1)
+            #expect(buckets[0].map { $0.indexes.count }.reduce(0, +) == 43)
+        }
+    }
+
+    // MARK: run (with a fake library)
+
+    @Test("run: the estimate matches the combine of the same samples, with exact counts")
+    func runEstimate() async {
+        // Every photo is 4 MB. Every video is 100 MB in stratum 0 and 800 MB in stratum 2.
+        let source = FakeLibrarySource(photos: 2_000, stratumCounts: [50, 0, 10, 0]) { group, _ in
+            switch group {
+            case .photos: return 4_000_000
+            case .videos(let stratum): return stratum == 0 ? 100_000_000 : 800_000_000
+            }
+        }
+        let run = await LibrarySizeEstimator.run(using: source)
+        #expect(run.failure == nil)
+        #expect(run.estimate == LibraryEstimate(photos: 2_000, videos: 60, bytes: 8_000_000_000 + 5_000_000_000 + 8_000_000_000))
+        #expect(run.milliseconds >= 0)
+        #expect(source.readCount == 40 + 8 + 8)
+        #expect(source.distinctReadCount == source.readCount)
+    }
+
+    @Test("run: at most 72 reads, none twice, whatever the library size")
+    func runReadBudget() async {
+        let source = FakeLibrarySource(photos: 900_000, stratumCounts: [20_000, 30_000, 5_000, 800]) { _, _ in 3_000_000 }
+        let run = await LibrarySizeEstimator.run(using: source)
+        #expect(run.estimate != nil)
+        #expect(source.readCount == 72)
+        #expect(source.distinctReadCount == 72)
+    }
+
+    @Test("run: one worker gives the same answer as four")
+    func runWorkersAgree() async {
+        let make = {
+            FakeLibrarySource(photos: 3_000, stratumCounts: [100, 40, 7, 1]) { group, index in
+                Int64(1_000_000 + index * 1_000) + (group == .photos ? 0 : 50_000_000)
+            }
+        }
+        let one = await LibrarySizeEstimator.run(using: make(), workers: 1)
+        let four = await LibrarySizeEstimator.run(using: make(), workers: 4)
+        #expect(one.estimate != nil)
+        #expect(one.estimate == four.estimate)
+    }
+
+    @Test("run: sizes that cannot be read give fewSamples and no estimate")
+    func runFewSamples() async {
+        let source = FakeLibrarySource(photos: 2_000, stratumCounts: [0, 0, 0, 0]) { _, index in
+            index < 15 * 50 ? 4_000_000 : nil      // only the first photos have a size: fewer than 20 of the 40
+        }
+        let run = await LibrarySizeEstimator.run(using: source)
+        #expect(run.estimate == nil)
+        #expect(run.failure == .fewSamples)
+    }
+
+    @Test("run: a video stratum with no readable size gives fewSamples")
+    func runStratumUnreadable() async {
+        let source = FakeLibrarySource(photos: 2_000, stratumCounts: [10, 0, 0, 0]) { group, _ in
+            group == .photos ? 4_000_000 : nil
+        }
+        let run = await LibrarySizeEstimator.run(using: source)
+        #expect(run.estimate == nil)
+        #expect(run.failure == .fewSamples)
+    }
+
+    @Test("run: an empty library gives a zero estimate, not a failure")
+    func runEmpty() async {
+        let source = FakeLibrarySource(photos: 0, stratumCounts: [0, 0, 0, 0]) { _, _ in nil }
+        let run = await LibrarySizeEstimator.run(using: source)
+        #expect(run.estimate == LibraryEstimate(photos: 0, videos: 0, bytes: 0))
+        #expect(run.failure == nil)
+        #expect(source.readCount == 0)
+    }
+
+    @Test("run: a source with too few strata is padded with zeros")
+    func runShortStrata() async {
+        let source = FakeLibrarySource(photos: 100, stratumCounts: [0, 0]) { _, _ in 1_000_000 }
+        let run = await LibrarySizeEstimator.run(using: source)
+        #expect(run.estimate?.bytes == 100_000_000)
+    }
+
+    @Test("run: the time shows in milliseconds, and a slow source is reported as slow")
+    func runTiming() async {
+        let source = FakeLibrarySource(photos: 100, stratumCounts: [0, 0, 0, 0], delay: 0.05) { _, _ in 1_000_000 }
+        let run = await LibrarySizeEstimator.run(using: source, workers: 1)
+        #expect(run.estimate != nil)
+        #expect(run.milliseconds >= 40)
+    }
+
+    @Test("run: a cancelled run gives no estimate")
+    func runCancelled() async {
+        // The source is slow, so the task is still gathering when it is cancelled.
+        let source = FakeLibrarySource(photos: 100_000, stratumCounts: [10, 10, 10, 10], delay: 0.2) { _, _ in 1_000_000 }
+        let task = Task { await LibrarySizeEstimator.run(using: source, workers: 4) }
+        try? await Task.sleep(for: .milliseconds(50))
+        task.cancel()
+        let run = await task.value
+        #expect(run.estimate == nil)
+        #expect(run.failure == .cancelled)
+    }
+
+    @Test("The video strata are 30 s, 120 s and 600 s")
+    func strata() {
+        let bounds = LibrarySizeEstimator.strata
+        #expect(bounds.count == 4)
+        #expect(bounds[0].min == nil && bounds[0].max == 30)
+        #expect(bounds[1].min == 30 && bounds[1].max == 120)
+        #expect(bounds[2].min == 120 && bounds[2].max == 600)
+        #expect(bounds[3].min == 600 && bounds[3].max == nil)
+    }
+}

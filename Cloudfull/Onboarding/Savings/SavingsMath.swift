@@ -1,0 +1,128 @@
+//
+//  SavingsMath.swift
+//  Cloudfull
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import Foundation
+
+/// Why the numbers screen does not show. Each reason is an analytics word (`savings.skip.<reason>`), so never rename
+/// the cases. It conforms to `Error` because `SavingsMath.offer` returns it as the failure of a `Result`.
+enum SavingsSkipReason: String, Error, Sendable, CaseIterable {
+    /// The shown library is 50 GB or less.
+    case underFifty
+    /// No sold tier is big enough (above 12 TB).
+    case overMax
+    /// Photos access is not full, so the app reads no numbers.
+    case noFullAccess
+    /// The estimate is missing, too coarse, or late.
+    case notReady
+}
+
+/// Everything the numbers screen and the paywall band show. Every amount comes from the ROUNDED library size and the
+/// ROUNDED yearly prices, so no two shown numbers disagree.
+struct SavingsOffer: Equatable, Sendable {
+    /// The shown library size in GB (rounded).
+    let libraryGB: Int
+    let photos: Int
+    let videos: Int
+    /// The cheapest tier that holds the library.
+    let fits: ICloudTier
+    /// The next smaller tier. The person can reach it by deleting `deleteGB`.
+    let smaller: ICloudTier
+    let deleteGB: Int
+    /// ISO 4217 code of the storefront's price row.
+    let currency: String
+    /// Decimals shown in `money`: 0, or 2 for a currency with small unit prices.
+    let digits: Int
+    /// The table key the prices came from (`USA`, `JPN`, ..., `default`, `euro`).
+    let pricesKey: String
+    /// The rounded yearly price of the `fits` tier.
+    let yearlyCost: Decimal
+    /// The rounded yearly price of `fits` minus the rounded yearly price of `smaller`.
+    let yearlySaving: Decimal
+
+    /// The cost of the `fits` tier for 1, 5 or 10 years.
+    func cost(years: Int) -> Decimal { yearlyCost * Decimal(years) }
+
+    /// The saving for 1, 5 or 10 years. It equals the cost minus the cost of the `smaller` tier.
+    func saving(years: Int) -> Decimal { yearlySaving * Decimal(years) }
+
+    /// An amount in the storefront's currency, in the phone's number style (`locale`). The symbol comes from the
+    /// currency code, never from a hard-coded character.
+    func money(_ amount: Decimal, locale: Locale = .current) -> String {
+        let style: Decimal.FormatStyle.Currency = .currency(code: currency)
+            .precision(.fractionLength(digits))
+            .locale(locale)
+        return amount.formatted(style)
+    }
+
+    /// The yearly saving as text, for the paywall band: `money(saving(years: 1))`.
+    var bandText: String { money(saving(years: 1)) }
+}
+
+/// The pure money math of the numbers screen (spec section 3). Foundation only.
+enum SavingsMath {
+    /// The library size the screen shows, in whole GB: 5 GB steps under 100 GB, 10 GB steps from 100 GB.
+    /// Ties round up (86.9 gives 85, 87.5 gives 90, 97.5 gives 100, 312.4 gives 310).
+    static func shownGB(bytes: Int64) -> Int {
+        let gigabytes = Double(max(bytes, 0)) / 1e9
+        if gigabytes < 100 {
+            return 5 * Int((gigabytes / 5).rounded(.toNearestOrAwayFromZero))
+        }
+        return 10 * Int((gigabytes / 10).rounded(.toNearestOrAwayFromZero))
+    }
+
+    /// The GB to delete to fit the smaller tier: the next multiple of 5 strictly above the excess, so
+    /// `library - result` is always below `smallerCapacity`.
+    static func deleteGB(library: Int, smallerCapacity: Int) -> Int {
+        let excess = max(library - smallerCapacity, 0)
+        return 5 * (excess / 5 + 1)
+    }
+
+    /// The decimals a currency shows. JPY and KRW have no minor unit, so they use 0. A currency where a year of the
+    /// 50 GB plan costs under 10 units uses 2. Every other currency uses 0.
+    static func digits(for entry: ICloudPriceEntry) -> Int {
+        if entry.currency == "JPY" || entry.currency == "KRW" { return 0 }
+        guard let fifty = entry.monthly[.gb50] else { return 0 }
+        return fifty * 12 >= 10 ? 0 : 2
+    }
+
+    /// The yearly price of a tier: 12 times the monthly price, rounded half up to `digits` decimals. The free tier
+    /// costs 0. A tier the storefront does not sell also gives 0 (the caller never asks for one).
+    static func yearly(_ tier: ICloudTier, in entry: ICloudPriceEntry, digits: Int) -> Decimal {
+        guard tier != .free, let monthly = entry.monthly[tier] else { return 0 }
+        var year = monthly * 12
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &year, digits, .plain)
+        return rounded
+    }
+
+    /// Builds the offer, or says why the screen does not show.
+    static func offer(estimate: LibraryEstimate, prices: ICloudPriceEntry, pricesKey: String) -> Result<SavingsOffer, SavingsSkipReason> {
+        let library = shownGB(bytes: estimate.bytes)
+        if library <= 50 { return .failure(.underFifty) }
+        // The free tier always counts as sold. `allCases` runs from the smallest to the largest tier.
+        let sold = ICloudTier.allCases.filter { $0 == .free || prices.monthly[$0] != nil }
+        guard let fits = sold.first(where: { $0.capacity >= library }) else { return .failure(.overMax) }
+        let smaller = sold.last(where: { $0.capacity < fits.capacity }) ?? .free
+        let places = digits(for: prices)
+        let yearlyCost = yearly(fits, in: prices, digits: places)
+        let yearlySaving = yearlyCost - yearly(smaller, in: prices, digits: places)
+        return .success(SavingsOffer(
+            libraryGB: library,
+            photos: estimate.photos,
+            videos: estimate.videos,
+            fits: fits,
+            smaller: smaller,
+            deleteGB: deleteGB(library: library, smallerCapacity: smaller.capacity),
+            currency: prices.currency,
+            digits: places,
+            pricesKey: pricesKey,
+            yearlyCost: yearlyCost,
+            yearlySaving: yearlySaving
+        ))
+    }
+}

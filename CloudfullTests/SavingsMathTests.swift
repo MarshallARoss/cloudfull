@@ -1,0 +1,373 @@
+//
+//  SavingsMathTests.swift
+//  CloudfullTests
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import Testing
+import Foundation
+@testable import Cloudfull
+
+struct SavingsUsdCase: Sendable, CustomTestStringConvertible {
+    let gigabytes: Double
+    let library: Int
+    let fits: ICloudTier
+    let smaller: ICloudTier
+    let delete: Int
+    let cost: [Int]    // 1, 5, 10 years
+    let save: [Int]
+    var testDescription: String { "\(gigabytes) GB" }
+}
+
+let savingsUsdCases: [SavingsUsdCase] = [
+    SavingsUsdCase(gigabytes: 53, library: 55, fits: .gb200, smaller: .gb50, delete: 10, cost: [36, 180, 360], save: [24, 120, 240]),
+    SavingsUsdCase(gigabytes: 87, library: 85, fits: .gb200, smaller: .gb50, delete: 40, cost: [36, 180, 360], save: [24, 120, 240]),
+    SavingsUsdCase(gigabytes: 150, library: 150, fits: .gb200, smaller: .gb50, delete: 105, cost: [36, 180, 360], save: [24, 120, 240]),
+    SavingsUsdCase(gigabytes: 200, library: 200, fits: .gb200, smaller: .gb50, delete: 155, cost: [36, 180, 360], save: [24, 120, 240]),
+    SavingsUsdCase(gigabytes: 208, library: 210, fits: .tb2, smaller: .gb200, delete: 15, cost: [120, 600, 1_200], save: [84, 420, 840]),
+    SavingsUsdCase(gigabytes: 310, library: 310, fits: .tb2, smaller: .gb200, delete: 115, cost: [120, 600, 1_200], save: [84, 420, 840]),
+    SavingsUsdCase(gigabytes: 2_450, library: 2_450, fits: .tb6, smaller: .tb2, delete: 455, cost: [360, 1_800, 3_600], save: [240, 1_200, 2_400]),
+    SavingsUsdCase(gigabytes: 6_050, library: 6_050, fits: .tb12, smaller: .tb6, delete: 55, cost: [720, 3_600, 7_200], save: [360, 1_800, 3_600]),
+    SavingsUsdCase(gigabytes: 12_000, library: 12_000, fits: .tb12, smaller: .tb6, delete: 6_005, cost: [720, 3_600, 7_200], save: [360, 1_800, 3_600]),
+]
+
+/// The money math of the numbers screen (1.3.12): the shown library size, the tier, the delete amount, the rounded
+/// yearly prices and the formatting. Pure code: no photo library, no StoreKit.
+@Suite("SavingsMath")
+struct SavingsMathTests {
+    // MARK: Helpers
+
+    private func price(_ text: String) -> Decimal {
+        Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) ?? -1
+    }
+
+    /// A price entry from strings, the way the table holds them.
+    private func entry(_ currency: String, _ monthly: [ICloudTier: String]) -> ICloudPriceEntry {
+        ICloudPriceEntry(currency: currency, monthly: monthly.mapValues { price($0) })
+    }
+
+    private var us: ICloudPriceEntry {
+        entry("USD", [.gb50: "0.99", .gb200: "2.99", .tb2: "9.99", .tb6: "29.99", .tb12: "59.99"])
+    }
+
+    private func estimate(_ gigabytes: Double) -> LibraryEstimate {
+        LibraryEstimate(photos: 44_801, videos: 3_412, bytes: Int64(gigabytes * 1e9))
+    }
+
+    private func offer(_ gigabytes: Double, _ prices: ICloudPriceEntry, key: String = "USA") throws -> SavingsOffer {
+        try SavingsMath.offer(estimate: estimate(gigabytes), prices: prices, pricesKey: key).get()
+    }
+
+    private func table(_ code: String) throws -> (entry: ICloudPriceEntry, key: String) {
+        let found = ICloudPriceTable.shared.entry(forStorefront: code)
+        try #require(found.key == code, "\(code) must be in the bundled table")
+        return found
+    }
+
+    // MARK: shownGB, deleteGB, digits, yearly
+
+    @Test("shownGB: 5 GB steps under 100 GB, 10 GB steps from 100 GB, ties round up")
+    func shownGB() {
+        #expect(SavingsMath.shownGB(bytes: 0) == 0)
+        #expect(SavingsMath.shownGB(bytes: -5) == 0)
+        #expect(SavingsMath.shownGB(bytes: 4_000_000_000) == 5)
+        #expect(SavingsMath.shownGB(bytes: 86_900_000_000) == 85)
+        #expect(SavingsMath.shownGB(bytes: 87_600_000_000) == 90)
+        #expect(SavingsMath.shownGB(bytes: 312_400_000_000) == 310)
+        // The edges.
+        #expect(SavingsMath.shownGB(bytes: 97_490_000_000) == 95)
+        #expect(SavingsMath.shownGB(bytes: 97_500_000_000) == 100)
+        #expect(SavingsMath.shownGB(bytes: 97_600_000_000) == 100)
+        #expect(SavingsMath.shownGB(bytes: 104_990_000_000) == 100)
+        #expect(SavingsMath.shownGB(bytes: 105_000_000_000) == 110)
+        #expect(SavingsMath.shownGB(bytes: 52_400_000_000) == 50)
+        #expect(SavingsMath.shownGB(bytes: 52_500_000_000) == 55)
+    }
+
+    @Test("deleteGB: the next multiple of 5 strictly above the excess")
+    func deleteGB() {
+        #expect(SavingsMath.deleteGB(library: 55, smallerCapacity: 50) == 10)
+        #expect(SavingsMath.deleteGB(library: 85, smallerCapacity: 50) == 40)
+        #expect(SavingsMath.deleteGB(library: 150, smallerCapacity: 50) == 105)
+        #expect(SavingsMath.deleteGB(library: 200, smallerCapacity: 50) == 155)
+        #expect(SavingsMath.deleteGB(library: 210, smallerCapacity: 200) == 15)
+        #expect(SavingsMath.deleteGB(library: 310, smallerCapacity: 200) == 115)
+        #expect(SavingsMath.deleteGB(library: 2_450, smallerCapacity: 2_000) == 455)
+        #expect(SavingsMath.deleteGB(library: 6_050, smallerCapacity: 6_000) == 55)
+        #expect(SavingsMath.deleteGB(library: 12_000, smallerCapacity: 6_000) == 6_005)
+        // Never negative, even for a library below the smaller tier.
+        #expect(SavingsMath.deleteGB(library: 40, smallerCapacity: 50) == 5)
+    }
+
+    @Test("digits: 0 for most currencies, 2 for small unit prices, 0 always for JPY and KRW")
+    func digits() {
+        #expect(SavingsMath.digits(for: us) == 0)
+        #expect(SavingsMath.digits(for: entry("USD", [.gb50: "0.25"])) == 2)
+        #expect(SavingsMath.digits(for: entry("JPY", [.gb50: "0.25"])) == 0)
+        #expect(SavingsMath.digits(for: entry("KRW", [.gb50: "0.25"])) == 0)
+        #expect(SavingsMath.digits(for: entry("USD", [:])) == 0)
+    }
+
+    @Test("digits: exactly 10 units a year uses 0, just under uses 2")
+    func digitsBoundary() {
+        // 12 x 0.84 = 10.08, 12 x 0.83 = 9.96.
+        #expect(SavingsMath.digits(for: entry("XXX", [.gb50: "0.84"])) == 0)
+        #expect(SavingsMath.digits(for: entry("XXX", [.gb50: "0.83"])) == 2)
+    }
+
+    @Test("yearly: 12 x monthly, rounded half up to the digits; free is 0")
+    func yearly() {
+        #expect(SavingsMath.yearly(.gb50, in: us, digits: 0) == 12)       // 11.88
+        #expect(SavingsMath.yearly(.gb200, in: us, digits: 0) == 36)      // 35.88
+        #expect(SavingsMath.yearly(.tb2, in: us, digits: 0) == 120)       // 119.88
+        #expect(SavingsMath.yearly(.free, in: us, digits: 0) == 0)
+        #expect(SavingsMath.yearly(.gb50, in: us, digits: 2) == price("11.88"))
+        // Half up: 12 x 0.375 = 4.5 rounds to 5.
+        #expect(SavingsMath.yearly(.gb50, in: entry("XXX", [.gb50: "0.375"]), digits: 0) == 5)
+        // A tier the storefront does not sell gives 0.
+        #expect(SavingsMath.yearly(.tb6, in: entry("USD", [.gb50: "0.99"]), digits: 0) == 0)
+    }
+
+    // MARK: The USD table
+
+    @Test("USD offers match the spec table", arguments: savingsUsdCases)
+    func usdOffers(_ c: SavingsUsdCase) throws {
+        let result = try offer(c.gigabytes, us)
+        #expect(result.libraryGB == c.library)
+        #expect(result.fits == c.fits)
+        #expect(result.smaller == c.smaller)
+        #expect(result.deleteGB == c.delete)
+        #expect(result.currency == "USD")
+        #expect(result.digits == 0)
+        #expect(result.pricesKey == "USA")
+        #expect(result.photos == 44_801)
+        #expect(result.videos == 3_412)
+        for (index, years) in [1, 5, 10].enumerated() {
+            #expect(result.cost(years: years) == Decimal(c.cost[index]), "cost \(years)")
+            #expect(result.saving(years: years) == Decimal(c.save[index]), "saving \(years)")
+        }
+        #expect(result.yearlySaving == Decimal(c.save[0]))
+        #expect(result.yearlyCost == Decimal(c.cost[0]))
+    }
+
+    @Test("Skips: under 50 GB, 50 GB itself, and above 12 TB")
+    func skips() {
+        #expect(SavingsMath.offer(estimate: estimate(4), prices: us, pricesKey: "USA") == .failure(.underFifty))
+        #expect(SavingsMath.offer(estimate: estimate(52.4), prices: us, pricesKey: "USA") == .failure(.underFifty))
+        #expect(SavingsMath.offer(estimate: estimate(50), prices: us, pricesKey: "USA") == .failure(.underFifty))
+        #expect(SavingsMath.offer(estimate: estimate(0), prices: us, pricesKey: "USA") == .failure(.underFifty))
+        #expect(SavingsMath.offer(estimate: estimate(12_050), prices: us, pricesKey: "USA") == .failure(.overMax))
+        #expect(SavingsMath.offer(estimate: estimate(50_000), prices: us, pricesKey: "USA") == .failure(.overMax))
+    }
+
+    @Test("The skip reasons are the analytics words")
+    func skipWords() {
+        #expect(SavingsSkipReason.allCases.map(\.rawValue) == ["underFifty", "overMax", "noFullAccess", "notReady"])
+    }
+
+    // MARK: Other currencies (the bundled table is the truth)
+
+    @Test("Eurozone (DEU): 12 / 36 / 120 a year, saving 24 and 84")
+    func euro() throws {
+        let row = try table("DEU")
+        #expect(row.entry.currency == "EUR")
+        #expect(SavingsMath.digits(for: row.entry) == 0)
+        let small = try offer(85, row.entry, key: row.key)
+        #expect(small.currency == "EUR")
+        #expect(small.yearlyCost == 36)
+        #expect(small.yearlySaving == 24)
+        #expect(SavingsMath.yearly(.gb50, in: row.entry, digits: 0) == 12)
+        let big = try offer(310, row.entry, key: row.key)
+        #expect(big.yearlyCost == 120)
+        #expect(big.yearlySaving == 84)
+    }
+
+    @Test("United Kingdom (GBR): 12 / 36 / 108 a year, saving 24 and 72")
+    func unitedKingdom() throws {
+        let row = try table("GBR")
+        #expect(row.entry.currency == "GBP")
+        #expect(SavingsMath.yearly(.gb50, in: row.entry, digits: 0) == 12)
+        let small = try offer(85, row.entry, key: row.key)
+        #expect(small.yearlyCost == 36)
+        #expect(small.yearlySaving == 24)
+        let big = try offer(310, row.entry, key: row.key)
+        #expect(big.yearlyCost == 108)
+        #expect(big.yearlySaving == 72)
+    }
+
+    @Test("Japan (JPN): yen, no decimals, 2160 / 6480 / 21600 a year")
+    func japan() throws {
+        let row = try table("JPN")
+        #expect(row.entry.currency == "JPY")
+        #expect(SavingsMath.digits(for: row.entry) == 0)
+        #expect(SavingsMath.yearly(.gb50, in: row.entry, digits: 0) == 2_160)
+        let small = try offer(85, row.entry, key: row.key)
+        #expect(small.yearlyCost == 6_480)
+        #expect(small.yearlySaving == 4_320)
+        #expect(small.digits == 0)
+        let big = try offer(310, row.entry, key: row.key)
+        #expect(big.yearlyCost == 21_600)
+        #expect(big.yearlySaving == 15_120)
+        #expect(big.saving(years: 10) == 151_200)
+    }
+
+    @Test("Brazil (BRA): 70.80 rounds to 71, 238.80 to 239, 802.80 to 803; saving 168 and 564")
+    func brazil() throws {
+        let row = try table("BRA")
+        #expect(row.entry.currency == "BRL")
+        #expect(SavingsMath.digits(for: row.entry) == 0)
+        #expect(SavingsMath.yearly(.gb50, in: row.entry, digits: 0) == 71)
+        #expect(SavingsMath.yearly(.gb200, in: row.entry, digits: 0) == 239)
+        #expect(SavingsMath.yearly(.tb2, in: row.entry, digits: 0) == 803)
+        let small = try offer(85, row.entry, key: row.key)
+        #expect(small.yearlySaving == 168)
+        let big = try offer(310, row.entry, key: row.key)
+        #expect(big.yearlySaving == 564)
+    }
+
+    @Test("India (IND): 900 / 2628 / 8988 a year, saving 1728 and 6360")
+    func india() throws {
+        let row = try table("IND")
+        #expect(row.entry.currency == "INR")
+        #expect(SavingsMath.yearly(.gb50, in: row.entry, digits: 0) == 900)
+        #expect(SavingsMath.yearly(.gb200, in: row.entry, digits: 0) == 2_628)
+        #expect(SavingsMath.yearly(.tb2, in: row.entry, digits: 0) == 8_988)
+        #expect(try offer(85, row.entry, key: row.key).yearlySaving == 1_728)
+        #expect(try offer(310, row.entry, key: row.key).yearlySaving == 6_360)
+    }
+
+    @Test("Korea (KOR): no decimals, 13200 / 52800 / 168000 a year")
+    func korea() throws {
+        let row = try table("KOR")
+        #expect(row.entry.currency == "KRW")
+        #expect(SavingsMath.digits(for: row.entry) == 0)
+        #expect(SavingsMath.yearly(.gb50, in: row.entry, digits: 0) == 13_200)
+        #expect(try offer(85, row.entry, key: row.key).yearlySaving == 39_600)
+        #expect(try offer(310, row.entry, key: row.key).yearlySaving == 115_200)
+    }
+
+    @Test("Default: nil, empty, unknown and ZZZ storefronts use the USD default and never skip")
+    func defaultRow() throws {
+        let shared = ICloudPriceTable.shared
+        for code in [nil, "", "ZZZ", "zz"] as [String?] {
+            let found = shared.entry(forStorefront: code)
+            #expect(found.key == "default", "\(String(describing: code))")
+            #expect(found.entry == shared.fallback)
+            let result = try offer(85, found.entry, key: found.key)
+            #expect(result.pricesKey == "default")
+            #expect(result.currency == "USD")
+            #expect(result.yearlySaving == 24)
+        }
+    }
+
+    @Test("A synthetic entry with a small unit price shows 2 decimals")
+    func smallNumberCurrency() throws {
+        let small = entry("USD", [.gb50: "0.25", .gb200: "0.75", .tb2: "2.5", .tb6: "7.5", .tb12: "15"])
+        let result = try offer(85, small, key: "TEST")
+        #expect(result.digits == 2)
+        #expect(result.yearlyCost == price("9.00"))
+        #expect(result.yearlySaving == price("6.00"))
+        let english = Locale(identifier: "en_US")
+        #expect(result.money(result.yearlySaving, locale: english) == "$6.00")
+        #expect(result.money(result.saving(years: 5), locale: english) == "$30.00")
+    }
+
+    @Test("A tier the storefront does not sell is skipped: 2,450 GB fits 12 TB, smaller is 2 TB")
+    func missingTier() throws {
+        let noSixTB = entry("USD", [.gb50: "0.99", .gb200: "2.99", .tb2: "9.99", .tb12: "59.99"])
+        let result = try offer(2_450, noSixTB, key: "TEST")
+        #expect(result.fits == .tb12)
+        #expect(result.smaller == .tb2)
+        #expect(result.yearlyCost == 720)
+        #expect(result.yearlySaving == 600)
+        #expect(result.deleteGB == SavingsMath.deleteGB(library: 2_450, smallerCapacity: 2_000))
+    }
+
+    @Test("A storefront with no 12 TB tier skips above 6 TB")
+    func missingTopTier() {
+        let noTop = entry("USD", [.gb50: "0.99", .gb200: "2.99", .tb2: "9.99", .tb6: "29.99"])
+        #expect(SavingsMath.offer(estimate: estimate(6_050), prices: noTop, pricesKey: "T") == .failure(.overMax))
+    }
+
+    // MARK: Consistency sweep
+
+    private var shownValues: [Int] {
+        Array(stride(from: 55, through: 95, by: 5)) + Array(stride(from: 100, through: 12_000, by: 10))
+    }
+
+    @Test("Every shown size from 55 to 12,000 GB is consistent in the US and Japan tables")
+    func consistencySweep() throws {
+        let tables = [try table("USA"), try table("JPN")]
+        for row in tables {
+            for shown in shownValues {
+                let bytes = Int64(shown) * 1_000_000_000
+                let estimate = LibraryEstimate(photos: 10, videos: 10, bytes: bytes)
+                let result = try SavingsMath.offer(estimate: estimate, prices: row.entry, pricesKey: row.key).get()
+                #expect(result.libraryGB == shown, "\(row.key) \(shown)")
+                #expect(result.fits.capacity >= shown, "\(row.key) \(shown) fits")
+                #expect(shown - result.deleteGB < result.smaller.capacity, "\(row.key) \(shown) delete")
+                #expect(result.deleteGB % 5 == 0, "\(row.key) \(shown) multiple of 5")
+                #expect(result.smaller.capacity < result.fits.capacity, "\(row.key) \(shown) order")
+                let smallerYear = SavingsMath.yearly(result.smaller, in: row.entry, digits: result.digits)
+                for years in [1, 5, 10] {
+                    #expect(result.saving(years: years) == result.cost(years: years) - smallerYear * Decimal(years),
+                            "\(row.key) \(shown) \(years) years")
+                }
+            }
+        }
+    }
+
+    // MARK: Formatting
+
+    @Test("money uses the storefront currency in the phone's number style")
+    func formatting() throws {
+        let jpy = try table("JPN")
+        let yen = try offer(310, jpy.entry, key: jpy.key)
+        let japanese = Locale(identifier: "ja_JP")
+        let expectedYen = yen.yearlySaving.formatted(.currency(code: "JPY").precision(.fractionLength(0)).locale(japanese))
+        #expect(yen.money(yen.yearlySaving, locale: japanese) == expectedYen)
+        #expect(!yen.money(yen.yearlySaving, locale: japanese).contains("."))
+
+        let deu = try table("DEU")
+        let euro = try offer(85, deu.entry, key: deu.key)
+        let german = Locale(identifier: "de_DE")
+        let expectedEuro = euro.yearlySaving.formatted(.currency(code: "EUR").precision(.fractionLength(0)).locale(german))
+        #expect(euro.money(euro.yearlySaving, locale: german) == expectedEuro)
+        #expect(euro.money(euro.yearlySaving, locale: german).contains("€"))
+
+        // A US storefront on a German phone: US dollars in the German number style.
+        let usOffer = try offer(2_450, us)
+        let expectedDollar = usOffer.saving(years: 5).formatted(.currency(code: "USD").precision(.fractionLength(0)).locale(german))
+        #expect(usOffer.money(usOffer.saving(years: 5), locale: german) == expectedDollar)
+
+        // Grouping for large amounts.
+        let english = Locale(identifier: "en_US")
+        #expect(usOffer.money(usOffer.saving(years: 10), locale: english) == "$2,400")
+    }
+
+    @Test("bandText is the one-year saving")
+    func bandText() throws {
+        let result = try offer(85, us)
+        #expect(result.bandText == result.money(result.saving(years: 1)))
+        #expect(result.money(24, locale: Locale(identifier: "en_US")) == "$24")
+    }
+
+    // MARK: Tiers
+
+    @Test("Tier capacity and analytics words")
+    func tiers() {
+        #expect(ICloudTier.allCases.map(\.capacity) == [5, 50, 200, 2_000, 6_000, 12_000])
+        #expect(ICloudTier.allCases.map(\.analyticsName) == ["5GB", "50GB", "200GB", "2TB", "6TB", "12TB"])
+        #expect(ICloudTier.allCases.map(\.capacity) == ICloudTier.allCases.map(\.capacity).sorted())
+    }
+
+    @Test("displaySize names the tier with GB or TB")
+    func displaySize() {
+        #expect(ICloudTier.gb200.displaySize.contains("200"))
+        #expect(ICloudTier.tb2.displaySize.contains("2"))
+        #expect(!ICloudTier.tb2.displaySize.contains("2000"))
+        #expect(ICloudTier.tb12.displaySize.contains("12"))
+    }
+}
