@@ -5089,6 +5089,71 @@
         }
       }
     },
+    "Ask about pricing and other options to get Cloudfull." : {
+      "comment" : "One sentence under the \"Message me\" headline: the developer invites questions about the price and other ways to get the app. \"Cloudfull\" is the app name and is never translated.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frag nach dem Preis und anderen Möglichkeiten, Cloudfull zu bekommen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pregunta por el precio y otras formas de conseguir Cloudfull."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pregunta por el precio y otras formas de tener Cloudfull."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posez vos questions sur le prix et les autres façons d’obtenir Cloudfull."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiedi del prezzo e delle altre opzioni per avere Cloudfull."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "料金や、Cloudfullを入手するほかの方法について、お気軽にご質問ください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가격과 Cloudfull을 이용하는 다른 방법에 대해 물어보세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pergunte sobre o preço e outras formas de ter o Cloudfull."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欢迎咨询价格，以及获取 Cloudfull 的其他方式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "歡迎詢問價格，以及取得 Cloudfull 的其他方式。"
+          }
+        }
+      }
+    },
     "Assistance" : {
       "comment" : "Settings: section header.",
       "localizations" : {
@@ -7227,6 +7292,12 @@
             "value" : "Cloudfull spart dir **%@ im Jahr**"
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull can save you **%@ a year**"
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
@@ -7290,12 +7361,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cloudfull prüft noch, welche Fotos du behalten hast."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull can save you **%@ a year**"
           }
         },
         "es" : {
@@ -14263,6 +14328,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "寫信給 Marshall"
+          }
+        }
+      }
+    },
+    "Message me" : {
+      "comment" : "Headline of the small sheet that offers to write to the developer, with the small cloud mascot after it on the same line. Speaks as one person (the developer). Keep it short, one line.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schreib mir"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escríbeme"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escríbeme"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écrivez-moi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scrivimi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "メッセージをください"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "메시지 주세요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fale comigo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发消息给我"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳訊息給我"
           }
         }
       }

@@ -176,6 +176,12 @@ enum PaywallCopy {
     /// The website support page, in the footer link row.
     static let supportPageLinkLabel = String(localized: "Support")
 
+    // MARK: - Message-me sheet (1.3.12)
+
+    /// The headline of the small sheet after a cancelled trial sheet. The two buttons reuse `supportLinkLabel` and the trial button title.
+    static let messageSheetTitle = String(localized: "Message me")
+    static let messageSheetBody = String(localized: "Ask about pricing and other options to get Cloudfull.")
+
     // MARK: - Per-source action line
 
 }
