@@ -216,7 +216,11 @@ struct SavingsScreenTests {
                 if key.contains("iCloud") {
                     #expect(found.allSatisfy { $0.value.contains("iCloud") }, "\(key) \(language): iCloud must stay")
                 }
-                if key.contains("Cloudfull") {
+                // The headline "Cloudfull can save you" may leave out the app name in de, fr, it and pt-BR on purpose:
+                // no natural form with the name, "can" and "you" fits one line of 346 pt there. The name stays on the
+                // mascot, the "Delete with Cloudfull" row and the price screen band (the band key keeps it in all languages).
+                let headlineWithoutName = key == "Cloudfull can save you" && ["de", "fr", "it", "pt-BR"].contains(language)
+                if key.contains("Cloudfull"), !headlineWithoutName {
                     #expect(found.allSatisfy { $0.value.contains("Cloudfull") }, "\(key) \(language): Cloudfull must stay")
                 }
             }
