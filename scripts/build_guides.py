@@ -474,6 +474,9 @@ TOOLS = [
     },
 ]
 
+# Hand-made notes. Linked from the guides list only.
+NOTES = [{"slug": "engineering", "link": "Engineering notes"}]
+
 INDEX = {
     "title": "iPhone and iCloud Storage Guides | Cloudfull",
     "desc": "Plain guides for a full iPhone or full iCloud: deleting photos, large videos, downgrading iCloud+, and moving to a new iPhone.",
@@ -677,6 +680,10 @@ def index_page():
         f"    <li><a href=\"../{t['slug']}/\">{glue(t['link'])}</a></li>"
         for t in TOOLS
     )
+    notes = "\n".join(
+        f"    <li><a href=\"../{n['slug']}/\">{glue(n['link'])}</a></li>"
+        for n in NOTES
+    )
     body = f"""<body>
 <main>
   <a class="back" href="../">&larr; Cloudfull</a>
@@ -690,6 +697,11 @@ def index_page():
   <h2>Try these</h2>
   <ul class="guides">
 {tools}
+  </ul>
+
+  <h2>How it is built</h2>
+  <ul class="guides">
+{notes}
   </ul>
 
   <footer>
