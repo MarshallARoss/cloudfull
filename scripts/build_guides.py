@@ -87,7 +87,6 @@ A = {  # Apple source pages, by short key
     "timehopads": ("Timehop: Why Are There Ads in My Timehop?", "https://help.timehop.com/article/739-why-are-there-ads-in-my-timehop"),
     # One date a day page (batch 4)
     "searchphotos": ("Search for photos and videos on iPhone", "https://support.apple.com/guide/iphone/search-for-photos-and-videos-iph392d77d5f/ios"),
-    "multicalendars": ("Set up multiple calendars on iPhone", "https://support.apple.com/guide/iphone/use-multiple-calendars-iph3d1110d4/ios"),
     "tennews": ("Scripps News Life on 10news.com: \u201cHere\u2019s a stress-free way to unclutter old photos on your phone\u201d (February 5, 2024)", "https://www.10news.com/stress-free-unclutter-old-photos-phone"),
     "aboutiphone": ("Get information about your iPhone", "https://support.apple.com/guide/iphone/get-information-about-your-iphone-iph3dd5fc7e/ios"),
     "utilities": ("Find receipts, QR codes, recently edited photos, and more on iPhone", "https://support.apple.com/guide/iphone/find-receipts-qr-codes-edited-photos-iph995007f21/ios"),
@@ -1079,28 +1078,21 @@ GUIDES = [
             ("Empty Recently Deleted for good.", "If iCloud is over its limit, be careful. Photos and videos you delete are removed at once, and you can't get them back from Recently Deleted. Otherwise, deleted items stay in Recently Deleted for 30 days. To remove them now, open Collections > Recently Deleted (under Utilities) > View Album, then unlock it. Tap Select, tap the More button, then tap Delete. This can't be undone."),
             ("Know what a delete does with iCloud Photos on.", "With iCloud Photos on, deleted items are deleted from iCloud and your other devices too."),
             ("A second way with no app: the Utilities collections.", "Apple's steps: go to the Photos app on your iPhone, tap Collections, scroll down, then tap Utilities. Tap the collection you want to view. Apple's page says you can find photos based on their content, like identity documents, receipts, handwriting, illustrations, and QR codes. Screenshots are under Media Types, not under Utilities."),
-            ("Missed a day? Look at that date the next day.", "Nothing about your photos changes if you skip a day. The calendar file below has no entry for February 29, so look at that date when you like."),
-            ("Want a line in your calendar each day? Use the calendar file below.", "The file has 400 all-day entries, from December 28, 2026 to January 31, 2028. It has no alarms and needs no account. Each entry names the date to look at, names Cloudfull's \"On this date\" filter, and links to this page. Apple's steps to subscribe: go to the Calendar app on your iPhone, tap the Calendars button at the bottom of the screen, then tap Add Calendar. Tap Add Subscription Calendar, enter the URL of the .ics file you want to subscribe to, then tap Find. The URL is https://cloudfull.app/one-date-a-day.ics. Apple's page also says: \"You can also subscribe to an iCalendar (.ics) calendar by tapping a link to it.\" We did not test the two links on an iPhone. To remove the calendar, see the questions below."),
+            ("Missed a day? Look at that date the next day.", "Nothing about your photos changes if you skip a day. February 29 comes only in a leap year, so look at that date on February 28 or March 1."),
             ("Or do it with one button: Cloudfull.", "We make Cloudfull, an iPhone app, and the trick is not ours. In the Photos feed and in the Videos feed, open the filter menu and tap \"On this date\" under Filters. The feed then shows each photo or video made on today's month and day, in any year, up to 40 years back, this year too. At the end of the feed, a page says \"That's history\" and \"You've seen everything from\" and today's date, with a \"Keep scrolling\" button and a button to the other feed. Cloudfull can send one reminder a day, titled \"On this date\", with the text \"See what you shot on this day in past years.\" The default time is 9:02 in the morning. In Settings you can turn the reminder on or off and pick the time. Touch and hold the Cloudfull icon, then tap \"On this date\", to open the feed with the filter on. It needs iOS 26. Cloudfull never uploads your photos or videos. The feed and its buttons open after you start the trial or buy: 7 days free, then $1 a month, or $10 once."),
         ],
-        "links": [
-            {"href": "webcal://cloudfull.app/one-date-a-day.ics", "text": "Add the dates to my calendar"},
-            {"href": "/one-date-a-day.ics", "text": "Download the calendar file"},
-        ],
-        "links_note": "The calendar has one all-day entry for each date from December 28, 2026 to January 31, 2028. It has no alarms and needs no account. Each entry names the date to look at, names Cloudfull's \"On this date\" filter, and links to this page. Use the first link if you can: the steps to remove the calendar are for a subscribed calendar.",
         "faq": [
             ("Does a search for a date without the year work in Photos?", "People report that it does: a search for a date without the year, for example \"January 1\", shows that day from every year. We did not test it. Apple's guide to searching Photos lists \"Date (month or year)\" among the things you can type into the search field. Apple's page on finding photos by date says: \"You can also search for a specific date.\" The Apple pages that we read do not say what a search for a month and a day with no year shows, so check that it works on your iPhone."),
             ("Who had this idea?", "Not us. People have shared it for years. Scripps News Life, on the site 10news.com, wrote about it in an article dated February 5, 2024. People on Threads pass it on. One post about it had 142,000 views when we looked on December 26, 2026. A second way that people share on Threads is to search Photos for the names of things and to delete what you do not need; one list of such search words had 1.9 million views on the same day. Both posts are in the sources below."),
             ("Do deleted photos also go away in iCloud?", "Yes, if you use iCloud Photos. Apple says an item you delete on one device is deleted on all other devices where you're signed in with the same Apple Account, and from iCloud."),
             ("Can I get a photo back?", "Yes, for 30 days, unless iCloud is over its limit. Open Photos > Collections > Recently Deleted (under Utilities) > View Album, select the item, tap the More button, then tap Recover. After 30 days it is permanently deleted."),
             ("Photos or videos first?", "Either. On each date, look at both. Cloudfull shows videos and photos in two feeds, and the \"On this date\" filter is in both."),
-            ("How do I remove the calendar?", "These are Apple's steps. Go to the Calendar app on your iPhone. Tap the Calendars button at the bottom of the screen. Tap the Info button next to the calendar you want to unsubscribe from. Tap Unsubscribe, then tap Unsubscribe."),
             ("What does Cloudfull's \"On this date\" do?", "It is a filter in the Photos feed and in the Videos feed. It shows each photo or video made on today's month and day, in any year, up to 40 years back, this year too. Each item shows once, then a page says \"That's history\". It can send a daily reminder, and you can pick the time in Settings."),
         ],
         "modified": "2026-12-26",
         "updated_text": "Updated December 26, 2026",
         "sources_label": "Apple Support, the app's own code, one news page and two public Threads posts",
-        "sources": ["searchphotos", "photosbydate", "aboutiphone", "utilities", "screenshot", "tennews", "delete", "deleteguide", "storage", "multicalendars", "threadsdatetrick", "threadssearchwords"],
+        "sources": ["searchphotos", "photosbydate", "aboutiphone", "utilities", "screenshot", "tennews", "delete", "deleteguide", "storage", "threadsdatetrick", "threadssearchwords"],
     },
 ]
 
@@ -1263,11 +1255,6 @@ def guide_page(g):
     sources = " &middot; ".join(f"<a href=\"{A[k][1]}\">{esc(A[k][0])}</a>" for k in g["sources"])
     table_html = table_block(g["table"]) if g.get("table") else ""
     store = html.escape(STORE.format(ct=g["ct"]), quote=True)
-    links_html = ""
-    if g.get("links"):
-        li = "\n".join(f"    <li><a href=\"{html.escape(l['href'], quote=True)}\">{glue(l['text'])}</a></li>" for l in g["links"])
-        note = f"  <p class=\"note\">{glue(g['links_note'])}</p>\n" if g.get("links_note") else ""
-        links_html = f"\n  <ul class=\"guides\">\n{li}\n  </ul>\n{note}"
     body = f"""<body>
 <main>
   <a class="back" href="../guides/">&larr; Guides</a>
@@ -1277,7 +1264,7 @@ def guide_page(g):
   <ol class="steps">
 {steps}
   </ol>
-{links_html}
+
   <a class="appstore" href="{store}">
     <img src="../app-store-badge.svg" alt="Download Cloudfull on the App Store" width="162" height="54">
   </a>

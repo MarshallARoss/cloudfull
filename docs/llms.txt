@@ -37,7 +37,6 @@
 
 - [What will iCloud cost you by 2037?](https://cloudfull.app/icloud-cost/): a calculator that adds up Apple's US iCloud+ prices for a plan and a number of years
 - [Can you see 4K?](https://cloudfull.app/can-you-see-4k/): a six-round blind test, 4K against 1080p, with the real file sizes
-- [One date a day calendar](https://cloudfull.app/one-date-a-day.ics): a calendar file with one all-day entry for each date, December 28, 2026 to January 31, 2028
 
 ## Engineering
 
