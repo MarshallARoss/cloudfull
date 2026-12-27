@@ -266,28 +266,29 @@ GUIDES = [
         "title": "What iPhone Cleaner Apps Cost in a Year (December 2026)",
         "desc": "We read the prices of 50 iPhone cleaner apps on Apple's US store on Dec 26, 2026. See the table, how to check your own plan, and the free way.",
         "h1": "What iPhone cleaner apps cost in a year",
-        "lead": "Of the 50 most-rated iPhone photo and storage cleaners that our searches found, 39 list a weekly plan; in the middle case (the median), the highest weekly price is $7.99, or $415 over 52 weeks. 35 of those 39 also list a yearly plan, and in the middle case its highest price is $39.99, so check which plan you have. We make Cloudfull, a rival app; it is not in this table.",
+        "lead": "Of the 50 most-rated iPhone photo and storage cleaners that our searches found, 39 list a weekly plan; in the middle case (the median), the highest weekly price is $7.99, or $415 over 52 weeks. 35 of those 39 also list a yearly plan, and in the middle case its highest price is $39.99, so check which plan you have. We make Cloudfull, a rival app. It is the first row of the table because its listed cost for one year is the lowest in the table: $10 once.",
         "table": {
-            "caption": "The 15 most-rated apps on our list. Prices read from Apple's US store pages on December 26, 2026.",
-            "head": ["App", "US ratings", "Highest weekly price", "52 weeks at that price", "Yearly price", "One-time price", "Store link"],
+            "caption": "Cloudfull and the 15 most-rated apps on our list, lowest listed cost for one year first. Prices read from Apple's US store pages on December 26, 2026.",
+            "head": ["App", "Lowest listed cost for one year", "Highest weekly price", "52 weeks at that price", "Yearly price", "One-time price", "US ratings", "Store link"],
             "rows": [
-                ["Cleanup: Phone Storage Cleaner", "799,697", "$11.99 (lowest $5.95)", "$623.48", "None listed", "Named in its store text, no price listed", "https://apps.apple.com/us/app/id1510944943"],
-                ["Cleaner Kit - Clean Up Storage", "360,601", "Not named. Its store text says plans are billed weekly or yearly; listed prices run from $4.99 to $12.99", "Not known", "Not named", "None listed", "https://apps.apple.com/us/app/id1194582243"],
-                ["AI Cleaner: Clean Up Storage", "211,604", "$11.99 (lowest $6.99)", "$623.48", "$34.99", "None listed", "https://apps.apple.com/us/app/id6448330325"],
-                ["Swipewipe: Photo Cleaner", "110,413", "$9.99 (lowest $3.99)", "$519.48", "$29.99", "None listed", "https://apps.apple.com/us/app/id1583884012"],
-                ["Clever Cleaner: AI CleanUp App", "87,034", "$6.99", "$363.48", "None listed", "$19.99", "https://apps.apple.com/us/app/id1666645584"],
-                ["Phone Storage Cleaner: Free up", "74,257", "$7.99 (lowest $4.99)", "$415.48", "$39.99", "None listed", "https://apps.apple.com/us/app/id6449484412"],
-                ["Boost Cleaner - Clean Up Smart", "67,128", "$6.99 (lowest $5.99)", "$363.48", "$34.99 to $49.99", "None listed", "https://apps.apple.com/us/app/id1475887456"],
-                ["AI Phone Cleaner & Manager", "60,656", "$4.99", "$259.48", "$29.99", "None listed", "https://apps.apple.com/us/app/id1541639300"],
-                ["Clean Up Phone Storage: CleanX", "34,031", "$9.99 (lowest $4.99)", "$519.48", "$39.99", "None listed", "https://apps.apple.com/us/app/id1575903244"],
-                ["Phone Cleaner・Clean Up Storage", "24,212", "$6.99 (lowest $3.99)", "$363.48", "$34.99", "Named in its store text, no price listed", "https://apps.apple.com/us/app/id1287969142"],
-                ["CleanMy®Phone: Cleanup Storage", "22,924", "None listed ($7.99 a month)", "$95.88 for 12 months at $7.99", "$36.99 (older Gemini Photos plans: $19.99 to $39.99)", "None listed", "https://apps.apple.com/us/app/id1277110040"],
-                ["Smart Cleaner: Free Up Storage", "21,700", "$9.99 (lowest $5.99)", "$519.48", "$19.99 to $34.99", "None listed", "https://apps.apple.com/us/app/id6448222268"],
-                ["Phone Cleaner for iPhone, iPad", "21,693", "$5.99 (lowest $3.99)", "$311.48", "$19.99 to $29.99", "None listed", "https://apps.apple.com/us/app/id1343754771"],
-                ["Slidebox: Photo Cleaner App", "16,944", "$2.99 (lowest $1.99)", "$155.48", "$19.99 to $29.99 (its store text says $49.99)", "$29.99 to $49.99", "https://apps.apple.com/us/app/id984305203"],
-                ["MC - AI Cleaning Specialist", "15,200", "$9.99 (lowest $6.99)", "$519.48", "$34.99", "$49.99", "https://apps.apple.com/us/app/id6448141961"],
+                ["Cloudfull (our app)", "$10.00 (one-time price)", "None listed ($1 a month)", "$12.00 for 12 months at $1", "None listed", "$10.00", "5", "https://apps.apple.com/us/app/id6816547769"],
+                ["Clever Cleaner: AI CleanUp App", "$19.99 (one-time price)", "$6.99", "$363.48", "None listed", "$19.99", "87,034", "https://apps.apple.com/us/app/id1666645584"],
+                ["Smart Cleaner: Free Up Storage", "$19.99 (yearly plan)", "$9.99 (lowest $5.99)", "$519.48", "$19.99 to $34.99", "None listed", "21,700", "https://apps.apple.com/us/app/id6448222268"],
+                ["Phone Cleaner for iPhone, iPad", "$19.99 (yearly plan)", "$5.99 (lowest $3.99)", "$311.48", "$19.99 to $29.99", "None listed", "21,693", "https://apps.apple.com/us/app/id1343754771"],
+                ["Slidebox: Photo Cleaner App", "$19.99 (yearly plan)", "$2.99 (lowest $1.99)", "$155.48", "$19.99 to $29.99 (its store text says $49.99)", "$29.99 to $49.99", "16,944", "https://apps.apple.com/us/app/id984305203"],
+                ["Swipewipe: Photo Cleaner", "$29.99 (yearly plan)", "$9.99 (lowest $3.99)", "$519.48", "$29.99", "None listed", "110,413", "https://apps.apple.com/us/app/id1583884012"],
+                ["AI Phone Cleaner & Manager", "$29.99 (yearly plan)", "$4.99", "$259.48", "$29.99", "None listed", "60,656", "https://apps.apple.com/us/app/id1541639300"],
+                ["AI Cleaner: Clean Up Storage", "$34.99 (yearly plan)", "$11.99 (lowest $6.99)", "$623.48", "$34.99", "None listed", "211,604", "https://apps.apple.com/us/app/id6448330325"],
+                ["Boost Cleaner - Clean Up Smart", "$34.99 (yearly plan)", "$6.99 (lowest $5.99)", "$363.48", "$34.99 to $49.99", "None listed", "67,128", "https://apps.apple.com/us/app/id1475887456"],
+                ["Phone Cleaner・Clean Up Storage", "$34.99 (yearly plan)", "$6.99 (lowest $3.99)", "$363.48", "$34.99", "Named in its store text, no price listed", "24,212", "https://apps.apple.com/us/app/id1287969142"],
+                ["MC - AI Cleaning Specialist", "$34.99 (yearly plan)", "$9.99 (lowest $6.99)", "$519.48", "$34.99", "$49.99", "15,200", "https://apps.apple.com/us/app/id6448141961"],
+                ["CleanMy®Phone: Cleanup Storage", "$36.99 (yearly plan)", "None listed ($7.99 a month)", "$95.88 for 12 months at $7.99", "$36.99 (older Gemini Photos plans: $19.99 to $39.99)", "None listed", "22,924", "https://apps.apple.com/us/app/id1277110040"],
+                ["Phone Storage Cleaner: Free up", "$39.99 (yearly plan)", "$7.99 (lowest $4.99)", "$415.48", "$39.99", "None listed", "74,257", "https://apps.apple.com/us/app/id6449484412"],
+                ["Clean Up Phone Storage: CleanX", "$39.99 (yearly plan)", "$9.99 (lowest $4.99)", "$519.48", "$39.99", "None listed", "34,031", "https://apps.apple.com/us/app/id1575903244"],
+                ["Cleanup: Phone Storage Cleaner", "$309.40 (52 weeks at $5.95)", "$11.99 (lowest $5.95)", "$623.48", "None listed", "Named in its store text, no price listed", "799,697", "https://apps.apple.com/us/app/id1510944943"],
+                ["Cleaner Kit - Clean Up Storage", "Not known", "Not named. Its store text says plans are billed weekly or yearly; listed prices run from $4.99 to $12.99", "Not known", "Not named", "None listed", "360,601", "https://apps.apple.com/us/app/id1194582243"],
             ],
-            "note": "The 52-week column is the listed weekly price times 52. It is not what any person paid. The store pages that we read show 10 purchases at most, and some can be old plans, offers or price tests, so your price can differ. We use a period only when the app states it. Some apps also list plans with no period in the name; we left those out.",
+            "note": "The 52-week column is the listed weekly price times 52. It is not what any person paid. The store pages that we read show 10 purchases at most, and some can be old plans, offers or price tests, so your price can differ. We use a period only when the app states it. Some apps also list plans with no period in the name; we left those out. \"Lowest listed cost for one year\" is the smallest of these: the one-time price, the yearly plan, 52 weeks at the lowest listed weekly price, or 12 months at the monthly price.",
         },
         "steps": [
             ("Check: open your subscriptions.", "On your iPhone, open Settings, tap your name, then tap Subscriptions. Look for a cleaner app, and check the price and how often it renews."),
@@ -407,7 +408,7 @@ def table_block(t):
         return esc(c)
     head_cells = "".join(f"<th scope=\"col\">{esc(h)}</th>" for h in t["head"])
     rows = "\n".join(
-        "        <tr><th scope=\"row\">" + esc(r[0]) + "</th>" + "".join(f"<td>{cell(c, r[0])}</td>" for c in r[1:]) + "</tr>"
+        ("        <tr class=\"ours\"><th scope=\"row\">" if r[0].startswith("Cloudfull") else "        <tr><th scope=\"row\">") + esc(r[0]) + "</th>" + "".join(f"<td>{cell(c, r[0])}</td>" for c in r[1:]) + "</tr>"
         for r in t["rows"]
     )
     return f"""
@@ -699,12 +700,13 @@ footer {
 
 /* Data table (price guide). */
 .tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:16px 0}
-table{border-collapse:collapse;width:100%;min-width:720px;font-size:15px}
+table{border-collapse:collapse;width:100%;min-width:860px;font-size:15px}
 caption{text-align:left;color:var(--muted);padding-bottom:8px}
 th, td{padding:8px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}
 thead th{font-weight:600;white-space:nowrap}
 tbody th{font-weight:600}
 .tablewrap:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+tr.ours th, tr.ours td{font-weight:700;background:var(--card);border-top:2px solid var(--fg);border-bottom:2px solid var(--fg)}
 """
 
 
