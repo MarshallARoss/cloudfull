@@ -770,10 +770,10 @@ struct PaywallSavingBand: View {
     @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 22
 
     /// The localized sentence with the markdown bold part (`**%@ a year**`) set in heavy (800).
-    static func sentence(_ amount: String) -> AttributedString {
+    static func sentence(_ amount: String, font: Font = .headline) -> AttributedString {
         var text = AttributedString(localized: "Cloudfull can save you **\(amount) a year**")
         for run in text.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
-            text[run.range].font = .headline.weight(.heavy)
+            text[run.range].font = font.weight(.heavy)
         }
         return text
     }
@@ -783,10 +783,17 @@ struct PaywallSavingBand: View {
             Image(systemName: "wallet.bifold")
                 .font(.system(size: iconSize))
                 .accessibilityHidden(true)
-            Text(Self.sentence(amount))
-                .font(.headline)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
+            // ONE line on a normal phone: the headline size when it fits, a smaller size when a wide amount
+            // (for example the yen sign) would wrap, two lines of the headline size only on a narrow phone.
+            ViewThatFits(in: .horizontal) {
+                Text(Self.sentence(amount)).font(.headline)
+                    .lineLimit(1).fixedSize(horizontal: true, vertical: true)
+                Text(Self.sentence(amount, font: .subheadline)).font(.subheadline)
+                    .lineLimit(1).fixedSize(horizontal: true, vertical: true)
+                Text(Self.sentence(amount)).font(.headline)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Spacer(minLength: 0)
         }
         .foregroundStyle(Color.white)

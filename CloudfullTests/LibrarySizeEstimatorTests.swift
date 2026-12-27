@@ -126,7 +126,8 @@ struct LibrarySizeEstimatorTests {
         let photos = [Int64](repeating: 2_000_000, count: 40)
         let strata: [Stratum] = [(count: 0, samples: []), (count: 10, samples: [30_000_000]), (count: 0, samples: [99_000_000])]
         let total = LibrarySizeEstimator.combine(photoCount: 500, photoSamples: photos, strata: strata)
-        #expect(total == 1_000_000_000 + 300_000_000)
+        let expected: Int64 = 1_300_000_000
+        #expect(total == expected)
     }
 
     // MARK: Sample plan

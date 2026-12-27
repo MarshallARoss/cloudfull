@@ -7292,6 +7292,12 @@
             "value" : "Cloudfull prüft noch, welche Fotos du behalten hast."
           }
         },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull can save you **%@ a year**"
+          }
+        },
         "es" : {
           "stringUnit" : {
             "state" : "translated",

@@ -291,13 +291,14 @@ struct SavingsRow<Icon: View>: View {
     @ViewBuilder let icon: (CGFloat) -> Icon
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.onboardingCompact) private var compact
     @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 26
     @ScaledMetric(relativeTo: .headline) private var iconFrame: CGFloat = 34
 
     private var ink: Color { onNavy ? .white : OnboardingStyle.navy }
 
     var body: some View {
-        let row = HStack(alignment: lines.isEmpty ? .center : .top, spacing: 16) {
+        let row = HStack(alignment: lines.isEmpty ? .center : .top, spacing: compact ? 12 : 16) {
             icon(iconSize)
                 .frame(width: iconFrame)
                 .accessibilityHidden(true)
@@ -342,6 +343,13 @@ struct SavingsRow<Icon: View>: View {
                 HStack(alignment: onNavy ? .center : .firstTextBaseline, spacing: 8) {
                     titleText.lineLimit(1).fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 8)
+                    valueText.fixedSize()
+                }
+                // A long value (for example "2,450 GB" or a yearly amount in rupees) on a small phone: the same
+                // line with a smaller title and a tighter gap, so the row keeps its height. Stacked is the last resort.
+                HStack(alignment: onNavy ? .center : .firstTextBaseline, spacing: 6) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(ink).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 6)
                     valueText.fixedSize()
                 }
                 stacked
