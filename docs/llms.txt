@@ -6,8 +6,10 @@
 
 - [Home](https://cloudfull.app/): what Cloudfull does and the App Store link
 - [Guides](https://cloudfull.app/guides/): plain guides for a full iPhone or a full iCloud
+- [Duo](https://cloudfull.app/duo/): Cloudfull on iPhone Duo: your camera roll, one video at a time.
 - [Support](https://cloudfull.app/support/): help and contact
 - [Privacy](https://cloudfull.app/privacy/): what data Cloudfull handles
+- [Terms](https://cloudfull.app/terms/): Terms of use for the Cloudfull iPhone app.
 
 ## Guides
 
