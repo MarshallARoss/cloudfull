@@ -206,7 +206,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ reichen für deine Mediathek"
+            "value" : "%@ reichen für deine Mediathek"
           }
         },
         "es" : {
@@ -224,7 +224,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ couvrent votre photothèque"
+            "value" : "%@ couvrent votre photothèque"
           }
         },
         "it" : {
@@ -7224,31 +7224,31 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull spart dir"
+            "value" : "Cloudfull kann sparen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull te ahorra"
+            "value" : "Cloudfull puede ahorrar"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull te ahorra"
+            "value" : "Cloudfull puede ahorrar"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull fait gagner"
+            "value" : "Cloudfull peut épargner"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Con Cloudfull risparmi"
+            "value" : "Cloudfull può tagliare"
           }
         },
         "ja" : {
@@ -7260,13 +7260,13 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull로 아껴요"
+            "value" : "Cloudfull로 아낄 수 있어요"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull economiza"
+            "value" : "Cloudfull pode poupar"
           }
         },
         "zh-Hans" : {
@@ -7289,7 +7289,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull spart dir **%@ im Jahr**"
+            "value" : "Cloudfull kann dir **%@ im Jahr** sparen"
           }
         },
         "en" : {
@@ -7301,25 +7301,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull te ahorra **%@ al año**"
+            "value" : "Cloudfull puede ahorrarte **%@ al año**"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull te ahorra **%@ al año**"
+            "value" : "Cloudfull puede ahorrarte **%@ al año**"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull fait gagner **%@ par an**"
+            "value" : "Cloudfull peut vous épargner **%@ par an**"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Con Cloudfull risparmi **%@ l’anno**"
+            "value" : "Cloudfull può farti risparmiare **%@ l’anno**"
           }
         },
         "ja" : {
@@ -7337,7 +7337,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull economiza **%@ por ano**"
+            "value" : "Cloudfull pode poupar **%@ por ano**"
           }
         },
         "zh-Hans" : {
