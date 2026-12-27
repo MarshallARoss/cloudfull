@@ -121,8 +121,8 @@ A = {  # Apple source pages, by short key
     "storerepo": ("Repo: Photo Recovery on the App Store", "https://apps.apple.com/us/app/id6740160384"),
     # Photo search words page (batch 7)
     "macrumorsutilities": ("iOS 18 Photos App Adds New Utilities Categories for Finding QR Codes, Receipts, Illustrations and More (MacRumors)", "https://www.macrumors.com/2024/06/11/ios-18-photos-app-utilities/"),
-    "tomsguidecategories": ("How to easily find different types of images in iOS 18 (Tom's Guide)", "https://www.tomsguide.com/phones/iphones/how-to-easily-find-different-types-of-images-in-ios-18"),
-    "iphonelifeplate": ("How to search the new Photos app, with a license plate search (iPhone Life)", "https://iphonelife.com/node/274870"),
+    "tomsguidecategories": ("iOS 18 lets you quickly sort photos by category — here's how to do it (Tom's Guide)", "https://www.tomsguide.com/phones/iphones/how-to-easily-find-different-types-of-images-in-ios-18"),
+    "iphonelifeplate": ("How to Search Photos on iPhone & iPad (iPhone Life)", "https://iphonelife.com/node/274870"),
     "macrumors2016": ("New Photos App Detects 4,432 Total Searchable Objects and 7 Facial Expressions (MacRumors, June 2016)", "https://www.macrumors.com/2016/06/20/photos-app-detects-432-objects/"),
     "threadscleanwords": ("A Threads post with a list of search words (Threads)", "https://www.threads.com/@tashatalks_alot/post/Dgvn-E9ICxW"),
 }
@@ -1267,9 +1267,10 @@ GUIDES = [
         "title": "3,515 Names in a File of Apple's Photos: 40 to Try",
         "desc": "Type clown in your Photos search. Who came up? 40 fun words, 60 to clean with, 10 to keep, and how we counted 3,515 names in a file of Apple's Photos.",
         "h1": "3,515 names in a file of Apple's Photos, and 40 to try",
-        "lead": "Open Photos, tap Search, and type clown. Who came up? A file of Apple's Photos holds 3,515 names in English. We read it on a Mac (macOS 27.0.1) and in the iOS 27.0 and iOS 27.1 simulators, and the English list is the same in all three. We did not test that each word finds photos, and Apple's pages do not say that the search uses this file. Here are 40 words for fun, 60 words to clean with, and 10 words for pictures to keep. We saw the cleaning trick on Threads. The lists are our own. We make Cloudfull, an iPhone app that plays your camera roll as a feed.",
+        "lead": "Open Photos, tap Search, and type clown. Who came up? A file of Apple's Photos holds 3,515 names in English. We read it on a Mac (macOS 27.0.1) and in the iOS 27.0 and iOS 27.1 simulators, and the English list is the same in all three. We did not test that each word finds photos, and the Apple pages that we read do not say that the search uses this file. Here are 40 words for fun, 60 words to clean with, and 10 words for pictures to keep. We saw the cleaning trick, and some of the clean words, in a post on Threads (link at the end). The groups and the other words are our own. We make Cloudfull, an iPhone app that plays your camera roll as a feed.",
         "table": {
             "label": "Words to type",
+            "flat": "p",
             "narrow": True,
             "caption": "Type one word at a time. 40 words for fun, 60 for cleaning, 10 to keep.",
             "head": ["Group", "Words"],
@@ -1286,18 +1287,20 @@ GUIDES = [
                 ["To clean: Text inside a picture", "password [T], code [T], delivery [T], package [T], reference [T], order [T], serial [T]"],
                 ["To keep: pictures you want (10 words)", "sunset [N], dance [Y], cake [N], birthday [N], dog [N], beach [N], snow [N], singing [N], baby [N], fireworks [N]"],
             ],
-            "note": "Marks: * = our 12 to start with. N = a name in the English list of the file. Y = only a second word (synonym) for a name in that file. T = text inside a picture: not in the file. A mark is not a promise. We did not test these words on a real photo library, and your iPhone can differ. The words in the group Text inside a picture are not names in the file. Apple's search page lists \"Text (an email address or phone number, for example)\" as a thing that you can search for. Two words, receipt and license plate, are in news pages that show the search: Tom's Guide and iPhone Life, in the links at the end.",
+            "note": "Marks: * = our 12 clean words to start with. N = a name in the English list of the file (the list marked en, with US words). Y = only a second word (synonym) for a name in that file. T = text inside a picture: not in the file. A mark is not a promise. We did not test these words on a real photo library, and your iPhone can differ. The words in the group Text inside a picture are not names in the file. Apple's search page lists \"Text (an email address or phone number, for example)\" as a thing that you can search for. Two words, receipt and license plate, are in news pages that show the search: Tom's Guide and iPhone Life, in the links at the end.",
         },
         "steps": [
             ("Open the Photos app and tap the Search button.", "It is in the bottom-right corner."),
             ("Type one word in the search field.", "Then tap one of the suggestions, or tap the Search button."),
             ("Swipe up to see all the results.", "Tap a picture to look at it. It can be a picture that you want."),
-            ("To delete junk, tap Select, then tap the pictures.", "Tap the Trash button, then confirm. CAUTION: Look at every picture before you confirm. A word can find the wrong picture."),
+            (OVER_LIMIT[0], OVER_LIMIT[1] + " Save what you want to keep first."),
+            ("To delete junk, use Apple's steps for the Photos app.", "To delete one photo: select the photo or video that you want to delete. Tap the Trash button, then tap Delete Photo. To delete more than one photo: tap Select, then tap multiple photos or slide your finger across multiple photos to select more than one. Tap the Trash button, then confirm to delete the items. CAUTION: Look at every picture before you confirm. A word can find the wrong picture. We did not test these buttons inside the search results."),
             ("Check Recently Deleted.", "In Photos, tap Collections, scroll down, then tap Recently Deleted under Utilities. Tap View Album, then use Face ID or Touch ID. To keep a picture, tap Select, tap the picture, tap the More button, then tap Recover. Tap Recover again to confirm."),
         ],
         "table_after": {
             "heading": "Who came up? 12 words to start",
             "label": "12 words to start",
+            "flat": "ul",
             "narrow": True,
             "caption": "Type one word. Look at who came up.",
             "head": ["Word", "What to say"],
@@ -1317,19 +1320,19 @@ GUIDES = [
             ],
         },
         "faq": [
-            ("What can words not find?", "A word shows the pictures that match the word. It does not show you what you forgot to type. Cloudfull, our own app, plays your camera roll as a feed, one after the other, so you see every picture and video, not only the ones that match a word. For each one you can tap Keep, Share, Album or Delete, and a big video also has Shrink. Cloudfull never uploads your photos or videos. The feed and its buttons open after you start the trial or buy: 7 days free, then $1 a month, or $10 once. It needs iOS 26."),
-            ("How did you count the names?", "We read the file with a short script. On a Mac with macOS 27.0.1 (26A434) the file is /System/Library/PrivateFrameworks/PhotosFormats.framework/Versions/A/Resources/scenetaxonomy.loctable. In the iOS simulators for iOS 27.0 (24A434) and iOS 27.1 (24A94232) the file is PhotosFormats.framework/en.lproj/scenetaxonomy.strings. Its English list is the same as on the Mac, entry for entry. We did not read the file on a real iPhone. The list has 3,515 names (3,487 different ones): 1,350 with a plain key such as clown, and 2,165 with a key such as Q130730, which is Great Egret. It also has 8,705 second words (synonyms), 7,935 of them different. The Mac file has 44 language versions. We compared only the English list."),
-            ("Does a name in the file mean that my iPhone finds it?", "No. We did not test that each word finds photos in the Photos search. Apple's pages do not name this file or say that the search uses it. A word can find nothing, or the wrong picture. The file has 44 language versions, so the names can differ by language."),
+            ("What can words not find?", "A word shows the pictures that match the word. It does not show you what you forgot to type. Cloudfull, our own app, plays your camera roll as a feed, one after the other, so you also see the pictures and videos that no word finds. For each one you can tap Keep, Share, Album or Delete, and a 4K video also has Shrink, which makes a 1080p copy. Cloudfull never uploads your photos or videos. The feed and its buttons open after you start the trial or buy: 7 days free, then $1 a month, or $10 once. It needs iOS 26."),
+            ("How did you count the names?", "We read the file with a short script. On a Mac with macOS 27.0.1 (26A434) the file is /System/Library/PrivateFrameworks/PhotosFormats.framework/Versions/A/Resources/scenetaxonomy.loctable. In the iOS simulators for iOS 27.0 (24A434) and iOS 27.1 (24A94232) the file is PhotosFormats.framework/en.lproj/scenetaxonomy.strings. Its English list is the same as on the Mac, entry for entry. We did not read the file on a real iPhone. The list has 3,515 names (3,487 different ones): 1,350 with a plain key such as clown, and 2,165 with a key such as Q130730, which is Great Egret. It also has 8,255 second words (synonyms), 7,934 of them different. 450 names have no second word. The Mac file has 44 language versions. We compared only the English list."),
+            ("Does a name in the file mean that my iPhone finds it?", "No. We did not test that each word finds photos in the Photos search. The Apple pages that we read do not name this file or say that the search uses it. A word can find nothing, or the wrong picture. The Mac file has 44 language versions, and the iOS simulators have 57, so the names can differ by language. English has regional lists too: in the British list, License Plate is Number Plate, Parking Lot is Car Park and Trash Can is Dustbin."),
             ("What can I search by?", "Apple's page names date (month or year), place (city or state), business names, category (beach or sunset, for example), events, people or pets that you named in your photo library, text (an email address or phone number, for example), and caption. Apple's tip is to include a media type in the search field, such as Video or Portrait."),
-            ("Is it safe to delete all the results?", "No. Look at every picture before you delete it. A word can find the wrong picture. Apple says that deleted photos and videos go to Recently Deleted for 30 days. Apple also says that when you use iCloud Photos and delete a photo on one device, it is deleted on all other devices where you are signed in with the same Apple Account, and from iCloud."),
-            ("Can I get a picture back?", "Yes, for 30 days, from Recently Deleted. Apple says that after 30 days the picture is permanently deleted."),
+            ("Is it safe to delete all the results?", "No. Look at every picture before you delete it. A word can find the wrong picture. Apple says that deleted photos and videos go to Recently Deleted for 30 days. If iCloud is over its limit, Apple says that they are removed at once and do not go to Recently Deleted. Apple also says that when you use iCloud Photos and delete a photo on one device, it is deleted on all other devices where you are signed in with the same Apple Account, and from iCloud."),
+            ("Can I get a picture back?", "Yes, for 30 days, from Recently Deleted, unless iCloud is over its limit. Apple's iCloud storage page says: \"If you exceed your iCloud storage limit, your device immediately removes any photos and videos you delete and they won't be available for recovery in your Recently Deleted album.\" Apple says that after 30 days the picture is permanently deleted."),
             ("Did Photos have a list like this before?", "A list of search words was in the news in 2016. MacRumors wrote in June 2016 about a list that a Reddit user found in the first beta of iOS 10 and macOS Sierra. MacRumors wrote that the list appears to account for around 4,432 items, and that it was far from confirmed as accurate."),
-            ("Is this page from Apple?", "No. We make Cloudfull. The steps that we call Apple's come from the Apple pages named below. The word lists are our own choice."),
+            ("Is this page from Apple?", "No. We make Cloudfull. The steps that we call Apple's come from the Apple pages named below. The word lists are our own choice. Some clean words are also in the Threads post named below."),
         ],
         "modified": "2026-12-27",
         "updated_text": "Updated December 27, 2026",
         "sources_label": "Apple Support, four news pages and one Threads post",
-        "sources": ["searchphotos", "delete", "macrumorsutilities", "tomsguidecategories", "iphonelifeplate", "macrumors2016", "threadscleanwords"],
+        "sources": ["searchphotos", "delete", "storage", "macrumorsutilities", "tomsguidecategories", "iphonelifeplate", "macrumors2016", "threadscleanwords"],
     },
 ]
 
@@ -1421,12 +1424,25 @@ def org():
     return {"@type": "Organization", "name": "Cloudfull", "url": SITE + "/"}
 
 
+def flat_block(t):
+    """The same rows as plain paragraphs (flat "p") or a list (flat "ul"), so nothing scrolls sideways."""
+    lead = f"\n  <p>{esc(t['caption'])}</p>\n"
+    if t["flat"] == "ul":
+        body = "  <ul>\n" + "\n".join(f"    <li><strong>{esc(r[0])}</strong> {esc(r[1])}</li>" for r in t["rows"]) + "\n  </ul>\n"
+    else:
+        body = "".join(f"  <p><strong>{esc(r[0])}</strong> {esc(r[1])}</p>\n" for r in t["rows"])
+    note = f"  <p class=\"note\">{glue(t['note'])}</p>\n" if t.get("note") else ""
+    return lead + body + note
+
+
 def table_block(t):
     """A data table with a caption, a header row, and a note. Store links become App Store links."""
     def cell(c, name=""):
         if c.startswith("https://apps.apple.com/"):
             return f"<a href=\"{html.escape(c, quote=True)}\" aria-label=\"{html.escape(name + ' on the App Store', quote=True)}\">App Store</a>"
         return esc(c)
+    if t.get("flat"):
+        return flat_block(t)
     head_cells = "".join(f"<th scope=\"col\">{esc(h)}</th>" for h in t["head"])
     rows = "\n".join(
         ("        <tr class=\"ours\"><th scope=\"row\">" if r[0].startswith("Cloudfull") else "        <tr><th scope=\"row\">") + esc(r[0]) + "</th>" + "".join(f"<td>{cell(c, r[0])}</td>" for c in r[1:]) + "</tr>"
