@@ -30,7 +30,7 @@ struct ShrinkConfirmView: View {
     // because the asset's dimensions and size are read once, before any
     // job exists for it. Caching them once is correct, not only faster.
     @State private var resolvedPixelSize: CGSize = .zero
-    @State private var resolvedEstimate: (currentBytes: Int64, estimatedBytes: Int64) = (0, 0)
+    @State private var resolvedEstimate: ShrinkEstimate.Sheet = .zero
 
     var body: some View {
         NavigationStack {
@@ -104,11 +104,14 @@ struct ShrinkConfirmView: View {
     }
 
     private var currentValue: String {
-        "\(sourceResolutionLabel) \u{00B7} \(Fmt.bytes(resolvedEstimate.currentBytes))"
+        let size = resolvedEstimate.currentIsEstimated
+            ? String(localized: "About \(Fmt.bytes(resolvedEstimate.currentBytes))")
+            : Fmt.bytes(resolvedEstimate.currentBytes)
+        return "\(sourceResolutionLabel) \u{00B7} \(size)"
     }
 
     private var afterValue: String {
-        "1080p \u{00B7} \(Fmt.bytes(resolvedEstimate.estimatedBytes))"
+        "1080p \u{00B7} \(Fmt.bytes(resolvedEstimate.afterBytes))"
     }
 
     // MARK: - Savings row
@@ -161,7 +164,7 @@ struct ShrinkConfirmView: View {
     // MARK: - Derived values
 
     private var savedBytes: Int64 {
-        max(resolvedEstimate.currentBytes - resolvedEstimate.estimatedBytes, 0)
+        resolvedEstimate.savedBytes
     }
 
     /// A readable resolution label for the resolution pill and the

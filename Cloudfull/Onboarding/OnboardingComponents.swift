@@ -274,6 +274,97 @@ struct FeatureRow: View {
     }
 }
 
+/// One row of the numbers screen's card (1.3.12): an icon, a navy label with optional quiet lines under it, and a
+/// value on the right. The value shares the label's first line, so the quiet lines may use the whole width. At the
+/// accessibility text sizes, or when the label and the value do not fit side by side, the value sits under the label.
+/// `onNavy` draws it for the navy band: white, with a larger heavy value. `spokenLabel` replaces the combined
+/// words for VoiceOver (the periods the screen does not show).
+struct SavingsRow<Icon: View>: View {
+    let title: String
+    var lines: [String] = []
+    let value: String
+    var spokenLabel: String? = nil
+    var onNavy = false
+    /// The value's size in the band (22 pt scaled). Rows on white use the headline size, bold.
+    var valueSize: CGFloat = 22
+    /// Draws the icon at the given size (26 pt scaled).
+    @ViewBuilder let icon: (CGFloat) -> Icon
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.onboardingCompact) private var compact
+    @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 26
+    @ScaledMetric(relativeTo: .headline) private var iconFrame: CGFloat = 34
+
+    private var ink: Color { onNavy ? .white : OnboardingStyle.navy }
+
+    var body: some View {
+        let row = HStack(alignment: lines.isEmpty ? .center : .top, spacing: compact ? 12 : 16) {
+            icon(iconSize)
+                .frame(width: iconFrame)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                head
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(.subheadline)
+                        .foregroundStyle(OnboardingStyle.body)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(ink)
+        if let spokenLabel {
+            row.accessibilityElement(children: .ignore).accessibilityLabel(spokenLabel)
+        } else {
+            row.accessibilityElement(children: .combine)
+        }
+    }
+
+    private var titleText: some View {
+        Text(title).font(.headline.leading(.tight)).foregroundStyle(ink)
+    }
+
+    private var valueText: some View {
+        Text(value)
+            .font(onNavy ? .system(size: valueSize, weight: .heavy) : .headline.weight(.bold))
+            .foregroundStyle(ink)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .contentTransition(.numericText())
+    }
+
+    @ViewBuilder
+    private var head: some View {
+        if typeSize >= .accessibility1 {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: onNavy ? .center : .firstTextBaseline, spacing: 8) {
+                    titleText.lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 8)
+                    valueText.fixedSize()
+                }
+                // A long value (for example "2,450 GB" or a yearly amount in rupees) on a small phone: the same
+                // line with a smaller title and a tighter gap, so the row keeps its height. Stacked is the last resort.
+                HStack(alignment: onNavy ? .center : .firstTextBaseline, spacing: 6) {
+                    Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(ink).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 6)
+                    valueText.fixedSize()
+                }
+                stacked
+            }
+        }
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            titleText.fixedSize(horizontal: false, vertical: true)
+            valueText
+        }
+    }
+}
+
 // MARK: - Drawings (pictures, not controls)
 
 /// The words of `PhotosAlertDrawing`. They follow the alert the running iOS

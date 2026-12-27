@@ -1,0 +1,1962 @@
+{
+ "source": "https://support.apple.com/en-us/108047",
+ "page_date": "December 14, 2026",
+ "read_on": "2026-12-26",
+ "USD default": {
+  "currency": "USD",
+  "monthly": {
+   "50GB": "0.99",
+   "200GB": "2.99",
+   "2TB": "9.99",
+   "6TB": "29.99",
+   "12TB": "59.99"
+  }
+ },
+ "storefronts": {
+  "AFG": {
+   "name": "Afghanistan",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "AGO": {
+   "name": "Angola",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "AIA": {
+   "name": "Anguilla",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "ALB": {
+   "name": "Albania",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "1.19",
+    "200GB": "3.59",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "ARE": {
+   "name": "United Arab Emirates",
+   "currency": "AED",
+   "monthly": {
+    "50GB": "3.99",
+    "200GB": "11.99",
+    "2TB": "39.99",
+    "6TB": "119.99",
+    "12TB": "239.99"
+   }
+  },
+  "ARG": {
+   "name": "Argentina",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "ARM": {
+   "name": "Armenia",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "1.19",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "ATG": {
+   "name": "Antigua and Barbuda",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "AUS": {
+   "name": "Australia",
+   "currency": "AUD",
+   "monthly": {
+    "50GB": "1.49",
+    "200GB": "4.49",
+    "2TB": "14.99",
+    "6TB": "44.99",
+    "12TB": "89.99"
+   }
+  },
+  "AUT": {
+   "name": "Austria",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "AZE": {
+   "name": "Azerbaijan",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "BEL": {
+   "name": "Belgium",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "BEN": {
+   "name": "Benin",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "BFA": {
+   "name": "Burkina Faso",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "BGR": {
+   "name": "Bulgaria",
+   "currency": "BGN",
+   "monthly": {
+    "50GB": "1.99",
+    "200GB": "5.99",
+    "2TB": "20.99",
+    "6TB": "64.99",
+    "12TB": "129.99"
+   }
+  },
+  "BHR": {
+   "name": "Bahrain",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "10.99",
+    "6TB": "32.99",
+    "12TB": "64.99"
+   }
+  },
+  "BHS": {
+   "name": "Bahamas",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "10.99",
+    "6TB": "32.99",
+    "12TB": "64.99"
+   }
+  },
+  "BIH": {
+   "name": "Bosnia and Herzegovina",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "BLR": {
+   "name": "Belarus",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "1.19",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "BLZ": {
+   "name": "Belize",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "BMU": {
+   "name": "Bermuda",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "BOL": {
+   "name": "Bolivia",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "BRA": {
+   "name": "Brazil",
+   "currency": "BRL",
+   "monthly": {
+    "50GB": "5.90",
+    "200GB": "19.90",
+    "2TB": "66.90",
+    "6TB": "199.90",
+    "12TB": "399.90"
+   }
+  },
+  "BRB": {
+   "name": "Barbados",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "BRN": {
+   "name": "Brunei Darussalam",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "BTN": {
+   "name": "Bhutan",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "BWA": {
+   "name": "Botswana",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "CAN": {
+   "name": "Canada",
+   "currency": "CAD",
+   "monthly": {
+    "50GB": "1.29",
+    "200GB": "3.99",
+    "2TB": "12.99",
+    "6TB": "39.99",
+    "12TB": "79.99"
+   }
+  },
+  "CHE": {
+   "name": "Switzerland",
+   "currency": "CHF",
+   "monthly": {
+    "50GB": "1",
+    "200GB": "3",
+    "2TB": "10",
+    "6TB": "30",
+    "12TB": "60"
+   }
+  },
+  "CHL": {
+   "name": "Chile",
+   "currency": "CLP",
+   "monthly": {
+    "50GB": "990",
+    "200GB": "3290",
+    "2TB": "10990",
+    "6TB": "32990",
+    "12TB": "64990"
+   }
+  },
+  "CHN": {
+   "name": "China mainland",
+   "currency": "CNY",
+   "monthly": {
+    "50GB": "6",
+    "200GB": "21",
+    "2TB": "68",
+    "6TB": "198",
+    "12TB": "398"
+   }
+  },
+  "CIV": {
+   "name": "Cote D'Ivoire",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "CMR": {
+   "name": "Cameroon",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "COD": {
+   "name": "Democratic Republic of the Congo",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "COG": {
+   "name": "Republic of Congo",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "1.19",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "COL": {
+   "name": "Colombia",
+   "currency": "COP",
+   "monthly": {
+    "50GB": "3900",
+    "200GB": "12900",
+    "2TB": "44900",
+    "6TB": "129900",
+    "12TB": "269900"
+   }
+  },
+  "CPV": {
+   "name": "Cape Verde",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "CRI": {
+   "name": "Costa Rica",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "CYM": {
+   "name": "Cayman Islands",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "CYP": {
+   "name": "Cyprus",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "CZE": {
+   "name": "Czechia",
+   "currency": "CZK",
+   "monthly": {
+    "50GB": "25",
+    "200GB": "79",
+    "2TB": "249",
+    "6TB": "749",
+    "12TB": "1490"
+   }
+  },
+  "DEU": {
+   "name": "Germany",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "DMA": {
+   "name": "Dominica",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "DNK": {
+   "name": "Denmark",
+   "currency": "DKK",
+   "monthly": {
+    "50GB": "9",
+    "200GB": "25",
+    "2TB": "89",
+    "6TB": "269",
+    "12TB": "549"
+   }
+  },
+  "DOM": {
+   "name": "Dominican Republic",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "DZA": {
+   "name": "Algeria",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "ECU": {
+   "name": "Ecuador",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "EGY": {
+   "name": "Egypt",
+   "currency": "EGP",
+   "monthly": {
+    "50GB": "49.99",
+    "200GB": "179.99",
+    "2TB": "599.99",
+    "6TB": "1799.99",
+    "12TB": "3599.99"
+   }
+  },
+  "ESP": {
+   "name": "Spain",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "EST": {
+   "name": "Estonia",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "FIN": {
+   "name": "Finland",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "FJI": {
+   "name": "Fiji",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "FRA": {
+   "name": "France",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "FSM": {
+   "name": "Micronesia, Federated States of",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "GAB": {
+   "name": "Gabon",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "GBR": {
+   "name": "United Kingdom",
+   "currency": "GBP",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "8.99",
+    "6TB": "26.99",
+    "12TB": "54.99"
+   }
+  },
+  "GEO": {
+   "name": "Georgia",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "GHA": {
+   "name": "Ghana",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "GMB": {
+   "name": "Gambia",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "GNB": {
+   "name": "Guinea-Bissau",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "GRC": {
+   "name": "Greece",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "GRD": {
+   "name": "Grenada",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "GTM": {
+   "name": "Guatemala",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "GUY": {
+   "name": "Guyana",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "HKG": {
+   "name": "Hong Kong",
+   "currency": "HKD",
+   "monthly": {
+    "50GB": "8",
+    "200GB": "23",
+    "2TB": "78",
+    "6TB": "238",
+    "12TB": "468"
+   }
+  },
+  "HND": {
+   "name": "Honduras",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "HRV": {
+   "name": "Croatia",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "HUN": {
+   "name": "Hungary",
+   "currency": "HUF",
+   "monthly": {
+    "50GB": "399",
+    "200GB": "1290",
+    "2TB": "4490",
+    "6TB": "12990",
+    "12TB": "26990"
+   }
+  },
+  "IDN": {
+   "name": "Indonesia",
+   "currency": "IDR",
+   "monthly": {
+    "50GB": "15000",
+    "200GB": "59000",
+    "2TB": "199000",
+    "6TB": "599000",
+    "12TB": "1199000"
+   }
+  },
+  "IND": {
+   "name": "India",
+   "currency": "INR",
+   "monthly": {
+    "50GB": "75",
+    "200GB": "219",
+    "2TB": "749",
+    "6TB": "2999",
+    "12TB": "5900"
+   }
+  },
+  "IRL": {
+   "name": "Ireland",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "IRQ": {
+   "name": "Iraq",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "ISL": {
+   "name": "Iceland",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "1.19",
+    "200GB": "3.69",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "ISR": {
+   "name": "Israel",
+   "currency": "ILS",
+   "monthly": {
+    "50GB": "3.90",
+    "200GB": "11.90",
+    "2TB": "39.90",
+    "6TB": "119.90",
+    "12TB": "239.90"
+   }
+  },
+  "ITA": {
+   "name": "Italy",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "JAM": {
+   "name": "Jamaica",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "JOR": {
+   "name": "Jordan",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "JPN": {
+   "name": "Japan",
+   "currency": "JPY",
+   "monthly": {
+    "50GB": "180",
+    "200GB": "540",
+    "2TB": "1800",
+    "6TB": "5500",
+    "12TB": "11000"
+   }
+  },
+  "KAZ": {
+   "name": "Kazakhstan",
+   "currency": "KZT",
+   "monthly": {
+    "50GB": "499",
+    "200GB": "1490",
+    "2TB": "4990",
+    "6TB": "14990",
+    "12TB": "29990"
+   }
+  },
+  "KEN": {
+   "name": "Kenya",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "KGZ": {
+   "name": "Kyrgyzstan",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "10.99",
+    "6TB": "32.99",
+    "12TB": "64.99"
+   }
+  },
+  "KHM": {
+   "name": "Cambodia",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "10.99",
+    "6TB": "32.99",
+    "12TB": "64.99"
+   }
+  },
+  "KNA": {
+   "name": "St. Kitts and Nevis",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "KOR": {
+   "name": "Republic of Korea",
+   "currency": "KRW",
+   "monthly": {
+    "50GB": "1100",
+    "200GB": "4400",
+    "2TB": "14000",
+    "6TB": "44000",
+    "12TB": "88000"
+   }
+  },
+  "KWT": {
+   "name": "Kuwait",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "LAO": {
+   "name": "Laos",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.29",
+    "2TB": "10.99",
+    "6TB": "32.99",
+    "12TB": "64.99"
+   }
+  },
+  "LBN": {
+   "name": "Lebanon",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "LBR": {
+   "name": "Liberia",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "LBY": {
+   "name": "Libya",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "LCA": {
+   "name": "Saint Lucia",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "LKA": {
+   "name": "Sri Lanka",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "LTU": {
+   "name": "Lithuania",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "LUX": {
+   "name": "Luxembourg",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "LVA": {
+   "name": "Latvia",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "MAC": {
+   "name": "Macao",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "MAR": {
+   "name": "Morocco",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "MDA": {
+   "name": "Moldova",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "MDG": {
+   "name": "Madagascar",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "MDV": {
+   "name": "Maldives",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "MEX": {
+   "name": "Mexico",
+   "currency": "MXN",
+   "monthly": {
+    "50GB": "17",
+    "200GB": "49",
+    "2TB": "179",
+    "6TB": "499",
+    "12TB": "999"
+   }
+  },
+  "MKD": {
+   "name": "North Macedonia",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "MLI": {
+   "name": "Mali",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "MLT": {
+   "name": "Malta",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "MMR": {
+   "name": "Myanmar",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "MNE": {
+   "name": "Montenegro",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "MNG": {
+   "name": "Mongolia",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "MOZ": {
+   "name": "Mozambique",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "MRT": {
+   "name": "Mauritania",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "MSR": {
+   "name": "Montserrat",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "MUS": {
+   "name": "Mauritius",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "1.19",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "MWI": {
+   "name": "Malawi",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "MYS": {
+   "name": "Malaysia",
+   "currency": "MYR",
+   "monthly": {
+    "50GB": "3.90",
+    "200GB": "11.90",
+    "2TB": "44.90",
+    "6TB": "129.90",
+    "12TB": "269.90"
+   }
+  },
+  "NAM": {
+   "name": "Namibia",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "NER": {
+   "name": "Niger",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "NGA": {
+   "name": "Nigeria",
+   "currency": "NGN",
+   "monthly": {
+    "50GB": "1300",
+    "200GB": "4500",
+    "2TB": "14900",
+    "6TB": "39900",
+    "12TB": "66900"
+   }
+  },
+  "NIC": {
+   "name": "Nicaragua",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "NLD": {
+   "name": "Netherlands",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "NOR": {
+   "name": "Norway",
+   "currency": "NOK",
+   "monthly": {
+    "50GB": "12",
+    "200GB": "39",
+    "2TB": "129",
+    "6TB": "399",
+    "12TB": "799"
+   }
+  },
+  "NPL": {
+   "name": "Nepal",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "NRU": {
+   "name": "Nauru",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "NZL": {
+   "name": "New Zealand",
+   "currency": "NZD",
+   "monthly": {
+    "50GB": "1.99",
+    "200GB": "5.99",
+    "2TB": "19.99",
+    "6TB": "59.99",
+    "12TB": "119.99"
+   }
+  },
+  "OMN": {
+   "name": "Oman",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "PAK": {
+   "name": "Pakistan",
+   "currency": "PKR",
+   "monthly": {
+    "50GB": "200",
+    "200GB": "800",
+    "2TB": "2500",
+    "6TB": "8900",
+    "12TB": "17900"
+   }
+  },
+  "PAN": {
+   "name": "Panama",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "PER": {
+   "name": "Peru",
+   "currency": "PEN",
+   "monthly": {
+    "50GB": "3.90",
+    "200GB": "12.90",
+    "2TB": "42.90",
+    "6TB": "129.90",
+    "12TB": "259.90"
+   }
+  },
+  "PHL": {
+   "name": "Philippines",
+   "currency": "PHP",
+   "monthly": {
+    "50GB": "59",
+    "200GB": "199",
+    "2TB": "699",
+    "6TB": "1990",
+    "12TB": "3990"
+   }
+  },
+  "PLW": {
+   "name": "Palau",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "PNG": {
+   "name": "Papua New Guinea",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "POL": {
+   "name": "Poland",
+   "currency": "PLN",
+   "monthly": {
+    "50GB": "4.99",
+    "200GB": "14.99",
+    "2TB": "49.99",
+    "6TB": "149.99",
+    "12TB": "299.99"
+   }
+  },
+  "PRT": {
+   "name": "Portugal",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "PRY": {
+   "name": "Paraguay",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "QAT": {
+   "name": "Qatar",
+   "currency": "QAR",
+   "monthly": {
+    "50GB": "3.69",
+    "200GB": "10.99",
+    "2TB": "36.99",
+    "6TB": "109.99",
+    "12TB": "219.99"
+   }
+  },
+  "ROU": {
+   "name": "Romania",
+   "currency": "RON",
+   "monthly": {
+    "50GB": "4.99",
+    "200GB": "14.99",
+    "2TB": "49.99",
+    "6TB": "149.99",
+    "12TB": "299.99"
+   }
+  },
+  "RUS": {
+   "name": "Russia",
+   "currency": "RUB",
+   "monthly": {
+    "50GB": "59",
+    "200GB": "149",
+    "2TB": "599",
+    "6TB": "3490",
+    "12TB": "6990"
+   }
+  },
+  "RWA": {
+   "name": "Rwanda",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "SAU": {
+   "name": "Saudi Arabia",
+   "currency": "SAR",
+   "monthly": {
+    "50GB": "3.99",
+    "200GB": "12.99",
+    "2TB": "44.99",
+    "6TB": "129.99",
+    "12TB": "269.99"
+   }
+  },
+  "SEN": {
+   "name": "Senegal",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "SGP": {
+   "name": "Singapore",
+   "currency": "SGD",
+   "monthly": {
+    "50GB": "1.48",
+    "200GB": "3.98",
+    "2TB": "13.98",
+    "6TB": "42.98",
+    "12TB": "84.98"
+   }
+  },
+  "SLB": {
+   "name": "Solomon Islands",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "SLE": {
+   "name": "Sierra Leone",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "SLV": {
+   "name": "El Salvador",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "SRB": {
+   "name": "Serbia",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "STP": {
+   "name": "São Tomé and Príncipe",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "SUR": {
+   "name": "Suriname",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "SVK": {
+   "name": "Slovakia",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "SVN": {
+   "name": "Slovenia",
+   "currency": "EUR",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Euro row"
+  },
+  "SWE": {
+   "name": "Sweden",
+   "currency": "SEK",
+   "monthly": {
+    "50GB": "12",
+    "200GB": "39",
+    "2TB": "129",
+    "6TB": "399",
+    "12TB": "799"
+   }
+  },
+  "SWZ": {
+   "name": "Eswatini",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "SYC": {
+   "name": "Seychelles",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "TCA": {
+   "name": "Turks and Caicos",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "TCD": {
+   "name": "Chad",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "THA": {
+   "name": "Thailand",
+   "currency": "THB",
+   "monthly": {
+    "50GB": "35",
+    "200GB": "99",
+    "2TB": "399",
+    "6TB": "1190",
+    "12TB": "2390"
+   }
+  },
+  "TJK": {
+   "name": "Tajikistan",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "10.99",
+    "6TB": "32.99",
+    "12TB": "64.99"
+   }
+  },
+  "TKM": {
+   "name": "Turkmenistan",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "TON": {
+   "name": "Tonga",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "TTO": {
+   "name": "Trinidad and Tobago",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "TUN": {
+   "name": "Tunisia",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "TUR": {
+   "name": "Türkiye",
+   "currency": "TRY",
+   "monthly": {
+    "50GB": "49.99",
+    "200GB": "169.99",
+    "2TB": "549.99",
+    "6TB": "1699.99",
+    "12TB": "3399.99"
+   }
+  },
+  "TWN": {
+   "name": "Taiwan",
+   "currency": "TWD",
+   "monthly": {
+    "50GB": "30",
+    "200GB": "90",
+    "2TB": "300",
+    "6TB": "900",
+    "12TB": "1790"
+   }
+  },
+  "TZA": {
+   "name": "Tanzania",
+   "currency": "TZS",
+   "monthly": {
+    "50GB": "2500",
+    "200GB": "8900",
+    "2TB": "29900",
+    "6TB": "89900",
+    "12TB": "179900"
+   }
+  },
+  "UGA": {
+   "name": "Uganda",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "UKR": {
+   "name": "Ukraine",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "URY": {
+   "name": "Uruguay",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "USA": {
+   "name": "United States",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "UZB": {
+   "name": "Uzbekistan",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "10.99",
+    "6TB": "32.99",
+    "12TB": "64.99"
+   }
+  },
+  "VCT": {
+   "name": "St. Vincent and The Grenadines",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "VEN": {
+   "name": "Venezuela",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "VGB": {
+   "name": "Virgin Islands, British",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "VNM": {
+   "name": "Vietnam",
+   "currency": "VND",
+   "monthly": {
+    "50GB": "25000",
+    "200GB": "89000",
+    "2TB": "299000",
+    "6TB": "899000",
+    "12TB": "1799000"
+   }
+  },
+  "VUT": {
+   "name": "Vanuatu",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "XKS": {
+   "name": "Kosovo",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   },
+   "basis": "Kosovo row"
+  },
+  "YEM": {
+   "name": "Yemen",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "2.99",
+    "2TB": "9.99",
+    "6TB": "29.99",
+    "12TB": "59.99"
+   }
+  },
+  "ZAF": {
+   "name": "South Africa",
+   "currency": "ZAR",
+   "monthly": {
+    "50GB": "14.99",
+    "200GB": "59.99",
+    "2TB": "199.99",
+    "6TB": "599.99",
+    "12TB": "1199.99"
+   }
+  },
+  "ZMB": {
+   "name": "Zambia",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  },
+  "ZWE": {
+   "name": "Zimbabwe",
+   "currency": "USD",
+   "monthly": {
+    "50GB": "0.99",
+    "200GB": "3.49",
+    "2TB": "11.99",
+    "6TB": "34.99",
+    "12TB": "69.99"
+   }
+  }
+ }
+}

@@ -92,7 +92,10 @@ struct PermissionGateView: View {
                         showsSpinner: onboarding.isCountSpinnerVisible,
                         onButton: { button, screen in onboarding.send(.tapped(button, on: screen)) },
                         onSlideFinished: { onboarding.send(.slideFinished($0)) },
-                        onWalkthrough: { onboarding.send(.walkthrough($0)) }
+                        onWalkthrough: { onboarding.send(.walkthrough($0)) },
+                        savingsOffer: onboarding.state.savingsOffer,
+                        savingsYears: onboarding.state.savingsYears,
+                        onSavingsYears: { onboarding.send(.savingsYearsChanged($0)) }
                     )
                     .zIndex(1)
                     .transition(.opacity)

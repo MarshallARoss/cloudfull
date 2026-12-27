@@ -982,6 +982,8 @@ struct OnboardingFlowTests {
             .walkthroughVideosFound(.zero), .autoSkipped(.walkthrough),
             .screenShown(.notifications), .screenLeft(.notifications, via: .enableNotifications),
             .screenShown(.subscribe), .screenLeft(.subscribe, via: .continue),
+            // 1.3.12: the paywall is due and no estimate is ready in a pure-flow test: the screen is skipped.
+            .savingsDue(.skipped(.notReady), replay: false),
             .completed,
         ])
         #expect(sim.persists == [.photos, .walkthrough, .notifications, .subscribe, .done])
@@ -1563,7 +1565,9 @@ struct OnboardingFlowTests {
             var sim = Sim(stage: .subscribe, photos: .full, unlock: unlock)
             sim.send(.slideFinished(.subscribe))
             sim.tap(.continue)
-            #expect(sim.last == [.track(.screenLeft(.subscribe, via: .continue)), .presentPaywall(.onboardingEnd)])
+            #expect(sim.last == [.track(.screenLeft(.subscribe, via: .continue)),
+                                 .track(.savingsDue(.skipped(.notReady), replay: false)),
+                                 .presentPaywall(.onboardingEnd)])
             #expect(sim.s.busy == .paywall)
         }
         var replayLocked = Sim(stage: .done, photos: .full, notifications: .allowed, unlock: .locked)
@@ -2371,7 +2375,9 @@ struct OnboardingFlowTests {
         #expect(sim.persists.isEmpty, "a restart never writes the stage")
         sim.send(.paywallClosed)
         #expect(!sim.s.isReplay)
-        #expect(sim.tracks == [.hardGateReplay], "a hard restart never counts replayFinished or any onboarding screen key")
+        // 1.3.12: `savingsDue` counts when the restart's paywall is due (here no estimate: skipped as notReady).
+        #expect(sim.tracks == [.hardGateReplay, .savingsDue(.skipped(.notReady), replay: true)],
+                "a hard restart never counts replayFinished or any onboarding screen key")
     }
 
     @Test("Hard restart: a payment found while it is up ends it on any screen")

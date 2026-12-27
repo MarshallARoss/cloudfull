@@ -210,11 +210,17 @@ final class Entitlements: ObservableObject {
     private var overrideActive = false
     /// The fixed DEBUG token of the running override (`none`, `lapsed`, ...), or nil.
     private var overrideToken: String?
+    /// The yearly saving ("$24") the onboarding paywall shows as a band under the monthly card (1.3.12). Set ONLY by
+    /// `OnboardingFlowStore` for the paywall that "Start saving" raises, and cleared when `paywallRequest` becomes nil.
+    /// The band shows only for the sources `onboardingEnd` and `hardReplay`.
+    @Published var savingBand: String?
     /// Set when a paywall is raised for a person the gate keeps out; cleared automatically once the gate
     /// lets the person in (a purchase, a restore, a late entitlement) or by `clearPaywall()`. No close button
     /// exists, so nothing else clears it.
     @Published private(set) var paywallRequest: PaywallSource? {
         didSet {
+            // The numbers screen's band (1.3.12) belongs to one paywall visit: it ends with the request.
+            if paywallRequest == nil, savingBand != nil { savingBand = nil }
             if oldValue == nil, paywallRequest != nil { paywallRaisedAt = now() }
             muteFeedWhilePaywallIsUp(wasUp: oldValue != nil, isUp: paywallRequest != nil)
             // The one close hook for paywall timing. `currentCloseOutcome()` picks restored,
@@ -353,6 +359,7 @@ final class Entitlements: ObservableObject {
     /// the paywall hold and the in-flight mark. Also used for the success
     /// return paths, for the in-flight mark.
     private func releasePurchaseAttempt() {
+        purchaseFromMessageSheet = false
         holdsPaywallForPrompt = false
         purchaseInFlight = false
         monthlyAtPurchaseStart = nil
@@ -406,6 +413,8 @@ final class Entitlements: ObservableObject {
     /// The paywall source at the moment the purchase sheet opened, for
     /// `purchase.<kind>.from.<source>` on success.
     private var purchaseSource: PaywallSource?
+    /// The running purchase was started from the "Message me" sheet (1.3.12). Set by `purchaseStarted`, cleared at the end.
+    private var purchaseFromMessageSheet = false
     /// For the `subscription.ageDays` fact.
     private var monthlyOriginalPurchaseDate: Date?
     /// For the `subscription.autoRenew` fact: Apple's own renewal flag,
@@ -1139,8 +1148,11 @@ final class Entitlements: ObservableObject {
     /// hold now, not after the purchase: the sheet makes the scene
     /// inactive, and the `.active` refresh that follows it could unlock
     /// access and drop the paywall cover before `handlePurchase` runs.
-    func purchaseStarted(_ product: Product) {
+    /// `fromMessageSheet` (1.3.12): the trial button of the "Message me" sheet started this purchase. The flag lives
+    /// until `handlePurchase` ends, so the result keys (`...fromMessageSheet`) know the source.
+    func purchaseStarted(_ product: Product, fromMessageSheet: Bool = false) {
         guard let kind = Usage.purchaseProduct(for: product.id) else { return }
+        purchaseFromMessageSheet = fromMessageSheet && kind == .monthly
         purchaseSource = paywallRequest
         Usage.shared.purchaseStarted(kind, from: purchaseSource)
         Usage.shared.purchase(kind, .started, tier: StoreProducts.tier(of: product.id))
@@ -1245,7 +1257,8 @@ final class Entitlements: ObservableObject {
                     apply(proven)
                 }
                 await refresh()
-                Usage.shared.purchase(kind, .success, from: purchaseSource, tier: StoreProducts.tier(of: product.id), isTrial: transaction.offer?.type == .introductory)
+                Usage.shared.purchase(kind, .success, from: purchaseSource, tier: StoreProducts.tier(of: product.id), isTrial: transaction.offer?.type == .introductory, fromMessageSheet: purchaseFromMessageSheet)
+                purchaseFromMessageSheet = false
                 if kind == .lifetime, transaction.revocationDate == nil, let wasTrial = monthlyAtPurchaseStart {
                     if wasTrial { Usage.shared.lifetimeFromTrial() } else { Usage.shared.lifetimeFromMonthly() }
                 }
@@ -1257,7 +1270,7 @@ final class Entitlements: ObservableObject {
                 if access.isUnlocked { paywallRequest = nil }   // the hold set at start may have kept it up
                 return .success
             case .userCancelled:
-                Usage.shared.purchase(kind, .cancelled, tier: StoreProducts.tier(of: product.id))
+                Usage.shared.purchase(kind, .cancelled, tier: StoreProducts.tier(of: product.id), fromMessageSheet: purchaseFromMessageSheet)
                 Usage.shared.purchaseOutcomeFrom(kind, "cancelFrom", purchaseSource)
                 releasePurchaseAttempt()
                 return .userCancelled
