@@ -119,6 +119,8 @@ A = {  # Apple source pages, by short key
     "googledeceased": ("Submit a request regarding a deceased user's account (Google)", "https://support.google.com/accounts/troubleshooter/6357590?hl=en"),
     "applededeceased": ("Request access to a deceased family member's Apple Account", "https://support.apple.com/en-us/102431"),
     "storerepo": ("Repo: Photo Recovery on the App Store", "https://apps.apple.com/us/app/id6740160384"),
+    "photosview": ("View photos and videos on iPhone", "https://support.apple.com/guide/iphone/view-photos-and-videos-iph3d267610/ios"),
+    "camerarollette": ("A game called Camera Rollette (Ryan Hoover, December 27, 2015)", "https://www.ryanhoover.me/post/a-dangerous-new-game-called-camera-rollette"),
 }
 
 OVER_LIMIT = (
@@ -1252,6 +1254,39 @@ GUIDES = [
         "updated_text": "Updated December 27, 2026",
         "sources_label": "Apple Support, the help pages of Google, Microsoft, Dropbox, Shutterfly and YouTube, and one App Store page",
         "sources": ["recoverdeleted", "missingphotos", "gmailsearch", "gmailattach", "gphotosinactive", "googleinactive", "gphotosdownload", "msinactive", "dropboxinactive", "dropboxcamera", "shutterfly", "storage", "messagesshare", "sharedalbums", "peoplepets", "sharephotos", "importexport", "backuplocate", "restorebackup", "restoreall", "ytunlisted", "info", "info26", "searchphotos", "voicemail", "googledeceased", "applededeceased", "storerepo"],
+    },
+    {
+        "slug": "camera-roll-games",
+        "ct": "cfwas-g24",
+        "published": "2026-12-27",
+        "link": "3 party games with only your camera roll",
+        "title": "3 New Year's Eve Games With Only Your Camera Roll",
+        "desc": "No cards, no prep: 2 to 10 players and your phones. The rules of Keep or Delete, Guess the Year and First Reply Wins, for friends and families.",
+        "h1": "3 New Year's Eve games with only your camera roll",
+        "lead": "You need 2 to 10 people and the phones that are already in the room. There is nothing to buy or to print, and each game takes 10 to 20 minutes. Each game starts with one random photo from your own camera roll. All three games work with the Photos app that is on your iPhone, and you do not need Cloudfull. We make Cloudfull, an iPhone app that plays your camera roll as a feed. To use Cloudfull, a player must first start the 7-day trial or buy it. 7 days free, then $1 a month, or $10 once. It needs iOS 26.",
+        "steps": [
+            ("How do you get a random photo in the Photos app?", "Swipe fast through your library. The person on your left says stop, and you stop with one finger. Tap the photo under your finger: Apple says that a tap shows a photo in full screen. For Guess the Year, tap the photo once more. Apple says that a tap on the photo hides the controls on the screen, and that a second tap shows them again. Check that the date is gone. If it is not, cover it with your thumb. Apple says that you swipe up to see the details of a photo, such as the date and time that it was taken."),
+            ("How do you get a random video or photo in Cloudfull?", "First start the 7-day trial or buy. Before that, a price screen covers the feed and every button is locked. Then the app opens on Videos, and the order is Random from the start. Swipe up for the next video. If you changed the order before, tap the filter button, the icon with three lines at the top, then tap Random under Sort. For photos, tap the Photos tab and take the first photo that you see. Cloudfull shows the date of each photo and video, so for Guess the Year cover the date with your thumb, or use the Photos app."),
+            ("How do you get a random photo on an Android phone?", "Use the photo app that is on the phone. Swipe fast, and stop with one finger."),
+            ("Game 1: Keep or Delete (3 to 10 players, good for friends).", "Hold up your random photo. A video is fine too. You have 10 seconds to save it: What is it? Why did you take it? Why must it stay? Then the room votes, thumbs up or thumbs down. You get one point for each photo that the room keeps. The first player with 3 points wins. The vote is only advice. Nobody taps Delete during the game."),
+            ("Game 2: Guess the Year (2 to 10 players, good for families of all ages).", "Cover the date with your thumb and hold up the photo. Count to three. Then everybody says a year out loud. Take your thumb away. The right year brings 2 points, and one year off brings 1 point. A tip: look at the phones, the cars and the sofa. The first player with 10 points wins."),
+            ("Game 3: First Reply Wins (2 to 10 players, good for the last hour before midnight).", "Everybody plays at the same time. Swipe until you see a person who is not at the party. Send the photo to that person, and to nobody else, with two words: \"Remember this?\" Turn the sound on. The first reply wins. No reply by midnight? Then call them."),
+            ("House rules for all three games.", "Your phone stays in your hand. Look at the photo first, alone. Everybody gets one skip. Do not film or post a photo of another person without a yes."),
+        ],
+        "faq": [
+            ("What if a private photo comes up?", "You look first, so the room does not see it. Use your skip. Would a person in the photo mind? Then skip it too, and that skip does not count. You can also hide photos before the party: open the photo in the Photos app, tap the More button, then tap Hide. Apple says: \"Hidden photos are moved to the Hidden collection. You can't view them anywhere else.\" Cloudfull does not ask Photos for hidden photos, so it does not show them."),
+            ("Can kids play?", "Yes. Guess the Year suits kids. The kids guess, and a grown-up holds the phone and looks at each photo first."),
+            ("Can friends with an Android phone play?", "Yes. All three games work with the photo app of any phone. Cloudfull is only for iPhone."),
+            ("What about older iPhones?", "Cloudfull needs iOS 26. On an older iPhone, play with the Photos app. The rules are the same."),
+            ("Is a deleted photo gone?", "Not at once. In the Photos app, Apple says that a deleted photo stays in Recently Deleted for 30 days, unless iCloud is over its limit. Apple's iCloud storage page says: \"If you exceed your iCloud storage limit, your device immediately removes any photos and videos you delete and they won't be available for recovery in your Recently Deleted album.\" In Cloudfull, a tap on Delete puts the photo or video in the Bin of the app. You can put one item back: tap the round arrow on its thumbnail, or tap the thumbnail and then tap Restore. There is no button to put all items back. Empty Bin deletes for good, after the iPhone asks you to confirm. So nobody taps Empty Bin during the game."),
+            ("What does Cloudfull cost?", "7 days free, then $1 a month, or $10 once. Cloudfull has no sign-in of its own. If you want it only for the party, cancel the trial in time. Apple says: \"If you signed up for a trial subscription and you don't want to renew it, cancel it at least 24 hours before the trial ends.\" Cloudfull never uploads your photos or videos."),
+            ("Is a random photo from your camera roll a new idea?", "No. On December 27, 2015, Ryan Hoover wrote a post about a game called Camera Rollette. In it, a player scrolls through the camera roll in one big swipe and taps to stop on one random photo. The rules of the three games on this page are different from his."),
+            ("Is this page from Apple?", "No. We make Cloudfull. The quotes and the steps that we call Apple's come from the Apple pages named below. The facts about Cloudfull come from its own code."),
+        ],
+        "modified": "2026-12-27",
+        "updated_text": "Updated December 27, 2026",
+        "sources_label": "Apple Support, one blog post and the app's own code",
+        "sources": ["photosview", "info", "deleteguide", "storage", "cancelsub", "camerarollette"],
     },
 ]
 

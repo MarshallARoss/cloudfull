@@ -34,6 +34,7 @@
 - [iPhone won't let me delete photos](https://cloudfull.app/iphone-wont-let-me-delete-photos/): Is the Trash button gray in Photos? Apple says photos added from a computer can't be deleted on the iPhone. How to stop the sync on a Mac or a PC.
 - [System Data is too big on my iPhone](https://cloudfull.app/iphone-system-data-too-big/): Apple's storage page lists no System Data category and no button that deletes it. What it says about its Other group, and what you can check and delete.
 - [12 places where your old photos hide](https://cloudfull.app/where-old-photos-hide/): A photo gone from your iPhone can still have a copy in an old email, an old account or a friend's phone. 12 places, official steps, time limits.
+- [3 party games with only your camera roll](https://cloudfull.app/camera-roll-games/): No cards, no prep: 2 to 10 players and your phones. The rules of Keep or Delete, Guess the Year and First Reply Wins, for friends and families.
 - [How to fix a full iPhone](https://cloudfull.app/iphone-storage-full/): steps to try before you pay for more iCloud storage
 
 ## Tools
