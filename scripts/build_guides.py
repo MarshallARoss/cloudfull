@@ -59,6 +59,9 @@ A = {  # Apple source pages, by short key
     "storeclever": ("Clever Cleaner on the App Store", "https://apps.apple.com/us/app/id1666645584"),
     "storeslidebox": ("Slidebox on the App Store", "https://apps.apple.com/us/app/id984305203"),
     "storecleanmyphone": ("CleanMy®Phone on the App Store", "https://apps.apple.com/us/app/id1277110040"),
+    "storefreeup": ("Phone Storage Cleaner: Free up on the App Store", "https://apps.apple.com/us/app/id6449484412"),
+    "storeboost": ("Boost Cleaner - Clean Up Smart on the App Store", "https://apps.apple.com/us/app/id1475887456"),
+    "storephonecleanerstorage": ("Phone Cleaner・Clean Up Storage on the App Store", "https://apps.apple.com/us/app/id1287969142"),
     "storepicnic": ("Picnic: Clean Up Storage on the App Store", "https://apps.apple.com/us/app/id6450713784"),
     "storecloudfull": ("Cloudfull on the App Store", "https://apps.apple.com/us/app/id6816547769"),
     "storeaiphone": ("AI Phone Cleaner & Manager on the App Store", "https://apps.apple.com/us/app/id1541639300"),
@@ -331,7 +334,7 @@ GUIDES = [
         "published": "2026-12-26",
         "link": "Cancel a cleaner app subscription",
         "title": "How to Cancel a Cleaner App Subscription on iPhone (Cleanup, Cleaner Kit, Swipewipe)",
-        "desc": "Apple's steps to cancel a cleaner app subscription on iPhone: Settings, your name, Subscriptions. Deleting the app does not cancel it. Refund steps too.",
+        "desc": "Apple's steps to cancel a cleaner app subscription on iPhone: Settings, your name, Subscriptions. Deleting the app does not automatically cancel it.",
         "h1": "How to cancel a cleaner app subscription on your iPhone",
         "lead": "Open Settings, tap your name, tap Subscriptions, tap the cleaner app, then tap Cancel Subscription. Deleting the app does not automatically cancel the plan. These are Apple's steps. They are the same for Cleanup, Cleaner Kit, Swipewipe, AI Cleaner and every other app that bills you through Apple. We make Cloudfull, a different photo app. We have no connection with these apps.",
         "steps": [
@@ -534,13 +537,13 @@ GUIDES = [
                         ['AI Phone Cleaner & Manager',
                          '$0',
                          'Weekly $4.99; Yearly $29.99; also 8 items that do not name a period',
-                         'Its store text calls the app Content Manager: "Content Manager is free to download."',
+                         'Its store text calls the app Content Manager: "Content Manager is free to download. Premium features are available with a weekly or yearly auto-renewable subscription."',
                          '60,656',
                          'https://apps.apple.com/us/app/id1541639300'],
                         ['Clean Up Phone Storage: CleanX',
                          '$0',
                          'Weekly $4.99 to $9.99; Yearly $39.99; also 3 items that do not name a period',
-                         'Nothing about free use; its terms name "a free trial period, if offered"',
+                         'Only a general line in its subscription text, about "a free trial period, if offered"',
                          '34,031',
                          'https://apps.apple.com/us/app/id1575903244'],
                         ['Phone Cleaner・Clean Up Storage',
@@ -575,7 +578,7 @@ GUIDES = [
                'note': "Price to download is the price in Apple's store lookup. The purchase list shows the in-app "
                        'purchases whose own names state a period, as Apple listed them, and counts the items that do not '
                        "name one. The store pages that we read show 10 purchases at most, and Apple's list can hold old "
-                       'plans, offers or price tests, so your price can differ. The store text column is one sentence '
+                       'plans, offers or price tests, so your price can differ. The store text column is '
                        "copied from the app's store text, or says that we found nothing about free use. It is not a "
                        'promise about what the app does. We did not install or test any of these apps. We ran 40 searches '
                        "in Apple's US store and took the 50 cleaners with the most US ratings. We left out apps that "
@@ -603,7 +606,7 @@ GUIDES = [
                 '$9.99 lifetime price and optional tips. It needs iOS 26. Cloudfull never uploads your photos or videos.')],
      'faq': [('Is the Cleanup app free?',
               "The download is $0 in Apple's US store (December 26, 2026). Its list shows weekly plans from $5.95 to "
-              '$11.99, and its store text names a lifetime plan with no listed price. Its store text says: "Cleanup’s free '
+              '$11.99, and its store text names a lifetime plan and an annual plan with no listed price. Its store text says: "Cleanup’s free '
               'trial allows you unlimited access to all features for the duration of 7 days." It also says: "Your account will be automatically charged for renewal, based on the '
               'annual subscription plan, within 24 hours before the end of the 7 days free trial period." We did not install the app, '
               'so we do not know what you can do in it without a plan.'),
@@ -654,6 +657,9 @@ GUIDES = [
                  'storeaicleaner',
                  'storeswipewipe',
                  'storeclever',
+                 'storefreeup',
+                 'storeboost',
+                 'storephonecleanerstorage',
                  'storeaiphone',
                  'storecleanx',
                  'storecleanmyphone',
@@ -665,9 +671,9 @@ GUIDES = [
      'link': 'Delete an app before the free trial ends?',
      'title': 'If You Delete an App Before the Free Trial Ends, Will You Be Charged? (iPhone)',
      'desc': 'Apple says deleting an app does not automatically cancel its subscription. Cancel at least 24 hours before '
-             'the trial ends. Steps, and 5 trial lengths.',
+             'the trial ends. Steps; trial lengths of 5 apps.',
      'h1': 'If you delete an app before the free trial ends, will you be charged?',
-     'lead': "Deleting an app does not automatically cancel its subscription. Apple says that if you delete an app, it doesn't "
+     'lead': "Apple says that if you delete an app, it doesn't "
              'automatically cancel in-app subscriptions. So the trial can still renew, and you can still be charged. To '
              'stop that, cancel the subscription at least 24 hours before the trial ends. Open Settings, tap your name, '
              'tap Subscriptions, tap the app, then tap Cancel Subscription. We make Cloudfull, an iPhone photo app with a '
@@ -779,10 +785,10 @@ GUIDES = [
      'published': '2026-12-26',
      'link': 'Swipe to delete photos: apps by price',
      'title': 'Swipe to Delete Photos on iPhone: 9 Apps Compared by Price (December 2026)',
-     'desc': 'Of 50 iPhone cleaner apps, the 8 most-rated whose store pages say you swipe to keep or delete photos, by '
+     'desc': 'Of 50 iPhone cleaner apps, the 8 most-rated whose store pages say you swipe to keep, delete or sort photos, by '
              'listed price, plus Cloudfull (Dec 26, 2026).',
      'h1': 'Which iPhone apps let you swipe to delete photos?',
-     'lead': 'Cleaner Kit, AI Cleaner, Swipewipe and Clever Cleaner are the most-rated of the 8 swipe apps below. Of the 50 '
+     'lead': 'Cleaner Kit, AI Cleaner, Swipewipe and Clever Cleaner are the four most-rated of the 8 swipe apps below. Of the 50 '
              'most-rated iPhone photo and storage cleaners that our searches found, 22 use the word swipe in '
              'their store text. The table shows the 8 with the most US ratings that say you swipe to keep, delete or sort '
              "photos (Apple's US store, December 26, 2026). Those four list these lowest prices: Cleaner "
@@ -893,9 +899,10 @@ GUIDES = [
               "Apple's Photos app costs nothing. Apple's steps to delete one photo there are: select it, tap the Trash "
               "button, then tap Delete Photo. In our table, Clever Cleaner's store text says it is free to "
               "download and use within generous daily limits, and that Swipe has no daily limit. Cleaner Kit's store text "
-              'says: "Downloading is free, and so is deleting, up to a limit." We did not install or test these apps, so '
-              'we do not know how the limits work. Outside our table, the store text of Picnic: Clean Up Storage names '
-              '"100 free swipes every day".'),
+              'says: "Downloading is free, and so is deleting, up to a limit." Outside our table, the store text of Picnic: '
+              'Clean Up Storage names "100 free swipes every day", and its list shows weekly plans from $4.99 to $7.99, a '
+              'monthly plan at $9.99 and yearly plans from $19.99 to $39.99 (December 26, 2026). We did not install or '
+              'test these apps, so we do not know how the limits work.'),
              ('Which swipe app has a one-time price?',
               'Clever Cleaner lists $19.99 once, and Slidebox lists $29.99 and $49.99 once (December 26, 2026). Both also '
               'list weekly plans. Cloudfull is 7 days free, then $1 a month, or $10 once. The other apps in the table list '
