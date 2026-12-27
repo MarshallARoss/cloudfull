@@ -138,5 +138,6 @@ caption{text-align:left;color:var(--muted);padding-bottom:8px}
 th, td{padding:8px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}
 thead th{font-weight:600;white-space:nowrap}
 tbody th{font-weight:600}
+.tablewrap.narrow table{min-width:560px}
 .tablewrap:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 tr.ours th, tr.ours td{font-weight:700;background:var(--card);border-top:2px solid var(--fg);border-bottom:2px solid var(--fg)}
