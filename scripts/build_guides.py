@@ -16,8 +16,8 @@ import sys
 
 SITE = "https://cloudfull.app"
 PUBLISHED = "2026-12-23"  # default; a guide can set its own "published"
-MODIFIED = "2026-12-26"
-UPDATED_TEXT = "Updated December 26, 2026"
+MODIFIED = "2026-12-25"
+UPDATED_TEXT = "Updated December 25, 2026"
 STORE = "https://apps.apple.com/app/apple-store/id6816547769?pt=120504839&ct={ct}&mt=8"
 
 A = {  # Apple source pages, by short key
@@ -227,24 +227,26 @@ GUIDES = [
         "link": "Save Snapchat Memories to iPhone",
         "title": "Snapchat Memories in January 2027: Save Them to iPhone",
         "desc": "Snapchat says it will archive some Memories from January 2027. See if yours are affected and how to save copies to your iPhone. Start early.",
-        "h1": "How do I save my Snapchat Memories to my iPhone before January 2027?",
-        "lead": "For a few Memories, select them in Snapchat and export them; for thousands, request them through My Data and start early. Snapchat says that, starting in January 2027, Memories more than one year old that are not part of your oldest 5GB will be archived and remain stored on Snapchat. Snapchat says the archived ones show as thumbnails, and you need a storage upgrade to open, edit or share them.",
+        "h1": "How do I save copies of my Snapchat Memories to my iPhone?",
+        "lead": "For a few Memories, select them in Snapchat and export them; for thousands, request them through My Data and start early. Snapchat says that, starting in January 2027, Memories more than one year old that are not part of your oldest 5GB will be archived and remain stored on Snapchat. Snapchat says the archived ones show as thumbnails, and to open, edit or share them you need a storage upgrade or a download. Snapchat also says it will not automatically delete your Memories because you do not upgrade.",
         "steps": [
-            ("Check your Memories storage.", "In Snapchat, open Settings, scroll to My App, tap Memories and look under Cloud Storage. Snapchat says you get up to 5GB of complimentary Memories storage."),
+            ("Check your Memories storage.", "In Snapchat, open Settings, scroll to My App, tap Memories and look under Cloud Storage. Snapchat says it gives you up to 5GB of Memories storage."),
             ("Make room before you export.", "On your iPhone, open Settings > General > iPhone Storage to check free space. If you use iCloud Photos, check your iCloud storage too, because new photos and videos do not upload when it is full."),
             ("A few Memories: export them in the app.", "Swipe up from the Camera screen, tap the Memories selector icon at the top and tap the Snaps you want. Use the export option at the bottom, then choose where to save them."),
             ("A lot of Memories: ask for My Data early.", "On accounts.snapchat.com, click My Data, turn on Export your Memories, click Request Only Memories, pick the dates, confirm your email and submit. Snapchat says it strives to deliver within 7 days, but large downloads can take longer."),
             ("Download and unzip the file.", "Open the emailed link, then choose See exports and Download; Snapchat suggests using a computer. Open index.html in the unzipped folder, click Memories and download them all or one at a time."),
-            ("Put the files into Photos.", "On a Mac, drag the downloaded photos and videos into the Photos app; with iCloud Photos on for both devices and enough iCloud storage, they sync to your iPhone. Check that they arrived before you remove any other copy."),
+            ("Put the files into Photos.", "On a Mac, drag the downloaded photos and videos into the Photos app; with iCloud Photos on for both devices and enough iCloud storage, they sync to your iPhone. Snapchat's pages that we read do not say whether exported files keep their original dates, so check a few first. Check that they arrived before you remove any other copy."),
             ("Phone full after the export? Sort it with Cloudfull.", "Swipe through your photos and videos, keep or bin each one, and shrink large videos. Cloudfull never uploads your photos or videos."),
         ],
         "faq": [
-            ("Are my Snapchat Memories affected?", "Ask three questions. Do you have more than 5GB of Memories? Are some of them more than one year old and outside your oldest 5GB? Are you without a storage upgrade? If all three answers are yes, Snapchat's page indicates that those older ones will be archived."),
-            ("What exactly does Snapchat say will happen?", "Snapchat says they \"will be archived and remain stored on Snapchat\", and that \"you will need to upgrade your storage to open, edit, or share them\" (How do I manage my Memories storage?, read Dec 26, 2026)."),
+            ("Are my Snapchat Memories affected?", "Snapchat says that, starting in January 2027, Memories more than one year old that are not part of your oldest 5GB will be archived. If you have 5GB or less, all of your Memories are inside your oldest 5GB. Snapchat says that if you have more than 5GB saved, you will see a notice in the Memories section of the app."),
+            ("What exactly does Snapchat say will happen?", "Snapchat says they \"will be archived and remain stored on Snapchat\", and that \"you will need to upgrade your storage to open, edit, or share them\" (How do I manage my Memories storage?, read Dec 26, 2026). Snapchat also says: \"Snapchat will not automatically delete your Memories because you do not upgrade.\""),
             ("What day in January does it start?", "The page we read gives no exact day. Snapchat says no Memories will be archived before January 2027, and that it will give advance notice in the app before anything changes for you."),
             ("Can I move the zip file to Photos without a computer?", "Apple says you can tap a ZIP file in the Files app to open it. We found no Apple page for saving the opened files from Files into Photos, and we have not tested that step."),
-            ("Is this guide from Snapchat?", "No. Cloudfull is not affiliated with Snap Inc. Snapchat's pages that we read do not say whether exported files keep their original dates, so check a few before you export everything."),
+            ("Is this guide from Snapchat?", "No. Cloudfull is not affiliated with Snap Inc."),
         ],
+        "modified": "2026-12-26",
+        "updated_text": "Updated December 26, 2026",
         "sources_label": "Snapchat Support and Apple Support",
         "sources": ["snapstorage", "snapdownload", "snapdata", "phonestorage", "storage", "zipfiles", "photosimport", "icloudphotos"],
     },
@@ -353,7 +355,7 @@ def guide_page(g):
                 "headline": typo(g["h1"]),
                 "description": typo(g["desc"]),
                 "datePublished": g.get("published", PUBLISHED),
-                "dateModified": MODIFIED,
+                "dateModified": g.get("modified", MODIFIED),
                 "author": org(),
                 "publisher": dict(org(), logo={"@type": "ImageObject", "url": SITE + "/icon.png"}),
                 "image": SITE + "/icon.png",
@@ -405,7 +407,7 @@ def guide_page(g):
 {tools}
   </ul>
 
-  <p class="note">Steps checked against {g.get("sources_label", "Apple Support")}: {sources}. {UPDATED_TEXT}.</p>
+  <p class="note">Steps checked against {g.get("sources_label", "Apple Support")}: {sources}. {g.get("updated_text", UPDATED_TEXT)}.</p>
 
   <footer>
     &copy; 2026 Marshall Ross
