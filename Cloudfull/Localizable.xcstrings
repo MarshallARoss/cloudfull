@@ -224,7 +224,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ couvrent votre photothèque"
+            "value" : "Votre photothèque tient dans %@"
           }
         },
         "it" : {
@@ -236,19 +236,19 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@でライブラリに足ります"
+            "value" : "%@でライブラリが収まります"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@면 보관함에 충분해요"
+            "value" : "%@면 보관함이 다 들어가요"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ cabem na sua fototeca"
+            "value" : "%@ bastam para sua fototeca"
           }
         },
         "zh-Hans" : {
@@ -6397,7 +6397,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud le moins cher, %1$@ couvrent votre photothèque, %2$@"
+            "value" : "iCloud le moins cher, votre photothèque tient dans %1$@, %2$@"
           }
         },
         "it" : {
@@ -6409,19 +6409,19 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最安のiCloudプラン、%1$@でライブラリに足ります、%2$@"
+            "value" : "最安のiCloudプラン、%1$@でライブラリが収まります、%2$@"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "최저가 iCloud 요금제, %1$@면 보관함에 충분해요, %2$@"
+            "value" : "최저가 iCloud 요금제, %1$@면 보관함이 다 들어가요, %2$@"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "iCloud mais barato, %1$@ cabem na sua fototeca, %2$@"
+            "value" : "iCloud mais barato, %1$@ bastam para sua fototeca, %2$@"
           }
         },
         "zh-Hans" : {
@@ -7224,7 +7224,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull kann sparen"
+            "value" : "Das kannst du sparen:"
           }
         },
         "es" : {
@@ -7242,13 +7242,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull peut épargner"
+            "value" : "Économie possible :"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull può tagliare"
+            "value" : "Puoi risparmiare"
           }
         },
         "ja" : {
@@ -7260,13 +7260,13 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull로 아낄 수 있어요"
+            "value" : "Cloudfull로 아낄 수 있는"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull pode poupar"
+            "value" : "Você pode economizar"
           }
         },
         "zh-Hans" : {
@@ -7313,13 +7313,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull peut vous épargner **%@ par an**"
+            "value" : "Cloudfull peut vous faire économiser **%@ par an**"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull può farti risparmiare **%@ l’anno**"
+            "value" : "Cloudfull può aiutarti a risparmiare **%@ l’anno**"
           }
         },
         "ja" : {
@@ -7337,7 +7337,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull pode poupar **%@ por ano**"
+            "value" : "Com o Cloudfull, você pode economizar **%@ por ano**"
           }
         },
         "zh-Hans" : {
@@ -9588,7 +9588,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Supprimer avec Cloudfull"
+            "value" : "Supprimer via Cloudfull"
           }
         },
         "it" : {
