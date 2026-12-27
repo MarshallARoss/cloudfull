@@ -35,6 +35,11 @@ struct OnboardingFlowView: View {
     let onSlideFinished: (OnboardingScreen?) -> Void
     /// Reports from the walk-through screen.
     let onWalkthrough: (WalkthroughReport) -> Void
+    /// The numbers screen (1.3.12): the offer to show (nil: the screen has nothing to show), the selected years
+    /// (1, 5 or 10) and the tap on a year. The button goes through `onButton` as `.startSaving`.
+    let savingsOffer: SavingsOffer?
+    let savingsYears: Int
+    let onSavingsYears: (Int) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// What is on screen now. It follows `screen` inside an animation.
@@ -65,7 +70,13 @@ struct OnboardingFlowView: View {
          showsSpinner: Bool = false,
          onButton: @escaping (OnboardingButton, OnboardingScreen) -> Void,
          onSlideFinished: @escaping (OnboardingScreen?) -> Void,
-         onWalkthrough: @escaping (WalkthroughReport) -> Void) {
+         onWalkthrough: @escaping (WalkthroughReport) -> Void,
+         savingsOffer: SavingsOffer? = nil,
+         savingsYears: Int = 5,
+         onSavingsYears: @escaping (Int) -> Void = { _ in }) {
+        self.savingsOffer = savingsOffer
+        self.savingsYears = savingsYears
+        self.onSavingsYears = onSavingsYears
         self.screen = screen
         self.isBusy = isBusy
         self.isTransitioning = isTransitioning
@@ -130,6 +141,10 @@ struct OnboardingFlowView: View {
         case .walkthrough: WalkthroughScreen(isBusy: isBusy, isTransitioning: isTransitioning, onButton: tap, onEvent: onWalkthrough)
         case .notifications: DailyCleanUpScreen(isBusy: isBusy, onButton: tap)
         case .subscribe: SubscribeOrTryScreen(isBusy: isBusy, alreadyPaid: alreadyPaid, onButton: tap)
+        case .savings:
+            if let savingsOffer {
+                SavingsScreen(offer: savingsOffer, years: savingsYears, isBusy: isBusy, onYears: onSavingsYears, onButton: tap)
+            }
         }
     }
 }

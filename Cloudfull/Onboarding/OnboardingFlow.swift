@@ -123,6 +123,17 @@ struct OnboardingFlowState: Equatable {
     /// What the walk-through already counted on this install (persisted by
     /// the store), so a restart or a relaunch never counts it again.
     var walkthroughCounted = WalkthroughCounted()
+    /// The numbers screen decision (1.3.12): nil until the store has one. Not persisted, and never written to disk.
+    var savingsDecision: SavingsDecision?
+    /// The years the numbers screen shows: 1, 5 or 10. The default is 5. Not persisted.
+    var savingsYears = 5
+    /// True once the estimate was started (or skipped for Limited access) in this process. Not persisted.
+    var savingsEstimateStarted = false
+    /// The offer the numbers screen shows, when the decision is `show`.
+    var savingsOffer: SavingsOffer? {
+        if case .show(let offer)? = savingsDecision { return offer }
+        return nil
+    }
 
     init(stage: OnboardingStage?, photos: PhotosAccess, notifications: NotificationAnswer? = nil,
          unlock: UnlockKnowledge = .locked, testShortcut: Bool, videosFound: Int? = nil,
@@ -221,6 +232,10 @@ enum OnboardingEvent: Equatable {
     case videosCounted(Int)
     /// A report from the walk-through view.
     case walkthrough(WalkthroughReport)
+    /// The store has the numbers screen decision: show an offer, or skip with a reason. The first answer wins.
+    case savingsDecided(SavingsDecision)
+    /// The person tapped a year on the numbers screen (1, 5 or 10).
+    case savingsYearsChanged(Int)
 }
 
 enum OnboardingAnalyticsEvent: Equatable {
@@ -277,6 +292,18 @@ enum OnboardingAnalyticsEvent: Equatable {
     case notificationSettingsOpened
     /// The person came back from iOS Settings with notifications on (1.3.6).
     case notificationAllowedFromSettings
+    /// The paywall is due from "Keep the best" (hard gate): the numbers screen shows, or it is skipped (1.3.12).
+    case savingsDue(SavingsDueOutcome, replay: Bool)
+    /// "Start saving" was tapped, with the segment that was selected.
+    case savingsStartSaving(years: Int, replay: Bool)
+    /// A tap that changed the segment (1, 5 or 10).
+    case savingsYears(Int)
+    /// The estimator finished: its time in milliseconds.
+    case savingsEstimateMs(Int)
+    /// The 4 s limit passed before the estimate was ready.
+    case savingsEstimateTimedOut
+    /// Too few file sizes could be read for an estimate.
+    case savingsEstimateFewSamples
 }
 
 enum OnboardingEffect: Equatable {
@@ -296,6 +323,10 @@ enum OnboardingEffect: Equatable {
     case track(OnboardingAnalyticsEvent)
     /// The walk-through ended on a first run: the ad "tutorial complete".
     case tutorialCompleted
+    /// Start the library size estimate and the storefront read for the numbers screen (once per process).
+    case startSavingsEstimate
+    /// The paywall after "Start saving": the same paywall as `presentPaywall`, with the yearly saving as the band text.
+    case presentSavingsPaywall(entry: OnboardingPaywallEntry, band: String)
 }
 
 enum OnboardingFlow {
@@ -349,7 +380,68 @@ private struct Machine {
             s.stage = x
             fx.append(.persist(x))
         }
+        // The stage `notifications` is reached on every route (Continue, Skip, auto-skip), so this is one of the
+        // moments that starts the library estimate for the numbers screen.
+        if x == .notifications { startSavingsEstimate() }
     }
+
+    /// Starts the estimate for the numbers screen, once per process, on a first run or a hard replay. Not under the
+    /// UI-test shortcut, not in a Settings replay, and not for a settled unlock. Full access starts the estimate.
+    /// Limited access decides `noFullAccess` at once and reads nothing.
+    mutating func startSavingsEstimate() {
+        guard !s.savingsEstimateStarted, !s.testShortcut, !s.isUnlocked else { return }
+        guard !s.isReplay || s.hardReplay else { return }
+        switch s.photos {
+        case .full:
+            s.savingsEstimateStarted = true
+            fx.append(.startSavingsEstimate)
+        case .limited:
+            s.savingsEstimateStarted = true
+            s.savingsDecision = .skip(.noFullAccess)
+        case .notDetermined, .denied:
+            return
+        }
+    }
+
+    /// The paywall is due (hard gate only). A ready offer shows the numbers screen first. Never waits.
+    mutating func paywallDue(_ entry: OnboardingPaywallEntry) {
+        s.pendingPaywall = entry
+        guard s.screen == .subscribe else {
+            s.busy = .paywall
+            fx.append(.presentPaywall(entry))
+            return
+        }
+        if case .show(let offer)? = s.savingsDecision {
+            s.busy = nil
+            track(.savingsDue(.shown(offer), replay: s.isReplay))
+            show(.savings)
+        } else {
+            let reason: SavingsSkipReason
+            if case .skip(let skip)? = s.savingsDecision { reason = skip } else { reason = .notReady }
+            track(.savingsDue(.skipped(reason), replay: s.isReplay))
+            s.busy = .paywall
+            fx.append(.presentPaywall(entry))
+        }
+    }
+
+    /// "Start saving": the paywall with the band. The numbers screen stays under the cover. A person the gate no
+    /// longer keeps out (it changed while the screen was up) waits for the facts like "The money part" does.
+    mutating func startSaving() {
+        guard case .show(let offer)? = s.savingsDecision else { return }
+        leave(.savings, .startSaving)
+        track(.savingsStartSaving(years: s.savingsYears, replay: s.isReplay))
+        let entry = s.pendingPaywall ?? .onboardingEnd
+        if s.gateHard {
+            s.busy = .paywall
+            fx.append(.presentSavingsPaywall(entry: entry, band: offer.bandText))
+        } else {
+            s.busy = .facts
+            fx.append(.waitForFacts)
+        }
+    }
+
+    /// True on "Keep the best" and on the numbers screen: the two screens of the paywall step.
+    var onPaywallStep: Bool { s.screen == .subscribe || s.screen == .savings }
 
     /// Enable with the status `denied`: open the app's notification settings and wait for the person to come back.
     mutating func openNotificationSettings() {
@@ -378,6 +470,7 @@ private struct Machine {
                 routePostPhotos()
             }
         case .notifications?:
+            startSavingsEstimate()   // a launch that resumes here has not started it yet
             switch s.notifications {
             case .none:
                 clearScreen()   // sky only, until the iOS answer is read
@@ -390,6 +483,7 @@ private struct Machine {
                 routeSubscribe()
             }
         case .subscribe?:
+            startSavingsEstimate()   // a launch that resumes here has not started it yet
             routeSubscribe()
         case .photos?, .done?, nil:
             break
@@ -548,8 +642,7 @@ private struct Machine {
         case .gateChanged(let hard):
             s.gateHard = hard
             if hard, s.busy == .facts, let entry = s.pendingPaywall {
-                s.busy = .paywall
-                fx.append(.presentPaywall(entry))
+                paywallDue(entry)
             }
         case .factsWaitTimedOut:
             guard s.busy == .facts else { return }
@@ -577,6 +670,13 @@ private struct Machine {
             }
         case .walkthrough(let r):
             walkthrough(r)
+        case .savingsDecided(let decision):
+            // The first answer wins (the store drops a late one as well).
+            if s.savingsDecision == nil { s.savingsDecision = decision }
+        case .savingsYearsChanged(let years):
+            guard [1, 5, 10].contains(years), years != s.savingsYears else { return }
+            s.savingsYears = years
+            if s.screen == .savings { track(.savingsYears(years)) }
         }
     }
 
@@ -588,6 +688,7 @@ private struct Machine {
         switch r {
         case .started(let ms):
             s.walkthroughStartedThisRun = true
+            startSavingsEstimate()   // the first frame: one of the moments that starts the estimate
             // F2: once per install.
             if counts, !s.walkthroughCounted.startWritten {
                 s.walkthroughCounted.startWritten = true
@@ -687,16 +788,16 @@ private struct Machine {
         // A settled unlock while the paywall from "Keep the best" is (or was
         // about to be) up: its close may never be reported (the request can
         // clear before the view sees it), so the unlock ends the flow here.
-        if k == .unlocked, s.busy == .paywall || s.busy == .facts, s.screen == .subscribe {
+        if k == .unlocked, s.busy == .paywall || s.busy == .facts, onPaywallStep {
             if s.isReplay { endReplay() } else { finish() }
             return
         }
         guard !s.isReplay, s.busy == nil else { return }
         // Screen 6 never waits on an empty sky, so no other screen state needs
         // routing here. (Photos access returning routes in `photosChanged`.)
-        if k == .unlocked, s.screen == .subscribe {
-            // A settled unlock arrived while screen 6 shows: leave it.
-            track(.closedByUnlock(.subscribe))
+        if k == .unlocked, let screen = s.screen, screen == .subscribe || screen == .savings {
+            // A settled unlock arrived while screen 6 (or the numbers screen) shows: leave it.
+            track(.closedByUnlock(screen))
             finish()
         }
     }
@@ -767,6 +868,12 @@ private struct Machine {
                 show(.welcome)
             }
         case .full, .limited:
+            // Limited access became full while the flow runs: the "no numbers" decision no longer holds, and the
+            // estimate starts again at its next moment.
+            if p == .full, case .skip(.noFullAccess)? = s.savingsDecision {
+                s.savingsDecision = nil
+                s.savingsEstimateStarted = false
+            }
             switch s.stage {
             case .photos?:
                 s.busy = nil
@@ -824,6 +931,8 @@ private struct Machine {
             // ends the flow (`paywallClosed`).
             leave(on, b)
             moneyPart(entry: .onboardingEnd)
+        case (.startSaving, .savings):
+            startSaving()
         default:
             break
         }
@@ -834,8 +943,7 @@ private struct Machine {
     mutating func moneyPart(entry: OnboardingPaywallEntry) {
         s.pendingPaywall = entry
         if s.gateHard {
-            s.busy = .paywall
-            fx.append(.presentPaywall(entry))
+            paywallDue(entry)
         } else {
             s.busy = .facts
             fx.append(.waitForFacts)
@@ -846,6 +954,7 @@ private struct Machine {
         switch (b, on) {
         case (.continue, .welcome), (.continue, .whatItDoes), (.continue, .howItWorks):
             if s.hardReplay, on == .howItWorks, s.photos.canReadPhotos {
+                startSavingsEstimate()      // Photos is already allowed: the estimate starts here
                 showAfterAccessInReplay()   // Photos is already allowed: no Allow access screen
             } else if let next = on.next {
                 show(next)
@@ -882,6 +991,8 @@ private struct Machine {
                 track(.hardGateReplay)
                 moneyPart(entry: .hardReplay)
             }
+        case (.startSaving, .savings):
+            startSaving()
         default:
             break
         }

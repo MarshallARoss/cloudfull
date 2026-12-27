@@ -470,6 +470,7 @@ final class Usage {
     /// access already: that visit is not timed.
     func paywallShown(_ source: Entitlements.PaywallSource, alreadyUnlocked: Bool = false, hardReason: String? = nil, at: Date = Date()) {
         hardPaywallVisit = false   // set again below when this raise is a hard one
+        savingsBandVisit = false   // set again by `savingsBandShown` when this visit shows the band
         // A paywall re-presented while a timed clock runs keeps its start.
         if paywallTimed, paywallClock != nil, !alreadyUnlocked {
             // keep the running clock
@@ -547,7 +548,7 @@ final class Usage {
     /// the visit was timed and a clock was running.
     func paywallClosed(_ outcome: PaywallClose, at: Date = Date()) {
         if outcome != .lost { trailAdd("paywallClose.\(outcome.rawValue)", at: at) }
-        defer { paywallTimed = false; paywallClock = nil; paywallAwaitingReturn = false; paywallLinkMarker = nil; paywallSourceNow = nil }
+        defer { paywallTimed = false; paywallClock = nil; paywallAwaitingReturn = false; paywallLinkMarker = nil; paywallSourceNow = nil; savingsBandVisit = false }
         guard paywallTimed, let start = paywallClock, outcome != .lost else { return }
         let seconds = max(0, Int(at.timeIntervalSince(start)))
         // `timedClose.<outcome>` counts the visits whose seconds were added,
@@ -611,6 +612,11 @@ final class Usage {
             if product == .monthly, isTrial {
                 bump("purchase.monthly.trialStart")
                 if let tier { bump("purchase.monthly.\(tier).trialStart") }
+                // 1.3.12: the same trial start, on a paywall that showed the saving band (no join needed in the report).
+                if savingsBandVisit { bump("purchase.monthly.trialStart.afterSavings", userEvent: false, poseTwin: false) }
+            }
+            if product == .lifetime, savingsBandVisit {
+                bump("purchase.lifetime.success.afterSavings", userEvent: false, poseTwin: false)
             }
             hardOutcome(product == .lifetime ? "lifetimeBought" : (isTrial ? "trialStarted" : "monthlyBought"))
             firstEver("purchase")
@@ -1090,9 +1096,53 @@ final class Usage {
     /// unlock arrived while it showed (`subscribe`). Not a user event.
     func onboardingClosedByUnlock(_ screen: OnboardingScreen) {
         bump("onboarding.screen.\(screen.rawValue).unlocked", userEvent: false)
-        // F4: the paywall step ended with no paywall, as an auto-skip does.
-        if screen == .subscribe { setInstallFact("onboardingPaywallResult", "autoSkipped") }
+        // F4: the paywall step ended with no paywall, as an auto-skip does. The numbers screen is part of that step.
+        if screen == .subscribe || screen == .savings { setInstallFact("onboardingPaywallResult", "autoSkipped") }
     }
+
+    // MARK: Numbers screen (1.3.12)
+    // New keys only. Money amounts are never recorded: the tier and the price-table key give them. The shown GB are
+    // rounded (5 or 10 GB steps), as the person sees them.
+
+    /// The paywall was due from "Keep the best" (hard gate): the numbers screen showed (`shown`) or was skipped.
+    /// `savings.outcome` is an install fact: `shown` replaces a skip, a skip never replaces `shown`.
+    func savingsDue(_ outcome: SavingsDueOutcome, replay: Bool) {
+        bump("savings.paywallDue", userEvent: false, poseTwin: false)
+        switch outcome {
+        case .shown(let offer):
+            if replay { bump("savings.shown.replay", userEvent: false, poseTwin: false) }
+            setInstallFact("savings.outcome", "shown")
+            setInstallFact("savings.tier", offer.fits.analyticsName)
+            setInstallFact("savings.prices", offer.pricesKey)
+            setInstallFact("savings.libraryGB", String(offer.libraryGB))
+            setInstallFact("savings.deleteGB", String(offer.deleteGB))
+        case .skipped(let reason):
+            bump("savings.skip.\(reason.rawValue)", userEvent: false, poseTwin: false)
+            if installFact("savings.outcome") != "shown" { setInstallFact("savings.outcome", "skip.\(reason.rawValue)") }
+        }
+    }
+    /// "Start saving" was tapped; `years` is the segment (1, 5 or 10). `replay` adds the hard-replay key.
+    func savingsStartSaving(years: Int, replay: Bool) {
+        if replay { bump("savings.startSaving.replay", userEvent: false, poseTwin: false) }
+        bump("savings.startSaving.years.\(years)", userEvent: false, poseTwin: false)
+    }
+    /// A tap that changed the segment (the caller sends only a real change).
+    func savingsYears(_ years: Int) { bump("savings.years.\(years)", userEvent: false, poseTwin: false) }
+    /// How long the estimator took, in milliseconds.
+    func savingsEstimateMs(_ ms: Int) { set("savings.estimateMs", String(max(0, ms))) }
+    /// The 4 s limit passed before the estimate was ready.
+    func savingsEstimateTimedOut() { bump("savings.estimate.timedOut", userEvent: false, poseTwin: false) }
+    /// Too few file sizes could be read for an estimate.
+    func savingsEstimateFewSamples() { bump("savings.estimate.fewSamples", userEvent: false, poseTwin: false) }
+    /// The paywall showed with the band. The paywall view calls it once per visit, when the band is on screen.
+    func savingsBandShown(source: Entitlements.PaywallSource) {
+        savingsBandVisit = true
+        bump("paywall.savingsBand.shown", userEvent: false, poseTwin: false)
+        bump("paywall.savingsBand.shown.from.\(source.rawValue)", userEvent: false, poseTwin: false)
+        trailAdd("paywall.band")
+    }
+    /// The band was dropped on a short screen (375 x 667).
+    func savingsBandDroppedCompact() { bump("paywall.savingsBand.droppedCompact", userEvent: false, poseTwin: false) }
     /// At the end of the first-run flow: was the feed under it already dealt?
     func onboardingFeedRevealed(mode: Mode, ready: Bool) {
         bump("onboarding.feedRevealed.\(mode.rawValue).\(ready ? "ready" : "loading")", userEvent: false)
@@ -1261,6 +1311,8 @@ final class Usage {
     private var paywallShownThisSession = 0
     /// True while the paywall visit in progress is a hard one (1.3.3). Cleared when the visit closes.
     private var hardPaywallVisit = false
+    /// True while the paywall visit in progress showed the numbers screen's band (1.3.12). `purchase` reads it.
+    private var savingsBandVisit = false
     private let defaults: UserDefaults
     /// Counts kept while no session was open (`countKept`). Also stored under `pendingCountsKey`.
     private var pendingCounts: [String: Int] = [:]
@@ -2010,6 +2062,12 @@ extension Usage: OnboardingAnalyticsSink {
         case .walkthroughRecount(let found):
             bump("walkthrough.recount", userEvent: false)
             bump("walkthrough.recountFound.\(found.rawValue)", userEvent: false)
+        case .savingsDue(let outcome, let replay): savingsDue(outcome, replay: replay)
+        case .savingsStartSaving(let years, let replay): savingsStartSaving(years: years, replay: replay)
+        case .savingsYears(let years): savingsYears(years)
+        case .savingsEstimateMs(let ms): savingsEstimateMs(ms)
+        case .savingsEstimateTimedOut: savingsEstimateTimedOut()
+        case .savingsEstimateFewSamples: savingsEstimateFewSamples()
         }
     }
 }

@@ -8,13 +8,14 @@
 
 import Foundation
 
-/// The seven first-run screens, in order. The raw values are analytics
+/// The eight first-run screens, in order (`savings` is the numbers screen, 1.3.12: it shows only inside the hard
+/// paywall branch, see `OnboardingFlow.paywallDue`). The raw values are analytics
 /// vocabulary and accessibility identifier suffixes: do not rename them.
 /// `walkthrough` shows only when the library holds 3 or more videos.
 enum OnboardingScreen: String, CaseIterable {
-    case welcome, whatItDoes, howItWorks, allowAccess, walkthrough, notifications, subscribe
+    case welcome, whatItDoes, howItWorks, allowAccess, walkthrough, notifications, subscribe, savings
 
-    /// Position in the flow, 0...6.
+    /// Position in the flow, 0...7.
     var order: Int {
         switch self {
         case .welcome: 0
@@ -24,6 +25,7 @@ enum OnboardingScreen: String, CaseIterable {
         case .walkthrough: 4
         case .notifications: 5
         case .subscribe: 6
+        case .savings: 7
         }
     }
 }
@@ -38,4 +40,6 @@ enum OnboardingButton: String {
     case skip
     case subscribeNow
     case tryItFirst
+    /// The button on the numbers screen (`savings`).
+    case startSaving
 }

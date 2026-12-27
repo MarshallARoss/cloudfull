@@ -183,6 +183,12 @@ extension OnboardingTrail {
         case .moneyPartFailOpen: return "moneyPart.failOpen"
         case .notificationSettingsOpened: return "notif.settings"
         case .notificationAllowedFromSettings: return "notif.allowedFromSettings"
+        case .savingsDue(.skipped(let reason), _): return "savings.skip.\(reason.rawValue)"
+        case .savingsYears(let years): return "savings.y\(years)"
+        // The shown screen and "Start saving" come from `screenShown(.savings)` and `screenLeft(.savings, ...)`.
+        case .savingsDue(.shown, _), .savingsStartSaving, .savingsEstimateMs, .savingsEstimateTimedOut,
+             .savingsEstimateFewSamples:
+            return nil
         case .completed, .replayFinished, .walkthroughStartMs, .walkthroughSecondsToEnd,
              .walkthroughSkipSeconds, .walkthroughCountMs, .walkthroughRecount:
             return nil

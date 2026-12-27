@@ -210,11 +210,17 @@ final class Entitlements: ObservableObject {
     private var overrideActive = false
     /// The fixed DEBUG token of the running override (`none`, `lapsed`, ...), or nil.
     private var overrideToken: String?
+    /// The yearly saving ("$24") the onboarding paywall shows as a band under the monthly card (1.3.12). Set ONLY by
+    /// `OnboardingFlowStore` for the paywall that "Start saving" raises, and cleared when `paywallRequest` becomes nil.
+    /// The band shows only for the sources `onboardingEnd` and `hardReplay`.
+    @Published var savingBand: String?
     /// Set when a paywall is raised for a person the gate keeps out; cleared automatically once the gate
     /// lets the person in (a purchase, a restore, a late entitlement) or by `clearPaywall()`. No close button
     /// exists, so nothing else clears it.
     @Published private(set) var paywallRequest: PaywallSource? {
         didSet {
+            // The numbers screen's band (1.3.12) belongs to one paywall visit: it ends with the request.
+            if paywallRequest == nil, savingBand != nil { savingBand = nil }
             if oldValue == nil, paywallRequest != nil { paywallRaisedAt = now() }
             muteFeedWhilePaywallIsUp(wasUp: oldValue != nil, isUp: paywallRequest != nil)
             // The one close hook for paywall timing. `currentCloseOutcome()` picks restored,
