@@ -121,6 +121,108 @@ final class M11Tests: FeedUITestCase {
         return nil
     }
 
+    /// Seen history: a small type filter in Random keeps the seen rows. Before 1.3.13, the filtered
+    /// pool reached the count test (`consumed >= poolCount`) and the cycle end wiped the whole
+    /// seen table: `photo_seen_probe_<n>` went to 0. The probe must never drop below the count
+    /// read before the filter, not at the filter, not past the end of the small pool, not after
+    /// Reset. Random is the default sort (see `testPhotoSortMenuOffersThreeSortsAndRandomIsChecked`).
+    func testSmallFilterInRandomKeepsSeenHistory() throws {
+        launch(resettingState: true)
+        selectChinNavTab("chin_nav_photos")
+        XCTAssertTrue(waitFor(timeout: 10) { self.snapshotExists("mode_photos") }, "mode_photos did not appear")
+        guard let unfiltered = photoPoolCount(timeout: 15) else {
+            XCTFail("photo_pool_ probe never appeared")
+            return
+        }
+        guard unfiltered > 8 else {
+            XCTFail("photo_pool_ (\(unfiltered)) is below the floor (need > 8): run scripts/seed_photos.sh before gating")
+            return
+        }
+        guard centeredPhotoPage(timeout: 15) != nil else {
+            XCTFail("No centered photo_page_ element found in Photos")
+            return
+        }
+
+        // 1. Swipe through 9 unfiltered photos. Each seen photo adds a row.
+        for _ in 0..<9 {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.7)
+        }
+        var seenBefore = 0
+        XCTAssertTrue(
+            waitFor(timeout: 15) {
+                seenBefore = self.photoSeenCount(timeout: 2) ?? 0
+                return seenBefore >= 5
+            },
+            "photo_seen_probe_ stayed below 5 after 9 swipes (last read \(seenBefore))"
+        )
+        seenBefore = photoSeenCount(timeout: 5) ?? seenBefore
+        XCTAssertGreaterThanOrEqual(seenBefore, 5)
+
+        // 2. Tick a type with a small, non-empty pool. A type with 0 matches is un-ticked again.
+        var filteredPool: Int?
+        for typeID in ["photo_type_photo", "photo_type_screenshot", "photo_type_live", "photo_type_portrait", "photo_type_panorama"] {
+            let tokenBefore = photoOptionsToken(timeout: 5)
+            tapPhotoMenuItem(typeID)
+            _ = waitFor(timeout: 10) { self.photoOptionsToken(timeout: 1) != tokenBefore }
+            Thread.sleep(forTimeInterval: 2.0)   // the deal of the new pool runs after the token changes
+            let pool = photoPoolCount(timeout: 8)
+            XCTAssertGreaterThanOrEqual(
+                photoSeenCount(timeout: 5) ?? -1, seenBefore,
+                "photo_seen_probe_ dropped below \(seenBefore) when \(typeID) was ticked: the seen history was wiped"
+            )
+            if let pool, pool > 0, pool <= 40 { filteredPool = pool; break }
+            tapPhotoMenuItem(typeID)   // un-tick: empty or too large for a quick pass
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        guard let filteredPool else {
+            XCTFail("No photo type gave a pool of 1 to 40 photos: run scripts/seed_photos.sh before gating")
+            return
+        }
+
+        // 3. Swipe past the end of the filtered pool. The probe must never drop.
+        for swipe in 0..<(filteredPool + 3) {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 0.7)
+            let seen = photoSeenCount(timeout: 5)
+            XCTAssertNotNil(seen, "photo_seen_probe_ unreadable after filtered swipe \(swipe)")
+            XCTAssertGreaterThanOrEqual(
+                seen ?? -1, seenBefore,
+                "photo_seen_probe_ dropped to \(seen.map(String.init) ?? "?") (was \(seenBefore)) at filtered swipe \(swipe) of a \(filteredPool)-photo pool: the seen history was wiped"
+            )
+        }
+
+        // 4. Reset. The history is intact and the feed shows photos.
+        tapPhotoMenuItem("photo_filter_reset")
+        Thread.sleep(forTimeInterval: 2.0)
+        XCTAssertGreaterThanOrEqual(
+            photoSeenCount(timeout: 5) ?? -1, seenBefore,
+            "photo_seen_probe_ dropped below \(seenBefore) after Reset"
+        )
+        XCTAssertNotNil(centeredPhotoPage(timeout: 15), "No photo_page_ element after Reset: the feed is empty")
+    }
+
+    /// Reads "photo_seen_probe_<n>" (`PhotoDeck.debugSeenRowCount`) with two equal reads 0.3 s apart.
+    private func photoSeenCount(timeout: TimeInterval = 5) -> Int? {
+        let prefix = "photo_seen_probe_"
+        let deadline = Date().addingTimeInterval(timeout)
+
+        func sample() -> Int? {
+            guard let identifier = elementSnapshots(withPrefix: prefix).first?.identifier else { return nil }
+            return Int(identifier.dropFirst(prefix.count))
+        }
+
+        repeat {
+            if let firstRead = sample() {
+                Thread.sleep(forTimeInterval: 0.3)
+                if let secondRead = sample(), secondRead == firstRead { return firstRead }
+            }
+            Thread.sleep(forTimeInterval: 0.2)
+        } while Date() < deadline
+
+        return nil
+    }
+
     // MARK: - 1c. Photo sort
 
     /// Test 1 of 4 for the photo date sort. Random is the checked sort at
