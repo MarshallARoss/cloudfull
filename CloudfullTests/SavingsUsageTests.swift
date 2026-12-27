@@ -165,6 +165,16 @@ struct SavingsUsageTests {
         #expect(usage.current.counts["purchase.monthly.trialStart"] == 1)
         #expect(usage.current.counts["purchase.monthly.trialStart.afterSavings"] == nil)
         #expect(usage.current.counts["purchase.lifetime.success.afterSavings"] == nil)
+
+        // A later Settings sale in the same process (the band flag is still set) is not a numbers-screen sale.
+        let settings = makeUsage()
+        settings.paywallShown(.onboardingEnd, at: t0)
+        settings.savingsBandShown(source: .onboardingEnd)
+        settings.purchase(.monthly, .success, from: .settings, isTrial: true)
+        settings.purchase(.lifetime, .success, from: .settings)
+        #expect(settings.current.counts["purchase.monthly.trialStart"] == 1)
+        #expect(settings.current.counts["purchase.monthly.trialStart.afterSavings"] == nil)
+        #expect(settings.current.counts["purchase.lifetime.success.afterSavings"] == nil)
     }
 
     @Test("afterSavings: nothing on a paywall without the band, and the band does not carry to the next paywall")
