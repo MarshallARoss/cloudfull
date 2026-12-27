@@ -567,12 +567,14 @@ struct SavingsFlowTests {
                            failure: nil, milliseconds: ms)
     }
 
-    private func store(photos: PhotosAccess = .full, calls: Calls = Calls(), sink: RecordingSink = RecordingSink(),
+    private func store(photos: PhotosAccess = .full, calls: Calls = Calls(), sink: RecordingSink? = nil,
                        timeout: Duration = .seconds(4),
                        estimator: @escaping () async -> LibraryEstimateRun,
                        storefront: @escaping () async -> SavingsStorefrontRead = { SavingsStorefrontRead(countryCode: "USA") }) -> OnboardingFlowStore {
         let d = throwawayDefaults()
         d.set("subscribe", forKey: OnboardingFlowStore.stageKey)
+        // A default argument cannot call the main-actor initializer, so the sink is made here.
+        let sink = sink ?? RecordingSink()
         return OnboardingFlowStore(
             defaults: d, analytics: sink,
             inputs: .init(photos: photos, unlock: .locked, testShortcut: false, stageOverride: nil),
