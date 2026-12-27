@@ -52,6 +52,14 @@ A = {  # Apple source pages, by short key
     "sort27": ("Sort and filter the photo library on iPhone", "https://support.apple.com/guide/iphone/sort-and-filter-the-photo-library-iph2e66e2f2c/27/ios/27"),
     "info27": ("See photo and video information on iPhone", "https://support.apple.com/guide/iphone/see-photo-and-video-information-iph0edb9c18f/27/ios/27"),
     "geminimove": ("From Gemini Photos to CleanMy Phone", "https://macpaw.com/support/cleanmyphone/knowledgebase/gemini-photos-to-cleanmyphone"),
+    "storecleanup": ("Cleanup: Phone Storage Cleaner on the App Store", "https://apps.apple.com/us/app/id1510944943"),
+    "storeswipewipe": ("Swipewipe on the App Store", "https://apps.apple.com/us/app/id1583884012"),
+    "storeaicleaner": ("AI Cleaner on the App Store", "https://apps.apple.com/us/app/id6448330325"),
+    "storecleanerkit": ("Cleaner Kit on the App Store", "https://apps.apple.com/us/app/id1194582243"),
+    "storeclever": ("Clever Cleaner on the App Store", "https://apps.apple.com/us/app/id1666645584"),
+    "storeslidebox": ("Slidebox on the App Store", "https://apps.apple.com/us/app/id984305203"),
+    "storecleanmyphone": ("CleanMy®Phone on the App Store", "https://apps.apple.com/us/app/id1277110040"),
+    "storecloudfull": ("Cloudfull on the App Store", "https://apps.apple.com/us/app/id6816547769"),
 }
 
 OVER_LIMIT = (
@@ -313,6 +321,133 @@ GUIDES = [
         "sources_label": "Apple Support, MacPaw Support and Apple's US store pages",
         "sources": ["cancelsub", "deleteapps", "refund", "delete", "noduplicates", "sort27", "info27", "phonestorage", "geminimove"],
     },
+    {
+        "slug": "cancel-cleaner-app-subscription-iphone",
+        "ct": "cfwas-g11",
+        "published": "2026-12-26",
+        "link": "Cancel a cleaner app subscription",
+        "title": "How to Cancel a Cleaner App Subscription on iPhone (Cleanup, Cleaner Kit, Swipewipe)",
+        "desc": "Apple's steps to cancel a cleaner app subscription on iPhone: Settings, your name, Subscriptions. Deleting the app does not cancel it. Refund steps too.",
+        "h1": "How to cancel a cleaner app subscription on your iPhone",
+        "lead": "Open Settings, tap your name, tap Subscriptions, tap the cleaner app, then tap Cancel Subscription. Deleting the app does not automatically cancel the plan. These are Apple's steps. They are the same for Cleanup, Cleaner Kit, Swipewipe, AI Cleaner and every other app that bills you through Apple. We make Cloudfull, a different photo app. We have no connection with these apps.",
+        "steps": [
+            ("Open your subscriptions.", "On your iPhone, open Settings, then tap your name. Tap Subscriptions."),
+            ("Tap the cleaner app, then Cancel Subscription.", "You might need to scroll down to find the Cancel Subscription button."),
+            ("No Cancel button?", "Apple says that if there is no Cancel button, or you see an expiration message in red text, the subscription is already canceled."),
+            ("In a free trial? Cancel at least 24 hours before it ends.", "Apple says that if you signed up for a trial and you do not want to renew it, you cancel it at least 24 hours before the trial ends."),
+            ("Do not only delete the app.", "Apple says that if you delete an app, it does not automatically cancel in-app subscriptions. Cancel the subscription first."),
+            ("The app is not in the list?", "Search your email for \"receipt from Apple\". On the receipt, check which Apple Account was used. If it is a family member's account, Apple says that person must cancel it, because you cannot cancel a family member's subscription. If it is another Apple Account of yours, sign in to that account to cancel."),
+            ("You want your money back?", "Sign in to reportaproblem.apple.com. Tap or click \"I'd like to,\" then choose \"Request a refund.\" Choose the reason, then choose Next. Choose the app, subscription or other item, then choose Submit. Apple says to wait 24 to 48 hours for an update on your request. Apple says some purchases might be eligible for a refund, and Apple decides."),
+            ("After you cancel, the free way: merge duplicates.", "In Apple's Photos app, tap Collections, scroll down to Utilities and tap Duplicates. Tap Merge to combine a set; Photos keeps one copy and moves the others to Recently Deleted. If you do not see Duplicates, your iPhone has not found any, or is still searching."),
+            ("About Cloudfull, our own app.", "If you want to go through your own videos and photos one by one, that is what Cloudfull does. You keep, share, shrink 4K videos, or delete into a Bin first. 7 days free, then $1 a month, or $10 once. It needs iOS 26. Cloudfull never uploads your photos or videos."),
+        ],
+        "faq": [
+            ("What do these apps list as prices?", "Prices from Apple's US store on December 26, 2026. You may have a different plan. Cleanup: $5.95 to $11.99 a week. Swipewipe: $3.99 to $9.99 a week, or $29.99 a year. AI Cleaner: $6.99 to $11.99 a week, or $34.99 a year. Cleaner Kit: $4.99 to $12.99; its list does not name the period. We did not install or test these apps, so the price in your own Settings is the one that counts."),
+            ("Does deleting the app cancel the subscription?", "No. Apple says that if you delete an app, it doesn't automatically cancel in-app subscriptions. Cancel the subscription in Settings > your name > Subscriptions."),
+            ("Can I cancel a subscription that a family member pays for?", "No. Apple says you can't cancel a family member's subscription. Ask the family member whose Apple Account appears on the receipt to cancel it."),
+            ("What if I cannot find a receipt from Apple?", "Apple says you might've bought the subscription from another company. To find out which company bills you, check your bank or credit card statement, then contact that company to cancel."),
+            ("Is this page from Cleanup, Cleaner Kit, Swipewipe or AI Cleaner?", "No. We make Cloudfull, a different app. We have no connection with these apps or the companies that make them."),
+        ],
+        "modified": "2026-12-26",
+        "updated_text": "Updated December 26, 2026",
+        "sources_label": "Apple Support and Apple's US store pages",
+        "sources": ["cancelsub", "deleteapps", "refund", "delete", "noduplicates", "storecleanup", "storeswipewipe", "storeaicleaner", "storecleanerkit"],
+    },
+    {
+        "slug": "iphone-photo-cleaner-no-subscription",
+        "ct": "cfwas-g12",
+        "published": "2026-12-26",
+        "link": "iPhone cleaners with a one-time price",
+        "title": "iPhone Photo Cleaner Apps With No Subscription: One-Time Prices (December 2026)",
+        "desc": "12 of 50 iPhone cleaner apps list a one-time price and 2 list no purchases (Apple's US store, Dec 26, 2026). See the table and read the period first.",
+        "h1": "Which iPhone cleaner apps can you use without a subscription?",
+        "lead": "Of the 50 most-rated iPhone photo and storage cleaners that our searches found, 12 list a one-time price, from $9.99 to $49.99, and 2 list no purchases at all (Apple's US store, December 26, 2026). All 12 also list a weekly, monthly or yearly plan, so read the price and the period before you confirm. Apple's own Photos app merges duplicates and costs nothing. We make Cloudfull, a different app: 7 days free, then $1 a month, or $10 once. It is in the table too. We have no connection with the other apps.",
+        "table": {
+            "caption": "Apple Photos, 14 apps from our list of 50, and Cloudfull. Lowest one-time price first. Prices read from Apple's US store pages on December 26, 2026.",
+            "head": ["App", "One-time price", "Plans it also lists", "US ratings", "Store link"],
+            "rows": [
+                ["Apple Photos (built in)", "Free. Part of iOS", "None", "Not a store app", "Built in to your iPhone"],
+                ["Remo Duplicate Photos Remover", "No purchases listed", "None listed", "13,547", "https://apps.apple.com/us/app/id1066797785"],
+                ["Clean Master - Super Cleaner", "No purchases listed", "None listed", "11,363", "https://apps.apple.com/us/app/id1526424201"],
+                ["Clean My Phone by Cleaner", "$9.99 and $19.99", "Weekly $4.99; monthly $4.99, $9.99; yearly $14.99", "8,371", "https://apps.apple.com/us/app/id1499634651"],
+                ["Cleaner: Free Up Storage Guru", "$9.99 and $19.99", "Weekly $7.99; monthly $2.99; yearly $49.99", "8,191", "https://apps.apple.com/us/app/id1521796505"],
+                ["Cloudfull (our app)", "$10.00 (also an older $9.99 item)", "Monthly $1.00 after 7 days free (also an older $2.99 item)", "5", "https://apps.apple.com/us/app/id6816547769"],
+                ["Phone Cleaner - Phone clean", "$14.99 and $24.99", "Monthly $4.99; yearly $14.99, $19.99; its store text also names a weekly plan", "13,668", "https://apps.apple.com/us/app/id1465702183"],
+                ["Clever Cleaner: AI CleanUp App", "$19.99", "Weekly $6.99", "87,034", "https://apps.apple.com/us/app/id1666645584"],
+                ["Slidebox: Photo Cleaner App", "$29.99 and $49.99", "Weekly $1.99, $2.99; yearly $19.99, $29.99", "16,944", "https://apps.apple.com/us/app/id984305203"],
+                ["iKit Cleaner: Photos & Storage", "$39.99", "Weekly $6.99, $7.99; yearly $24.99", "8,119", "https://apps.apple.com/us/app/id1571149965"],
+                ["Clean Storage: Master Cleaner", "$39.99", "Monthly $9.99; yearly $39.99", "7,965", "https://apps.apple.com/us/app/id6449489581"],
+                ["Phone Cleaner - Deep Cleaner", "$47.99", "Weekly $4.99, $5.99; monthly $9.99, $11.99; yearly $29.99, $36.99", "6,197", "https://apps.apple.com/us/app/id1616826837"],
+                ["MC - AI Cleaning Specialist", "$49.99", "Weekly $6.99, $9.99; monthly $9.99; yearly $34.99", "15,200", "https://apps.apple.com/us/app/id6448141961"],
+                ["Smart Cleaner・Storage Clean Up", "$49.99", "Weekly $3.99, $4.99; monthly $10.99; yearly $19.99, $29.99", "10,449", "https://apps.apple.com/us/app/id1472524442"],
+                ["Clean Now：Clean Up Storage", "$49.99", "Weekly $9.99; monthly $19.99; yearly $39.99", "9,707", "https://apps.apple.com/us/app/id1554982665"],
+                ["Magic Cleaner & Smart Cleanup", "$49.99", "Weekly $3.49; monthly $5.99, $9.99, $19.99; yearly $14.99, $24.99", "6,934", "https://apps.apple.com/us/app/id1043279586"],
+            ],
+            "note": "A one-time price here is a listed purchase whose own name says lifetime or a one-time purchase. The store pages that we read show 10 purchases at most, and Apple's list can hold old plans, offers or price tests, so your price can differ. We did not install or test the other apps. We do not know what each purchase unlocks, or whether the two apps with no purchases show ads. Cloudfull's own store list also shows an older $2.99 monthly plan and an older $9.99 lifetime price.",
+        },
+        "steps": [
+            ("The free way first: merge duplicates in Apple Photos.", "In Apple's Photos app, tap Collections, scroll down to Utilities and tap Duplicates. Tap Merge to combine a set; Photos keeps one copy and moves the others to Recently Deleted. If you do not see Duplicates, your iPhone has not found any, or is still searching."),
+            ("Open the store link and look under In-App Purchases.", "Each row has an App Store link. Scroll down to In-App Purchases and read the whole list. The store pages that we read show 10 purchases at most, so a plan can be missing."),
+            ("Read the price and the period before you confirm.", "A one-time price and a weekly plan can sit in the same list. Look for the word next to each price: week, month, year or lifetime."),
+            ("Signed up by mistake? Cancel in Settings.", "Open Settings, tap your name, tap Subscriptions, tap the subscription, then tap Cancel Subscription. Apple says that if there is no Cancel button, or you see an expiration message in red text, the subscription is already canceled."),
+            ("About Cloudfull, our own app.", "If you want to go through your own videos and photos one by one, that is what Cloudfull does. You keep, share, shrink 4K videos, or delete into a Bin first. It does not look for duplicates. 7 days free, then $1 a month, or $10 once. It needs iOS 26. Cloudfull never uploads your photos or videos."),
+        ],
+        "faq": [
+            ("Is there a cleaner with no purchases at all?", "Two apps on our list of 50 list no in-app purchases in Apple's US store: Remo Duplicate Photos Remover and Clean Master - Super Cleaner. We did not install them, so we do not know what they unlock or whether they show ads."),
+            ("Which is the lowest one-time price?", "Two apps list $9.99 once: Clean My Phone by Cleaner and Cleaner: Free Up Storage Guru. Each also lists $19.99. Cloudfull lists $10.00 once, so ours is not the only low one-time price."),
+            ("Does a one-time price mean there is no subscription?", "No. All 12 apps with a one-time price also list a weekly, monthly or yearly plan. Read the price and the period before you confirm."),
+            ("Which one finds duplicates?", "Apple says that, starting with iOS 16, the Photos app detects duplicate photos and videos and places them in the Duplicates album under Utilities. Clever Cleaner's store page says it finds duplicate and similar photos. Cloudfull does not look for duplicates or similar photos. We did not test the other apps, so check each store page."),
+            ("How did you choose the apps?", "We ran 40 searches in Apple's US store and took the 50 cleaners with the most US ratings. We left out apps that mainly clean email or contacts, and apps that are mainly for security, the battery or a private vault. Another search can find other apps."),
+            ("Can these prices change?", "Yes. This page shows one day, December 26, 2026, in US dollars. Open the store link and look under In-App Purchases before you buy."),
+        ],
+        "modified": "2026-12-26",
+        "updated_text": "Updated December 26, 2026",
+        "sources_label": "Apple Support and Apple's US store pages",
+        "sources": ["cancelsub", "delete", "noduplicates", "storeclever", "storecloudfull"],
+    },
+    {
+        "slug": "swipewipe-alternatives",
+        "ct": "cfwas-g13",
+        "published": "2026-12-26",
+        "link": "Swipewipe alternatives, by price",
+        "title": "Swipewipe Alternatives: 5 Ways to Sort Your Camera Roll, Compared by Price",
+        "desc": "Swipewipe lists $3.99 to $9.99 a week or $29.99 a year in Apple's US store. Compare 5 alternatives by price, from each store page. December 26, 2026.",
+        "h1": "Swipewipe alternatives: 5 ways to sort your camera roll",
+        "lead": "Swipewipe lists $3.99 to $9.99 a week and $29.99 a year in Apple's US store (December 26, 2026). If that is not for you: Apple Photos costs nothing, Clever Cleaner says it is free to use within daily limits, Slidebox lists $29.99 and $49.99 once, CleanMy®Phone lists $36.99 a year, and Cloudfull is 7 days free, then $1 a month, or $10 once. We make Cloudfull. We have no connection with Swipewipe or the other apps, and we did not test them: what follows comes from each app's own store page.",
+        "table": {
+            "narrow": True,
+            "caption": "Swipewipe and 5 alternatives. Prices read from Apple's US store pages on December 26, 2026. Ratings are US ratings counts.",
+            "head": ["App", "Prices it lists", "Needs", "US ratings", "Store link"],
+            "rows": [
+                ["Swipewipe: Photo Cleaner", "Weekly $3.99 to $9.99; yearly $29.99", "iOS 18.0", "110,413", "https://apps.apple.com/us/app/id1583884012"],
+                ["Apple Photos (built in)", "Costs nothing. Part of iOS", "Built in", "Not a store app", "Built in to your iPhone"],
+                ["Clever Cleaner: AI CleanUp App", "Free within daily limits (its store page); weekly $6.99; $19.99 once", "iOS 16.0", "87,034", "https://apps.apple.com/us/app/id1666645584"],
+                ["Slidebox: Photo Cleaner App", "Once $29.99, $49.99; weekly $1.99, $2.99; yearly $19.99, $29.99", "iOS 15.0", "16,944", "https://apps.apple.com/us/app/id984305203"],
+                ["CleanMy®Phone: Cleanup Storage", "Monthly $7.99; yearly $36.99 (older Gemini Photos plans are also listed)", "iOS 17.0", "22,924", "https://apps.apple.com/us/app/id1277110040"],
+                ["Cloudfull (our app)", "7 days free, then $1 a month, or $10 once", "iOS 26.0", "5", "https://apps.apple.com/us/app/id6816547769"],
+            ],
+            "note": "These are the prices that Apple's US store listed on December 26, 2026. We did not install or test any of these apps, so your own price or plan can differ. The store pages that we read show 10 purchases at most, and Apple's list can hold old plans. Swipewipe also lists two items named \"Swipewipe - Premium\", at $5.99 and $9.99, that do not name a period. Slidebox's store text also names a $4.99 monthly plan and a $49.99 annual plan.",
+        },
+        "steps": [
+            ("Apple Photos: part of iOS, costs nothing.", "Apple says the Photos app detects duplicate photos and videos. Open Photos, tap Collections, scroll down to Utilities and tap Duplicates. Tap Merge to combine a set, and the other copies move to Recently Deleted. If you do not see Duplicates, Apple says your iPhone has not identified any. Choose it if you want to remove duplicates and pay nothing."),
+            ("Clever Cleaner: $6.99 a week or $19.99 once.", "Its store page says it is free to download and use within generous daily limits, and that Premium is a weekly plan with a 3-day free trial or a one-time lifetime purchase. It says it finds duplicate and similar photos, sorts videos by size and compresses media. Its Swipe mode, left to delete and right to keep, has no daily limit, it says. Choose it if you want a swipe mode and duplicate tools with a free tier."),
+            ("Slidebox: $29.99 or $49.99 once.", "Its store page says you can swipe to delete photos, sort photos into albums with a tap, swipe between duplicate photos to compare them, and undo actions. Its store text names $4.99 monthly and $49.99 annual plans and a one-time purchase that unlocks the full version. It says it offers no free trials for the subscriptions. Choose it if you want to sort photos into albums while you clean."),
+            ("CleanMy®Phone: $7.99 a month or $36.99 a year.", "Its store page says it scans your library for blurred photos, old screenshots, large videos and duplicates, compresses videos, and groups photos into categories with AI. It says it works fully on-device. It names a 1-year subscription with a 3-day free trial. Older Gemini Photos plans are also listed. Choose it if you want one app that scans for many kinds of clutter."),
+            ("Cloudfull (our app): 7 days free, then $1 a month, or $10 once.", "Its store page says it shows the photos and videos already in your camera roll, and you shuffle through them like social media. You keep, share, shrink (4K videos to 1080p) or delete each one, and deletes go into a Bin first. Cloudfull does not look for duplicates or similar photos. It needs iOS 26. Cloudfull never uploads your photos or videos. Choose it if you want to go through your library yourself, one item at a time."),
+        ],
+        "faq": [
+            ("How much does Swipewipe cost?", "In Apple's US store on December 26, 2026, its list shows weekly plans at $3.99, $4.99, $7.99 and $9.99, and a yearly plan at $29.99. Two items named \"Swipewipe - Premium\", at $5.99 and $9.99, do not name a period. You may be shown only one price. We did not install the app, so check the price inside it."),
+            ("Is there a Swipewipe alternative that costs nothing?", "Apple Photos is part of iOS and costs nothing; it merges duplicates but does not swipe through your library. Clever Cleaner's store page says it is free to download and use within generous daily limits, and that its Swipe mode has no daily limit. It also lists Premium plans, so read its store page."),
+            ("Is there one with a one-time price?", "Yes. Slidebox lists $29.99 and $49.99 once, Clever Cleaner lists $19.99 once, and Cloudfull is $10 once. Slidebox and Clever Cleaner also list other plans. Cloudfull is 7 days free, then $1 a month, or $10 once."),
+            ("What does Swipewipe do that Cloudfull does not?", "Its store page says you can go month by month, see an \"On This Day\" view with a home screen widget and streaks, see your places on a photo map, bookmark a photo to decide later, and find similar and blurry photos. Cloudfull does not look for duplicate or similar photos, and its store page names no map, widget or streaks. Swipewipe runs on iOS 18 or later; Cloudfull needs iOS 26. Swipewipe has 110,413 US ratings; Cloudfull has 5."),
+            ("How do I cancel Swipewipe?", "These are Apple's steps. In Settings, tap your name. Tap Subscriptions. Tap Swipewipe. Tap Cancel Subscription. If there is no Cancel button, or you see an expiration message in red text, the subscription is already canceled. Apple says deleting the app does not automatically cancel it."),
+            ("Is this page from Swipewipe?", "No. We make Cloudfull. We have no connection with Swipewipe or MWM, the company named as its seller in the App Store."),
+        ],
+        "modified": "2026-12-26",
+        "updated_text": "Updated December 26, 2026",
+        "sources_label": "Apple Support and Apple's US store pages",
+        "sources": ["cancelsub", "deleteapps", "delete", "noduplicates", "geminimove", "storeswipewipe", "storeclever", "storeslidebox", "storecleanmyphone", "storecloudfull"],
+    },
 ]
 
 # The owner's own guide. It is linked from every page and never rewritten here.
@@ -412,7 +547,7 @@ def table_block(t):
         for r in t["rows"]
     )
     return f"""
-  <div class="tablewrap" tabindex="0" role="region" aria-label="Price table">
+  <div class="tablewrap{' narrow' if t.get('narrow') else ''}" tabindex="0" role="region" aria-label="Price table">
     <table>
       <caption>{esc(t['caption'])}</caption>
       <thead>
@@ -705,6 +840,7 @@ caption{text-align:left;color:var(--muted);padding-bottom:8px}
 th, td{padding:8px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}
 thead th{font-weight:600;white-space:nowrap}
 tbody th{font-weight:600}
+.tablewrap.narrow table{min-width:560px}
 .tablewrap:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 tr.ours th, tr.ours td{font-weight:700;background:var(--card);border-top:2px solid var(--fg);border-bottom:2px solid var(--fg)}
 """
