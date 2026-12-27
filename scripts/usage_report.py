@@ -503,6 +503,10 @@ HARD_OUTCOMES = ("shown", "trialStarted", "monthlyBought", "lifetimeBought", "re
 HARD_REASONS = ("neverPaid", "trialExpired", "lapsed", "refunded", "familyEnded")
 DAYS_TO_FIRST_FACTS = ("delete", "keep", "binEmpty", "paywall", "purchase", "paid", "paywallAfterOnboarding")
 
+SAVINGS_SKIPS = ("underFifty", "overMax", "noFullAccess", "notReady")   # the numbers screen skip reasons (1.3.12)
+SAVINGS_YEARS = ("1", "5", "10")
+NUMBERS_SCREEN_ERA = (1, 3, 12)   # first version with the numbers screen
+
 def _alt(xs): return "(?:" + "|".join(re.escape(x) for x in xs) + ")"
 
 # The exact key names of the new onboarding families (analytics list section 3)
@@ -539,6 +543,17 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"firstPaid\.seededAtUpdate",
     r"ads\.paid\." + _alt(("accepted", "notFirst")),
     r"ads\.paid\.missed\." + _alt(("off", "stale", "droppedFull", "droppedAfterWait", "otherSkip")),
+    # Numbers screen (1.3.12), read by numbers_screen_lines()
+    r"onboarding\.screen\.savings\." + _alt(("shown", "seconds", "timed", "leftApp", "returnedTo", "leftAppSeconds", "secondsAfterReturn", "timedAfterReturn", "unlocked", "startSaving")) + r"(?:\.quick)?",
+    r"savings\.paywallDue",
+    r"savings\.skip\." + _alt(SAVINGS_SKIPS),
+    r"savings\." + _alt(("shown", "startSaving")) + r"\.replay",
+    r"savings\.years\." + _alt(SAVINGS_YEARS),
+    r"savings\.startSaving\.years\." + _alt(SAVINGS_YEARS),
+    r"savings\.estimate\." + _alt(("timedOut", "fewSamples")),
+    r"paywall\.savingsBand\.shown(?:\.from\." + _alt(("onboardingEnd", "hardReplay")) + r")?",
+    r"paywall\.savingsBand\.droppedCompact",
+    r"purchase\." + _alt(("monthly.trialStart", "lifetime.success")) + r"\.afterSavings",
     # The exact families (EXACT_FAMILIES below): every screen, button, source, network, close and
     # link the app can write. main() reads these families by exact name only.
     r"onboarding\.screen\." + _SCR + r"\." + _alt(("shown", "seconds", "timed", "leftApp", "returnedTo", "leftAppSeconds", "secondsAfterReturn", "timedAfterReturn")),
@@ -1335,6 +1350,97 @@ def print_first_paywall_funnel(S, asof=None, closed=False):
         sys.exit(str(e))
     print()
 
+def _week_start(d):
+    return d - datetime.timedelta(days=d.weekday())
+
+def _numbers_row(label, group):
+    """Pure. One text row of the numbers screen tables from a list of install dicts."""
+    n = len(group)
+    reach = [g for g in group if g["reached"]]
+    r = len(reach)
+    trial = sum(1 for g in reach if g["trial"])
+    buyers = sum(1 for g in reach if g["monthly"] or g["lifetime"])
+    return (f"  {label:<24}installs {n:>3}  reached {r:>3}  paywall views {sum(1 for g in group if g['view']):>3}  "
+            f"trials {trial:>3} ({pct(trial, r)})  monthly paid {sum(1 for g in reach if g['monthly']):>3}  "
+            f"lifetime {sum(1 for g in reach if g['lifetime']):>3}  buyers {buyers:>3} ({pct(buyers, r)})")
+
+def numbers_screen_lines(sessions, by="week"):
+    """Pure. The "numbers screen" block (spec 7.5) from a session list, as a list of lines. Installs are grouped
+    by `install`; installs with any legacy/fork/debug session are left out (as the funnel); the era is the `app` version of
+    the install's first session (before 1.3.12 = BEFORE, else AFTER); rows are by install week (`by` "week") or day.
+    The caller picks the channel (--channel appStore). Empty when no install in the list is on 1.3.12 or later."""
+    groups = collections.defaultdict(list)
+    for r in sessions: groups[r["install"]].append(r)
+    installs, left_out, no_day = [], 0, 0
+    for rs in groups.values():
+        if _is_excluded(rs): left_out += 1; continue
+        v = app_version(_by_start(rs)[0])
+        d = install_day(rs)
+        if v is None or d is None: no_day += 1; continue
+        after = v >= NUMBERS_SCREEN_ERA
+        view = has_in(rs, "paywall.shown.onboardingEnd") or has_in(rs, "paywall.shown.hardReplay")
+        installs.append({"rs": rs, "after": after, "when": d if by == "day" else _week_start(d), "view": view,
+                         "reached": has_in(rs, "savings.paywallDue") if after else view,
+                         "outcome": install_fact(rs, "savings.outcome") if after else None,
+                         "trial": has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted"),
+                         "monthly": monthly_paid_install(rs),
+                         "lifetime": has_in(rs, "purchase.lifetime.success") or has_in(rs, "firstPaid.lifetime")})
+    A = [g for g in installs if g["after"]]
+    if not A: return []
+    lines = [f"Numbers screen (1.3.12): before / after by install version ({'install day' if by == 'day' else 'install week, Monday'})",
+             f"  installs left out: {left_out} (legacy/fork/debug)" + (f"   without version or install day: {no_day}" if no_day else "")]
+    lines.append("  Table 1: BEFORE (version below 1.3.12) and AFTER (1.3.12 and later). reached = reached the paywall point; rates are per reached install")
+    for era, label in ((False, "BEFORE"), (True, "AFTER")):
+        E = [g for g in installs if g["after"] == era]
+        if not E: continue
+        for when in sorted({g["when"] for g in E}):
+            W = [g for g in E if g["when"] == when]
+            row = _numbers_row(f"{label} {when.isoformat()}", W)
+            if era:
+                saw = sum(1 for g in W if g["outcome"] == "shown")
+                skips = "  ".join(f"{k}={sum(1 for g in W if g['outcome'] == 'skip.' + k)}" for k in SAVINGS_SKIPS)
+                row += f"  | saw the screen {saw}  skipped: {skips}"
+            lines.append(row)
+        lines.append(_numbers_row(f"{label} total", E))
+    lines.append("  Table 2: inside AFTER, installs that reached the paywall point, by screen outcome")
+    reached = [g for g in A if g["reached"]]
+    known = ["shown"] + ["skip." + k for k in SAVINGS_SKIPS]
+    for o in known:
+        G = [g for g in reached if g["outcome"] == o]
+        lines.append(_numbers_row(o, G))
+    other = [g for g in reached if g["outcome"] not in known]
+    if other: lines.append(_numbers_row("no outcome fact", other))
+    shown = [g for g in reached if g["outcome"] == "shown"]
+    # Cross-check, from the summed counts and the facts of the AFTER installs
+    C = collections.Counter()
+    for g in A:
+        for r in g["rs"]:
+            for k, v in r["counts"].items(): C[k] += v
+    def tot(prefix, names, sep="."):
+        return "  ".join(f"{n}={C.get(prefix + sep + n, 0)}" for n in names)
+    lines.append("  Cross-check (counts summed over AFTER installs)")
+    lines.append(f"    savings.paywallDue={C.get('savings.paywallDue', 0)}  screen shown={C.get('onboarding.screen.savings.shown', 0)}  "
+                 f"startSaving={C.get('onboarding.screen.savings.startSaving', 0)}  leftApp={C.get('onboarding.screen.savings.leftApp', 0)}  "
+                 f"unlocked={C.get('onboarding.screen.savings.unlocked', 0)}  replay: shown={C.get('savings.shown.replay', 0)} startSaving={C.get('savings.startSaving.replay', 0)}")
+    lines.append("    skips: " + tot("savings.skip", SAVINGS_SKIPS) + "   not ready because: " + tot("savings.estimate", ("timedOut", "fewSamples")))
+    ms = sorted(int(r["facts"]["savings.estimateMs"]) for g in A for r in g["rs"] if str(r["facts"].get("savings.estimateMs", "")).isdigit())
+    lines.append(f"    estimate median {ms[len(ms)//2]} ms (n={len(ms)})" if ms else "    estimate median: no data")
+    lines.append("    years changed to: " + tot("savings.years", SAVINGS_YEARS) + "   years selected at Start saving: " + tot("savings.startSaving.years", SAVINGS_YEARS))
+    lines.append(f"    price screen band shown={C.get('paywall.savingsBand.shown', 0)} (from onboardingEnd={C.get('paywall.savingsBand.shown.from.onboardingEnd', 0)}  "
+                 f"hardReplay={C.get('paywall.savingsBand.shown.from.hardReplay', 0)})  dropped on a short screen={C.get('paywall.savingsBand.droppedCompact', 0)}")
+    lines.append(f"    after the band: trial starts={C.get('purchase.monthly.trialStart.afterSavings', 0)}  lifetime purchases={C.get('purchase.lifetime.success.afterSavings', 0)}")
+    prices = collections.Counter(install_fact(g["rs"], "savings.prices") or "none" for g in shown)
+    lines.append("    price table of the people who saw the screen: " + ("  ".join(f"{k}={pct(v, len(shown))}" for k, v in prices.most_common()) or "no data"))
+    tiers = collections.Counter(install_fact(g["rs"], "savings.tier") or "none" for g in shown)
+    lines.append("    iCloud tier guessed: " + ("  ".join(f"{k}={v}" for k, v in tiers.most_common()) or "no data"))
+    gb = sorted(install_fact_int(g["rs"], "savings.libraryGB") for g in shown if install_fact_int(g["rs"], "savings.libraryGB") is not None)
+    dl = sorted(install_fact_int(g["rs"], "savings.deleteGB") for g in shown if install_fact_int(g["rs"], "savings.deleteGB") is not None)
+    if gb: lines.append(f"    shown library GB median {gb[len(gb)//2]}" + (f"   delete GB median {dl[len(dl)//2]}" if dl else ""))
+    lines.append("  Before/after is not a test: ads, prices, the store listing and the season change in the same weeks. "
+                 "Skipped people have different libraries; compare 'shown' with 'before', not with 'skipped'.")
+    lines.append("")
+    return lines
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--env", default="development", choices=["development", "production"])
@@ -1347,6 +1453,7 @@ def main():
     ap.add_argument("--trails", action="store_true",
                     help="Print one arrow line per install from the `onboarding.trail` fact (every onboarding tap and wait, then the "
                          "first feed session) and nothing else.")
+    ap.add_argument("--by", choices=["week", "day"], default="week", help="Rows of the numbers screen block: install week (default) or install day.")
     a = ap.parse_args()
     if a.since:
         raw = [r for m in month_range(a.since, a.month) for r in fetch(a.env, m)]
@@ -1493,6 +1600,7 @@ def main():
 
     print_onboarding_funnel(S, C)
     for line in hard_paywall_lines(C): print(line)
+    for line in numbers_screen_lines(S, a.by): print(line)
 
 
     print("Waiting")
