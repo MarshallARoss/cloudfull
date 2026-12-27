@@ -44,6 +44,14 @@ A = {  # Apple source pages, by short key
     "snapdata": ("How do I download my data from Snapchat?", "https://help.snapchat.com/hc/en-us/articles/7012305371156-How-do-I-download-my-data-from-Snapchat"),
     "zipfiles": ("Create or open ZIP files on your iPhone, iPad, or Apple Vision Pro", "https://support.apple.com/en-us/102532"),
     "photosimport": ("Import from storage devices and DVDs in Photos on Mac", "https://support.apple.com/guide/photos/import-from-storage-devices-phtae4e05c67/mac"),
+    # Price guide pages (iphone-cleaner-app-prices)
+    "cancelsub": ("Cancel a subscription from Apple", "https://support.apple.com/en-us/118428"),
+    "deleteapps": ("Delete apps on your iPhone or iPad", "https://support.apple.com/en-us/101550"),
+    "refund": ("Request a refund for apps or content that you bought from Apple", "https://support.apple.com/en-us/118223"),
+    "noduplicates": ("If you can't find the Duplicates album", "https://support.apple.com/en-us/102260"),
+    "sort27": ("Sort and filter the photo library on iPhone", "https://support.apple.com/guide/iphone/sort-and-filter-the-photo-library-iph2e66e2f2c/27/ios/27"),
+    "info27": ("See photo and video information on iPhone", "https://support.apple.com/guide/iphone/see-photo-and-video-information-iph0edb9c18f/27/ios/27"),
+    "geminimove": ("From Gemini Photos to CleanMy Phone", "https://macpaw.com/support/cleanmyphone/knowledgebase/gemini-photos-to-cleanmyphone"),
 }
 
 OVER_LIMIT = (
@@ -250,6 +258,60 @@ GUIDES = [
         "sources_label": "Snapchat Support and Apple Support",
         "sources": ["snapstorage", "snapdownload", "snapdata", "phonestorage", "storage", "zipfiles", "photosimport", "icloudphotos"],
     },
+    {
+        "slug": "iphone-cleaner-app-prices",
+        "ct": "cfwas-g9",
+        "published": "2026-12-26",
+        "link": "What iPhone cleaner apps cost in a year",
+        "title": "What iPhone Cleaner Apps Cost in a Year (December 2026)",
+        "desc": "We read the prices of 50 iPhone cleaner apps on Apple's US store on Dec 26, 2026. See the table, how to check your own plan, and the free way.",
+        "h1": "What iPhone cleaner apps cost in a year",
+        "lead": "Of the 50 most-rated iPhone photo and storage cleaners that our searches found, 39 list a weekly plan; in the middle case (the median), the highest weekly price is $7.99, or $415 over 52 weeks. 35 of those 39 also list a yearly plan, and in the middle case its highest price is $39.99, so check which plan you have. We make Cloudfull, a rival app; it is not in this table.",
+        "table": {
+            "caption": "The 15 most-rated apps on our list. Prices read from Apple's US store pages on December 26, 2026.",
+            "head": ["App", "US ratings", "Highest weekly price", "52 weeks at that price", "Yearly price", "One-time price", "Store link"],
+            "rows": [
+                ["Cleanup: Phone Storage Cleaner", "799,697", "$11.99 (lowest $5.95)", "$623.48", "None listed", "Named in its store text, no price listed", "https://apps.apple.com/us/app/id1510944943"],
+                ["Cleaner Kit - Clean Up Storage", "360,601", "Not named. Its store text says plans are billed weekly or yearly; listed prices run from $4.99 to $12.99", "Not known", "Not named", "None listed", "https://apps.apple.com/us/app/id1194582243"],
+                ["AI Cleaner: Clean Up Storage", "211,604", "$11.99 (lowest $6.99)", "$623.48", "$34.99", "None listed", "https://apps.apple.com/us/app/id6448330325"],
+                ["Swipewipe: Photo Cleaner", "110,413", "$9.99 (lowest $3.99)", "$519.48", "$29.99", "None listed", "https://apps.apple.com/us/app/id1583884012"],
+                ["Clever Cleaner: AI CleanUp App", "87,034", "$6.99", "$363.48", "None listed", "$19.99", "https://apps.apple.com/us/app/id1666645584"],
+                ["Phone Storage Cleaner: Free up", "74,257", "$7.99 (lowest $4.99)", "$415.48", "$39.99", "None listed", "https://apps.apple.com/us/app/id6449484412"],
+                ["Boost Cleaner - Clean Up Smart", "67,128", "$6.99 (lowest $5.99)", "$363.48", "$34.99 to $49.99", "None listed", "https://apps.apple.com/us/app/id1475887456"],
+                ["AI Phone Cleaner & Manager", "60,656", "$4.99", "$259.48", "$29.99", "None listed", "https://apps.apple.com/us/app/id1541639300"],
+                ["Clean Up Phone Storage: CleanX", "34,031", "$9.99 (lowest $4.99)", "$519.48", "$39.99", "None listed", "https://apps.apple.com/us/app/id1575903244"],
+                ["Phone Cleaner・Clean Up Storage", "24,212", "$6.99 (lowest $3.99)", "$363.48", "$34.99", "Named in its store text, no price listed", "https://apps.apple.com/us/app/id1287969142"],
+                ["CleanMy®Phone: Cleanup Storage", "22,924", "None listed ($7.99 a month)", "$95.88 for 12 months at $7.99", "$36.99 (older Gemini Photos plans: $19.99 to $39.99)", "None listed", "https://apps.apple.com/us/app/id1277110040"],
+                ["Smart Cleaner: Free Up Storage", "21,700", "$9.99 (lowest $5.99)", "$519.48", "$19.99 to $34.99", "None listed", "https://apps.apple.com/us/app/id6448222268"],
+                ["Phone Cleaner for iPhone, iPad", "21,693", "$5.99 (lowest $3.99)", "$311.48", "$19.99 to $29.99", "None listed", "https://apps.apple.com/us/app/id1343754771"],
+                ["Slidebox: Photo Cleaner App", "16,944", "$2.99 (lowest $1.99)", "$155.48", "$19.99 to $29.99 (its store text says $49.99)", "$29.99 to $49.99", "https://apps.apple.com/us/app/id984305203"],
+                ["MC - AI Cleaning Specialist", "15,200", "$9.99 (lowest $6.99)", "$519.48", "$34.99", "$49.99", "https://apps.apple.com/us/app/id6448141961"],
+            ],
+            "note": "The 52-week column is the listed weekly price times 52. It is not what any person paid. The store pages that we read show 10 purchases at most, and some can be old plans, offers or price tests, so your price can differ. We use a period only when the app states it. Some apps also list plans with no period in the name; we left those out.",
+        },
+        "steps": [
+            ("Check: open your subscriptions.", "On your iPhone, open Settings, tap your name, then tap Subscriptions. Look for a cleaner app, and check the price and how often it renews."),
+            ("Cancel: tap the subscription, then Cancel Subscription.", "You might need to scroll down to find the button. Apple says that if there is no Cancel button, or you see an expiration message in red, the subscription is already canceled."),
+            ("In a free trial? Cancel at least 24 hours before it ends.", "That is Apple's advice if you do not want the trial to renew."),
+            ("Cancel before you delete the app.", "Apple says that deleting an app does not automatically cancel its subscriptions."),
+            ("Not in the list? Search your email for \"receipt from Apple\".", "The receipt shows which Apple Account was used. If it is a family member's account, that person must cancel. For a refund, sign in to reportaproblem.apple.com; Apple says some purchases might be eligible."),
+            ("The free way, part 1: merge duplicates.", "In Apple's Photos app, tap Collections, scroll down to Utilities and tap Duplicates. Tap Merge to combine a set; Photos keeps one copy and moves the others to Recently Deleted. If you do not see Duplicates, your iPhone has not found any, or is still searching."),
+            ("The free way, part 2: look at your videos.", "Filter your Photos library by Media Types to show only videos. Apple's guide lists no way to sort by file size, but you can swipe up on a video to see its size. Settings > General > iPhone Storage also shows recommendations when your iPhone has some."),
+            ("The free way, part 3: empty Recently Deleted.", "Deleted items stay there for 30 days. To remove them now, open Collections > Utilities > Recently Deleted, tap View Album, unlock with Face ID or Touch ID, tap Select, choose the items, then tap the More button and Delete. You cannot get them back after this, and with iCloud Photos on, they go from all your devices."),
+            ("About Cloudfull, our own app.", "We make Cloudfull, so we sell a rival to the apps in this table. It is not a full phone cleaner: it shows your own photos and videos one by one, and you keep, share, shrink (4K videos) or delete each one. It is 7 days free, then $1 a month unless you cancel, or $10 once. Our own store list also shows an older $2.99 monthly plan, a $9.99 lifetime price and optional tips. It needs iOS 26 and never uploads your photos or videos."),
+        ],
+        "faq": [
+            ("Does everybody pay the highest price?", "No. 26 of the 39 apps list more than one weekly price, and you may be shown only one of them. If we take each app's lowest weekly price instead, the middle case is $4.99, or $259 over 52 weeks."),
+            ("Is a weekly plan always the expensive choice?", "No. If you clean once and cancel, one week at $7.99 costs less than a year at $39.99. From the sixth week, the weekly plan costs more."),
+            ("Which cleaner apps are cheaper or free?", "Remo Duplicate Photos Remover and Clean Master - Super Cleaner list no in-app purchases. Clever Cleaner says it is free within daily limits, and it lists $19.99 once. Clean My Phone by Cleaner and Cleaner: Free Up Storage Guru each list a lifetime plan at $9.99 and at $19.99, so our $10 is not the only low one-time price. We did not test these apps."),
+            ("How did you choose the 50 apps?", "We ran 40 searches in Apple's US store and took the 50 cleaners with the most US ratings. We left out apps that mainly clean email or contacts, and apps that are mainly for security, the battery or a private vault. Another search can find other apps."),
+            ("Can these prices change?", "Yes. This page shows one day, December 26, 2026, in US dollars. Open the store link and look under In-App Purchases before you buy."),
+        ],
+        "modified": "2026-12-26",
+        "updated_text": "Updated December 26, 2026",
+        "sources_label": "Apple Support, MacPaw Support and Apple's US store pages",
+        "sources": ["cancelsub", "deleteapps", "refund", "delete", "noduplicates", "sort27", "info27", "phonestorage", "geminimove"],
+    },
 ]
 
 # The owner's own guide. It is linked from every page and never rewritten here.
@@ -337,6 +399,33 @@ def org():
     return {"@type": "Organization", "name": "Cloudfull", "url": SITE + "/"}
 
 
+def table_block(t):
+    """A data table with a caption, a header row, and a note. Store links become App Store links."""
+    def cell(c, name=""):
+        if c.startswith("https://apps.apple.com/"):
+            return f"<a href=\"{html.escape(c, quote=True)}\" aria-label=\"{html.escape(name + ' on the App Store', quote=True)}\">App Store</a>"
+        return esc(c)
+    head_cells = "".join(f"<th scope=\"col\">{esc(h)}</th>" for h in t["head"])
+    rows = "\n".join(
+        "        <tr><th scope=\"row\">" + esc(r[0]) + "</th>" + "".join(f"<td>{cell(c, r[0])}</td>" for c in r[1:]) + "</tr>"
+        for r in t["rows"]
+    )
+    return f"""
+  <div class="tablewrap" tabindex="0" role="region" aria-label="Price table">
+    <table>
+      <caption>{esc(t['caption'])}</caption>
+      <thead>
+        <tr>{head_cells}</tr>
+      </thead>
+      <tbody>
+{rows}
+      </tbody>
+    </table>
+  </div>
+  <p class="note">{glue(t['note'])}</p>
+"""
+
+
 def guide_page(g):
     url = f"{SITE}/{g['slug']}/"
     ld = {
@@ -379,13 +468,14 @@ def guide_page(g):
     more = "\n".join(f"    <li><a href=\"../{o['slug']}/\">{glue(o['link'])}</a></li>" for o in others)
     tools = "\n".join(f"    <li><a href=\"../{t['slug']}/\">{glue(t['link'])}</a></li>" for t in TOOLS)
     sources = " &middot; ".join(f"<a href=\"{A[k][1]}\">{esc(A[k][0])}</a>" for k in g["sources"])
+    table_html = table_block(g["table"]) if g.get("table") else ""
     store = html.escape(STORE.format(ct=g["ct"]), quote=True)
     body = f"""<body>
 <main>
   <a class="back" href="../guides/">&larr; Guides</a>
   <h1>{esc(g['h1'])}</h1>
   <p class="lead">{glue(g['lead'])}</p>
-
+{table_html}
   <ol class="steps">
 {steps}
   </ol>
@@ -606,6 +696,15 @@ footer {
   color: var(--muted);
   font-size: 13px;
 }
+
+/* Data table (price guide). */
+.tablewrap{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:16px 0}
+table{border-collapse:collapse;width:100%;min-width:720px;font-size:15px}
+caption{text-align:left;color:var(--muted);padding-bottom:8px}
+th, td{padding:8px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}
+thead th{font-weight:600;white-space:nowrap}
+tbody th{font-weight:600}
+.tablewrap:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 """
 
 
