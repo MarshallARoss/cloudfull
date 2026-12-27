@@ -266,7 +266,7 @@ GUIDES = [
         "title": "What iPhone Cleaner Apps Cost in a Year (December 2026)",
         "desc": "We read the prices of 50 iPhone cleaner apps on Apple's US store on Dec 26, 2026. See the table, how to check your own plan, and the free way.",
         "h1": "What iPhone cleaner apps cost in a year",
-        "lead": "Of the 50 most-rated iPhone photo and storage cleaners that our searches found, 39 list a weekly plan; in the middle case, the highest weekly price is $7.99, or $415 over 52 weeks. 35 of those 39 also list a yearly plan, and in the middle case its highest price is $39.99, so check which plan you have.",
+        "lead": "Of the 50 most-rated iPhone photo and storage cleaners that our searches found, 39 list a weekly plan; in the middle case (the median), the highest weekly price is $7.99, or $415 over 52 weeks. 35 of those 39 also list a yearly plan, and in the middle case its highest price is $39.99, so check which plan you have. We make Cloudfull, a rival app; it is not in this table.",
         "table": {
             "caption": "The 15 most-rated apps on our list. Prices read from Apple's US store pages on December 26, 2026.",
             "head": ["App", "US ratings", "Highest weekly price", "52 weeks at that price", "Yearly price", "One-time price", "Store link"],
@@ -287,7 +287,7 @@ GUIDES = [
                 ["Slidebox: Photo Cleaner App", "16,944", "$2.99 (lowest $1.99)", "$155.48", "$19.99 to $29.99 (its store text says $49.99)", "$29.99 to $49.99", "https://apps.apple.com/us/app/id984305203"],
                 ["MC - AI Cleaning Specialist", "15,200", "$9.99 (lowest $6.99)", "$519.48", "$34.99", "$49.99", "https://apps.apple.com/us/app/id6448141961"],
             ],
-            "note": "The store pages that we read show 10 purchases at most, and some can be old plans, offers or price tests, so your price can differ. We use a period only when the app states it. Some apps also list plans with no period in the name; we left those out.",
+            "note": "The 52-week column is the listed weekly price times 52. It is not what any person paid. The store pages that we read show 10 purchases at most, and some can be old plans, offers or price tests, so your price can differ. We use a period only when the app states it. Some apps also list plans with no period in the name; we left those out.",
         },
         "steps": [
             ("Check: open your subscriptions.", "On your iPhone, open Settings, tap your name, then tap Subscriptions. Look for a cleaner app, and check the price and how often it renews."),
@@ -297,8 +297,8 @@ GUIDES = [
             ("Not in the list? Search your email for \"receipt from Apple\".", "The receipt shows which Apple Account was used. If it is a family member's account, that person must cancel. For a refund, sign in to reportaproblem.apple.com; Apple says some purchases might be eligible."),
             ("The free way, part 1: merge duplicates.", "In Apple's Photos app, tap Collections, scroll down to Utilities and tap Duplicates. Tap Merge to combine a set; Photos keeps one copy and moves the others to Recently Deleted. If you do not see Duplicates, your iPhone has not found any, or is still searching."),
             ("The free way, part 2: look at your videos.", "Filter your Photos library by Media Types to show only videos. Apple's guide lists no way to sort by file size, but you can swipe up on a video to see its size. Settings > General > iPhone Storage also shows recommendations when your iPhone has some."),
-            ("The free way, part 3: empty Recently Deleted.", "Deleted items stay there for 30 days. To remove them now, open Collections > Utilities > Recently Deleted, tap View Album and Select, choose the items, then tap the More button and Delete. You cannot get them back after this, and with iCloud Photos on, they go from all your devices."),
-            ("About Cloudfull, our own app.", "We make Cloudfull, so we sell a rival to the apps in this table. It is not a full phone cleaner: it shows your own photos and videos one by one, and you keep, share, shrink (4K videos) or delete each one. It is 7 days free, then $1 a month, or $10 once. It needs iOS 26 and never uploads your photos or videos."),
+            ("The free way, part 3: empty Recently Deleted.", "Deleted items stay there for 30 days. To remove them now, open Collections > Utilities > Recently Deleted, tap View Album, unlock with Face ID or Touch ID, tap Select, choose the items, then tap the More button and Delete. You cannot get them back after this, and with iCloud Photos on, they go from all your devices."),
+            ("About Cloudfull, our own app.", "We make Cloudfull, so we sell a rival to the apps in this table. It is not a full phone cleaner: it shows your own photos and videos one by one, and you keep, share, shrink (4K videos) or delete each one. It is 7 days free, then $1 a month unless you cancel, or $10 once. Our own store list also shows an older $2.99 monthly plan, a $9.99 lifetime price and optional tips; new people cannot buy the old plans in the app. It needs iOS 26 and never uploads your photos or videos."),
         ],
         "faq": [
             ("Does everybody pay the highest price?", "No. 26 of the 39 apps list more than one weekly price, and you may be shown only one of them. If we take each app's lowest weekly price instead, the middle case is $4.99, or $259 over 52 weeks."),
@@ -401,17 +401,17 @@ def org():
 
 def table_block(t):
     """A data table with a caption, a header row, and a note. Store links become App Store links."""
-    def cell(c):
+    def cell(c, name=""):
         if c.startswith("https://apps.apple.com/"):
-            return f"<a href=\"{html.escape(c, quote=True)}\">App Store</a>"
+            return f"<a href=\"{html.escape(c, quote=True)}\" aria-label=\"{html.escape(name + ' on the App Store', quote=True)}\">App Store</a>"
         return esc(c)
     head_cells = "".join(f"<th scope=\"col\">{esc(h)}</th>" for h in t["head"])
     rows = "\n".join(
-        "        <tr><th scope=\"row\">" + esc(r[0]) + "</th>" + "".join(f"<td>{cell(c)}</td>" for c in r[1:]) + "</tr>"
+        "        <tr><th scope=\"row\">" + esc(r[0]) + "</th>" + "".join(f"<td>{cell(c, r[0])}</td>" for c in r[1:]) + "</tr>"
         for r in t["rows"]
     )
     return f"""
-  <div class="tablewrap">
+  <div class="tablewrap" tabindex="0" role="region" aria-label="Price table">
     <table>
       <caption>{esc(t['caption'])}</caption>
       <thead>
@@ -704,6 +704,7 @@ caption{text-align:left;color:var(--muted);padding-bottom:8px}
 th, td{padding:8px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--border)}
 thead th{font-weight:600;white-space:nowrap}
 tbody th{font-weight:600}
+.tablewrap:focus-visible{outline:2px solid currentColor;outline-offset:2px}
 """
 
 
