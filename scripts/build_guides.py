@@ -95,6 +95,28 @@ A = {  # Apple source pages, by short key
     "threadssearchwords": ("A Threads post with search words (December 9, 2026)", "https://www.threads.com/@tashatalks_alot/post/Dgvn-E9ICxW"),
     # Lost questions pages (batch 5)
     "finderphotos": ("Sync your photos manually using the Finder", "https://support.apple.com/en-us/102375"),
+    # Old photos page (batch 6)
+    "recoverdeleted": ("How to recover deleted photos on your iPhone, iPad, Mac, or Apple Vision Pro", "https://support.apple.com/en-us/124460"),
+    "missingphotos": ("If you're missing photos or videos in the Photos app", "https://support.apple.com/en-us/118558"),
+    "gmailsearch": ("Refine searches in Gmail (Google)", "https://support.google.com/mail/answer/7190"),
+    "gmailattach": ("Open & download attachments in Gmail on an iPhone (Google)", "https://support.google.com/mail/answer/30719?hl=en&co=GENIE.Platform%3DiOS"),
+    "gphotosinactive": ("About your Google Photos activity & storage (Google)", "https://support.google.com/photos/answer/10100180"),
+    "googleinactive": ("Inactive Google Account Policy (Google)", "https://support.google.com/accounts/answer/12418290"),
+    "gphotosdownload": ("Download photos or videos to your device in Google Photos (Google)", "https://support.google.com/photos/answer/7652919?hl=en&co=GENIE.Platform%3DiOS"),
+    "msinactive": ("Microsoft account activity policy (Microsoft)", "https://support.microsoft.com/en-us/help/4511051"),
+    "dropboxinactive": ("What to do if you got an email about an inactive Dropbox account (Dropbox)", "https://help.dropbox.com/account-access/email-about-inactive-account"),
+    "dropboxcamera": ("How to use camera uploads (Dropbox)", "https://help.dropbox.com/create-upload/camera-uploads-overview"),
+    "shutterfly": ("Unlimited Photo Storage (Shutterfly)", "https://www.shutterfly.com/storage/"),
+    "messagesshare": ("Share content in Messages on iPhone", "https://support.apple.com/guide/iphone/share-photos-links-and-more-iphb66cfeaad/ios"),
+    "peoplepets": ("Find and name people and pets in Photos on iPhone", "https://support.apple.com/guide/iphone/find-and-name-people-and-pets-iph9c7ee918c/ios"),
+    "importexport": ("Import and export photos and videos on iPhone", "https://support.apple.com/guide/iphone/import-and-export-photos-and-videos-iph480caa1f3/ios"),
+    "backuplocate": ("Locate and manage backups of your iPhone, iPad, and iPod touch", "https://support.apple.com/en-us/108809"),
+    "restorebackup": ("Restore your iPhone, iPad, or iPod touch from a backup", "https://support.apple.com/en-us/118105"),
+    "ytunlisted": ("Older unlisted content (YouTube)", "https://support.google.com/youtube/answer/9230970"),
+    "voicemail": ("Check your voicemail on iPhone", "https://support.apple.com/guide/iphone/check-voicemail-iph003dae603/ios"),
+    "googledeceased": ("Submit a request regarding a deceased user's account (Google)", "https://support.google.com/accounts/troubleshooter/6357590?hl=en"),
+    "applededeceased": ("Request access to a deceased family member's Apple Account", "https://support.apple.com/en-us/102431"),
+    "storerepo": ("Repo: Photo Recovery on the App Store", "https://apps.apple.com/us/app/id6740160384"),
 }
 
 OVER_LIMIT = (
@@ -1161,6 +1183,74 @@ GUIDES = [
         "sources_label": "Apple Support and the app's own code",
         "sources": ["phonestorage", "delete"],
     },
+    {
+        "slug": "where-old-photos-hide",
+        "ct": "cfwas-g22",
+        "published": "2026-12-27",
+        "link": "12 places where your old photos hide",
+        "title": "12 Places Where Old Photos Hide (and How Long They Stay)",
+        "desc": "Many old photos are not gone. A copy sits in an old email, an old account or a friend's phone. 12 places to look, with official steps and time limits.",
+        "h1": "12 places where your old photos hide",
+        "lead": "Many old photos are not gone. A copy can sit in an old email, in an account that you stopped using, or on a friend's phone. Start with the accounts: some companies have rules for accounts that you do not use for a year or two. The table at the end has their time limits. We read the companies' own help pages on December 27, 2026. We make Cloudfull, an iPhone app that plays your camera roll as a feed.",
+        "table": {
+            "label": "Where to look first",
+            "narrow": True,
+            "caption": "Not sure where to start? Take the line that fits you.",
+            "head": ["Your case", "Look here first", "Then here"],
+            "rows": [
+                ["I deleted them less than 30 days ago", "Photos, Recently Deleted", "The person you sent them to"],
+                ["I deleted them long ago", "The people who got them, by email or by chat", "Gmail, Google Photos, Dropbox"],
+                ["I had an Android phone then", "Google Photos, with the account of that phone", "The old phone in the drawer"],
+                ["I had a digital camera then", "The card in the camera", "An old computer, then your old email"],
+                ["Somebody else took them", "Their phone: People & Pets, your face", "Shared Albums, then the chat with them"],
+                ["It was a video", "The YouTube channel of the person who made it", "Google Photos, then Dropbox"],
+                ["I scanned them, but I do not see them", "Maybe under the day of the scan", "Search in Photos for the place or the person"],
+            ],
+        },
+        "steps": [
+            ("Your own iPhone: Recently Deleted and Hidden.", "Open Photos, tap Collections, and swipe up to Utilities. Tap Recently Deleted: Apple says that photos stay there for 30 days. Then tap Hidden. Apple says that photos you hide show only in the Hidden album, so they can look lost. Apple also says that you can hide the Hidden album, so if you do not see it, check that it is turned on."),
+            ("Your old Gmail.", "Open Gmail and search: filename:jpg older_than:10y. In Google's list of search words, filename: finds an attachment by file type, and older_than: takes d, m or y for day, month or year. So this search shows emails with a jpg attachment that are 10 years old or more. Change jpg to another file type, such as png, to look for other pictures. To look at emails from before 2008, search: filename:jpg before:2008/01/01. To save a picture from an email in the Gmail app on an iPhone, touch and hold the picture, then tap Save to Photos."),
+            ("Google Photos, with the account of your old phone.", "Did you have an Android phone? Open Google Photos and sign in with the account of that phone. Google's steps for the iPhone app: select a photo or video, then tap More, then tap Download. Google also says that if the photo or video is already in your camera roll, you can't download it from Google Photos."),
+            ("An old Hotmail, Outlook or OneDrive account.", "Sign in once. Then look in the mail and in OneDrive. Microsoft says that you must sign in at least once in a two-year period to keep an account active."),
+            ("An old Dropbox account.", "Sign in and look for the folder Camera Uploads. Dropbox says that by default, camera uploads puts your photos in a folder with that name. If you used camera uploads on your phone, your photos can be there."),
+            ("An old chat in Messages.", "Open the chat and tap the contact or group icon at the top. Swipe left, then tap Photos. Apple says that you then see the photos that were shared in this chat."),
+            ("Shared Albums.", "In Photos, tap Collections and scroll down to Shared Albums. Apple says that the owner of a shared album can delete any photo in it, and that a deleted photo is also deleted on the devices of the subscribers. So save what you like: tap the photo, tap the Share button, then tap Save Image (or Save Video). Apple says that photos you save stay in your library, even if the shared album is deleted."),
+            ("The phone of the friend who took the pictures.", "Ask first. On their iPhone, open Photos, tap Collections, then People & Pets, and tap the person: you. Tap Select, then tap Select All. Tap the share button, then choose a sharing option such as AirDrop."),
+            ("The old phone in the drawer.", "Charge it and look. If it is an iPhone, open Photos, open a photo, tap the share button, and tap Options. Apple says: turn on All Photos Data to share the original file with its edit history and metadata. Apple says that this works with AirDrop only."),
+            ("The card in an old camera.", "Put the card in a card reader that fits your iPhone, and plug the reader in. Apple says: do not force the card into the slot, because it fits only one way. Open Photos and tap Import. To get everything, tap Import All. To get some items, tap them, tap Import, then tap Import Selected."),
+            ("An old computer.", "Look in the folder with pictures first. Then look for iPhone backups. On a Mac, in the Finder choose Go, then Go to Folder, and type: ~/Library/Application Support/MobileSync/Backup/. On a PC, press the Windows key and R, and type: %USERPROFILE%\\Apple\\MobileSync\\Backup. If that folder does not open, type: %AppData%\\Apple Computer\\MobileSync\\Backup. CAUTION: To use a backup, Apple's steps are to restore it to an iPhone. For a restore from an iCloud backup, Apple's page says: \"If you already set up your device, erase it before you follow these steps.\" Use a spare iPhone for this, not your main iPhone."),
+            ("An old family video on YouTube.", "Does the link say that the video is private? Starting July 23, 2021, YouTube made Unlisted videos that were uploaded before January 1, 2017 Private, unless the owner opted out. YouTube says that viewers who had a link can no longer watch such a video. Ask the person who uploaded it. YouTube's page says that the owner can make the video Public again, can keep it Private and share it with up to 50 email addresses, or can download it from Creator Studio."),
+        ],
+        "table_after": {
+            "heading": "How long do they stay?",
+            "label": "Time limits",
+            "narrow": True,
+            "caption": "How long do old photos stay? The words in quotes are from the companies' own pages, read on December 27, 2026.",
+            "head": ["Place", "What the company says", "Do this first"],
+            "rows": [
+                ["Google Photos", "\"If you don't use Google Photos for 2 years or more, your photos and videos might be deleted.\" Google says that it sends an email at least 3 months before.", "Open Google Photos and sign in with the old account."],
+                ["Google Account (Gmail, Drive)", "After 2 years without use, Google calls the account inactive and says that it can delete the account and its data.", "Sign in with each old account."],
+                ["Microsoft account (Hotmail, Outlook, OneDrive)", "\"you must sign in to your Microsoft account at least once in a two-year period to keep your account active.\"", "Sign in."],
+                ["Dropbox Basic", "Dropbox looks at log-ins and file activity \"during the past 12 months\". It says that it sends reminder emails before it closes an account.", "Sign in, then open the folder Camera Uploads."],
+                ["Shutterfly", "\"Simply make a purchase at least once every 18 months to remain active\" and keep the unlimited storage.", "Sign in and look at your purchase history."],
+                ["An old iCloud backup", "\"iCloud backups are available for 180 days after you disable or stop using iCloud Backup.\"", "In Settings, tap your name, tap iCloud, tap Storage or Manage Account Storage, then tap Backups. Look for the old iPhone."],
+                ["Recently Deleted on your iPhone", "\"After 30 days, it's permanently deleted and you can't get it back.\"", "Look today."],
+            ],
+            "note": "The rules can change. Follow the links under this page before you decide something important.",
+        },
+        "faq": [
+            ("Can an app bring back photos that I deleted long ago?", "Apple's page on Recently Deleted says: \"After 30 days, it's permanently deleted and you can't get it back.\" So look for a copy: in an email, in another account, or with the person who got the photo. On December 27, 2026 we read the US App Store pages of 52 iPhone apps with photo or video recovery in the name. 12 of them tell a limit like this in their own text. Look for that sentence before you pay. Some apps keep their own copies. The page of one of them writes: \"A photo deleted before you installed Repo cannot be brought back, and Repo cannot open Recently Deleted.\" We did not test the apps."),
+            ("I found 300 old photos. How do I put them in the right year?", "Apple's steps: open the photo, tap the info button, tap Adjust Info, then tap Adjust Date & Time. To change a batch of photos, tap Select, tap the thumbnails you want to change, then follow the same steps."),
+            ("How do I find all videos of one person or one pet?", "Give them a name in Photos: tap Collections, tap People & Pets, tap the person or pet, then tap Name This Person or Name This Pet. Then search for the name. Apple's tip is to include a media type, such as Video, in the search field."),
+            ("I look for the voice of a person who died. Where do I start?", "We are sorry. Start with the things that can go away. First the voicemails: in the Phone app, tap Voicemail, tap a message, and use the button that shares it to send yourself a copy. Apple says that messages are saved until you delete them, or until your carrier erases them if they are not stored in iCloud. Then the videos: ask the family and the friends who has one, and search your Photos for the name and the word Video. Google and Apple also have a request for families. Google says that it can, in certain cases, share specific data, and that every request gets a careful review. Apple says that it requires and checks legal papers, which generally include a death certificate. So it takes papers, and the answer can be no."),
+            ("Does Cloudfull find lost photos?", "No. Cloudfull does not bring back deleted photos, and it does not look into your other accounts. It plays the photos and videos that are in your iPhone library, one after the other. Open the filter menu and tap Oldest first, and you start at the beginning. Cloudfull never uploads your photos or videos. The feed and its buttons open after you start the trial or buy: 7 days free, then $1 a month, or $10 once."),
+            ("Is this page from Apple or Google?", "No. We make Cloudfull. The quotes and the steps that we call Apple's, Google's or another company's come from the help pages named below."),
+        ],
+        "modified": "2026-12-27",
+        "updated_text": "Updated December 27, 2026",
+        "sources_label": "Apple Support, the help pages of Google, Microsoft, Dropbox, Shutterfly and YouTube, and one App Store page",
+        "sources": ["recoverdeleted", "missingphotos", "gmailsearch", "gmailattach", "gphotosinactive", "googleinactive", "gphotosdownload", "msinactive", "dropboxinactive", "dropboxcamera", "shutterfly", "storage", "messagesshare", "sharedalbums", "peoplepets", "sharephotos", "importexport", "backuplocate", "restorebackup", "ytunlisted", "info", "searchphotos", "voicemail", "googledeceased", "applededeceased", "storerepo"],
+    },
 ]
 
 # The owner's own guide. It is linked from every page and never rewritten here.
@@ -1262,8 +1352,9 @@ def table_block(t):
         ("        <tr class=\"ours\"><th scope=\"row\">" if r[0].startswith("Cloudfull") else "        <tr><th scope=\"row\">") + esc(r[0]) + "</th>" + "".join(f"<td>{cell(c, r[0])}</td>" for c in r[1:]) + "</tr>"
         for r in t["rows"]
     )
+    note = f"  <p class=\"note\">{glue(t['note'])}</p>\n" if t.get("note") else ""
     return f"""
-  <div class="tablewrap{' narrow' if t.get('narrow') else ''}" tabindex="0" role="region" aria-label="Price table">
+  <div class="tablewrap{' narrow' if t.get('narrow') else ''}" tabindex="0" role="region" aria-label="{html.escape(t.get('label', 'Price table'), quote=True)}">
     <table>
       <caption>{esc(t['caption'])}</caption>
       <thead>
@@ -1274,8 +1365,7 @@ def table_block(t):
       </tbody>
     </table>
   </div>
-  <p class="note">{glue(t['note'])}</p>
-"""
+{note}"""
 
 
 def guide_page(g):
@@ -1319,8 +1409,10 @@ def guide_page(g):
     others = [o for o in GUIDES if o["slug"] != g["slug"]] + [OWNER_GUIDE]
     more = "\n".join(f"    <li><a href=\"../{o['slug']}/\">{glue(o['link'])}</a></li>" for o in others)
     tools = "\n".join(f"    <li><a href=\"../{t['slug']}/\">{glue(t['link'])}</a></li>" for t in TOOLS)
-    sources = " &middot; ".join(f"<a href=\"{A[k][1]}\">{esc(A[k][0])}</a>" for k in g["sources"])
+    sources = " &middot; ".join(f"<a href=\"{html.escape(A[k][1], quote=True)}\">{esc(A[k][0])}</a>" for k in g["sources"])
     table_html = table_block(g["table"]) if g.get("table") else ""
+    after = g.get("table_after")
+    after_html = (f"\n  <h2>{esc(after['heading'])}</h2>" + table_block(after)) if after else ""
     store = html.escape(STORE.format(ct=g["ct"]), quote=True)
     body = f"""<body>
 <main>
@@ -1331,7 +1423,7 @@ def guide_page(g):
   <ol class="steps">
 {steps}
   </ol>
-
+{after_html}
   <a class="appstore" href="{store}">
     <img src="../app-store-badge.svg" alt="Download Cloudfull on the App Store" width="162" height="54">
   </a>
