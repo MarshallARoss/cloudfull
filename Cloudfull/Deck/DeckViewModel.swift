@@ -389,9 +389,12 @@ final class DeckViewModel: ObservableObject {
             // Full pass complete: reshuffle by clearing seen history for the
             // ids that exist now. Dormant rows for absent ids stay untouched,
             // so a deleted video that returns later keeps its seen state.
-            _ = await seenStore.clearSeen(in: idsSet)
-            markedSeenThisSession.subtract(idsSet)
-            seenKeys.removeAll()
+            // Only the filtered pool's ids (1.3.13). Clearing `idsSet` here erased the seen history
+            // of every video when a small saved filter was fully seen.
+            let cycleIDs = Self.launchCycleClearIDs(libraryIDs: idsSet, filterExcludedIDs: resolver.filterExcludedIDs)
+            _ = await seenStore.clearSeen(in: cycleIDs)
+            markedSeenThisSession.subtract(cycleIDs)
+            seenKeys.subtract(cycleIDs)
         }
 
         if let observerToken {
@@ -448,6 +451,14 @@ final class DeckViewModel: ObservableObject {
     nonisolated static func seenKeysForDeal(isLimited: Bool, poolIDs: [String], seenKeys: Set<String>) -> Set<String> {
         guard isLimited, !poolIDs.isEmpty, poolIDs.allSatisfy({ seenKeys.contains($0) }) else { return seenKeys }
         return []
+    }
+
+    /// The ids a cold-launch cycle end may clear: the eligible pool's library ids only. The filter
+    /// exclusions stay out, so a finished filtered pass never clears the seen history of videos
+    /// outside the filter. The same rule as `extendDeckAfterExhaustion`'s `cycleIDs`. With no
+    /// filter, `filterExcludedIDs` is empty and this is `libraryIDs`, as before.
+    nonisolated static func launchCycleClearIDs(libraryIDs: Set<String>, filterExcludedIDs: Set<String>) -> Set<String> {
+        libraryIDs.subtracting(filterExcludedIDs)
     }
 
     /// Photo access moved between Limited and Full while the app runs (1.3.8). Drops the cached

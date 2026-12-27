@@ -234,10 +234,16 @@ actor PhotoLibraryPool {
     /// is the set of photos still in the deck when a new cycle starts.
     /// Both sets are small. This method tests both with an O(1) lookup
     /// instead of a union.
+    ///
+    /// `ignoringConsumed` (default `false`) skips only the `consumed` test,
+    /// for one call. `PhotoDeck` uses it to re-deal a fully seen filtered
+    /// pool without clearing seen memory. Picked ids still go into
+    /// `consumed`.
     func sample(
         need: Int,
         excluding: Set<String> = [],
         avoiding: Set<String> = [],
+        ignoringConsumed: Bool = false,
         seed: UInt64
     ) -> PhotoWindowDeal {
         let start = Date()
@@ -276,7 +282,7 @@ actor PhotoLibraryPool {
             materialisations += 1
             let asset = result.object(at: index)
             let id = asset.localIdentifier
-            guard !consumed.contains(id), !excluding.contains(id), !avoiding.contains(id),
+            guard ignoringConsumed || !consumed.contains(id), !excluding.contains(id), !avoiding.contains(id),
                   !pickedIDs.contains(id) else { continue }
             pickedIDs.insert(id)
             picked.append(PhotoWindowItem(from: asset))
@@ -296,7 +302,7 @@ actor PhotoLibraryPool {
                 materialisations += 1
                 let asset = result.object(at: index)
                 let id = asset.localIdentifier
-                guard !consumed.contains(id), !excluding.contains(id), !avoiding.contains(id),
+                guard ignoringConsumed || !consumed.contains(id), !excluding.contains(id), !avoiding.contains(id),
                   !pickedIDs.contains(id) else { continue }
                 pickedIDs.insert(id)
                 picked.append(PhotoWindowItem(from: asset))

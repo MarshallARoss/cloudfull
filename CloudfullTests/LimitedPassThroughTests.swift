@@ -59,10 +59,13 @@ struct LimitedPassThroughTests {
 
     @Test("PhotoDeck cycle end: limited never clears seen history, even with seen keys beyond the pool")
     func photoDeckNeverClearsUnderLimited() {
-        #expect(PhotoDeck.cycleEndAction(isLimited: true, replacingDeck: true) == .resetInMemoryOnly)
-        #expect(PhotoDeck.cycleEndAction(isLimited: true, replacingDeck: false) == .showLimitedEnd)
-        #expect(PhotoDeck.cycleEndAction(isLimited: false, replacingDeck: true) == .clearSeenHistory)
-        #expect(PhotoDeck.cycleEndAction(isLimited: false, replacingDeck: false) == .clearSeenHistory)
+        for isFiltered in [false, true] {
+            #expect(PhotoDeck.cycleEndAction(isLimited: true, isFiltered: isFiltered, replacingDeck: true) == .resetInMemoryOnly)
+            #expect(PhotoDeck.cycleEndAction(isLimited: true, isFiltered: isFiltered, replacingDeck: false) == .showLimitedEnd)
+            #expect(PhotoDeck.usesCountTest(isLimited: true, isFiltered: isFiltered))
+        }
+        #expect(PhotoDeck.cycleEndAction(isLimited: false, isFiltered: false, replacingDeck: true) == .clearSeenHistory)
+        #expect(PhotoDeck.cycleEndAction(isLimited: false, isFiltered: false, replacingDeck: false) == .clearSeenHistory)
     }
 
     @Test("The item count starts nil and the refresh that the bar's task runs fills it")
