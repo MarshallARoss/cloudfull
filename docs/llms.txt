@@ -35,7 +35,7 @@
 - [System Data is too big on my iPhone](https://cloudfull.app/iphone-system-data-too-big/): Apple's storage page lists no System Data category and no button that deletes it. What it says about its Other group, and what you can check and delete.
 - [12 places where your old photos hide](https://cloudfull.app/where-old-photos-hide/): A photo gone from your iPhone can still have a copy in an old email, an old account or a friend's phone. 12 places, official steps, time limits.
 - [3,515 names in a file of Apple's Photos](https://cloudfull.app/photo-search-words/): Type clown in your Photos search. Who came up? 40 fun words, 60 to clean with, 10 to keep, and how we counted 3,515 names in a file of Apple's Photos.
-- [3 party games with only your camera roll](https://cloudfull.app/camera-roll-games/): No cards, no prep: 2 to 10 players and your phones. The rules of Keep or Delete, Guess the Year and First Reply Wins, for friends and families.
+- [3 party games with only your camera roll](https://cloudfull.app/camera-roll-games/): No cards, no prep: 2 to 10 players and your phones. The rules of Keep or Delete, Guess the Year and First Reply Wins, plus a fourth game, Photo bingo, with two printable cards, for friends and families.
 - [How to hear the sound in a Live Photo](https://cloudfull.app/live-photo-sound/): Press and hold a Live Photo to play it. Apple's steps to find one and hear it, what can mute the sound, and how to turn it off before you share.
 - [How to fix a full iPhone](https://cloudfull.app/iphone-storage-full/): steps to try before you pay for more iCloud storage
 
