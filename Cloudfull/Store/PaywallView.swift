@@ -77,6 +77,13 @@ struct PaywallView: View {
     /// start a second request.
     @State private var showAskToBuyPendingDeadEnd = false
     @State private var showRestoreAlert = false
+    /// The "Message me" sheet (1.3.12): once per install, after a cancelled monthly trial sheet.
+    @State private var showMessageSheet = false
+    /// A button of the sheet was tapped, so a later swipe-down is not "closed without action".
+    @State private var messageSheetActed = false
+    #if DEBUG
+    @State private var debugMessageSheetHandled = false
+    #endif
     @State private var restoreAlertMessage = ""
     /// Drives the staggered reveal on first appearance.
     @State private var revealed = false
@@ -107,7 +114,7 @@ struct PaywallView: View {
 
     private static let termsURL = URL(string: "https://cloudfull.app/terms/")!
     private static let privacyURL = URL(string: "https://cloudfull.app/privacy/")!
-    private static let supportURL = URL(string: "mailto:fluffy@cloudfull.app")!
+    static let supportURL = URL(string: "mailto:fluffy@cloudfull.app")!
     private static let supportPageURL = URL(string: "https://cloudfull.app/support/")!
 
     var body: some View {
@@ -115,6 +122,18 @@ struct PaywallView: View {
             isPresented: $showManageSubscriptions,
             subscriptionGroupID: entitlements.subscriptionGroupID
         ))
+        .sheet(isPresented: $showMessageSheet, onDismiss: messageSheetDismissed) {
+            MessageMeSheet(entitlements: entitlements, trialTitle: monthlyButton)
+                .modifier(PaywallPurchaseHandlers(
+                    entitlements: entitlements,
+                    fromMessageSheet: true,
+                    onStart: { _ in
+                        messageSheetActed = true
+                        Usage.shared.messageSheetTrial()
+                    },
+                    onOutcome: { product, outcome in handleOutcome(product, outcome, fromMessageSheet: true) }
+                ))
+        }
     }
 
     private var screen: some View {
@@ -185,29 +204,12 @@ struct PaywallView: View {
         // and would overwrite the children's own identifiers.
         // `Usage.purchase(_:.started)` fires from `purchaseStarted`, not
         // from `Entitlements.handlePurchase`, so a start is counted once.
-        .onInAppPurchaseStart { product in
-            entitlements.purchaseStarted(product)
-        }
-        // Marks each sale with this install's token. A purchase that StoreKit later delivers to
-        // another device of the same buyer carries it, so that device does not count it again.
-        .inAppPurchaseOptions { _ in AdEvents.purchaseOptions() }
-        .onInAppPurchaseCompletion { product, result in
-            Task {
-                let outcome = await entitlements.handlePurchase(product, result)
-                switch outcome {
-                case .success:
-                    break   // `handlePurchase` already unlocked and cleared `paywallRequest` (it set `.lifetime`/`.monthly` itself)
-                case .successCancelTrialPrompt:
-                    showCancelTrialAlert = true
-                case .unverified, .failed:
-                    showPurchaseFailedAlert = true
-                case .userCancelled, .busy:
-                    break
-                case .pending:
-                    showAskToBuyPendingDeadEnd = true
-                }
-            }
-        }
+        // The start, the sale marker and the outcome are one shared modifier, also used by the "Message me" sheet.
+        .modifier(PaywallPurchaseHandlers(
+            entitlements: entitlements,
+            fromMessageSheet: false,
+            onOutcome: { product, outcome in handleOutcome(product, outcome, fromMessageSheet: false) }
+        ))
         .alert("", isPresented: $showCancelTrialAlert) {
             Button(PaywallCopy.cancelTrialButton) {
                 showManageSubscriptions = true
@@ -244,16 +246,116 @@ struct PaywallView: View {
         }
         // Catches every outbound `Link` on this screen in one place, the
         // same pattern `SettingsView` uses for its own links.
-        .environment(\.openURL, OpenURLAction { url in
-            switch url {
-            case Self.termsURL: Usage.shared.paywallLink(.terms); Usage.shared.paywallLeavingViaLink(.terms)
-            case Self.privacyURL: Usage.shared.paywallLink(.privacy); Usage.shared.paywallLeavingViaLink(.privacy)
-            case Self.supportURL: Usage.shared.paywallLink(.support); Usage.shared.paywallLeavingViaLink(.support)
-            case Self.supportPageURL: Usage.shared.paywallLink(.supportPage); Usage.shared.paywallLeavingViaLink(.supportPage)
-            default: break
-            }
+        .environment(\.openURL, Self.paywallOpenURL())
+        #if DEBUG
+        // `-cloudfull-message-sheet`: clears the once-per-install flag and shows the sheet once the plans and the trial
+        // answer are in, with no cancel needed. The rules for the trial and for a person with no plan still apply.
+        .onChange(of: debugMessageSheetReady, initial: true) { _, ready in
+            guard ready, !debugMessageSheetHandled else { return }
+            debugMessageSheetHandled = true
+            UserDefaults.standard.removeObject(forKey: Self.messageSheetShownKey)
+            showMessageSheetIfDue(isMonthly: true)
+        }
+        #endif
+    }
+
+    // MARK: - The "Message me" sheet (1.3.12)
+
+    static let messageSheetShownKey = "paywall.messageSheet.shown"
+
+    /// Catches every outbound `Link` of the price screen and of the sheet in one place, the same pattern
+    /// `SettingsView` uses. `inMessageSheet`: a tap on "Message Marshall" in the sheet also counts `paywall.messageSheet.message`.
+    static func paywallOpenURL(inMessageSheet: Bool = false) -> OpenURLAction {
+        OpenURLAction { url in
+            countLinkTap(url, inMessageSheet: inMessageSheet, usage: .shared)
             return .systemAction
-        })
+        }
+    }
+
+    /// What one link tap counts. Pure on `usage`, so a test reads the counts.
+    static func countLinkTap(_ url: URL, inMessageSheet: Bool, usage: Usage) {
+        switch url {
+        case termsURL: usage.paywallLink(.terms); usage.paywallLeavingViaLink(.terms)
+        case privacyURL: usage.paywallLink(.privacy); usage.paywallLeavingViaLink(.privacy)
+        case supportURL:
+            usage.paywallLink(.support); usage.paywallLeavingViaLink(.support)
+            if inMessageSheet { usage.messageSheetMessage() }
+        case supportPageURL: usage.paywallLink(.supportPage); usage.paywallLeavingViaLink(.supportPage)
+        default: break
+        }
+    }
+
+    /// The rule for the sheet, pure for the tests. ALL must be true: the cancelled product is the offered monthly; the
+    /// button offered the free trial (an intro offer with a free trial); eligibility was read and the person is
+    /// eligible; no earlier plan; no plan now (the gate is not FULL); not shown on this install before; no other modal up.
+    static func messageSheetDue(isMonthly: Bool, trialOffered: Bool, eligibilityRead: Bool, eligible: Bool,
+                                hasEarlierPlan: Bool, gateFull: Bool, alreadyShown: Bool, otherModalUp: Bool) -> Bool {
+        isMonthly && trialOffered && eligibilityRead && eligible && !hasEarlierPlan
+            && !gateFull && !alreadyShown && !otherModalUp
+    }
+
+    /// Writes the once-per-install flag. Called BEFORE the sheet shows, so no path can show it twice.
+    static func markMessageSheetShown(defaults: UserDefaults = .standard) {
+        defaults.set(true, forKey: messageSheetShownKey)
+    }
+
+    static func messageSheetAlreadyShown(defaults: UserDefaults = .standard) -> Bool {
+        defaults.bool(forKey: messageSheetShownKey)
+    }
+
+    private var otherModalUp: Bool {
+        showCancelTrialAlert || showPurchaseFailedAlert || showAskToBuyPendingDeadEnd || showManageSubscriptions
+            || showRestoreAlert || showMessageSheet
+    }
+
+    /// Shows the sheet when the rule says so. The flag is written first, then the keys count, then the sheet shows.
+    private func showMessageSheetIfDue(isMonthly: Bool) {
+        let monthly = entitlements.products.first(where: { $0.id == entitlements.offeredMonthlyID })
+        let trialOffered = monthly?.subscription?.introductoryOffer?.paymentMode == .freeTrial
+        guard Self.messageSheetDue(
+            isMonthly: isMonthly, trialOffered: trialOffered,
+            eligibilityRead: entitlements.trialEligibilityRead, eligible: entitlements.isEligibleForTrial,
+            hasEarlierPlan: entitlements.hasEarlierPlan, gateFull: entitlements.gate == .full,
+            alreadyShown: Self.messageSheetAlreadyShown(), otherModalUp: otherModalUp) else { return }
+        Self.markMessageSheetShown()
+        Usage.shared.messageSheetShown(source: entitlements.paywallRequest ?? source)
+        messageSheetActed = false
+        showMessageSheet = true
+    }
+
+    /// The sheet went away. With no tap on either button, that was a swipe: `paywall.messageSheet.closed`.
+    private func messageSheetDismissed() {
+        if !messageSheetActed { Usage.shared.messageSheetClosed() }
+        messageSheetActed = true
+    }
+
+    #if DEBUG
+    private var debugMessageSheetReady: Bool {
+        ProcessInfo.processInfo.arguments.contains("-cloudfull-message-sheet")
+            && entitlements.trialEligibilityRead && !entitlements.products.isEmpty
+    }
+    #endif
+
+    /// What the price screen and the sheet do with a purchase outcome. A cancel on the price screen may raise the
+    /// sheet. A cancel of Apple's sheet that the sheet's own button started never raises it again, and the sheet stays.
+    private func handleOutcome(_ product: Product, _ outcome: Entitlements.PurchaseOutcome, fromMessageSheet: Bool) {
+        switch outcome {
+        case .success:
+            break   // `handlePurchase` already unlocked and cleared `paywallRequest` (it set `.lifetime`/`.monthly` itself)
+        case .successCancelTrialPrompt:
+            showMessageSheet = false
+            showCancelTrialAlert = true
+        case .unverified, .failed:
+            showMessageSheet = false
+            showPurchaseFailedAlert = true
+        case .busy:
+            break
+        case .userCancelled:
+            if !fromMessageSheet { showMessageSheetIfDue(isMonthly: product.id == entitlements.offeredMonthlyID) }
+        case .pending:
+            showMessageSheet = false
+            showAskToBuyPendingDeadEnd = true
+        }
     }
 
     /// The hard paywall without a scroll view: hero, monthly card, Message Marshall box, flexible
@@ -1014,8 +1116,10 @@ private struct PaywallLifetimeLineStyle: ProductViewStyle {
 }
 
 /// The primary button: the monthly purchase, "Start 7-day free trial" or "Subscribe".
-private struct PaywallMonthlyButtonStyle: ProductViewStyle {
+struct PaywallMonthlyButtonStyle: ProductViewStyle {
     let title: String
+    /// The price screen's own identifier by default; the "Message me" sheet passes its own.
+    var identifier = "paywall_monthly_button"
 
     func makeBody(configuration: Configuration) -> some View {
         Button {
@@ -1025,7 +1129,7 @@ private struct PaywallMonthlyButtonStyle: ProductViewStyle {
         }
         .buttonStyle(PaywallPlanButtonStyle())
         .disabled(configuration.product == nil)
-        .accessibilityIdentifier("paywall_monthly_button")
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -1107,5 +1211,35 @@ struct ManageSubscriptionsSheetModifier: ViewModifier {
         } else {
             content.manageSubscriptionsSheet(isPresented: $isPresented)
         }
+    }
+}
+
+/// The purchase chain of a screen that holds `ProductView`s: the start, the sale marker and the outcome. Shared by the
+/// price screen and the "Message me" sheet (1.3.12), so a tap on either counts exactly one start and one outcome. A
+/// sheet is a separate presentation: its content carries its own copy, which replaces the screen's in the environment.
+struct PaywallPurchaseHandlers: ViewModifier {
+    let entitlements: Entitlements
+    /// The trial button of the "Message me" sheet: the start and the result carry the `fromMessageSheet` keys.
+    var fromMessageSheet = false
+    var onStart: (Product) -> Void = { _ in }
+    let onOutcome: (Product, Entitlements.PurchaseOutcome) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            // `Usage.purchase(_:.started)` fires from `purchaseStarted`, not from `Entitlements.handlePurchase`,
+            // so a start is counted once.
+            .onInAppPurchaseStart { product in
+                onStart(product)
+                entitlements.purchaseStarted(product, fromMessageSheet: fromMessageSheet)
+            }
+            // Marks each sale with this install's token. A purchase that StoreKit later delivers to
+            // another device of the same buyer carries it, so that device does not count it again.
+            .inAppPurchaseOptions { _ in AdEvents.purchaseOptions() }
+            .onInAppPurchaseCompletion { product, result in
+                Task { @MainActor in
+                    let outcome = await entitlements.handlePurchase(product, result)
+                    onOutcome(product, outcome)
+                }
+            }
     }
 }
