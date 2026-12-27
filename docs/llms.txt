@@ -20,7 +20,7 @@
 - [Move to a new iPhone with a full iCloud](https://cloudfull.app/new-iphone-icloud-full/): Quick Start and Apple's temporary iCloud storage
 - [Do shared albums use iCloud storage?](https://cloudfull.app/shared-albums-use-icloud-storage/): what Apple says about albums made in iOS 27 or later and before
 - [Delete screenshots on iPhone](https://cloudfull.app/delete-screenshots-iphone/): find screenshots under Media Types and delete them
-- [Save Snapchat Memories to iPhone](https://cloudfull.app/snapchat-memories-january-2027/): Snapchat says it will not automatically delete your Memories. From January 2027 it archives some. See if yours are affected and how to save copies.
+- [Save Snapchat Memories to iPhone](https://cloudfull.app/snapchat-memories-january-2027/): Snapchat says it will not automatically delete Memories if you do not upgrade. From January 2027 it archives some. Check yours and save copies.
 - [What iPhone cleaner apps cost in a year](https://cloudfull.app/iphone-cleaner-app-prices/): We read the prices of 50 iPhone cleaner apps on Apple's US store on Dec 26, 2026. See the table, how to check your own plan, and the free way.
 - [Cancel a cleaner app subscription](https://cloudfull.app/cancel-cleaner-app-subscription-iphone/): Apple's steps to cancel a cleaner app subscription on iPhone: Settings, your name, Subscriptions. Deleting the app does not automatically cancel it.
 - [iPhone cleaners with a one-time price](https://cloudfull.app/iphone-cleaner-without-subscription/): 12 of 50 iPhone cleaner apps list a one-time price and 2 list no purchases (Apple's US store, Dec 26, 2026). See the table and read the period first.
