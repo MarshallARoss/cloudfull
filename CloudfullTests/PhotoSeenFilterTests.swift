@@ -44,28 +44,53 @@ struct PhotoSeenFilterTests {
 
     // Fails today: `usesCountTest` and the `isFiltered:` label do not exist; by value, today's
     // count test (100 >= 5) ends the cycle and `cycleEndAction` gives `.clearSeenHistory` → 0 rows.
+    // Two separate failure points: the count test result, and the rows left after the action that
+    // the real rule returns (the action is always applied, not only when the count test ends).
     @Test("100 seen rows, a filter with 5 matches, a fresh deal in Random: still 100 seen rows")
     func smallFilterFreshDealKeepsHistory() async throws {
         let store = try await photoStore(seen: 100)
-        #expect(await store.allSeenKeys().count == 100)
         let ends = countTestEnds(consumed: 100, pool: 5, isLimited: false, isFiltered: true)
         #expect(!ends, "the count test must not run under a filter with Full access")
-        if ends {
-            await storeSide(PhotoDeck.cycleEndAction(isLimited: false, isFiltered: true, replacingDeck: true), store)
-        }
-        #expect(await store.allSeenKeys().count == 100)
+        let action = PhotoDeck.cycleEndAction(isLimited: false, isFiltered: true, replacingDeck: true)
+        await storeSide(action, store)
+        #expect(await store.allSeenKeys().count == 100, "the rows must survive the cycle-end action \(action)")
     }
 
     // Fails today: the `isFiltered:` label and `.reshuffleFilteredInMemory` do not exist; by value,
     // today every Full-access cycle end gives `.clearSeenHistory` → 0 rows.
+    // The row count after `storeSide` fails alone if the action is any clearing action.
     @Test("A fully seen filtered pool re-deals in memory only, for a fresh deal and an extension",
           arguments: [true, false])
     func fullySeenFilteredPoolKeepsHistory(replacingDeck: Bool) async throws {
         let store = try await photoStore(seen: 100)
         let action = PhotoDeck.cycleEndAction(isLimited: false, isFiltered: true, replacingDeck: replacingDeck)
+        await storeSide(action, store)
+        #expect(await store.allSeenKeys().count == 100, "the rows must survive the cycle-end action \(action)")
         #expect(action == .reshuffleFilteredInMemory)
+    }
+
+    // The pool's own filter decides the cycle end, not `activeOptions` (the race: the person turns
+    // the filter off while a queued extension still works on the small filtered pool).
+    @Test("The pool filter, not the new options, decides: a Favorites pool never clears the table")
+    func poolFilterDecidesCycleEnd() async throws {
+        let store = try await photoStore(seen: 100)
+        let poolFilters = PhotoFilters(types: [], favoritesOnly: true, onThisDate: false)
+        let isFiltered = !poolFilters.isDefault          // what `dealWindow` reads (`poolFilters`)
+        let action = PhotoDeck.cycleEndAction(isLimited: false, isFiltered: isFiltered, replacingDeck: false)
         await storeSide(action, store)
         #expect(await store.allSeenKeys().count == 100)
+        // With no filter change in progress the pool filter is the default: the old path.
+        #expect(PhotoDeck.cycleEndAction(isLimited: false, isFiltered: !PhotoFilters.none.isDefault, replacingDeck: false) == .clearSeenHistory)
+    }
+
+    @Test("On this date by hand in Random with Full access: the first deal ignores seen memory")
+    func onThisDateFirstDealIgnoresSeen() {
+        #expect(PhotoDeck.ignoresSeenOnFirstDeal(replacingDeck: true, isFiltered: true, isLimited: false, onThisDate: true))
+        // Every other input keeps the seen test.
+        #expect(!PhotoDeck.ignoresSeenOnFirstDeal(replacingDeck: false, isFiltered: true, isLimited: false, onThisDate: true))
+        #expect(!PhotoDeck.ignoresSeenOnFirstDeal(replacingDeck: true, isFiltered: false, isLimited: false, onThisDate: true))
+        #expect(!PhotoDeck.ignoresSeenOnFirstDeal(replacingDeck: true, isFiltered: true, isLimited: true, onThisDate: true))
+        #expect(!PhotoDeck.ignoresSeenOnFirstDeal(replacingDeck: true, isFiltered: true, isLimited: false, onThisDate: false))
     }
 
     // Fails today: does not compile (new labels). The value checks guard against a regression of

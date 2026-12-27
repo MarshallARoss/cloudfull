@@ -147,6 +147,11 @@ final class PhotoDeck: ObservableObject {
     nonisolated static func usesCountTest(isLimited: Bool, isFiltered: Bool) -> Bool {
         isLimited || !isFiltered
     }
+    /// The first `sample` of a fresh deal skips the seen test only for "On this date" turned on by hand
+    /// in Random with Full access: the deal shows the whole day, with no clear (1.3.13).
+    nonisolated static func ignoresSeenOnFirstDeal(replacingDeck: Bool, isFiltered: Bool, isLimited: Bool, onThisDate: Bool) -> Bool {
+        replacingDeck && isFiltered && !isLimited && onThisDate
+    }
     private var limitedObserver: LibraryObserverToken?
     private var limitedRefreshTask: Task<Void, Never>?
 
@@ -917,7 +922,10 @@ final class PhotoDeck: ObservableObject {
         var deal = await pool.sample(
             need: windowSize,
             excluding: excluded,
-            ignoringConsumed: replacingDeck && isFiltered && !isLimited && poolFilters.onThisDate,
+            ignoringConsumed: Self.ignoresSeenOnFirstDeal(
+                replacingDeck: replacingDeck, isFiltered: isFiltered, isLimited: isLimited,
+                onThisDate: poolFilters.onThisDate
+            ),
             seed: seed
         )
         // Limited access (1.3.8): the last partial window of a pass is dealt as it is; the end card
