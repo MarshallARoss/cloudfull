@@ -1363,9 +1363,10 @@ def _numbers_row(label, group):
     reach = [g for g in group if g["reached"]]
     r = len(reach)
     trial = sum(1 for g in reach if g["trial"])
+    trial_ns = sum(1 for g in reach if g["trial_not_sheet"])
     buyers = sum(1 for g in reach if g["monthly"] or g["lifetime"])
     return (f"  {label:<24}installs {n:>3}  reached {r:>3}  paywall views {sum(1 for g in group if g['view']):>3}  "
-            f"trials {trial:>3} ({pct(trial, r)})  monthly paid {sum(1 for g in reach if g['monthly']):>3}  "
+            f"trials {trial:>3} ({pct(trial, r)})  trials not from the sheet {trial_ns:>3} ({pct(trial_ns, r)})  monthly paid {sum(1 for g in reach if g['monthly']):>3}  "
             f"lifetime {sum(1 for g in reach if g['lifetime']):>3}  buyers {buyers:>3} ({pct(buyers, r)})  "
             f"monthly sheet cancelled {sum(1 for g in group if g.get('cancelled')):>3}")
 
@@ -1412,6 +1413,9 @@ def numbers_screen_lines(sessions, by="week"):
                          "reached": has_in(rs, "savings.paywallDue") if after else view,
                          "outcome": install_fact(rs, "savings.outcome") if after else None,
                          "trial": has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted"),
+                         # A trial start that is not one the message sheet started: the numbers screen's own effect.
+                         "trial_not_sheet": (has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted"))
+                                            and not has_in(rs, "purchase.monthly.trialStart.fromMessageSheet"),
                          "monthly": monthly_paid_install(rs),
                          "lifetime": has_in(rs, "purchase.lifetime.success") or has_in(rs, "firstPaid.lifetime"),
                          "cancelled": has_in(rs, "purchase.monthly.cancelled"),

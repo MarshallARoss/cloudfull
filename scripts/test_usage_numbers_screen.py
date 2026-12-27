@@ -66,6 +66,20 @@ class NumbersScreen(unittest.TestCase):
         self.assertIn("saw the screen", self.row("AFTER 2026-12-28"))
         self.assertIn("saw the screen 1  skipped: underFifty=1  overMax=0  noFullAccess=0  notReady=1", self.row("AFTER 2026-12-28"))
 
+    def test_trials_not_from_the_sheet_column(self):
+        # One AFTER install started its trial from the message sheet, one from the price screen after the numbers screen.
+        extra = [
+            sess("sheet", app=NEWV, day=DAY, counts={**VIEW, "savings.paywallDue": 1, "purchase.monthly.trialStart": 1,
+                 "purchase.monthly.trialStart.fromMessageSheet": 1}, facts={"savings.outcome": "shown"}),
+        ]
+        text = "\n".join(U.numbers_screen_lines(fixtures() + extra))
+        total = next(l for l in text.splitlines() if l.strip().startswith("AFTER total"))
+        self.assertIn("trials   2 (50%)  trials not from the sheet   1 (25%)", total)
+        shown = next(l for l in text.splitlines() if l.strip().startswith("shown"))
+        self.assertIn("trials   2 (100%)  trials not from the sheet   1 (50%)", shown)
+        before = next(l for l in text.splitlines() if l.strip().startswith("BEFORE total"))
+        self.assertIn("trials   1 (100%)  trials not from the sheet   1 (100%)", before)
+
     def test_legacy_install_is_left_out(self):
         self.assertIn("installs left out: 1", self.text())
 
