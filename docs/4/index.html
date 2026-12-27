@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Make a short film from your own videos | Cloudfull</title>
+<meta name="description" content="A short film from your own videos and photos, made in your browser. No account. Nothing is uploaded.">
+<meta property="og:title" content="Make a short film from your own videos | Cloudfull">
+<meta property="og:description" content="A short film from your own videos and photos, made in your browser. No account. Nothing is uploaded.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://cloudfull.app/4/">
+<link rel="canonical" href="https://cloudfull.app/4/">
+<meta name="robots" content="noindex">
+<meta property="og:image" content="https://cloudfull.app/4/og.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;touch-action:manipulation}
+html{-webkit-text-size-adjust:100%;color-scheme:light}
+body{background:#81D3FE;color:#000;font:700 17px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+main{max-width:480px;margin:0 auto;padding:16px 12px calc(40px + env(safe-area-inset-bottom))}
+[hidden]{display:none!important}
+h1,h2,p,button,a,label{text-wrap:balance}
+h1{font-size:min(30px,6.2vw);line-height:1.15;font-weight:900;letter-spacing:-.01em;text-align:center;margin-bottom:12px}
+.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:50px;padding:14px 20px;border:0;border-radius:999px;font:700 18px/1.15 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:#000;color:#fff;text-align:center;text-decoration:none;cursor:pointer}
+.btn+.btn{margin-top:10px}
+.btn.alt{background:#fff;color:#000}
+#done .small{margin:16px 0 8px}
+:focus-visible{outline:3px solid #000;outline-offset:3px}
+.small{font-size:15px;text-align:center;margin-top:12px}
+.note{text-align:center;margin-bottom:16px;-webkit-user-select:all;user-select:all}
+/* small enough that the button stays on the first screen of a phone */
+#demo{display:block;height:min(560px,calc(100vh - 190px));height:min(560px,calc(100svh - 190px));min-height:260px;aspect-ratio:9/16;margin:0 auto 14px;border-radius:24px;background:#000;object-fit:cover;box-shadow:0 8px 28px rgba(0,0,0,.12);pointer-events:none}
+#chips{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;margin-bottom:12px}
+.chip{flex:none;white-space:nowrap;border:0;background:#fff;color:#000;border-radius:999px;padding:11px 16px;font:700 15px/1.15 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;cursor:pointer}
+.chip[aria-pressed=true]{background:#000;color:#fff}
+/* the button stays in view, also with a long list under the picture */
+#ready:not([hidden]){display:contents}
+#make{position:sticky;bottom:10px;z-index:2;margin-bottom:10px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#months{margin:0 0 16px}
+#work.listing #stage{width:min(100%,calc(34vh * .5625));min-width:130px}
+#months p{text-align:center;margin-bottom:10px}
+.row{display:flex;align-items:center;gap:12px;background:#fff;border-radius:24px;padding:8px 12px 8px 8px;margin-bottom:8px}
+.row canvas{width:54px;height:72px;border-radius:16px;background:#000;flex:none}
+.row select{flex:1;min-width:0;min-height:48px;border:0;border-radius:999px;background:#000;color:#fff;text-align:center;font:700 17px/1.15 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;padding:0 16px;-webkit-appearance:none;appearance:none}
+#cloud{margin-bottom:16px;text-align:center}
+#cloud label{display:block;margin-bottom:6px}
+#cloud input{display:block;width:100%;min-height:50px;padding:12px 20px;border:0;border-radius:999px;background:#fff;color:#000;text-align:center;font:700 18px/1.15 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-appearance:none;appearance:none}
+#words{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:8px 0 16px}
+#stage{scroll-margin-top:12px;width:min(100%,calc(62vh * .5625));margin:0 auto 16px;border-radius:24px;overflow:hidden;background:#000;aspect-ratio:9/16;position:relative;box-shadow:0 8px 28px rgba(0,0,0,.12)}
+#stage canvas,#stage video{display:block;width:100%;height:100%;object-fit:cover}
+#sound{position:absolute;right:12px;top:12px;border:0;border-radius:999px;background:#fff;color:#000;font:700 15px/1.15 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;padding:10px 14px;cursor:pointer}
+#bar{height:8px;background:#fff;border-radius:9px;overflow:hidden;margin-bottom:16px}
+#bar i{display:block;height:100%;width:0;background:#000}
+aside{margin-top:40px;background:#fff;border-radius:24px;padding:20px 16px;box-shadow:0 8px 28px rgba(0,0,0,.12)}
+aside p{margin-bottom:16px}
+#pool{position:fixed;left:0;bottom:0;width:2px;height:2px;overflow:hidden;opacity:.01;pointer-events:none}
+#pool video{width:2px;height:2px}
+</style>
+</head>
+<body>
+<main>
+<section id="start">
+  <h1 id="head">make this film<br>with your own videos.</h1>
+  <video id="demo" src="example.mp4" poster="example.jpg" autoplay muted loop playsinline disablepictureinpicture preload="auto" aria-label="An example film"></video>
+  <button class="btn" id="pick">Pick 4 to 12 videos or photos</button>
+  <p class="small" id="sub">Short videos open faster. The film is made in your browser. This page never uploads your videos or photos.</p>
+</section>
+
+<section id="work" hidden>
+  <p class="note" id="note" hidden></p>
+  <div id="chips"></div>
+  <div id="cloud" hidden>
+    <label for="word">a cloudfull of</label>
+    <input id="word" type="text" maxlength="24" placeholder="dogs" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">
+    <div id="words"></div>
+    <label for="who">Who is next? (you can leave this empty)</label>
+    <input id="who" type="text" maxlength="16" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done">
+  </div>
+  <div id="stage">
+    <canvas id="c" width="720" height="1280"></canvas>
+    <video id="film" playsinline muted loop hidden></video>
+    <button id="sound" hidden>Sound on</button>
+  </div>
+  <div id="bar" hidden><i></i></div>
+  <div id="months" hidden></div>
+  <div id="ready">
+    <button class="btn" id="make">Make my film</button>
+    <button class="btn alt" data-pick>Pick other videos</button>
+  </div>
+  <div id="done" hidden>
+    <button class="btn" id="share">Save or share</button>
+    <p class="small">Friends will ask. Put this link on your story.</p>
+    <button class="btn alt" id="copy">Copy the link</button>
+    <button class="btn alt" id="shuffle">Shuffle</button>
+    <button class="btn alt" data-pick>Pick other videos</button>
+  </div>
+  <aside>
+    <p><span id="picked"></span>Want to see your whole camera roll like this? Cloudfull plays your own videos and photos one after the other, like a feed. You keep the good ones and delete the rest.</p>
+    <p>It needs iOS&nbsp;26. 7 days free, then $1 a month, or $10&nbsp;once.</p>
+    <a class="btn" id="store" href="https://apps.apple.com/app/apple-store/id6816547769?pt=120504839&amp;ct=cfwas-stranger&amp;mt=8">Open in the App Store</a>
+  </aside>
+</section>
+<input type="file" id="input" accept="video/*,image/*" multiple hidden>
+<div id="pool" aria-hidden="true"></div>
+</main>
+
+<script>
+(function(){
+"use strict";
+var W=720,H=1280,FONT='-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+var LEN=[1.3,1.3,1.3,1.2,1.9],FADE=0.05,LEAD=0.12;
+var MONTHS="january february march april may june july august september october november december".split(" ");
+var FEEL="i feel like i haven\u2019t done much this year.";
+var YEAR=new Date().getFullYear();
+var LINK="https://cloudfull.app/4";
+/* the date of the visitor's device, as 20261227 */
+var TODAY=(function(d){return d.getFullYear()*10000+(d.getMonth()+1)*100+d.getDate()})(new Date());
+var NEWYEAR=TODAY>=20261230&&TODAY<=20270105;
+/* chip, first text, last lines. One last line by luck for each film. */
+var ALL={
+ r:["a random day in"],
+ h:["my camera roll is full"],
+ a:["a stranger finds my phone","a stranger finds my phone.\nthe first 4 videos they see:",
+  ["they gave it back.","they called my mom.","they asked for part 2.","they have questions.","they put it in rice.","they want to be\nmy friend now.","they think i need a hobby.","10 out of 10.\nwould find again.","then they saw \"storage full\"."]],
+ b:["my camera roll predicts my 2027","my camera roll\npredicts my 2027:",
+  ["more of this.","one very good nap.","a dog. finally.","a trip. the wrong jacket.","dancing. badly.","less scrolling. (no.)","you will film\nthe floor again.","you will delete 9 screenshots."]],
+ c:["my 2026 in 4 videos","my 2026 in 4 videos.\nno context.",
+  ["2027, please be gentle.","would do it again.","that explains a lot.","no further questions."]],
+ d:["4 videos you hoped i deleted","4 videos you\nhoped i deleted:",[TODAY<=20270103?"happy new year.":"happy birthday."]],
+ e:["you asked for a normal video","you asked for\na normal video of me:",["this is all i have."]],
+ f:["what my camera roll says about me","what my camera roll\nsays about me:",["i can explain."]],
+ /* the visitor writes the words; no rolling last line, and the film ends with the fourth video */
+ g:["a cloudfull of ____"]
+};
+var EARLY=TODAY<=20270106;
+/* until Jan 6: the month film first. From Jan 7: the full camera roll first. */
+var TEXTS=((EARLY?"rh":"h")+(TODAY>20270110?"def":"bd")+"ga").split("").map(function(k){return ALL[k]});
+var $=function(id){return document.getElementById(id)};
+var canvas=$("c"),g=canvas.getContext("2d",{alpha:false}),film=$("film"),input=$("input");
+var files=[],bad=new Set(),plan=null,textIndex=0,busy=false,job=null,restartWanted=false;
+var audio=null,dest=null,players=null,blob=null,filmUrl=null,lastLine=null;
+var month=[],when=[],thumbs=[],reading=0,pickRun=0;
+function mode(){var t=TEXTS[textIndex];return t===ALL.g?"own":t===ALL.r?"days":t===ALL.h?"full":"joke";}
+if(EARLY){
+  $("head").textContent=FEEL;
+  $("sub").textContent="Pick one photo or short video for each month of 2026. The film is made in your browser. This page never uploads your videos or photos.";
+  $("pick").textContent="Pick up to 12 videos or photos";
+}
+
+/* ---------- screens ---------- */
+function isOf(){return TEXTS[textIndex]===ALL.g;}
+function typed(id){return $(id).value.replace(/\s+/g," ").trim().toLowerCase();}
+function sentence(){return "a cloudfull of "+(typed("word")||"us")+".";}
+function show(state){
+  $("start").hidden=state!=="start";
+  $("work").hidden=state==="start";
+  $("ready").hidden=state!=="ready";
+  $("done").hidden=state!=="done";
+  $("chips").hidden=state==="recording";
+  $("cloud").hidden=state==="recording"||!isOf();
+  var n=files.length;
+  $("picked").textContent=state!=="done"||n<2?"":"You picked these by hand. ";
+  $("bar").hidden=state!=="recording";
+  canvas.hidden=state==="done";
+  film.hidden=state!=="done";
+  $("sound").hidden=state!=="done";
+  if(state!=="done"){film.pause();}
+  if(state!=="start")$("demo").pause();
+  listMonths(state);
+}
+function note(text){$("note").textContent=text||"";$("note").hidden=!text;}
+
+/* ---------- drawing ---------- */
+/* Words in the middle of the picture, three lines at most. A line has two words or more.
+   A word is never cut: the letters get smaller. */
+var layer=document.createElement("canvas"),drawn=null;
+layer.width=W;layer.height=H;
+function wordLines(text,x){
+  function wide(l){return Math.max.apply(null,l.map(function(t){return x.measureText(t).width}))}
+  var given=text.split("\n"),w=text.replace(/\n/g," ").split(" "),size,n,i,j,all,join=function(a,b){return w.slice(a,b).join(" ")};
+  if(given.length===1&&w.length<=5)for(size=54;size>=40;size--){x.font="700 "+size+"px "+FONT;if(wide([text])<=620)return {size:size,lines:[text]};}
+  for(size=54;size>12;size--){
+    x.font="700 "+size+"px "+FONT;
+    if(given.length>1&&size>=36){if(wide(given)<=620)return {size:size,lines:given};continue;}
+    for(n=1;n<=3;n++){
+      all=[];
+      if(n===1)all.push([w.join(" ")]);
+      if(n===2)for(i=2;i<=w.length-2;i++)all.push([join(0,i),join(i)]);
+      if(n===3)for(i=2;i<=w.length-4;i++)for(j=i+2;j<=w.length-2;j++)all.push([join(0,i),join(i,j),join(j)]);
+      all.sort(function(a,b){return wide(a)-wide(b)});
+      if(all.length&&wide(all[0])<=620&&(n>1||size>=44||w.length<4))return {size:size,lines:all[0]};
+    }
+  }
+  return {size:13,lines:[text]};
+}
+function shade(x){x.textAlign="center";x.textBaseline="middle";x.fillStyle="#fff";x.shadowColor="rgba(0,0,0,.7)";x.shadowBlur=16;x.shadowOffsetY=2;}
+/* the words with their shadow are drawn once and then copied: a shadow on each frame is slow on a phone */
+function drawWords(text){
+  if(text!==drawn){
+    var x=layer.getContext("2d");x.clearRect(0,0,W,H);x.save();shade(x);
+    var f=wordLines(text,x),gap=f.size*1.26,y=H*0.68-gap*(f.lines.length-1)/2;
+    x.font="700 "+f.size+"px "+FONT;
+    for(var k=0;k<2;k++)f.lines.forEach(function(l,i){x.fillText(l,W/2,y+i*gap,660)});
+    x.restore();drawn=text;
+  }
+  g.drawImage(layer,0,0);
+}
+/* our address: only in the last second, small, at the bottom */
+function drawLabel(){
+  g.save();shade(g);g.font="700 28px "+FONT;
+  g.fillText("make yours: cloudfull.app/4",W/2,1040);g.fillText("make yours: cloudfull.app/4",W/2,1040);
+  g.restore();
+}
+/* very small, so that it is soft when it fills the screen (Safari has no blur for a canvas) */
+var soft=document.createElement("canvas");soft.width=9;soft.height=16;
+function drawFrame(clip,text,last){
+  g.fillStyle="#000";g.fillRect(0,0,W,H);
+  if(clip){
+    var w=clip.w,h=clip.h,full=Math.max(W/w,H/h);
+    var put=function(sc){g.drawImage(clip.el,(W-w*sc)/2,(H-h*sc)/2,w*sc,h*sc)};
+    try{
+      /* a wide picture: whole in the middle, and a soft copy of it fills the screen behind */
+      if(w>h){
+        var x=soft.getContext("2d"),t=Math.max(soft.width/w,soft.height/h);
+        x.drawImage(clip.el,(soft.width-w*t)/2,(soft.height-h*t)/2,w*t,h*t);
+        g.imageSmoothingQuality="high";g.drawImage(soft,0,0,W,H);g.fillStyle="rgba(0,0,0,.35)";g.fillRect(0,0,W,H);
+        put(W/w);
+      }else put(full);
+    }catch(e){}
+  }
+  drawWords(text);
+  if(last)drawLabel();
+}
+function firstWords(){
+  var m=mode();
+  return m==="own"?sentence():m==="days"?FEEL:m==="full"?"my camera roll is full.\nmaybe i should\ndelete some videos.":TEXTS[textIndex][1];
+}
+function preview(){
+  drawFrame(null,firstWords());
+  g.textAlign="center";g.textBaseline="middle";g.fillStyle="#fff";g.font="700 36px "+FONT;
+  g.fillText(files.length+" picked. tap \u201cMake my film\u201d.",W/2,1120,660);
+}
+
+/* ---------- the months ---------- */
+/* ---------- the date inside a file ---------- */
+function bytes(file,from,to){
+  return new Promise(function(res,rej){
+    var r=new FileReader();
+    r.onload=function(){res(new Uint8Array(r.result))};
+    r.onerror=function(){rej(r.error)};
+    r.readAsArrayBuffer(file.slice(from,to));
+  });
+}
+function find(b,text,from){
+  var first=text.charCodeAt(0),n=text.length,i=b.indexOf(first,from||0);
+  while(i>=0&&i+n<=b.length){
+    for(var k=1;k<n&&b[i+k]===text.charCodeAt(k);k++);
+    if(k===n)return i;
+    i=b.indexOf(first,i+1);
+  }
+  return -1;
+}
+function stamp(y,mo,d,h,mi,s){
+  if(!(y>=1970&&y<=YEAR+1&&mo>=1&&mo<=12&&d>=1&&d<=31))return null;
+  return {y:y,mo:mo,d:d,h:h,t:new Date(y,mo-1,d,h,mi,s).getTime()};
+}
+/* t = the start of a TIFF block */
+function tiff(b,t){
+  if(t+8>b.length)return null;
+  var le=b[t]===0x49&&b[t+1]===0x49;
+  if(!le&&!(b[t]===0x4D&&b[t+1]===0x4D))return null;
+  var v=new DataView(b.buffer,b.byteOffset+t,b.length-t);
+  function u16(o){return o+2<=v.byteLength?v.getUint16(o,le):0}
+  function u32(o){return o+4<=v.byteLength?v.getUint32(o,le):0}
+  if(u16(2)!==42)return null;
+  function ifd(o){
+    var out={},n=o?u16(o):0;
+    for(var i=0;i<n&&i<500;i++){var e=o+2+i*12;out[u16(e)]={len:u32(e+4),val:u32(e+8)};}
+    return out;
+  }
+  function date(tag){
+    if(!tag||tag.len<19||tag.val+19>v.byteLength)return null;
+    var s="";for(var i=0;i<19;i++)s+=String.fromCharCode(v.getUint8(tag.val+i));
+    var m=/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)$/.exec(s);
+    return m?stamp(+m[1],+m[2],+m[3],+m[4],+m[5],+m[6]):null;
+  }
+  var zero=ifd(u32(4)),exif=zero[0x8769]?ifd(zero[0x8769].val):{};
+  return date(exif[0x9003])||date(zero[0x0132]);
+}
+function exifIn(b){
+  for(var i=find(b,"Exif\0\0",0);i>=0;i=find(b,"Exif\0\0",i+1)){
+    var d=tiff(b,i+6);if(d)return d;
+  }
+  return null;
+}
+async function photoDate(file){
+  var head=await bytes(file,0,2*1048576);
+  var d=exifIn(head);
+  /* HEIC can keep the block far from the start */
+  if(!d&&file.size>head.length&&!(head[0]===0xFF&&head[1]===0xD8)){
+    d=exifIn(await bytes(file,Math.max(0,file.size-2*1048576),file.size));
+    if(!d&&file.size<=40*1048576)d=exifIn(await bytes(file,0,file.size));
+  }
+  return d;
+}
+async function videoDate(file){
+  var parts=[await bytes(file,0,2*1048576)];
+  if(file.size>2*1048576)parts.push(await bytes(file,Math.max(0,file.size-2*1048576),file.size));
+  /* first the text that an iPhone writes (local time), then mvhd */
+  for(var p=0;p<parts.length;p++){
+    var b=parts[p],s="";
+    for(var i=find(b,"T",10);i>=0&&!s;i=find(b,"T",i+1)){
+      var t=String.fromCharCode.apply(null,b.subarray(i-10,i+14));
+      var m=/^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)[+-]\d\d:?\d\d$/.exec(t);
+      if(m){var d=stamp(+m[1],+m[2],+m[3],+m[4],+m[5],+m[6]);if(d)return d;}
+    }
+  }
+  for(var q=0;q<parts.length;q++){
+    var a=parts[q],j=find(a,"mvhd",0);
+    if(j<0||j+16>a.length)continue;
+    var v=new DataView(a.buffer,a.byteOffset+j+4,a.length-j-4);
+    var sec=v.getUint8(0)===1?v.getUint32(4)*4294967296+v.getUint32(8):v.getUint32(4);
+    var ms=(sec-2082844800)*1000;
+    /* zero, or a time of a few minutes ago: the phone made a new copy, so we do not know */
+    if(!sec||Math.abs(Date.now()-ms)<600000)return null;
+    var x=new Date(ms);
+    return stamp(x.getFullYear(),x.getMonth()+1,x.getDate(),x.getHours(),x.getMinutes(),x.getSeconds());
+  }
+  return null;
+}
+
+/* a small picture of a file, for the month list */
+async function thumb(file,c){
+  var x=c.getContext("2d"),url=URL.createObjectURL(file),el;
+  try{
+    if(isPhoto(file)){el=new Image();var a=once(el,"load",8000);el.src=url;await a;}
+    else{
+      el=document.createElement("video");el.muted=true;el.playsInline=true;el.preload="auto";
+      var b=once(el,"loadeddata",8000);el.src=url;el.load();
+      var pr=el.play();if(pr)pr.catch(function(){});
+      await b;el.pause();
+    }
+    var w=el.naturalWidth||el.videoWidth,h=el.naturalHeight||el.videoHeight,sc=Math.max(c.width/w,c.height/h);
+    x.drawImage(el,(c.width-w*sc)/2,(c.height-h*sc)/2,w*sc,h*sc);
+  }catch(e){}
+  if(el&&el.tagName==="VIDEO"){el.removeAttribute("src");el.load();}
+  URL.revokeObjectURL(url);
+}
+async function readMonths(run){
+  var list=files;
+  reading++;
+  for(var i=0;i<list.length&&run===pickRun;i++){
+    var d=null;
+    try{d=isPhoto(list[i])?await photoDate(list[i]):await videoDate(list[i]);}catch(e){}
+    if(run!==pickRun)break;
+    var known=d&&d.y===2026;
+    month[i]=known?d.mo:0;when[i]=known?d.t:0;
+  }
+  reading--;
+  if(run!==pickRun)return;
+  buildMonths();listMonths($("done").hidden?"ready":"done");
+}
+function buildMonths(){
+  var box=$("months");box.textContent="";
+  var lack=files.map(function(_,i){return i}).filter(function(i){return !month[i]});
+  if(!lack.length)return;
+  var p=document.createElement("p");
+  p.textContent="Which month is this? A picture with no month stays out of the film.";
+  box.appendChild(p);
+  lack.forEach(function(i){
+    var row=document.createElement("div"),c=document.createElement("canvas"),sel=document.createElement("select");
+    row.className="row";c.width=108;c.height=144;
+    ["choose a month"].concat(MONTHS).forEach(function(m,k){var o=document.createElement("option");o.value=k;o.textContent=m;sel.appendChild(o)});
+    sel.setAttribute("aria-label","Month of picture "+(i+1));
+    sel.addEventListener("change",function(){month[i]=+sel.value;note("");rewrite();});
+    row.appendChild(c);row.appendChild(sel);box.appendChild(row);
+    thumbs.push([i,c]);
+  });
+  var run=pickRun,todo=thumbs.splice(0);
+  (async function(){for(var k=0;k<todo.length&&run===pickRun;k++)await thumb(files[todo[k][0]],todo[k][1]);})();
+}
+/* the list shows under the picture, only for the month film */
+function listMonths(state){
+  $("months").hidden=state!=="ready"||mode()!=="days"||!$("months").firstChild;
+  $("work").classList.toggle("listing",!$("months").hidden);
+}
+/* files with a month, January first, twelve at most */
+function dayFiles(){
+  return files.map(function(_,i){return i}).filter(function(i){return month[i]&&!bad.has(i)})
+    .sort(function(a,b){return month[a]-month[b]||when[a]-when[b]||a-b}).slice(0,12);
+}
+
+/* ---------- picking ---------- */
+function shuffled(a){
+  a=a.slice();
+  for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t;}
+  return a;
+}
+function isPhoto(f){return /^image\//.test(f.type)||/\.(jpe?g|png|heic|heif|gif|webp)$/i.test(f.name);}
+/* never the same last line two times in a row */
+function pickLine(lines){
+  var pool=lines.filter(function(l){return l!==lastLine});
+  if(!pool.length)pool=lines;
+  return lastLine=pool[Math.floor(Math.random()*pool.length)];
+}
+function newPlan(){
+  var order=shuffled(files.map(function(_,i){return i}));
+  if(plan&&order.length>1&&order.join()===plan.order.join())order.push(order.shift());
+  var fr=[];for(var k=0;k<14;k++)fr.push(Math.random());
+  plan={order:order,fr:fr};
+}
+input.addEventListener("change",function(){
+  var list=Array.prototype.slice.call(input.files||[]);
+  input.value="";
+  if(!list.length)return;
+  files=list;bad=new Set();plan=null;blob=null;newPlan();
+  var n=list.length;
+  note(n>=4||mode()==="days"||mode()==="full"?"":(n===1?"You picked 1. That works. We will use it more than once.":"You picked "+n+". That works. We will use some of them twice."));
+  if(!window.MediaRecorder||!canvas.captureStream){
+    note("This browser cannot record a film, so please open this page in a newer Safari or Chrome.");
+    show("ready");$("make").hidden=true;preview();return;
+  }
+  $("make").hidden=false;
+  month=[];when=[];$("months").textContent="";
+  show("ready");preview();window.scrollTo(0,0);
+  readMonths(++pickRun);
+});
+function pickFiles(){if(!busy)input.click();}
+$("pick").addEventListener("click",pickFiles);
+Array.prototype.forEach.call(document.querySelectorAll("[data-pick]"),function(b){b.addEventListener("click",pickFiles)});
+
+TEXTS.forEach(function(t,i){
+  var b=document.createElement("button");
+  b.className="chip";b.textContent=t[0];b.setAttribute("aria-pressed",i===0);
+  b.addEventListener("click",function(){
+    if(busy||i===textIndex)return;
+    textIndex=i;
+    Array.prototype.forEach.call($("chips").children,function(c,j){c.setAttribute("aria-pressed",j===i)});
+    note("");$("cloud").hidden=!isOf();
+    if($("done").hidden){listMonths("ready");preview();}
+    else if(isOf()||(mode()==="days"&&$("months").firstChild))rewrite();   /* the person writes or chooses first */
+    else start();   /* same moments, new words */
+  });
+  $("chips").appendChild(b);
+});
+
+/* new words: back to "Make my film" */
+function rewrite(){if(busy)return;if(!$("done").hidden)show("ready");preview();}
+["dogs","us","food i never cooked","videos of the floor"].forEach(function(t){
+  var b=document.createElement("button");
+  b.type="button";b.className="chip";b.textContent=t;
+  b.addEventListener("click",function(){$("word").value=t;rewrite();});
+  $("words").appendChild(b);
+});
+["word","who"].forEach(function(id){
+  $(id).addEventListener("input",rewrite);
+  $(id).addEventListener("keydown",function(e){if(e.key==="Enter")this.blur();});
+});
+
+/* ---------- media ---------- */
+/* Called inside a tap. iPhone only lets sound and video start from a tap. */
+function unlock(){
+  if(!audio){
+    var AC=window.AudioContext||window.webkitAudioContext;
+    players=[0,1,2].map(function(){
+      var v=document.createElement("video");
+      v.playsInline=true;v.setAttribute("playsinline","");v.setAttribute("webkit-playsinline","");
+      v.preload="auto";v.loop=true;
+      $("pool").appendChild(v);
+      return {v:v,gain:null,url:null};
+    });
+    if(AC){
+      audio=new AC();
+      dest=audio.createMediaStreamDestination();
+      players.forEach(function(p){
+        var src=audio.createMediaElementSource(p.v);
+        p.gain=audio.createGain();p.gain.gain.value=0;
+        src.connect(p.gain);p.gain.connect(dest);
+      });
+      /* a silent source, so that the film has a sound track even with photos only */
+      var osc=audio.createOscillator(),zero=audio.createGain();
+      zero.gain.value=0;osc.connect(zero);zero.connect(dest);osc.start();
+    }
+    try{if(navigator.audioSession)navigator.audioSession.type="playback";}catch(e){}
+    players.forEach(function(p){
+      try{p.v.load();var pr=p.v.play();if(pr)pr.catch(function(){});p.v.pause();}catch(e){}
+    });
+  }
+  if(audio&&audio.state!=="running")audio.resume().catch(function(){});
+}
+function once(el,name,ms){
+  return new Promise(function(res,rej){
+    var t=setTimeout(function(){end();rej(new Error("timeout "+name))},ms);
+    function ok(){end();res()}
+    function no(){end();rej(new Error("error "+name))}
+    function end(){clearTimeout(t);el.removeEventListener(name,ok);el.removeEventListener("error",no)}
+    el.addEventListener(name,ok);el.addEventListener("error",no);
+  });
+}
+function release(p){
+  p.v.pause();
+  if(p.url){p.v.removeAttribute("src");p.v.load();URL.revokeObjectURL(p.url);p.url=null;}
+}
+async function loadPhoto(file){
+  var url=URL.createObjectURL(file);
+  try{
+    var img=new Image(),wait=once(img,"load",10000);
+    img.src=url;await wait;
+    if(!img.naturalWidth)throw new Error("empty photo");
+    var s=Math.min(1,1920/Math.max(img.naturalWidth,img.naturalHeight));
+    var c=document.createElement("canvas");
+    c.width=Math.round(img.naturalWidth*s);c.height=Math.round(img.naturalHeight*s);
+    c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+    return {photo:true,el:c,w:c.width,h:c.height};
+  }finally{URL.revokeObjectURL(url);}
+}
+async function loadVideo(file,player,len,fr){
+  release(player);
+  var v=player.v;
+  player.url=URL.createObjectURL(file);
+  var wait=once(v,"loadedmetadata",10000);
+  v.src=player.url;v.load();
+  await wait;
+  if(!v.videoWidth||!v.videoHeight)throw new Error("no picture");
+  var d=isFinite(v.duration)?v.duration:0;
+  var lo=0.3,hi=d-0.5-len,at;
+  if(hi>lo)at=lo+fr*(hi-lo);
+  else at=Math.max(0.001,Math.min(lo,d-len));   /* short video: take what is there; it loops */
+  var sought=once(v,"seeked",10000);
+  v.currentTime=at;
+  await sought;
+  if(v.readyState<2){
+    var data=once(v,"canplay",4000).catch(function(){});
+    var pr=v.play();if(pr)pr.catch(function(){});
+    await data;
+    v.pause();
+    var back=once(v,"seeked",4000).catch(function(){});v.currentTime=at;await back;
+    if(v.readyState<2)throw new Error("cannot decode");
+  }
+  return {photo:false,el:v,w:v.videoWidth,h:v.videoHeight,player:player,at:at};
+}
+/* One file for one part of the film. A file that does not open: the next good one, but not in the month film. */
+async function prepare(part,player){
+  var idx=part.idx;
+  for(;;){
+    if(bad.has(idx)){
+      if(part.keep)return null;
+      var order=plan.order.filter(function(i){return !bad.has(i)});
+      if(!order.length)throw new Error("nothing");
+      idx=order[part.n%order.length];
+    }
+    try{
+      return isPhoto(files[idx])?await loadPhoto(files[idx]):await loadVideo(files[idx],player,part.load,part.fr);
+    }catch(e){
+      if(job&&job.dead)throw e;
+      if(window.console)console.warn("skip",files[idx].name,e.message);
+      bad.add(idx);
+    }
+  }
+}
+/* The parts of a film. "same" = no cut, only the words change. */
+function partsOf(){
+  var m=mode(),order=plan.order.filter(function(i){return !bad.has(i)}),out=[];
+  if(!order.length)throw new Error("nothing");
+  function at(k){return order[k%order.length]}
+  function add(idx,len,text,more){
+    var p={idx:idx,len:len,text:text,n:out.length,fr:plan.fr[out.length%14],load:len};
+    for(var k in more)p[k]=more[k];
+    out.push(p);return p;
+  }
+  if(m==="days"){
+    var d=dayFiles();
+    if(!d.length)throw new Error("no month");
+    add(d[0],2,FEEL,{load:3,keep:true});
+    d.forEach(function(i,k){add(i,1,"a random day in "+MONTHS[month[i]-1],{same:k===0,keep:true})});
+  }else if(m==="full"){
+    add(at(0),2,firstWords());
+    var more=Math.max(1,Math.min(12,order.length-1));
+    for(var k=1;k<=more;k++)add(at(k),0.4,"oh, never mind.");
+  }else if(m==="own"){
+    var who=typed("who");
+    for(var j=0;j<4;j++)add(at(j),1.3,j===3&&who?"your turn, "+who+".":sentence());
+  }else{
+    var words=TEXTS[textIndex];
+    for(var q=0;q<4;q++)add(at(q),LEN[q],words[1]);
+    var line=pickLine(words[2]);
+    add(order[order.length>4?4:0],LEN[4],line,{roll:shuffled(words[2].filter(function(l){return l!==line}))});
+    if(order.length<=4)out[4].fr=(plan.fr[0]+0.5)%1;   /* another moment of clip 1 */
+  }
+  return out;
+}
+async function startClip(clip){
+  if(clip.photo)return;
+  var v=clip.el;
+  var playing=once(v,"playing",1500).catch(function(){});
+  var pr=v.play();
+  if(pr)await pr.catch(function(e){if(e.name==="NotAllowedError")throw e;});
+  await playing;
+  if(v.requestVideoFrameCallback){
+    await new Promise(function(res){var t=setTimeout(res,120);v.requestVideoFrameCallback(function(){clearTimeout(t);res()})});
+  }
+}
+function fade(clip,up){
+  if(!audio||!clip||clip.photo||!clip.player.gain)return;
+  var p=clip.player.gain.gain,now=audio.currentTime;
+  p.cancelScheduledValues(now);
+  p.setValueAtTime(up?0:p.value,now);
+  p.linearRampToValueAtTime(up?1:0,now+FADE);
+}
+
+/* ---------- recording ---------- */
+var TYPES=["video/mp4;codecs=avc1.42E01E,mp4a.40.2","video/mp4","video/webm;codecs=vp9,opus","video/webm"];
+function makeRecorder(stream){
+  for(var i=0;i<TYPES.length;i++){
+    if(!MediaRecorder.isTypeSupported(TYPES[i]))continue;
+    try{return new MediaRecorder(stream,{mimeType:TYPES[i],videoBitsPerSecond:6000000,audioBitsPerSecond:128000});}catch(e){}
+  }
+  return new MediaRecorder(stream);
+}
+async function record(){
+  var me={dead:false,raf:0,rec:null,stream:null};job=me;
+  function alive(){if(me.dead)throw new Error("stopped");}
+  var bar=$("bar").firstElementChild,list=partsOf(),total=list.reduce(function(a,p){return a+p.len},0);
+  var current=null,text=list[0].text,part=list[0],chunks=[],done=0,segStart=0,segLen=0,cuts=0,ready=[];
+  function textNow(){
+    if(part.roll&&part.roll.length&&segStart){
+      var t=(performance.now()-segStart)/1000;
+      if(t<0.5)return part.roll[Math.floor(t*9)%part.roll.length];
+    }
+    return text;
+  }
+  function played(){return done+(segLen?Math.min(segLen,(performance.now()-segStart)/1000):0)}
+  function paint(){drawFrame(current,textNow(),played()>=total-1);}
+  /* the next two files open early, each in its own player, so that short parts stay short */
+  function fill(from){
+    var found=0;
+    for(var i=from;i<list.length&&found<2;i++){
+      if(list[i].same)continue;
+      found++;
+      if(!ready[i]){ready[i]=prepare(list[i],players[cuts++%3]);ready[i].catch(function(){});}
+    }
+  }
+  bar.style.width="0";preview();
+  try{
+    ready[0]=prepare(list[0],players[cuts++%3]);
+    var clip=await ready[0];alive();
+    if(!clip)throw new Error("nothing");
+    await startClip(clip);alive();
+    current=clip;drawFrame(current,text);
+
+    me.stream=canvas.captureStream(30);
+    var tracks=me.stream.getVideoTracks().concat(dest?dest.stream.getAudioTracks():[]);
+    var rec=me.rec=makeRecorder(new MediaStream(tracks));
+    rec.ondataavailable=function(e){if(e.data&&e.data.size)chunks.push(e.data)};
+    var stopped=new Promise(function(res,rej){rec.onstop=res;rec.onerror=function(e){me.dead=true;rej(e.error||new Error("recorder"))}});
+    stopped.catch(function(){});
+    var started=new Promise(function(res){rec.onstart=res;setTimeout(res,600)});
+    rec.start();
+    await started;alive();
+
+    (function loop(){
+      if(me.dead)return;
+      paint();
+      bar.style.width=Math.min(100,played()/total*100)+"%";
+      me.raf=requestAnimationFrame(loop);
+    })();
+
+    var i=0;
+    while(i<list.length){
+      segStart=performance.now();segLen=part.len;
+      if(!part.same)fade(current,true);
+      /* the next part that has a picture */
+      var j=i+1,nc=null,running=null;
+      fill(j);
+      var cut=j<list.length&&!list[j].same;
+      await sleepUntil(segStart+(segLen-LEAD)*1000,me);alive();
+      while(cut&&j<list.length){nc=await ready[j];alive();if(nc)break;j++;fill(j);}
+      /* the next clip starts a moment early (still silent), so that the cut is on time */
+      if(nc){running=startClip(nc);running.catch(function(){});}
+      await sleepUntil(segStart+(segLen-FADE)*1000,me);alive();
+      if(nc||j>=list.length)fade(current,false);
+      await sleepUntil(segStart+segLen*1000,me);alive();
+      if(nc){await running;alive();}
+      done+=segLen;segLen=0;
+      if(j<list.length){
+        part=list[j];text=part.text;
+        if(nc){
+          var old=current;current=nc;
+          if(!old.photo&&old.player!==nc.player)old.el.pause();
+        }
+        segStart=performance.now();
+        paint();
+      }
+      i=j;
+    }
+    paint();
+    rec.stop();
+    await stopped;
+    var type=(rec.mimeType||(chunks[0]&&chunks[0].type)||"video/mp4").split(";")[0];
+    var out=new Blob(chunks,{type:type});
+    if(!out.size)throw new Error("empty film");
+    return out;
+  }finally{
+    me.dead=true;cancelAnimationFrame(me.raf);
+    if(me.rec&&me.rec.state!=="inactive"){try{me.rec.stop()}catch(e){}}
+    if(me.stream)me.stream.getTracks().forEach(function(t){t.stop()});
+    /* let files that still open finish, so that the players can be freed */
+    await Promise.all(ready.map(function(p){return p&&p.catch(function(){})}));
+  }
+}
+function sleepUntil(time,me){
+  return new Promise(function(res){
+    (function tick(){
+      var left=time-performance.now();
+      if(me.dead||left<=0)return res();
+      setTimeout(tick,Math.min(left,40));
+    })();
+  });
+}
+
+/* Must be called from a tap (the first time). */
+async function start(){
+  if(busy||!files.length)return;
+  if(mode()==="days"){
+    if(reading){note("We read the dates. Tap the button again in a moment.");return;}
+    if(!dayFiles().length){note("Please choose a month for one picture or more.");if($("done").hidden)listMonths("ready");else show("ready");return;}
+  }
+  if(mode()==="days")note("");
+  busy=true;restartWanted=false;
+  unlock();
+  show("recording");
+  window.scrollTo(0,0);
+  var out=null,failed=null;
+  try{out=await record();}catch(e){failed=e;}
+  players.forEach(release);
+  busy=false;
+  if(restartWanted){
+    show("ready");preview();
+    if(document.visibilityState==="visible")start();
+    return;
+  }
+  if(failed){
+    if(window.console)console.warn(failed.message||failed);
+    var n=files.length-bad.size;
+    note(n<=0?"We could not open these files. Please pick other videos.":
+      failed.name==="NotAllowedError"?"Tap the button once more, please.":
+      "The film did not finish. Please try once more.");
+    bad=new Set();
+    show("ready");preview();return;
+  }
+  setFilm(out);
+}
+function setFilm(out){
+  blob=out;
+  if(filmUrl)URL.revokeObjectURL(filmUrl);
+  filmUrl=URL.createObjectURL(out);
+  film.src=filmUrl;film.muted=true;$("sound").textContent="Sound on";
+  show("done");
+  $("stage").scrollIntoView({block:"start"});   /* film and "Save or share" on one screen */
+  var pr=film.play();if(pr)pr.catch(function(){});
+}
+$("make").addEventListener("click",start);
+$("shuffle").addEventListener("click",function(){if(busy)return;newPlan();start();});
+$("sound").addEventListener("click",function(){
+  film.muted=!film.muted;
+  this.textContent=film.muted?"Sound on":"Sound off";
+  if(!film.muted){film.currentTime=0;film.play().catch(function(){});}
+});
+function download(){
+  var a=document.createElement("a");
+  a.href=filmUrl;a.download=fileName();
+  document.body.appendChild(a);a.click();a.remove();
+}
+function fileName(){return "my-4-videos."+(blob.type.indexOf("webm")>=0?"webm":"mp4");}
+$("share").addEventListener("click",function(){
+  if(!blob)return;
+  var data={files:[new File([blob],fileName(),{type:blob.type})]};
+  if(navigator.share&&navigator.canShare&&navigator.canShare(data)){
+    navigator.share(data).catch(function(e){if(e.name!=="AbortError")download();});
+  }else download();
+});
+var copyTimer=0;
+$("copy").addEventListener("click",function(){
+  var b=this;
+  function refused(){note(LINK);$("note").scrollIntoView({block:"center"});}
+  if(!navigator.clipboard||!navigator.clipboard.writeText)return refused();
+  navigator.clipboard.writeText(LINK).then(function(){
+    b.textContent="Copied";clearTimeout(copyTimer);
+    copyTimer=setTimeout(function(){b.textContent="Copy the link"},2000);
+  },refused);
+});
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState==="hidden"){
+    if(busy&&job){restartWanted=true;job.dead=true;}
+  }else if(restartWanted&&!busy){start();}
+  else if(!$("start").hidden){$("demo").play().catch(function(){});}
+  else if(!film.hidden){film.play().catch(function(){});}
+});
+})();
+</script>
+</body>
+</html>
