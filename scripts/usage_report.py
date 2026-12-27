@@ -554,6 +554,10 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"paywall\.savingsBand\.shown(?:\.from\." + _alt(("onboardingEnd", "hardReplay")) + r")?",
     r"paywall\.savingsBand\.droppedCompact",
     r"purchase\." + _alt(("monthly.trialStart", "lifetime.success")) + r"\.afterSavings",
+    # Message-me sheet (1.3.12), read by numbers_screen_lines()
+    r"paywall\.messageSheet\.shown(?:\.from\." + _SRC + r")?",
+    r"paywall\.messageSheet\." + _alt(("message", "trial", "closed")),
+    r"purchase\.monthly\." + _alt(("trialStart", "cancelled")) + r"\.fromMessageSheet",
     # The exact families (EXACT_FAMILIES below): every screen, button, source, network, close and
     # link the app can write. main() reads these families by exact name only.
     r"onboarding\.screen\." + _SCR + r"\." + _alt(("shown", "seconds", "timed", "leftApp", "returnedTo", "leftAppSeconds", "secondsAfterReturn", "timedAfterReturn")),
@@ -1362,7 +1366,32 @@ def _numbers_row(label, group):
     buyers = sum(1 for g in reach if g["monthly"] or g["lifetime"])
     return (f"  {label:<24}installs {n:>3}  reached {r:>3}  paywall views {sum(1 for g in group if g['view']):>3}  "
             f"trials {trial:>3} ({pct(trial, r)})  monthly paid {sum(1 for g in reach if g['monthly']):>3}  "
-            f"lifetime {sum(1 for g in reach if g['lifetime']):>3}  buyers {buyers:>3} ({pct(buyers, r)})")
+            f"lifetime {sum(1 for g in reach if g['lifetime']):>3}  buyers {buyers:>3} ({pct(buyers, r)})  "
+            f"monthly sheet cancelled {sum(1 for g in group if g.get('cancelled')):>3}")
+
+def message_sheet_lines(installs, C):
+    """Pure. The "Message-me sheet" lines (spec 13.7), AFTER installs only. `installs` are the dicts of
+    numbers_screen_lines(); `C` the summed counts of the AFTER installs."""
+    A = [g for g in installs if g["after"]]
+    B = [g for g in installs if not g["after"]]
+    shown = C.get("paywall.messageSheet.shown", 0)
+    fromsheet = C.get("purchase.monthly.trialStart.fromMessageSheet", 0)
+    saw = [g for g in A if g["sheet"]]
+    def later(G):
+        c = [g for g in G if g["cancelled"]]
+        got = sum(1 for g in c if g["trial"] or g["monthly"] or g["lifetime"])
+        return f"{got}/{len(c)} ({pct(got, len(c))})"
+    return [
+        "  Message-me sheet (AFTER only; shown once per install after a cancelled monthly trial sheet)",
+        f"    shown={shown}  message={C.get('paywall.messageSheet.message', 0)}  trial={C.get('paywall.messageSheet.trial', 0)}  "
+        f"closed={C.get('paywall.messageSheet.closed', 0)}   by source: "
+        + ("  ".join(f"{k.rsplit('.', 1)[1]}={v}" for k, v in sorted(C.items()) if k.startswith("paywall.messageSheet.shown.from.")) or "none"),
+        f"    trial starts from the sheet={fromsheet} ({pct(fromsheet, shown)} of shown)  "
+        f"Apple's sheet cancelled again from the sheet={C.get('purchase.monthly.cancelled.fromMessageSheet', 0)}",
+        f"    installs that saw the sheet={len(saw)}  later with firstPaid.monthly={sum(1 for g in saw if g['paid_monthly'])}  "
+        f"later with purchase.lifetime.success={sum(1 for g in saw if g['lifetime_success'])} (lifetime after an email is the other-options path)",
+        f"    installs that cancelled Apple's monthly sheet and later started a trial or bought: BEFORE (no sheet) {later(B)}  AFTER (sheet) {later(A)}",
+    ]
 
 def numbers_screen_lines(sessions, by="week"):
     """Pure. The "numbers screen" block (spec 7.5) from a session list, as a list of lines. Installs are grouped
@@ -1384,7 +1413,11 @@ def numbers_screen_lines(sessions, by="week"):
                          "outcome": install_fact(rs, "savings.outcome") if after else None,
                          "trial": has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted"),
                          "monthly": monthly_paid_install(rs),
-                         "lifetime": has_in(rs, "purchase.lifetime.success") or has_in(rs, "firstPaid.lifetime")})
+                         "lifetime": has_in(rs, "purchase.lifetime.success") or has_in(rs, "firstPaid.lifetime"),
+                         "cancelled": has_in(rs, "purchase.monthly.cancelled"),
+                         "sheet": install_fact(rs, "paywall.messageSheet") == "1" or has_in(rs, "paywall.messageSheet.shown"),
+                         "paid_monthly": has_in(rs, "firstPaid.monthly"),
+                         "lifetime_success": has_in(rs, "purchase.lifetime.success")})
     A = [g for g in installs if g["after"]]
     if not A: return []
     lines = [f"Numbers screen (1.3.12): before / after by install version ({'install day' if by == 'day' else 'install week, Monday'})",
@@ -1436,6 +1469,7 @@ def numbers_screen_lines(sessions, by="week"):
     gb = sorted(install_fact_int(g["rs"], "savings.libraryGB") for g in shown if install_fact_int(g["rs"], "savings.libraryGB") is not None)
     dl = sorted(install_fact_int(g["rs"], "savings.deleteGB") for g in shown if install_fact_int(g["rs"], "savings.deleteGB") is not None)
     if gb: lines.append(f"    shown library GB median {gb[len(gb)//2]}" + (f"   delete GB median {dl[len(dl)//2]}" if dl else ""))
+    lines.extend(message_sheet_lines(installs, C))
     lines.append("  Before/after is not a test: ads, prices, the store listing and the season change in the same weeks. "
                  "Skipped people have different libraries; compare 'shown' with 'before', not with 'skipped'.")
     lines.append("")

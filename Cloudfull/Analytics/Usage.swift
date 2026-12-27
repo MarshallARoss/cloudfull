@@ -598,7 +598,10 @@ final class Usage {
         if productID.hasPrefix(StoreProducts.lifetimePrefix) { return .lifetime }
         return nil
     }
-    func purchase(_ product: PurchaseProduct, _ outcome: PurchaseOutcome, from source: Entitlements.PaywallSource? = nil, tier: String? = nil, isTrial: Bool = false) {
+    /// `fromMessageSheet` (1.3.12): the Apple sheet was opened by the trial button of the "Message me" sheet. It adds
+    /// `purchase.monthly.trialStart.fromMessageSheet` to a trial start and `purchase.monthly.cancelled.fromMessageSheet`
+    /// to a cancel. The old keys are unchanged.
+    func purchase(_ product: PurchaseProduct, _ outcome: PurchaseOutcome, from source: Entitlements.PaywallSource? = nil, tier: String? = nil, isTrial: Bool = false, fromMessageSheet: Bool = false) {
         // The plan tap and the Apple sheet open at the same moment: `started`.
         trailAdd(outcome == .started ? "plan.\(product.rawValue)" : (outcome == .success ? (isTrial ? "trial" : "paid") : outcome.rawValue))
         bump("purchase.\(product.rawValue).\(outcome.rawValue)")
@@ -606,6 +609,9 @@ final class Usage {
         // test can be filtered by plan and tier. The line above stays the
         // unchanged total.
         if let tier { bump("purchase.\(product.rawValue).\(tier).\(outcome.rawValue)") }
+        if outcome == .cancelled, product == .monthly, fromMessageSheet {
+            bump("purchase.monthly.cancelled.fromMessageSheet", userEvent: false, poseTwin: false)
+        }
         if outcome == .success {
             // 1.3.5: `purchase.monthly.success` counts a free-trial start too (since 1.3.3). This key counts the
             // trial starts alone, so a report can tell them from paid months. Buyers are still `firstPaid.*`.
@@ -614,6 +620,8 @@ final class Usage {
                 if let tier { bump("purchase.monthly.\(tier).trialStart") }
                 // 1.3.12: the same trial start, on a paywall that showed the saving band (no join needed in the report).
                 if savingsBandVisit { bump("purchase.monthly.trialStart.afterSavings", userEvent: false, poseTwin: false) }
+                // 1.3.12: the same trial start, when the person began it from the "Message me" sheet.
+                if fromMessageSheet { bump("purchase.monthly.trialStart.fromMessageSheet", userEvent: false, poseTwin: false) }
             }
             if product == .lifetime, savingsBandVisit {
                 bump("purchase.lifetime.success.afterSavings", userEvent: false, poseTwin: false)
@@ -1143,6 +1151,33 @@ final class Usage {
     }
     /// The band was dropped on a short screen (375 x 667).
     func savingsBandDroppedCompact() { bump("paywall.savingsBand.droppedCompact", userEvent: false, poseTwin: false) }
+
+    // MARK: Message-me sheet (1.3.12)
+    // New keys only. The sheet shows once per install, after a cancelled Apple sheet for the monthly trial.
+
+    /// The sheet showed. `source` is the paywall that raised it. The install fact `paywall.messageSheet` = `1`
+    /// joins later records (`firstPaid.monthly`, `purchase.lifetime.success`) to "saw the sheet".
+    func messageSheetShown(source: Entitlements.PaywallSource) {
+        bump("paywall.messageSheet.shown", userEvent: false, poseTwin: false)
+        bump("paywall.messageSheet.shown.from.\(source.rawValue)", userEvent: false, poseTwin: false)
+        setInstallFact("paywall.messageSheet", "1")
+        trailAdd("paywall.messageSheet")
+    }
+    /// "Message Marshall" in the sheet was tapped (the paywall's own `paywall.link.support` counts it too).
+    func messageSheetMessage() {
+        bump("paywall.messageSheet.message", poseTwin: false)
+        trailAdd("messageSheet.message")
+    }
+    /// The trial button in the sheet was tapped (Apple's sheet opens).
+    func messageSheetTrial() {
+        bump("paywall.messageSheet.trial", poseTwin: false)
+        trailAdd("messageSheet.trial")
+    }
+    /// The sheet closed (swipe down) with no tap on either button.
+    func messageSheetClosed() {
+        bump("paywall.messageSheet.closed", userEvent: false, poseTwin: false)
+        trailAdd("messageSheet.closed")
+    }
     /// At the end of the first-run flow: was the feed under it already dealt?
     func onboardingFeedRevealed(mode: Mode, ready: Bool) {
         bump("onboarding.feedRevealed.\(mode.rawValue).\(ready ? "ready" : "loading")", userEvent: false)
