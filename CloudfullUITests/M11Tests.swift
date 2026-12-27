@@ -86,7 +86,7 @@ final class M11Tests: FeedUITestCase {
 
         // Every type starts selected. Un-ticking "Photo" (the no-special-
         // subtype kind) must narrow the pool on any real library.
-        let photoType = app.buttons["photo_type_photo"]
+        let photoType = photoMenuRow("photo_type_photo")
         XCTAssertTrue(photoType.waitForExistence(timeout: 5), "photo_type_photo is not in the menu")
         photoType.tap()
 
@@ -102,7 +102,7 @@ final class M11Tests: FeedUITestCase {
         // Reset must change the pool count again. This shows that the app
         // clears the predicate.
         filterButton.tap()
-        let reset = app.buttons["photo_filter_reset"]
+        let reset = photoMenuRow("photo_filter_reset")
         XCTAssertTrue(reset.waitForExistence(timeout: 5), "photo_filter_reset is not in the menu")
         reset.tap()
 
@@ -243,7 +243,7 @@ final class M11Tests: FeedUITestCase {
                 return
             }
         }
-        let randomItem = element("photo_sort_random")
+        let randomItem = photoMenuRow("photo_sort_random")
         guard randomItem.waitForExistence(timeout: 3) else {
             XCTFail("photo_sort_random does not exist in the open photo filter menu")
             return
@@ -897,19 +897,35 @@ final class M11Tests: FeedUITestCase {
     /// Taps `photo_filter_button` and waits for the menu to be open (proven
     /// by `photo_sort_random` existing) — a no-op if it is already open.
     private func openPhotoFilterMenu() {
-        guard !element("photo_sort_random").exists else { return }
+        guard !photoMenuRow("photo_sort_random").exists else { return }
         app.buttons["photo_filter_button"].tap()
-        _ = element("photo_sort_random").waitForExistence(timeout: 5)
+        _ = photoMenuRow("photo_sort_random").waitForExistence(timeout: 5)
+    }
+
+    /// One row of the open photo filter menu. On the iOS 27.0 simulator a SwiftUI `Menu` row does
+    /// not carry its `accessibilityIdentifier` (the row shows only its title), so the row is found
+    /// by its identifier first and by its English title inside the menu's collection view second.
+    private func photoMenuRow(_ id: String) -> XCUIElement {
+        let byID = element(id)
+        if byID.exists { return byID }
+        let titles = [
+            "photo_sort_random": "Random", "photo_sort_datenewest": "Newest first", "photo_sort_dateoldest": "Oldest first",
+            "photo_filter_favorites": "Favorites", "photo_filter_onthisdate": "On this date",
+            "photo_type_photo": "Photo", "photo_type_live": "Live Photo", "photo_type_portrait": "Portrait",
+            "photo_type_panorama": "Panorama", "photo_type_screenshot": "Screenshot", "photo_filter_reset": "Reset"
+        ]
+        guard let title = titles[id] else { return byID }
+        return app.collectionViews.buttons[title].firstMatch
     }
 
     /// Opens the menu if needed, taps `id`, then waits for that item to stop
     /// existing before returning — the menu dismisses on every item tap.
     private func tapPhotoMenuItem(_ id: String) {
         openPhotoFilterMenu()
-        let item = element(id)
+        let item = photoMenuRow(id)
         XCTAssertTrue(item.waitForExistence(timeout: 5), "\(id) did not appear in the open photo filter menu")
         item.tap()
-        _ = waitFor(timeout: 5) { !self.element(id).exists }
+        _ = waitFor(timeout: 5) { !self.photoMenuRow(id).exists }
     }
 
     /// Reads "photo_options_<token>" — `PhotoOptionsStore.options.probeToken`
