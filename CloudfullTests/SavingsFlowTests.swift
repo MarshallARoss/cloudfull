@@ -787,11 +787,11 @@ struct SavingsFlowTests {
         let run = readyRun(87)
         #expect(SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "JPN"), table: damaged) == .skip(.notReady))
         #expect(SavingsDecision.make(run: run, storefront: nil, table: damaged) == .skip(.notReady))
-        if case .show? = SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "USA"), table: damaged) {} else {
+        if case .show = SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "USA"), table: damaged) {} else {
             Issue.record("a US storefront still shows the built-in US prices")
         }
         // A good table is not affected.
-        if case .show? = SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "JPN"), table: table) {} else {
+        if case .show = SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "JPN"), table: table) {} else {
             Issue.record("a good table shows")
         }
     }
