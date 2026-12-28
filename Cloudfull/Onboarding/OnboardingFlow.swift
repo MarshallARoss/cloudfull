@@ -304,7 +304,7 @@ enum OnboardingAnalyticsEvent: Equatable {
     case savingsYears(Int)
     /// The estimator finished: its time in milliseconds.
     case savingsEstimateMs(Int)
-    /// The 4 s limit passed before the estimate was ready.
+    /// The estimate was still running when the paywall was due, or at its safety limit.
     case savingsEstimateTimedOut
     /// Too few file sizes could be read for an estimate.
     case savingsEstimateFewSamples
@@ -389,8 +389,10 @@ private struct Machine {
         if x == .notifications { startSavingsEstimate() }
     }
 
-    /// Starts the estimate for the numbers screen, once per process, on a first run or a hard replay. Not under the
-    /// UI-test shortcut, not in a Settings replay, and not for a settled unlock. Full access starts the estimate.
+    /// Starts the estimate for the numbers screen, once per process, on a first run or a hard replay. A first run
+    /// calls this as soon as Photos access is known (`photosChanged`, `launched`), a hard replay at its restart
+    /// (`hardGateRestart`); later calls are fallbacks. Not
+    /// under the UI-test shortcut, not in a Settings replay, and not for a settled unlock. Full access starts the estimate.
     /// Limited access decides `noFullAccess` at once and reads nothing.
     mutating func startSavingsEstimate() {
         guard !s.savingsEstimateStarted, !s.testShortcut, !s.isUnlocked else { return }
@@ -405,6 +407,14 @@ private struct Machine {
         case .notDetermined, .denied:
             return
         }
+    }
+
+    /// Forgets the "Limited access" decision. True when there was one.
+    mutating func dropNoFullAccess() -> Bool {
+        guard case .skip(.noFullAccess)? = s.savingsDecision else { return false }
+        s.savingsDecision = nil
+        s.savingsEstimateStarted = false
+        return true
     }
 
     /// The paywall is due (hard gate only). A ready offer shows the numbers screen first. Never waits.
@@ -429,6 +439,8 @@ private struct Machine {
         } else {
             let reason: SavingsSkipReason
             if case .skip(let skip)? = s.savingsDecision { reason = skip } else { reason = .notReady }
+            // Final: an estimate that ends later must not raise the numbers screen or change the outcome.
+            if s.savingsDecision == nil { s.savingsDecision = .skip(reason) }
             track(.savingsDue(.skipped(reason), replay: s.isReplay))
             s.busy = .paywall
             fx.append(.presentPaywall(entry))
@@ -647,6 +659,7 @@ private struct Machine {
             guard !s.isPresented(photos: s.photos), s.photos.canReadPhotos, !s.testShortcut, s.unlock != .unlocked else { return }
             s.isReplay = true
             s.hardReplay = true
+            startSavingsEstimate()      // Photos is already allowed
             s.videosFound = nil
             s.screen = .welcome
             s.isTransitioning = false   // the overlay is built with this screen: no slide runs
@@ -838,12 +851,14 @@ private struct Machine {
         case (.full, .photos?), (.limited, .photos?):
             // Access was granted outside the app.
             setStage(.walkthrough)
+            startSavingsEstimate()
             track(.postPhotosStarted)
             routePostPhotos()
         case (.full, .walkthrough?), (.full, .notifications?), (.full, .subscribe?),
              (.limited, .walkthrough?), (.limited, .notifications?), (.limited, .subscribe?):
             track(.resumed)
             if let stage = s.stage { track(.resumedAt(stage)) }
+            startSavingsEstimate()
             routePostPhotos()
         default:
             s.screen = nil
@@ -860,7 +875,10 @@ private struct Machine {
             // access there is no feed and no paywall cover, so a stuck replay
             // would hide the photo gate: end it (not counted as finished),
             // then let the first-run rules below place the person.
-            if p.canReadPhotos { return }
+            if p.canReadPhotos {
+                if p == .full, s.hardReplay, dropNoFullAccess() { startSavingsEstimate() }
+                return
+            }
             endReplay(completed: false)
         }
         if s.testShortcut {
@@ -882,11 +900,10 @@ private struct Machine {
             }
         case .full, .limited:
             // Limited access became full while the flow runs: the "no numbers" decision no longer holds, and the
-            // estimate starts again at its next moment.
-            if p == .full, case .skip(.noFullAccess)? = s.savingsDecision {
-                s.savingsDecision = nil
-                s.savingsEstimateStarted = false
-            }
+            // estimate starts again at once.
+            if p == .full { _ = dropNoFullAccess() }
+            // The estimate of a first run starts at the grant, before the video count.
+            if s.stage != .done, s.stage != nil { startSavingsEstimate() }
             switch s.stage {
             case .photos?:
                 s.busy = nil
@@ -967,7 +984,7 @@ private struct Machine {
         switch (b, on) {
         case (.continue, .welcome), (.continue, .whatItDoes), (.continue, .howItWorks):
             if s.hardReplay, on == .howItWorks, s.photos.canReadPhotos {
-                startSavingsEstimate()      // Photos is already allowed: the estimate starts here
+                startSavingsEstimate()      // a fallback: the restart started it
                 showAfterAccessInReplay()   // Photos is already allowed: no Allow access screen
             } else if let next = on.next {
                 show(next)

@@ -399,15 +399,45 @@ struct SavingsFlowTests {
 
     // MARK: Start of the estimate
 
-    @Test("The estimate starts once, at the walk-through's first frame")
-    func startsAtWalkthroughFirstFrame() {
-        var sim = Sim(stage: .walkthrough, photos: .full, videos: 5)
-        #expect(sim.s.screen == .walkthrough)
+    @Test("The estimate starts at the access grant, before the video count, on A and on B", arguments: [StartPath.a, .b])
+    func startsAtGrant(path: StartPath) {
+        var sim = Sim(stage: nil, photos: .notDetermined, videos: nil)
         #expect(sim.estimateStarts == 0)
+        sim.send(.startPathKnown(path))
+        sim.send(.photosChanged(.full))
+        #expect(sim.s.videosFound == nil)
+        #expect(sim.last == [.startSavingsEstimate, .persist(.walkthrough), .track(.postPhotosStarted)])
+        sim.send(.videosCounted(5))
         sim.send(.walkthrough(.started(firstFrameMs: 300)))
-        #expect(sim.last == [.startSavingsEstimate, .track(.walkthroughStartMs(300))])
-        sim.send(.walkthrough(.started(firstFrameMs: 310)))
+        #expect(sim.estimateStarts == 1, "the later start points add nothing")
+    }
+
+    @Test("A first run that resumes with access on starts the estimate at launch, at every stage",
+          arguments: [OnboardingStage.photos, .walkthrough, .notifications, .subscribe])
+    func startsAtResume(stage: OnboardingStage) {
+        let sim = Sim(stage: stage, photos: .full, videos: nil)
         #expect(sim.estimateStarts == 1)
+        #expect(Sim(stage: stage, photos: .full, unlock: .unknown, videos: nil).estimateStarts == 1)
+        #expect(Sim(stage: stage, photos: .full, unlock: .unlocked, videos: nil).estimateStarts == 0)
+    }
+
+    @Test("Limited access that becomes full starts the estimate at once, before the video count and in a hard replay")
+    func limitedToFullStartsAtOnce() {
+        var first = Sim(stage: nil, photos: .notDetermined, videos: nil)
+        first.send(.photosChanged(.limited))
+        #expect(first.s.savingsDecision == .skip(.noFullAccess))
+        #expect(first.estimateStarts == 0)
+        first.send(.photosChanged(.full))
+        #expect(first.last.contains(.startSavingsEstimate))
+        #expect(first.s.savingsDecision == nil)
+
+        var replay = Sim(stage: .done, photos: .limited, unlock: .locked)
+        replay.send(.hardGateRestart)
+        replay.send(.videosCounted(0))
+        for _ in 0..<3 { replay.tapAndSettle(.continue) }
+        #expect(replay.s.savingsDecision == .skip(.noFullAccess))
+        replay.send(.photosChanged(.full))
+        #expect(replay.last == [.startSavingsEstimate])
     }
 
     @Test("The estimate starts when the walk-through is skipped because the library holds fewer than 3 videos")
@@ -429,22 +459,15 @@ struct SavingsFlowTests {
         #expect(sim.estimateStarts == 1, "the first frame started it; the stage change adds nothing")
     }
 
-    @Test("A launch that resumes at notifications or subscribe starts the estimate")
-    func startsAtResume() {
-        #expect(Sim(stage: .notifications, photos: .full).estimateStarts == 1)
-        #expect(Sim(stage: .subscribe, photos: .full).estimateStarts == 1)
-    }
-
-    @Test("A hard replay starts the estimate at Continue on How it works, with Photos already allowed")
+    @Test("A hard replay starts the estimate at the restart, with Photos already allowed, and only once")
     func hardReplayStartsEstimate() {
         var sim = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .locked)
-        sim.send(.hardGateRestart)
-        sim.send(.videosCounted(0))
-        sim.tapAndSettle(.continue)
-        sim.tapAndSettle(.continue)
         #expect(sim.estimateStarts == 0)
-        sim.tapAndSettle(.continue)
-        #expect(sim.estimateStarts == 1)
+        sim.send(.hardGateRestart)
+        #expect(sim.last == [.startSavingsEstimate])
+        sim.send(.videosCounted(0))
+        for _ in 0..<3 { sim.tapAndSettle(.continue) }
+        #expect(sim.estimateStarts == 1, "the Continue on How it works adds nothing")
     }
 
     @Test("A Settings replay, the UI-test shortcut and a settled unlock never start the estimate")
@@ -582,7 +605,9 @@ struct SavingsFlowTests {
     }
 
     private func store(photos: PhotosAccess = .full, calls: Calls = Calls(), sink: RecordingSink? = nil,
-                       timeout: Duration = .seconds(4), factsWait: Duration = .seconds(10),
+                       storefrontWait: Duration = .seconds(4), limit: Duration = .seconds(30),
+                       unlock: UnlockKnowledge = .locked, recount: Duration? = nil,
+                       factsWait: Duration = .seconds(10),
                        prices: ICloudPriceTable? = nil, productCurrency: (() -> String?)? = nil,
                        estimator: @escaping () async -> LibraryEstimateRun,
                        storefront: @escaping () async -> SavingsStorefrontRead = { SavingsStorefrontRead(countryCode: "USA") }) -> OnboardingFlowStore {
@@ -592,15 +617,17 @@ struct SavingsFlowTests {
         let sink = sink ?? RecordingSink()
         return OnboardingFlowStore(
             defaults: d, analytics: sink,
-            inputs: .init(photos: photos, unlock: .locked, testShortcut: false, stageOverride: nil),
+            inputs: .init(photos: photos, unlock: unlock, testShortcut: false, stageOverride: nil),
             hold: FeedHold(), holdReleaseDelay: .zero,
             videoCounter: { 0 }, presentPaywall: { calls.paywalls.append($0) }, adTutorial: {},
+            recountDelay: recount,
             candidatesPrefetch: {},
             factsWait: factsWait,
             savingsEstimator: { calls.estimator += 1; return await estimator() },
             savingsStorefront: storefront,
             savingsPrices: prices ?? table,
-            savingsTimeout: timeout,
+            savingsStorefrontWait: storefrontWait,
+            savingsEstimateLimit: limit,
             savingsProductCurrency: productCurrency,
             presentSavingsPaywall: { calls.bands.append(($0, $1)) })
     }
@@ -666,23 +693,199 @@ struct SavingsFlowTests {
         #expect(sink.events.contains(.savingsEstimateMs(300)))
     }
 
-    @Test("Store: an estimate that is late at the limit is notReady, counts timedOut, and its late answer is dropped")
-    func storeTimeout() async {
+    private func timedOutCount(_ sink: RecordingSink) -> Int {
+        sink.events.filter { $0 == .savingsEstimateTimedOut }.count
+    }
+
+    /// The person taps Continue on Keep the best with a hard gate.
+    private func makePaywallDue(_ s: OnboardingFlowStore) {
+        s.send(.gateChanged(isHard: true))
+        s.send(.slideFinished(.subscribe))
+        s.send(.tapped(.continue, on: .subscribe))
+    }
+
+    @Test("Store: an estimate that takes longer than the storefront limit still shows the numbers screen")
+    func storeSlowEstimateStillShows() async {
         let sink = RecordingSink()
-        let s = store(sink: sink, timeout: .milliseconds(60), estimator: {
+        let s = store(sink: sink, storefrontWait: .milliseconds(60), estimator: {
+            try? await Task.sleep(for: .milliseconds(300))
+            return self.readyRun(87)
+        })
+        #expect(await pollUntil { s.state.savingsDecision != nil })
+        if case .show? = s.state.savingsDecision {} else { Issue.record("expected an offer") }
+        makePaywallDue(s)
+        #expect(s.state.screen == .savings)
+        #expect(timedOutCount(sink) == 0)
+    }
+
+    @Test("Store: an estimate past the safety limit is notReady, counts timedOut once, and its late answer is dropped")
+    func storeSafetyLimit() async {
+        let sink = RecordingSink()
+        let s = store(sink: sink, limit: .milliseconds(60), estimator: {
             try? await Task.sleep(for: .milliseconds(400))
             return self.readyRun(87)
         })
         #expect(await pollUntil { s.state.savingsDecision != nil })
         #expect(s.state.savingsDecision == .skip(.notReady))
-        #expect(sink.events.contains(.savingsEstimateTimedOut))
+        #expect(timedOutCount(sink) == 1)
+        makePaywallDue(s)
+        #expect(timedOutCount(sink) == 1, "the paywall adds no second count")
         try? await Task.sleep(for: .milliseconds(600))
         #expect(s.state.savingsDecision == .skip(.notReady), "the late answer changes nothing")
     }
 
+    @Test("Store: a late answer after the paywall was due changes nothing, and timedOut is counted once")
+    func storeLateAfterPaywallDue() async {
+        final class Box { var answered = false }
+        let box = Box()
+        let calls = Calls()
+        let sink = RecordingSink()
+        let s = store(calls: calls, sink: sink, limit: .milliseconds(500), estimator: {
+            // Ignores the cancel, as a slow PhotoKit call does.
+            await withCheckedContinuation { done in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { done.resume() }
+            }
+            box.answered = true
+            return self.readyRun(87)
+        })
+        makePaywallDue(s)
+        #expect(calls.paywalls == [.onboardingEnd])
+        #expect(s.state.savingsDecision == .skip(.notReady))
+        #expect(timedOutCount(sink) == 1)
+        #expect(await pollUntil { box.answered })
+        try? await Task.sleep(for: .milliseconds(500))   // past the safety limit too
+        #expect(s.state.savingsDecision == .skip(.notReady))
+        #expect(s.state.screen == .subscribe)
+        #expect(calls.bands.isEmpty)
+        #expect(timedOutCount(sink) == 1)
+        let due = sink.events.filter { if case .savingsDue = $0 { true } else { false } }
+        #expect(due == [.savingsDue(.skipped(.notReady), replay: false)])
+    }
+
+    @Test("Store: the reads stop when the paywall is due")
+    func estimatorCancelledAtPaywall() async {
+        final class Box { var cancelled = false }
+        let box = Box()
+        let s = store(estimator: {
+            do { try await Task.sleep(for: .seconds(5)) } catch { box.cancelled = true }
+            return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0)
+        })
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(!box.cancelled)
+        makePaywallDue(s)
+        #expect(await pollUntil { box.cancelled })
+    }
+
+    @Test("Store: access that becomes known as unlocked stops the reads and counts nothing")
+    func unlockStopsEstimate() async {
+        final class Box { var cancelled = false }
+        let box = Box()
+        let sink = RecordingSink()
+        let s = store(sink: sink, unlock: .unknown, estimator: {
+            do { try await Task.sleep(for: .seconds(5)) } catch { box.cancelled = true }
+            return self.readyRun(87)
+        })
+        try? await Task.sleep(for: .milliseconds(50))
+        s.send(.accessKnown(.unlocked))
+        #expect(await pollUntil { box.cancelled })
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(s.state.savingsDecision == nil)
+        #expect(!sink.events.contains { $0 == .savingsEstimateMs(1200) || $0 == .savingsEstimateTimedOut })
+    }
+
+    @Test("Store: while access is unknown the estimate facts wait; a payer gets none, a locked person gets them",
+          arguments: [UnlockKnowledge.unlocked, .locked])
+    func factsWaitForAccess(answer: UnlockKnowledge) async {
+        let sink = RecordingSink()
+        let s = store(sink: sink, unlock: .unknown, estimator: { self.readyRun(87) })
+        #expect(await pollUntil { s.state.savingsDecision != nil })
+        #expect(!sink.events.contains(.savingsEstimateMs(1200)))
+        s.send(.accessKnown(answer))
+        #expect(sink.events.contains(.savingsEstimateMs(1200)) == (answer == .locked))
+    }
+
+    private func firstThenGood(_ first: LibraryEstimateRun) async {
+        let calls = Calls()
+        let sink = RecordingSink()
+        let s = store(calls: calls, sink: sink, recount: .milliseconds(20), estimator: {
+            calls.estimator == 1 ? first : self.readyRun(87)
+        })
+        #expect(await pollUntil { s.state.savingsDecision != nil })
+        #expect(calls.estimator == 2)
+        if case .show? = s.state.savingsDecision {} else { Issue.record("expected an offer") }
+        #expect(!sink.events.contains(.savingsEstimateFewSamples))
+    }
+
+    @Test("Store: an empty first answer right after the grant is read once more")
+    func emptyLibraryIsReadAgain() async {
+        await firstThenGood(LibraryEstimateRun(estimate: LibraryEstimate(photos: 0, videos: 0, bytes: 0),
+                                               failure: nil, milliseconds: 1))
+    }
+
+    @Test("Store: a first answer with no photos but some videos is read once more")
+    func noPhotosIsReadAgain() async {
+        await firstThenGood(LibraryEstimateRun(estimate: LibraryEstimate(photos: 0, videos: 3_412, bytes: 4_000_000_000),
+                                               failure: nil, milliseconds: 1))
+    }
+
+    @Test("Store: a first answer with too few samples is read once more")
+    func fewSamplesIsReadAgain() async {
+        await firstThenGood(LibraryEstimateRun(estimate: nil, failure: .fewSamples, milliseconds: 1))
+    }
+
+    @Test("Store: too few samples twice stops after the second read")
+    func permanentFewSamplesReadsTwice() async {
+        let calls = Calls()
+        let sink = RecordingSink()
+        let s = store(calls: calls, sink: sink, recount: .milliseconds(20), estimator: {
+            LibraryEstimateRun(estimate: nil, failure: .fewSamples, milliseconds: 300)
+        })
+        #expect(await pollUntil { s.state.savingsDecision != nil })
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(calls.estimator == 2)
+        #expect(s.state.savingsDecision == .skip(.notReady))
+        #expect(sink.events.filter { $0 == .savingsEstimateFewSamples }.count == 1)
+    }
+
+    @Test("Store: a run cancelled during the wait for the second read counts no time and no fewSamples")
+    func cancelledDuringSecondReadWait() async {
+        let calls = Calls()
+        let sink = RecordingSink()
+        let s = store(calls: calls, sink: sink, recount: .seconds(5), estimator: {
+            LibraryEstimateRun(estimate: nil, failure: .fewSamples, milliseconds: 300)
+        })
+        #expect(await pollUntil { calls.estimator == 1 })
+        try? await Task.sleep(for: .milliseconds(50))
+        makePaywallDue(s)
+        try? await Task.sleep(for: .milliseconds(150))
+        #expect(calls.estimator == 1)
+        #expect(!sink.events.contains(.savingsEstimateMs(300)))
+        #expect(!sink.events.contains(.savingsEstimateFewSamples))
+        #expect(timedOutCount(sink) == 1)
+    }
+
+    @Test("Store: a flow that ends with no paywall stops the reads and counts no timedOut")
+    func finishStopsEstimate() async {
+        final class Box { var cancelled = false }
+        let box = Box()
+        let sink = RecordingSink()
+        let s = store(sink: sink, limit: .milliseconds(400), estimator: {
+            do { try await Task.sleep(for: .seconds(5)) } catch { box.cancelled = true }
+            return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0)
+        })
+        s.send(.slideFinished(.subscribe))
+        s.send(.tapped(.continue, on: .subscribe))
+        s.send(.factsSettledFull)
+        #expect(s.state.stage == .done)
+        #expect(await pollUntil(deadline: .milliseconds(300)) { box.cancelled }, "cancelled by the finish, before the limit")
+        try? await Task.sleep(for: .milliseconds(500))
+        #expect(timedOutCount(sink) == 0)
+        #expect(s.state.savingsDecision == nil)
+    }
+
     @Test("Store: a ready estimate with a slow storefront read still shows at the limit, with the default row")
     func storeSlowStorefront() async {
-        let s = store(timeout: .milliseconds(80), estimator: { self.readyRun(87) }, storefront: {
+        let s = store(storefrontWait: .milliseconds(80), estimator: { self.readyRun(87) }, storefront: {
             try? await Task.sleep(for: .milliseconds(500))
             return SavingsStorefrontRead(countryCode: "JPN")
         })
@@ -746,11 +949,11 @@ struct SavingsFlowTests {
         #expect(await pollUntil { s.state.stage == .done }, "the new timer still fails open")
     }
 
-    @Test("Store: the estimator is cancelled at the 4 s limit")
-    func estimatorCancelledAtTimeout() async {
+    @Test("Store: the estimator is cancelled at the safety limit")
+    func estimatorCancelledAtLimit() async {
         final class Box { var cancelled = false }
         let box = Box()
-        let s = store(timeout: .milliseconds(60), estimator: {
+        let s = store(limit: .milliseconds(60), estimator: {
             do { try await Task.sleep(for: .seconds(5)) } catch { box.cancelled = true }
             return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0)
         })

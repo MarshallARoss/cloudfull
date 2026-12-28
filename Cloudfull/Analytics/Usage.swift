@@ -1159,7 +1159,7 @@ final class Usage {
     func savingsYears(_ years: Int) { bump("savings.years.\(years)", userEvent: false, poseTwin: false) }
     /// How long the estimator took, in milliseconds.
     func savingsEstimateMs(_ ms: Int) { set("savings.estimateMs", String(max(0, ms))) }
-    /// The 4 s limit passed before the estimate was ready.
+    /// The estimate was still running when the paywall was due, or at its safety limit.
     func savingsEstimateTimedOut() { bump("savings.estimate.timedOut", userEvent: false, poseTwin: false) }
     /// Too few file sizes could be read for an estimate.
     func savingsEstimateFewSamples() { bump("savings.estimate.fewSamples", userEvent: false, poseTwin: false) }
