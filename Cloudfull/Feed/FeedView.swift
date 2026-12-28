@@ -383,12 +383,21 @@ struct FeedView: View {
     /// The tips for the Filter and Bin buttons. None until the page on screen has said what it can do.
     private var topTips: Set<StartTip> {
         guard !hidesGlobalChrome, startPath.isB, viewModel.hasDealtFirstDeck else { return [] }
-        if let tipPage, tipPage.id == currentPageID {
-            return startPath.tips(canShrinkHere: tipPage.canShrink, binCount: trashService.count)
+        // An empty deck leaves the old page and its id behind, so look at the deck first.
+        if !viewModel.deck.isEmpty, let tipPage, tipPage.id == currentPageID {
+            return startPath.tips(canShrinkHere: tipPage.canShrink, binCount: trashService.count,
+                                  canSwipe: viewModel.canSwipeForTips)
         }
         // "No videos match" and the last page have no rail, but the top row is there.
         guard viewModel.deck.isEmpty || currentPageID == Self.doneForTodayPageID else { return [] }
-        return startPath.tips(canShrinkHere: false, binCount: trashService.count)
+        return startPath.tips(canShrinkHere: false, binCount: trashService.count, hasVideos: !viewModel.deck.isEmpty,
+                              canSwipe: viewModel.canSwipeForTips)
+    }
+
+    /// Path B, until the filter tip was used: closing the filter menu at its tip counts, with or without a choice.
+    private var filterTipWatcher: MenuCloseWatcher? {
+        guard startPath.isB, !startPath.binEmptied, !startPath.done.contains(.filter) else { return nil }
+        return MenuCloseWatcher(tipIsUp: topTips.contains(.filter)) { StartPathStore.shared.filterMenuClosed(openedAtTip: $0) }
     }
 
     /// `landscapePageID != nil && landscapePageID == currentPageID`, not a
@@ -1209,11 +1218,14 @@ struct FeedView: View {
             // after-delete window.
             let isProgrammaticLanding = newValue == programmaticPageID
             if isProgrammaticLanding { programmaticPageID = nil }
-            if !isAdvancing, !isProgrammaticLanding, let oldValue,
-               let from = viewModel.deck.firstIndex(where: { $0.id == oldValue }),
-               let to = viewModel.deck.firstIndex(where: { $0.id == newValue }) {
-                Usage.shared.swipe(mode: .videos, up: to < from)
-                if userDragged {
+            if !isAdvancing, !isProgrammaticLanding, let oldValue {
+                let from = viewModel.deck.firstIndex(where: { $0.id == oldValue })
+                let to = viewModel.deck.firstIndex(where: { $0.id == newValue })
+                if let from, let to { Usage.shared.swipe(mode: .videos, up: to < from) }
+                // The path B swipe tip also counts a drag to or from the end page, which is not in the deck: under
+                // "On this date" with one video that is the only swipe there is.
+                if userDragged, StartTip.dragIsASwipe(from: oldValue, to: newValue, deck: viewModel.deck.map(\.id),
+                                                      endPage: Self.doneForTodayPageID) {
                     userDragged = false
                     StartPathStore.shared.did(.swipe)
                 }
@@ -1622,7 +1634,7 @@ struct FeedView: View {
                     shrinkProgressCapsule(text, assetID: job.id)
                 }
                 if !suppressDefaultRow {
-                    FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome)
+                    FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome, startTip: filterTipWatcher)
                         .duoGuideMark("top.filter", color: .teal)
                         .startTopTip(.filter, shows: topTips.contains(.filter), atTrailing: true)
                         .layoutPriority(windowControlLeadingInset > 0 ? -1 : 0)
@@ -1635,7 +1647,7 @@ struct FeedView: View {
                 if !suppressDefaultRow {
                     muteButton
                         .layoutPriority(windowControlLeadingInset > 0 ? -1 : 0)
-                    FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome)
+                    FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome, startTip: filterTipWatcher)
                         .duoGuideMark("top.filter", color: .teal)
                         .startTopTip(.filter, shows: topTips.contains(.filter), atTrailing: false)
                         .layoutPriority(windowControlLeadingInset > 0 ? -1 : 0)
@@ -1899,13 +1911,13 @@ struct FeedView: View {
                     .startTopTip(.bin, shows: topTips.contains(.bin), atTrailing: false)
                 counterCapsule
                 Spacer(minLength: 8)
-                FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome)
+                FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome, startTip: filterTipWatcher)
                     .duoGuideMark("top.filter", color: .teal)
                     .startTopTip(.filter, shows: topTips.contains(.filter), atTrailing: true)
                 muteButton
             } else {
                 muteButton
-                FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome)
+                FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome, startTip: filterTipWatcher)
                     .duoGuideMark("top.filter", color: .teal)
                     .startTopTip(.filter, shows: topTips.contains(.filter), atTrailing: false)
                 Spacer(minLength: 8)
@@ -3691,7 +3703,8 @@ private struct FeedPageContent: View {
     /// The path B tips on this page's rail. Empty on every other page and on path A.
     private var tips: Set<StartTip> {
         guard isActive, !hideForFullscreen else { return [] }
-        return startPath.tips(canShrinkHere: rail.canShrink, binCount: trashService.count)
+        return startPath.tips(canShrinkHere: rail.canShrink, binCount: trashService.count,
+                              canSwipe: viewModel.canSwipeForTips)
     }
 
     private var tipState: Bool? {
@@ -4912,6 +4925,13 @@ extension FeedPageContent.PageMeta {
             subtypeRaw: facts.subtypeRaw,
             createdMs: facts.createdMs
         )
+    }
+}
+
+private extension DeckViewModel {
+    /// Path B's swipe tip shows only when there is a page to swipe to.
+    var canSwipeForTips: Bool {
+        StartTip.canSwipe(deckCount: deck.count, hasEndPage: showsDoneForTodayAtEnd)
     }
 }
 

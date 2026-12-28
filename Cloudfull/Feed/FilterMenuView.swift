@@ -24,6 +24,8 @@ struct FilterMenuView: View {
     /// the same, directly against `isFullscreen` — see
     /// `FeedView.hidesGlobalChrome`'s own comment for why.
     let hidesChrome: Bool
+    /// Path B's filter tip, on the rows that draw it: how to learn that the menu closed. Nil everywhere else.
+    var startTip: MenuCloseWatcher? = nil
 
     var body: some View {
         Menu {
@@ -85,6 +87,7 @@ struct FilterMenuView: View {
         // Sections must not reorder when the menu opens upward. Tests and
         // people find items by their position on screen.
         .menuOrder(.fixed)
+        .background { if let startTip { startTip } }
         .accessibilityIdentifier(hidesChrome ? "" : "feed_filter_button")
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint("Opens sort and filter options for the feed")

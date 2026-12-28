@@ -8,7 +8,8 @@
 import SwiftUI
 
 /// One tip of path B: a white bubble with black text and a small arrow at the tool. It never takes a touch, so the
-/// tool under it always works. VoiceOver skips it: every tool has its own label and hint.
+/// tool under it always works. VoiceOver skips it: every tool has its own label and hint. Only a DEBUG run with the
+/// path argument (the UI tests) can find it, as `start_tip_<name>`.
 struct StartTipBubble: View {
     enum Arrow { case leading, trailing, up, down, swipeUp }
 
@@ -16,6 +17,14 @@ struct StartTipBubble: View {
     let arrow: Arrow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var nudged = false
+
+    private static let isForTests: Bool = {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains { $0.hasPrefix(StartPathStore.launchArgument) }
+        #else
+        false
+        #endif
+    }()
 
     var body: some View {
         content
@@ -26,7 +35,10 @@ struct StartTipBubble: View {
                 withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { nudged = true }
             }
             .allowsHitTesting(false)
-            .accessibilityHidden(true)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(tip.text)
+            .accessibilityIdentifier("start_tip_\(tip.rawValue)")
+            .accessibilityHidden(!Self.isForTests)
             .transition(.opacity)
     }
 

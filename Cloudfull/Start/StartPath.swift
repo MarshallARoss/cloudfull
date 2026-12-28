@@ -12,8 +12,8 @@ import StoreKit
 /// The A/B test of the first minutes (owner, 2026-12-27). Every new install gets one letter, once.
 ///
 /// A: the start as it was: the tutorial, then the price with no close button.
-/// B: no tutorial. The same price screen has a close button. Tip arrows point at each tool until the person used it,
-/// then at the filter, then at the bin. After the first Empty Bin the person sees what was cleared, and then the
+/// B: no tutorial. The same price screen has a close button. A tip arrow shows the swipe first, then one points at each
+/// tool until the person used it, then at the filter, then at the bin. After the first Empty Bin the person sees what was cleared, and then the
 /// price with no close button.
 ///
 /// An install that is older than this build gets no letter: it sees path A and is not in the test.
@@ -32,8 +32,8 @@ enum StartPath: String {
 enum StartTip: String, CaseIterable {
     case swipe, keep, share, shrink, delete, filter, bin, emptyBin
 
-    /// The tips that show at the same time, right after the price screen.
-    static let tools: [StartTip] = [.swipe, .keep, .share, .shrink, .delete]
+    /// The tips that show at the same time, after the first swipe.
+    static let tools: [StartTip] = [.keep, .share, .shrink, .delete]
 
     var text: String {
         switch self {
@@ -48,16 +48,39 @@ enum StartTip: String, CaseIterable {
         }
     }
 
+    /// False when there is no page to swipe to: a deck of one video and no end page. Only the "On this date" filter has
+    /// an end page. A deck of one comes, for example, from Limited access with one shared video.
+    static func canSwipe(deckCount: Int, hasEndPage: Bool) -> Bool {
+        deckCount > 1 || hasEndPage
+    }
+
+    /// True when a drag from one page to another is the swipe the first tip asks for. The end page counts too: it is
+    /// not in the deck, and under "On this date" with one video it is the only page a swipe can reach.
+    static func dragIsASwipe(from: String, to: String, deck: [String], endPage: String) -> Bool {
+        from != to && [from, to].allSatisfy { $0 == endPage || deck.contains($0) }
+    }
+
     /// The tips on the video feed now. Pure, for the tests.
     ///
-    /// The five tools come first, all at once, and each one goes when it was used. Shrink shows only on a video that
-    /// can be shrunk; on any other video it does not hold up the next tip. Then the filter. Then the bin, which
-    /// stays until the bin was emptied. With nothing in the bin there is nothing to empty, so Delete shows again.
-    static func onFeed(done: Set<StartTip>, canShrinkHere: Bool, binCount: Int) -> Set<StartTip> {
-        let open = tools.filter { !done.contains($0) && ($0 != .shrink || canShrinkHere) }
-        if !open.isEmpty { return Set(open) }
+    /// The swipe comes first, alone. Then the four tools, all at once, and each one goes when it was used (also when
+    /// that was before the first swipe). Shrink shows only on a video that can be shrunk; on any other video it does
+    /// not hold up the next tip. Then the filter. Then the bin, which stays until the bin was emptied. With nothing in
+    /// the bin there is nothing to empty, so Delete shows again.
+    ///
+    /// `canSwipe: false` is a feed with no page to swipe to: the tools come at once.
+    ///
+    /// `hasVideos: false` is the screen with no video ("No videos match"). Nobody can swipe or use a tool there, so
+    /// the swipe and the tools do not hold up the filter and the bin.
+    static func onFeed(done: Set<StartTip>, canShrinkHere: Bool, binCount: Int, hasVideos: Bool = true,
+                       canSwipe: Bool = true) -> Set<StartTip> {
+        if hasVideos {
+            if canSwipe, !done.contains(.swipe) { return [.swipe] }
+            let open = tools.filter { !done.contains($0) && ($0 != .shrink || canShrinkHere) }
+            if !open.isEmpty { return Set(open) }
+        }
         if !done.contains(.filter) { return [.filter] }
-        return binCount > 0 ? [.bin] : [.delete]
+        if binCount > 0 { return [.bin] }
+        return hasVideos ? [.delete] : []
     }
 }
 
@@ -205,9 +228,10 @@ final class StartPathStore: ObservableObject {
     var holdsHardPrice: Bool { isB && (!binEmptied || cleared != nil) }
 
     /// The tips on the video feed for the page on screen. None on path A, and none after the first Empty Bin.
-    func tips(canShrinkHere: Bool, binCount: Int) -> Set<StartTip> {
+    func tips(canShrinkHere: Bool, binCount: Int, hasVideos: Bool = true, canSwipe: Bool = true) -> Set<StartTip> {
         guard isB, !binEmptied else { return [] }
-        return StartTip.onFeed(done: done, canShrinkHere: canShrinkHere, binCount: binCount)
+        return StartTip.onFeed(done: done, canShrinkHere: canShrinkHere, binCount: binCount, hasVideos: hasVideos,
+                               canSwipe: canSwipe)
     }
 
     /// The tip on the Empty Bin button. It waits until the bin was emptied.
@@ -219,6 +243,12 @@ final class StartPathStore: ObservableObject {
         done.insert(tip)
         defaults.set(done.map(\.rawValue).sorted(), forKey: Self.doneKey)
         usage?.startTipDone(tip)
+    }
+
+    /// The filter menu closed, with or without a choice. `openedAtTip`: the filter tip was up when it opened. An
+    /// earlier opening, while other tips are up, does not use up the filter tip.
+    func filterMenuClosed(openedAtTip: Bool) {
+        if openedAtTip { did(.filter) }
     }
 
     /// The first Empty Bin on path B. Returns true when the "You cleared" screen must show. The end is saved at once,

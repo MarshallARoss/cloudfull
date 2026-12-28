@@ -11,6 +11,9 @@ import XCTest
 /// Walks a new person through both paths of the start test and saves a picture of every screen.
 /// Run each test on a fresh install (uninstall the app first): the flow saves its state on the phone.
 /// Pictures go to `START_SHOTS_DIR` (default: the temporary folder).
+/// `testPathB` needs a library with 10 or more videos that can be shrunk (shorter side 2160 px or more): with fewer,
+/// the first open has no Shrinkable filter. Each run deletes one such video, so add more to the simulator in time
+/// (`xcrun simctl addmedia`).
 final class StartPathUITests: XCTestCase {
 
     private var app: XCUIApplication!
@@ -124,7 +127,11 @@ final class StartPathUITests: XCTestCase {
         tap("paywall_close")
 
         see("rail_trash", 60)
-        picture("B-10-feed-tips", after: 4)
+        see("start_tip_swipe")
+        XCTAssertTrue(element("feed_filter_button").label.contains("active"),
+                      "no Shrinkable filter at the first feed: the library needs 10 or more videos that can be shrunk")
+        picture("B-10-swipe-tip", after: 4)
+        for tip in ["keep", "share", "shrink", "delete", "filter", "bin"] { noTip(tip) }
         XCTAssertFalse(element("paywall_root").exists, "price on the feed")
 
         // The owner's rule: each time the app opens, the price comes again, with the close button.
@@ -135,6 +142,18 @@ final class StartPathUITests: XCTestCase {
         picture("B-10b-price-on-open")
         XCTAssertTrue(element("paywall_close").exists, "the price on open has no close button")
         tap("paywall_close")
+
+        see("rail_trash", 30)
+        app.swipeUp()
+        see("start_tip_keep")
+        see("start_tip_share")
+        noTip("swipe")
+        noTip("filter")
+        picture("B-10c-rail-tips", after: 2)
+
+        // An opening of the filter before its tip is up must not use the tip up (checked below).
+        openAndCloseFilter("B-10d-early-filter-menu")
+        see("start_tip_keep")
 
         tap("rail_like")
         picture("B-11-after-keep")
@@ -201,6 +220,37 @@ final class StartPathUITests: XCTestCase {
         }
     }
 
+    private func noTip(_ tip: String) {
+        XCTAssertTrue(element("start_tip_\(tip)").waitForNonExistence(timeout: 5), "the \(tip) tip is on screen")
+    }
+
+    /// Swipes on until the video on screen is one that can be shrunk and deleted: both are off on a kept video.
+    private func swipeToAVideoWithAllTools() {
+        let delete = element("rail_trash")
+        let shrink = element("rail_shrink")
+        for _ in 0..<6 {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 2)
+            closeDailyCard()
+            let deadline = Date().addingTimeInterval(8)   // the buttons stay off until the video is loaded
+            while Date() < deadline {
+                if delete.exists, delete.isEnabled, shrink.exists, shrink.isEnabled { return }
+                Thread.sleep(forTimeInterval: 0.5)
+            }
+        }
+        XCTFail("no video with Shrink and Delete on after 6 swipes")
+    }
+
+    /// Opens the filter menu and closes it with a tap outside, with no choice.
+    private func openAndCloseFilter(_ name: String) {
+        tap("feed_filter_button")
+        let newest = app.buttons["Newest first"].firstMatch   // iOS drops the identifiers of menu rows
+        XCTAssertTrue(newest.waitForExistence(timeout: 8), "no Newest first in the filter menu")
+        picture(name)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.7)).tap()
+        XCTAssertTrue(newest.waitForNonExistence(timeout: 8), "the filter menu did not close")
+    }
+
     private func closeShareSheet() {
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
         from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
@@ -216,8 +266,7 @@ final class StartPathUITests: XCTestCase {
     }
 
     private func finishPathB() {
-        app.swipeUp()   // the video before this one is kept, and Delete is off on a kept video
-        Thread.sleep(forTimeInterval: 2)
+        swipeToAVideoWithAllTools()   // the video before this one is kept, and Delete is off on a kept video
         if element("rail_shrink").waitForExistence(timeout: 15) {
             element("rail_shrink").tap()
             picture("B-14-shrink-sheet", after: 3)
@@ -233,15 +282,15 @@ final class StartPathUITests: XCTestCase {
 
         app.swipeUp()
         closeDailyCard()
+        see("start_tip_filter")
+        noTip("bin")
         picture("B-17-filter-tip", after: 2)
 
-        tap("feed_filter_button")
-        picture("B-18-filter-menu")
-        var newest = element("feed_sort_datenewest")
-        if !newest.waitForExistence(timeout: 8) { newest = app.buttons["Newest first"].firstMatch }
-        XCTAssertTrue(newest.exists, "no Newest first in the filter menu")
-        newest.tap()
-        picture("B-19-bin-tip", after: 4)
+        // Open the filter at its tip and close it with a tap outside, with no choice: the bin tip comes.
+        openAndCloseFilter("B-18-filter-menu")
+        see("start_tip_bin", 10)
+        noTip("filter")
+        picture("B-19-bin-tip", after: 2)
 
         tap("bin_open")
         see("trash_empty")
