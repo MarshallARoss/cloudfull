@@ -28,15 +28,18 @@ enum LibrarySampleGroup: Hashable, Sendable {
 ///
 /// Every call is synchronous and runs on the thread of the caller. The estimator calls them off the main actor.
 protocol LibrarySizeSource: Sendable {
-    /// The exact number of photos.
-    func photoCount() -> Int
-    /// The exact number of videos.
-    func videoCount() -> Int
-    /// The exact video count of each stratum in `LibrarySizeEstimator.strata`, in the same order.
-    func videoStratumCounts() -> [Int]
-    /// The size in bytes, summed over all resources, of the assets at `indexes` of the group's list (sorted by
-    /// creation date). An asset with no readable size gives nil. The result may be shorter than `indexes`.
-    func sampleSizes(group: LibrarySampleGroup, indexes: [Int]) -> [Int64?]
+    /// The list of one group, sorted by creation date. The estimator asks once per group in each run, and uses the
+    /// same list for the count and for the samples. The video strata cover every duration.
+    func list(_ group: LibrarySampleGroup) -> any LibrarySampleList
+}
+
+/// The assets of one group, fetched once. The worker tasks of a run share it.
+protocol LibrarySampleList: Sendable {
+    /// The exact number of assets in the list.
+    var count: Int { get }
+    /// The size in bytes, summed over all resources, of the assets at `indexes`. An asset with no readable size gives
+    /// nil. The result may be shorter than `indexes`.
+    func sizes(at indexes: [Int]) -> [Int64?]
 }
 
 /// Why the estimator gave no number.
@@ -62,8 +65,11 @@ struct LibraryEstimateRun: Equatable, Sendable {
 /// - Each sampled asset counts the bytes of all its resources.
 /// - The total is count times mean sample size, summed over the photos and the strata.
 ///
+/// Each list is fetched once per run: photos, then the four video strata. The video count is the sum of the strata.
+///
 /// At most 72 resource reads, spread over 4 parallel child tasks of one `.utility` task. The caller owns the time
-/// limit: onboarding drops a late answer and skips the screen. The estimator checks for cancellation between reads.
+/// limit: onboarding cancels the run when the paywall is due, or at its safety limit. The estimator checks for
+/// cancellation between fetches and between reads.
 enum LibrarySizeEstimator {
     /// The photo sample size.
     nonisolated static let photoSampleCount = 40
@@ -101,6 +107,9 @@ enum LibrarySizeEstimator {
         }
         let elapsed = started.duration(to: clock.now).components
         let milliseconds = Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000)
+        #if DEBUG
+        DiagnosticsLog.shared.log("OnboardingTiming", "estimate_run_ms_\(milliseconds)_cancelled_\(gathered == nil || Task.isCancelled)")
+        #endif
         guard let gathered, !Task.isCancelled else {
             return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: milliseconds)
         }
@@ -210,27 +219,42 @@ enum LibrarySizeEstimator {
     private struct GroupSizes: Sendable {
         let group: LibrarySampleGroup
         let sizes: [Int64?]
+        let milliseconds: Int
     }
 
-    /// Counts, then the sampled reads on `workers` parallel child tasks. Nil when cancelled.
+    /// One fetch per list, then the sampled reads on `workers` parallel child tasks. Nil when cancelled.
     private nonisolated static func gather(from source: any LibrarySizeSource, workers: Int) async -> Gathered? {
-        if Task.isCancelled { return nil }
-        let photos = source.photoCount()
-        let videos = source.videoCount()
-        var counts = source.videoStratumCounts()
-        // A source that gives a different number of strata gets zero for the missing ones.
-        if counts.count < strata.count { counts += Array(repeating: 0, count: strata.count - counts.count) }
-        counts = Array(counts.prefix(strata.count))
+        let clock = ContinuousClock()
+        let groups = [LibrarySampleGroup.photos] + strata.indices.map { LibrarySampleGroup.videos(stratum: $0) }
+        var lists: [LibrarySampleGroup: any LibrarySampleList] = [:]
+        var listCounts: [LibrarySampleGroup: Int] = [:]
+        for group in groups {
+            if Task.isCancelled { return nil }
+            let started = clock.now
+            let list = source.list(group)
+            lists[group] = list
+            listCounts[group] = list.count
+            #if DEBUG
+            DiagnosticsLog.shared.log("OnboardingTiming", "estimate_fetch_\(name(group))_ms_\(milliseconds(since: started))")
+            #endif
+        }
+        let photos = listCounts[.photos] ?? 0
+        let counts = strata.indices.map { listCounts[.videos(stratum: $0)] ?? 0 }
+        let videos = counts.reduce(0, +)
 
         let plan = samplePlan(photoCount: photos, stratumCounts: counts)
         let buckets = distribute(plan, workers: workers)
+        let shared = lists
         let results = await withTaskGroup(of: [GroupSizes].self) { group -> [GroupSizes] in
             for bucket in buckets where !bucket.isEmpty {
                 group.addTask {
                     var out: [GroupSizes] = []
                     for item in bucket {
                         if Task.isCancelled { break }
-                        out.append(GroupSizes(group: item.group, sizes: source.sampleSizes(group: item.group, indexes: item.indexes)))
+                        guard let list = shared[item.group] else { continue }
+                        let started = ContinuousClock().now
+                        let sizes = list.sizes(at: item.indexes)
+                        out.append(GroupSizes(group: item.group, sizes: sizes, milliseconds: milliseconds(since: started)))
                     }
                     return out
                 }
@@ -239,6 +263,15 @@ enum LibrarySizeEstimator {
             for await part in group { all += part }
             return all
         }
+        #if DEBUG
+        // Summed over the workers that read the group, so the groups overlap in time.
+        for group in groups {
+            let parts = results.filter { $0.group == group }
+            guard !parts.isEmpty else { continue }
+            DiagnosticsLog.shared.log("OnboardingTiming",
+                                      "estimate_reads_\(name(group))_sum_ms_\(parts.reduce(0) { $0 + $1.milliseconds })")
+        }
+        #endif
         if Task.isCancelled { return nil }
 
         var photoSamples: [Int64] = []
@@ -258,64 +291,72 @@ enum LibrarySizeEstimator {
         return Gathered(photos: photos, videos: videos, photoSamples: photoSamples, strata: strataOut, reads: reads)
     }
 
+    private nonisolated static func milliseconds(since started: ContinuousClock.Instant) -> Int {
+        let elapsed = started.duration(to: ContinuousClock().now).components
+        return Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000)
+    }
+
     #if DEBUG
+    private nonisolated static func name(_ group: LibrarySampleGroup) -> String {
+        switch group {
+        case .photos: return "photos"
+        case .videos(let stratum): return "videos\(stratum)"
+        }
+    }
+
     private nonisolated static let log = Logger(subsystem: "com.cloudfull.app", category: "LibrarySizeEstimator")
     #endif
 }
 
-/// The real photo library, read through PhotoKit. Each call makes its own lazy fetch, so no `PHFetchResult` or
-/// `PHAsset` crosses a task. Counts use `count` only. A sample uses `objects(at:)`, which is random access.
+/// The real photo library, read through PhotoKit. Each list is one lazy fetch: `count` does not walk the library, and
+/// a sample uses `objects(at:)`, which is random access.
 struct PhotoKitLibrarySource: LibrarySizeSource {
-    func photoCount() -> Int {
-        PHAsset.fetchAssets(with: .image, options: nil).count
-    }
-
-    func videoCount() -> Int {
-        PHAsset.fetchAssets(with: .video, options: nil).count
-    }
-
-    func videoStratumCounts() -> [Int] {
-        LibrarySizeEstimator.strata.indices.map { fetchVideos(stratum: $0).count }
-    }
-
-    func sampleSizes(group: LibrarySampleGroup, indexes: [Int]) -> [Int64?] {
-        let result: PHFetchResult<PHAsset>
+    func list(_ group: LibrarySampleGroup) -> any LibrarySampleList {
+        let options = PHFetchOptions()
+        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
         switch group {
-        case .photos: result = fetchPhotos()
-        case .videos(let stratum): result = fetchVideos(stratum: stratum)
+        case .photos:
+            return PhotoKitSampleList(PHAsset.fetchAssets(with: .image, options: options))
+        case .videos(let stratum):
+            if LibrarySizeEstimator.strata.indices.contains(stratum) {
+                let bounds = LibrarySizeEstimator.strata[stratum]
+                switch (bounds.min, bounds.max) {
+                case (nil, let upper?):
+                    options.predicate = NSPredicate(format: "duration < %f", upper)
+                case (let lower?, let upper?):
+                    options.predicate = NSPredicate(format: "duration >= %f AND duration < %f", lower, upper)
+                case (let lower?, nil):
+                    options.predicate = NSPredicate(format: "duration >= %f", lower)
+                case (nil, nil):
+                    break
+                }
+            }
+            return PhotoKitSampleList(PHAsset.fetchAssets(with: .video, options: options))
         }
-        let valid = indexes.filter { $0 >= 0 && $0 < result.count }
+    }
+}
+
+/// One fetch result, shared by the worker tasks. `@unchecked Sendable`: the lock guards every use of the
+/// `PHFetchResult` after `init`. The `PHAsset`s of a sample are used only by the task that took them.
+private final class PhotoKitSampleList: LibrarySampleList, @unchecked Sendable {
+    let count: Int
+    private let result: PHFetchResult<PHAsset>
+    private let lock = NSLock()
+
+    init(_ result: PHFetchResult<PHAsset>) {
+        self.result = result
+        count = result.count
+    }
+
+    func sizes(at indexes: [Int]) -> [Int64?] {
+        let valid = indexes.filter { $0 >= 0 && $0 < count }
         guard !valid.isEmpty else { return [] }
+        let assets = lock.withLock { result.objects(at: IndexSet(valid)) }
         var sizes: [Int64?] = []
-        for asset in result.objects(at: IndexSet(valid)) {
+        for asset in assets {
             if Task.isCancelled { break }
             sizes.append(PhotoLibraryService.allResourcesBytes(for: asset))
         }
         return sizes
-    }
-
-    private func fetchPhotos() -> PHFetchResult<PHAsset> {
-        let options = PHFetchOptions()
-        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
-        return PHAsset.fetchAssets(with: .image, options: options)
-    }
-
-    private func fetchVideos(stratum: Int) -> PHFetchResult<PHAsset> {
-        let options = PHFetchOptions()
-        options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: true)]
-        if LibrarySizeEstimator.strata.indices.contains(stratum) {
-            let bounds = LibrarySizeEstimator.strata[stratum]
-            switch (bounds.min, bounds.max) {
-            case (nil, let upper?):
-                options.predicate = NSPredicate(format: "duration < %f", upper)
-            case (let lower?, let upper?):
-                options.predicate = NSPredicate(format: "duration >= %f AND duration < %f", lower, upper)
-            case (let lower?, nil):
-                options.predicate = NSPredicate(format: "duration >= %f", lower)
-            case (nil, nil):
-                break
-            }
-        }
-        return PHAsset.fetchAssets(with: .video, options: options)
     }
 }

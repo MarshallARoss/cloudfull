@@ -28,8 +28,27 @@ struct ActivityViewControllerHost: UIViewControllerRepresentable {
     /// activity controller this host itself presented, never any other
     /// sheet the app might have up.
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
+        update(uiViewController, delegate: context.coordinator)
+    }
+
+    /// Something else is on screen (the price of path B can come up while a share is still being prepared): try again
+    /// every half second until it is gone, or the share is.
+    private func retryLater(_ host: UIViewController, delegate: PresentationDelegate) {
+        guard !delegate.isRetrying else { return }
+        delegate.isRetrying = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak host] in
+            delegate.isRetrying = false
+            guard let host, host.viewIfLoaded?.window != nil else { return }
+            update(host, delegate: delegate)
+        }
+    }
+
+    private func update(_ uiViewController: UIViewController, delegate: PresentationDelegate) {
         if let share = coordinator.presentedShare {
-            guard uiViewController.presentedViewController == nil else { return }
+            if let other = uiViewController.presentedViewController {
+                if !(other is UIActivityViewController) { retryLater(uiViewController, delegate: delegate) }
+                return
+            }
             let activity = AddToAlbumActivity()
             let controller = UIActivityViewController(activityItems: share.activityItems, applicationActivities: share.isWalkthrough ? [] : [activity])
             controller.excludedActivityTypes = [
@@ -68,7 +87,7 @@ struct ActivityViewControllerHost: UIViewControllerRepresentable {
                     popover.sourceRect = CGRect(origin: bottomCenter, size: .zero)
                 }
                 popover.permittedArrowDirections = []
-                popover.delegate = context.coordinator
+                popover.delegate = delegate
             }
             uiViewController.present(controller, animated: true) { [weak coordinator] in
                 coordinator?.sheetDidPresent()
@@ -87,6 +106,8 @@ struct ActivityViewControllerHost: UIViewControllerRepresentable {
     /// classic adaptive popover behavior. This forces that case to a
     /// sheet too.
     final class PresentationDelegate: NSObject, UIPopoverPresentationControllerDelegate {
+        var isRetrying = false
+
         func adaptivePresentationStyle(for controller: UIPresentationController) -> UIModalPresentationStyle {
             .pageSheet
         }

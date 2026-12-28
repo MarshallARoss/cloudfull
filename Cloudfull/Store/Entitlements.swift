@@ -74,6 +74,9 @@ final class Entitlements: ObservableObject {
         /// New key family (`paywall.shown.hardReplay`, `purchase.<product>.from.hardReplay`), so the 1.2
         /// `onboardingEnd` funnel keeps its meaning.
         case hardReplay
+        /// The price with the close button that path B of the start test shows each time the app opens, until the first
+        /// Empty Bin. New key family: `paywall.shown.eachOpen`, `purchase.<product>.from.eachOpen`.
+        case eachOpen
         var id: String { rawValue }
     }
 
@@ -199,8 +202,28 @@ final class Entitlements: ObservableObject {
     /// A saved never-paid verdict (a past settled look). Published so the gate re-reads it.
     @Published private(set) var verdictSaved = false
     var gate: PaywallMode {
+        let plain = plainGate
+        // Path B of the A/B test: a person who never had a plan stays in until the first Empty Bin.
+        if plain == .hardPaywall, hardReason == "neverPaid", !hadPlan, startPathHolds() { return .full }
+        return plain
+    }
+    /// The gate from the store facts alone, without the A/B test.
+    var plainGate: PaywallMode {
         AccessGate.decide(access: access, factsSettled: factsSettled, savedNeverPaidVerdict: verdictSaved)
     }
+    /// Why a person with no current plan has none.
+    private var hardReason: String {
+        AccessGate.hardReason(trialExpiredUnpaid: trialExpiredUnpaid, refunded: lastHistory.hasRefundedPayment,
+                              familyEnded: lastHistory.hasFamilyEnded, lapsed: everPaid)
+    }
+    /// A plan or a trial was seen on this phone. Saved, because a trial that ended leaves no payment behind, and
+    /// offline nothing else says that there was one.
+    private var hadPlan: Bool { defaults.bool(forKey: Self.hadPlanKey) }
+    static let hadPlanKey = "store.hadPlan.v1"
+    /// True while path B keeps the hard price away (`StartPathStore.holdsHardPrice`).
+    private let startPathHolds: @MainActor () -> Bool
+    /// True when the price screen that is up has a close button: path B, before the first Empty Bin.
+    var paywallCanClose: Bool { paywallRequest != nil && plainGate == .hardPaywall && gate == .full }
     /// What the last payment-history read said (read only for a person who looks locked). For the hard reason.
     private var lastHistory = PaymentHistory.empty
     static let everPaidKey = "store.everPaid.v1"
@@ -215,8 +238,8 @@ final class Entitlements: ObservableObject {
     /// The band shows only for the sources `onboardingEnd` and `hardReplay`.
     @Published var savingBand: String?
     /// Set when a paywall is raised for a person the gate keeps out; cleared automatically once the gate
-    /// lets the person in (a purchase, a restore, a late entitlement) or by `clearPaywall()`. No close button
-    /// exists, so nothing else clears it.
+    /// lets the person in (a purchase, a restore, a late entitlement), by `clearPaywall()`, or by the close button
+    /// that only path B of the A/B test has (`closePaywallByPerson()`).
     @Published private(set) var paywallRequest: PaywallSource? {
         didSet {
             // The numbers screen's band (1.3.12) belongs to one paywall visit: it ends with the request.
@@ -231,8 +254,9 @@ final class Entitlements: ObservableObject {
                 if oldValue == .onboardingEnd {
                     Usage.shared.setInstallFact("onboardingPaywallResult", Self.onboardingPaywallResult(close, deadEnds: deadEndsAtClose))
                 }
-                // A hard cover that never appeared was never counted as shown, so it has no close to count.
-                if !(oldValue == .hardGate && !hardCoverAppeared) { Usage.shared.paywallClosed(close) }
+                // A hard cover (or the path B price at an open) that never appeared was never counted as shown, so it
+                // has no close to count.
+                if !((oldValue == .hardGate || oldValue == .eachOpen) && !hardCoverAppeared) { Usage.shared.paywallClosed(close) }
                 hardCoverAppeared = false
                 deadEndsThisVisit = []
                 pendingPaywallClose = nil
@@ -253,9 +277,9 @@ final class Entitlements: ObservableObject {
     /// once per raise, so a raise that never reached the screen counts nothing.
     func paywallAppeared() {
         paywallOnScreenCount += 1
-        guard paywallRequest == .hardGate, !hardCoverAppeared else { return }
+        guard let request = paywallRequest, request == .hardGate || request == .eachOpen, !hardCoverAppeared else { return }
         hardCoverAppeared = true
-        Usage.shared.paywallShown(.hardGate, hardReason: hardReasonNow)
+        Usage.shared.paywallShown(request, hardReason: hardReasonNow)
         // The ad event goes once per person: this cover re-raises on its own and at every launch.
         sendAdPaywallShownOnce()
     }
@@ -442,7 +466,9 @@ final class Entitlements: ObservableObject {
          defaults: UserDefaults = .standard, secondLookDelay: TimeInterval = 30, forcedLookGap: TimeInterval = 5,
          isOnline: @escaping () -> Bool = { NetworkPath.shared.isSatisfied },
          pathKnown: @escaping () -> Bool = { NetworkPath.shared.hasAnswer },
-         launchArguments: [String] = ProcessInfo.processInfo.arguments, firstReadCap: TimeInterval = 5) {
+         launchArguments: [String] = ProcessInfo.processInfo.arguments, firstReadCap: TimeInterval = 5,
+         startPathHolds: @escaping @MainActor () -> Bool = { StartPathStore.shared.holdsHardPrice }) {
+        self.startPathHolds = startPathHolds
         self.firstReadCap = firstReadCap
         #if DEBUG
         self.launchArguments = launchArguments
@@ -741,6 +767,7 @@ final class Entitlements: ObservableObject {
             askToBuyPending = false
             defaults.removeObject(forKey: Self.askToBuyPendingKey)
         }
+        if cache, case .monthly = newAccess { defaults.set(true, forKey: Self.hadPlanKey) }
         if AccessGate.provesPayment(newAccess), !everPaid, cache { setEverPaid() }   // `cache: false` is a DEBUG override, never a real payment
         // Once, at the first settled access: an install from before this build that already paid is
         // marked, so the ad event `Paid` never fires for it.
@@ -846,7 +873,7 @@ final class Entitlements: ObservableObject {
             firstLockedLookAt = nil
             if factsSettled { factsSettled = false }
             clearVerdict()
-            if gate == .full { fullSettledTick += 1 }
+            if plainGate == .full { fullSettledTick += 1 }
         } else if cleanApartFromPath, !pathKnown(), pathRetries < 5 {
             // The path monitor has not answered yet (a cold launch): not offline, not a fail-open count.
             // Look again soon.
@@ -941,6 +968,7 @@ final class Entitlements: ObservableObject {
             if lapse.everPaid, !everPaid { setEverPaid() }
             if lapse.trialExpiredUnpaid { expiredTrial = true }
         }
+        if expiredTrial { defaults.set(true, forKey: Self.hadPlanKey) }
         if trialExpiredUnpaid != expiredTrial { trialExpiredUnpaid = expiredTrial }
     }
 
@@ -1022,12 +1050,30 @@ final class Entitlements: ObservableObject {
         paywallRequest = .hardGate
     }
 
+    /// Path B of the start test: the price with the close button, at an open of the app. Only for a person who has not
+    /// paid and whom path B lets in. Like the hard cover it is counted when it appears (`paywallAppeared`).
+    func raiseEachOpenPrice(canPresent: Bool) {
+        guard canPresent, firstReadDone, gate == .full, plainGate == .hardPaywall, paywallRequest == nil else { return }
+        purchasedThisVisit = false
+        purchaseInFlight = false
+        deadEndsThisVisit = []
+        paywallRequest = .eachOpen
+    }
+
     /// The reason to record when the paywall raised now is a hard one (also the onboarding-end
     /// paywall), else `nil`.
     var hardReasonNow: String? {
         guard gate == .hardPaywall else { return nil }
-        return AccessGate.hardReason(trialExpiredUnpaid: trialExpiredUnpaid, refunded: lastHistory.hasRefundedPayment,
-                                     familyEnded: lastHistory.hasFamilyEnded, lapsed: everPaid)
+        return hardReason
+    }
+
+    /// The close button of the price screen (path B only). It counts as a dismissal.
+    func closePaywallByPerson() {
+        guard paywallCanClose, !purchaseInFlight, !isRestoring else { return }
+        pendingPaywallClose = .dismissed
+        holdsPaywallForPrompt = false
+        paywallRequest = nil
+        paywallRaisedAt = nil   // `HardCoverGuard` must not wait for this cover when the hard price comes next
     }
 
     /// Drops the cover without counting a user dismissal: after the

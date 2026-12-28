@@ -737,6 +737,26 @@ final class Usage {
     }
     func installFact(_ key: String) -> String? { installFacts[key] }
 
+    // MARK: The start test (paths A and B, `StartPathStore`). New keys, no older key changes its meaning.
+
+    /// `start.path` (`A` or `B`) and `start.pathSource` (`apple` or `coin`) go into this session and every later one.
+    func startPathDecided(_ letter: StartPath, source: String) {
+        setInstallFact("start.path", letter.rawValue)
+        setInstallFact("start.pathSource", source)
+    }
+    /// Path B: the person used a tool, so its tip went away. Once per tip and install.
+    func startTipDone(_ tip: StartTip) {
+        bump("start.tip.\(tip.rawValue)", userEvent: false, poseTwin: false)
+        trailAdd("tip.\(tip.rawValue)")
+    }
+    /// Path B: the "You cleared" screen after the first Empty Bin, once per install.
+    func startClearedShown() { bump("start.cleared.shown", userEvent: false, poseTwin: false); trailAdd("cleared") }
+    func startClearedClosed() { bump("start.cleared.closed", userEvent: false, poseTwin: false) }
+    /// Both paths, new installs: the first feed opened with the Shrinkable filter on, or without it.
+    func startFirstFilter(shrinkable: Bool) { setInstallFact("start.firstFilter", shrinkable ? "shrinkable" : "none") }
+    /// The app took its own Shrinkable filter off again because no video matched.
+    func startFirstFilterDropped() { bump("start.firstFilter.dropped", userEvent: false, poseTwin: false) }
+
     // MARK: Onboarding trail (`onboarding.trail`, see `OnboardingTrail`)
 
     private static let trailKey = "usage.onboardingTrail"
@@ -1139,7 +1159,7 @@ final class Usage {
     func savingsYears(_ years: Int) { bump("savings.years.\(years)", userEvent: false, poseTwin: false) }
     /// How long the estimator took, in milliseconds.
     func savingsEstimateMs(_ ms: Int) { set("savings.estimateMs", String(max(0, ms))) }
-    /// The 4 s limit passed before the estimate was ready.
+    /// The estimate was still running when the paywall was due, or at its safety limit.
     func savingsEstimateTimedOut() { bump("savings.estimate.timedOut", userEvent: false, poseTwin: false) }
     /// Too few file sizes could be read for an estimate.
     func savingsEstimateFewSamples() { bump("savings.estimate.fewSamples", userEvent: false, poseTwin: false) }

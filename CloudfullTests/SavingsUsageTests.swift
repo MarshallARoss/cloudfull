@@ -104,7 +104,7 @@ struct SavingsUsageTests {
         #expect(usage.current.counts["savings.years.5"] == nil)
     }
 
-    @Test("Estimator facts: milliseconds, the 4 s limit and too few samples")
+    @Test("Estimator facts: milliseconds, timed out and too few samples")
     func estimateKeys() {
         let usage = makeUsage()
         usage.track(.savingsEstimateMs(1834))

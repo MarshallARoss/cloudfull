@@ -186,17 +186,25 @@ struct AccessGateTests {
         }
     }
 
-    @Test("There are only two outcomes, and no close control or soft paywall exists in the app source")
+    @Test("There are only two outcomes, and no soft paywall exists in the app source; one close control, for path B only")
     func noSoftPaywallInSource() throws {
         #expect(PaywallMode.full.rawValue == "full" && PaywallMode.hardPaywall.rawValue == "hardPaywall")
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Cloudfull")
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
         for file in files {
             let text = try String(contentsOf: file, encoding: .utf8)
-            for banned in ["softPaywall", "dismissPaywall", "paywall_close", "closeButton", "presentPaywall(from", "settings_unlock"] {
+            for banned in ["softPaywall", "dismissPaywall", "presentPaywall(from", "settings_unlock"] {
                 #expect(!text.contains(banned), "\(banned) found in \(file.lastPathComponent)")
             }
+            // The start test (owner, 2026-12-27): on path B the price has a close button until the first Empty Bin.
+            for closeControl in ["paywall_close", "closeButton"] where file.lastPathComponent != "PaywallView.swift" {
+                #expect(!text.contains(closeControl), "\(closeControl) found in \(file.lastPathComponent)")
+            }
         }
+        let view = try String(contentsOf: root.appendingPathComponent("Store/PaywallView.swift"), encoding: .utf8)
+        #expect(view.components(separatedBy: "paywall_close").count == 2, "one close button")
+        #expect(view.contains("private var closeButton: some View {\n        if entitlements.paywallCanClose,"),
+                "the close button shows only when path B lets the person close the price")
     }
 }
 

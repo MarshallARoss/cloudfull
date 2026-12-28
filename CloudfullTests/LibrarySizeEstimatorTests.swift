@@ -11,35 +11,51 @@ import Foundation
 @testable import Cloudfull
 
 /// A photo library that is a few numbers, so no test needs PhotoKit or real time. Every size is a function of the
-/// group and the index. It records each read.
+/// group and the index. It records each fetch and each read.
 private final class FakeLibrarySource: LibrarySizeSource, @unchecked Sendable {
     let photos: Int
-    let videos: Int
     let stratumCounts: [Int]
     let sizeOf: @Sendable (LibrarySampleGroup, Int) -> Int64?
     let delay: TimeInterval
     private let lock = NSLock()
     private var reads: [(LibrarySampleGroup, Int)] = []
+    private var fetched: [LibrarySampleGroup] = []
 
-    init(photos: Int, videos: Int? = nil, stratumCounts: [Int] = [0, 0, 0, 0], delay: TimeInterval = 0,
+    init(photos: Int, stratumCounts: [Int] = [0, 0, 0, 0], delay: TimeInterval = 0,
          sizeOf: @escaping @Sendable (LibrarySampleGroup, Int) -> Int64?) {
         self.photos = photos
-        self.videos = videos ?? stratumCounts.reduce(0, +)
         self.stratumCounts = stratumCounts
         self.sizeOf = sizeOf
         self.delay = delay
     }
 
-    func photoCount() -> Int { photos }
-    func videoCount() -> Int { videos }
-    func videoStratumCounts() -> [Int] { stratumCounts }
+    private struct List: LibrarySampleList {
+        let count: Int
+        let read: @Sendable ([Int]) -> [Int64?]
+        func sizes(at indexes: [Int]) -> [Int64?] { read(indexes) }
+    }
 
-    func sampleSizes(group: LibrarySampleGroup, indexes: [Int]) -> [Int64?] {
+    func list(_ group: LibrarySampleGroup) -> any LibrarySampleList {
+        lock.lock(); fetched.append(group); lock.unlock()
+        let count: Int
+        switch group {
+        case .photos: count = photos
+        case .videos(let stratum): count = stratumCounts[stratum]
+        }
+        return List(count: count) { self.sizes(group: group, indexes: $0) }
+    }
+
+    private func sizes(group: LibrarySampleGroup, indexes: [Int]) -> [Int64?] {
         if delay > 0 { Thread.sleep(forTimeInterval: delay) }
         lock.lock()
         for index in indexes { reads.append((group, index)) }
         lock.unlock()
         return indexes.map { sizeOf(group, $0) }
+    }
+
+    var fetches: [LibrarySampleGroup] {
+        lock.lock(); defer { lock.unlock() }
+        return fetched
     }
 
     var readCount: Int {
@@ -275,11 +291,13 @@ struct LibrarySizeEstimatorTests {
         #expect(source.readCount == 0)
     }
 
-    @Test("run: a source with too few strata is padded with zeros")
-    func runShortStrata() async {
-        let source = FakeLibrarySource(photos: 100, stratumCounts: [0, 0]) { _, _ in 1_000_000 }
+    @Test("run: each list is fetched once, and gives both the count and the samples")
+    func runOneFetchPerList() async {
+        let source = FakeLibrarySource(photos: 2_000, stratumCounts: [50, 20, 10, 3]) { _, _ in 1_000_000 }
         let run = await LibrarySizeEstimator.run(using: source)
-        #expect(run.estimate?.bytes == 100_000_000)
+        #expect(source.fetches == [.photos, .videos(stratum: 0), .videos(stratum: 1), .videos(stratum: 2), .videos(stratum: 3)])
+        #expect(run.estimate?.videos == 83, "the video count is the sum of the strata")
+        #expect(source.readCount == 40 + 8 + 8 + 8 + 3)
     }
 
     @Test("run: the time shows in milliseconds, and a slow source is reported as slow")

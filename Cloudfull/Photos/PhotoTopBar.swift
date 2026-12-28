@@ -17,6 +17,7 @@ import SwiftUI
 /// and `bin_open`.
 struct PhotoTopBar: View {
     @ObservedObject var trashService: TrashService
+    @ObservedObject private var startPath = StartPathStore.shared
     @Binding var isLiveOn: Bool
     let safeAreaTop: CGFloat
     let onOpenBinRequested: () -> Void
@@ -121,6 +122,7 @@ struct PhotoTopBar: View {
             // top row." This row used to read counter-then-Bin.
             if isMirrored {
                 binButton
+                    .startTopTip(.bin, shows: showsBinTip, atTrailing: false)
                 counterCapsule
                 Spacer(minLength: 8)
                 PhotoFilterMenuView(store: photoOptionsStore)
@@ -137,9 +139,13 @@ struct PhotoTopBar: View {
                 Spacer(minLength: 8)
                 counterCapsule
                 binButton
+                    .startTopTip(.bin, shows: showsBinTip, atTrailing: true)
             }
         }
     }
+
+    /// Path B: something waits in the bin and it was never emptied. The other tips are on the video feed.
+    private var showsBinTip: Bool { startPath.isB && !startPath.binEmptied && trashService.count > 0 }
 
     // MARK: - Live toggle
 

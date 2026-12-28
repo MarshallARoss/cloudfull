@@ -329,6 +329,22 @@ final class PhotoLibraryService: NSObject, ObservableObject {
         }.value
     }
 
+    /// True when the library holds at least `n` videos that can be shrunk. It asks PhotoKit for at most `n`
+    /// matches and never counts the whole library. Off the main thread.
+    nonisolated static func hasShrinkableVideos(atLeast n: Int) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            #if DEBUG
+            FetchCounters.bumpPhotoKit()
+            #endif
+            // Same rule as `Fmt.isAboveShrinkThreshold`: the shorter side is 2160 pixels or more.
+            let side = 2160
+            let options = PHFetchOptions()
+            options.predicate = NSPredicate(format: "pixelWidth >= %d AND pixelHeight >= %d", side, side)
+            options.fetchLimit = n
+            return PHAsset.fetchAssets(with: .video, options: options).count >= n
+        }.value
+    }
+
     /// The synchronous body of `loadVideoIndex(sort:)`. This method is
     /// `nonisolated static`. Do not call it from the main actor; it
     /// makes synchronous PhotoKit calls.

@@ -215,6 +215,8 @@ final class FeedOptionsStore: ObservableObject {
         static let long = "feed.filter.long"                // Bool
         static let onThisDate = "feed.filter.onthisdate"    // Bool
         static let types = "feed.filter.types"              // Int, FeedTypeOptions.rawValue
+        /// Bool: the app turned Shrinkable on at the first open, and the person has not changed it since.
+        static let shrinkableByApp = "feed.filter.shrinkable.byApp"
         // Do not reuse `feed.filter.kept`. Old installs can hold an
         // unread `Bool` under it.
     }
@@ -233,7 +235,7 @@ final class FeedOptionsStore: ObservableObject {
         // block also clears the deck signature and sorted cursor so the
         // first deal matches the reset options.
         if ProcessInfo.processInfo.arguments.contains("-cloudfull-reset-deck-state") {
-            for key in [Key.sort, Key.shrinkable, Key.big, Key.long, Key.onThisDate, Key.types] {
+            for key in [Key.sort, Key.shrinkable, Key.big, Key.long, Key.onThisDate, Key.types, Key.shrinkableByApp] {
                 defaults.removeObject(forKey: key)
             }
             defaults.removeObject(forKey: DeckViewModel.deckSignatureKey)
@@ -266,7 +268,7 @@ final class FeedOptionsStore: ObservableObject {
     // MARK: - Mutation (the menu's only entry points)
 
     func setSort(_ sort: FeedSort) { if sort != options.sort { Usage.shared.sortChanged(mode: .videos, name: sort.rawValue) }; update { $0.sort = sort } }
-    func toggleShrinkable() { Usage.shared.filterToggled(mode: .videos, name: "shrinkable", on: !options.filters.shrinkable); update { $0.filters.shrinkable.toggle() } }
+    func toggleShrinkable() { forgetAppShrinkable(); Usage.shared.filterToggled(mode: .videos, name: "shrinkable", on: !options.filters.shrinkable); update { $0.filters.shrinkable.toggle() } }
     func toggleBig() { Usage.shared.filterToggled(mode: .videos, name: "big", on: !options.filters.big); update { $0.filters.big.toggle() } }
     func toggleLong() { Usage.shared.filterToggled(mode: .videos, name: "long", on: !options.filters.long); update { $0.filters.long.toggle() } }
     func toggleOnThisDate() { Usage.shared.filterToggled(mode: .videos, name: "onThisDate", on: !options.filters.onThisDate); update { $0.filters.onThisDate.toggle() } }
@@ -274,6 +276,7 @@ final class FeedOptionsStore: ObservableObject {
     /// On this date filter, all video types. It does not count as a
     /// `filterChange`.
     func applyOnThisDateReminder() {
+        forgetAppShrinkable()
         update(counted: false) {
             $0 = .default
             $0.sort = .dateOldest
@@ -295,8 +298,38 @@ final class FeedOptionsStore: ObservableObject {
     }
 
     func reset() {
-        if options != .default { Usage.shared.filterReset(mode: .videos) }   // a reset is not also a change; a no-op reset counts as nothing
+        if options != .default {
+            Usage.shared.filterReset(mode: .videos)   // a reset is not also a change; a no-op reset counts as nothing
+            StartPathStore.shared.did(.filter)        // path B: the person used the filter
+        }
+        forgetAppShrinkable()
         update(counted: false) { $0 = .default }
+    }
+
+    // MARK: - The app's own filter (first open of a new install)
+
+    /// Turns Shrinkable on for the first open, only when nothing was chosen yet. Returns true when it did.
+    @discardableResult
+    func applyFirstOpenShrinkable() -> Bool {
+        guard options == .default else { return false }
+        update(counted: false) { $0.filters.shrinkable = true }
+        defaults.set(true, forKey: Key.shrinkableByApp)
+        return true
+    }
+
+    /// Takes the app's own Shrinkable filter off, so the feed is never empty because of it. The caller says that
+    /// no video matches. A filter the person chose stays. Returns true when it did.
+    @discardableResult
+    func dropAppShrinkableIfNothingMatches() -> Bool {
+        guard defaults.bool(forKey: Key.shrinkableByApp), options.filters.shrinkable else { return false }
+        forgetAppShrinkable()
+        update(counted: false) { $0.filters.shrinkable = false }
+        Usage.shared.startFirstFilterDropped()
+        return true
+    }
+
+    private func forgetAppShrinkable() {
+        defaults.removeObject(forKey: Key.shrinkableByApp)
     }
 
     /// `counted` is true for a user edit of the menu, which counts as a
@@ -307,7 +340,10 @@ final class FeedOptionsStore: ObservableObject {
         guard next != options else { return }
         options = next
         persist(next)
-        if counted { Usage.shared.filterChange(mode: .videos) }
+        if counted {
+            Usage.shared.filterChange(mode: .videos)
+            StartPathStore.shared.did(.filter)   // path B: the filter tip goes
+        }
     }
 
     private func persist(_ options: FeedOptions) {
