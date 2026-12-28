@@ -560,6 +560,7 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"start\.tip\." + _alt(START_TIPS),
     r"start\.cleared\." + _alt(("shown", "closed")),
     r"start\.firstFilter\.dropped",
+    r"purchase\.monthly\.(?:\d+\.)?trialStart",
     # Message-me sheet (1.3.12), read by numbers_screen_lines()
     r"paywall\.messageSheet\.shown(?:\.from\." + _SRC + r")?",
     r"paywall\.messageSheet\." + _alt(("message", "trial", "closed")),
@@ -1497,6 +1498,101 @@ START_MIN_COMPLETE = 100   # fewer complete installs than this on a path: never 
 _START_BUY_KEYS = ("purchase.monthly.trialStart", "paywall.hard.trialStarted", "purchase.monthly.success",
                    "firstPaid.monthly", "purchase.lifetime.success", "firstPaid.lifetime")
 
+# "Where people stopped": (step, label, only path B). In the order of the path; an install counts in the LAST step
+# it reached, so each install is in exactly one row. The tools are the four tips that show together.
+START_TOOLS = ("keep", "share", "shrink", "delete")
+START_STOPS = (
+    ("early", "stopped before answering Allow access", False),
+    ("denied", "denied access to Photos", False),
+    ("allowed", "allowed Photos, stopped next (A: tutorial)", False),
+    ("notifications", "stopped at notifications", False),
+    ("keepBest", 'stopped at "Keep the best"', False),
+    ("numbers", "stopped at the numbers screen", False),
+    ("price", "stopped at the first price", False),
+    ("noPrice", "in the feed, never saw the first price", False),
+    ("closed", "closed the price, no swipe", True),
+    ("swiped", "swiped, used no tool", True),
+    ("someTools", "used 1 to 3 of the tools", True),
+    ("allTools", "used all tools", True),
+    ("filter", "used the filter", True),
+    ("bin", "opened the bin, did not empty it", True),
+    ("cleared", 'emptied the bin, no price after it', True),
+    ("priceAfterBin", "saw the price after the bin", True),
+    ("bought", "STARTED A TRIAL OR BOUGHT", False),
+)
+
+def start_stop(rs, bought=False):
+    """Pure. The START_STOPS step of one install, from the counters and facts of all its sessions. No step needs
+    the `onboarding.trail` fact: each one has its own counter."""
+    def has(*keys): return any(has_in(rs, k) for k in keys)
+    def screen(name): return has(f"onboarding.screen.{name}.shown")
+    def tip(t): return has(f"start.tip.{t}")
+    price = has("paywall.shown.onboardingEnd")
+    emptied = has("bin.emptiedCount", "start.tip.emptyBin", "start.cleared.shown")
+    tools = sum(1 for t in START_TOOLS if tip(t))
+    if bought: return "bought"
+    if install_fact(rs, "start.path") == "B":
+        if emptied: return "priceAfterBin" if has("paywall.shown.hardGate") else "cleared"
+        if tip("bin"): return "bin"
+        if tip("filter"): return "filter"
+        if tools: return "allTools" if tools == len(START_TOOLS) else "someTools"
+        if tip("swipe"): return "swiped"
+        if install_fact(rs, "onboardingPaywallResult") == "dismissed" or has("paywall.dismissed.from.onboardingEnd"): return "closed"
+    if price: return "price"
+    if has("onboarding.completed"): return "noPrice"
+    if screen("savings") or install_fact(rs, "savings.outcome") == "shown": return "numbers"
+    if screen("subscribe"): return "keepBest"
+    if screen("notifications"): return "notifications"
+    if (screen("walkthrough") or has("onboarding.shown", "photoPermission.full", "photoPermission.limited")
+            or any(r.get("photoPermissionAtStart") in ("full", "limited") for r in rs)): return "allowed"
+    if has("photoPermission.denied", "photoPermission.restricted"): return "denied"
+    return "early"
+
+# "Where they started a trial or bought": (price screen = paywall source, label). Every other source, and a sale
+# with no source, is "other". Path B's price after Empty Bin is `hardGate`: StartPathStore.holdsHardPrice turns
+# false, so Entitlements.gate is hardPaywall; PermissionGateView skips the onboarding restart for B and calls
+# Entitlements.enforceHardGate, which sets paywallRequest = .hardGate.
+START_BUY_ROWS = (
+    ("onboardingEnd", "first price, end of the start"),
+    ("eachOpen", "price at each open (B only)"),
+    ("hardGate", "no-close price (B: after Empty Bin)"),
+    ("hardReplay", "price after a restart"),
+    ("settings", "Settings"),
+    ("other", "other or unknown"),
+)
+
+def start_buys(rs, trial, paid, lifetime):
+    """Pure. (sold, unsure) of one install. `sold` = {(price screen, "trial" | "monthly" | "lifetime")}. `unsure` =
+    price screens of a monthly sale that can be a trial or a payment. `trial`, `paid`, `lifetime`: the install's
+    yes/no from start_install, so that a buyer with no usable source key lands in "other".
+
+    `purchase.monthly.from.<source>` counts a trial start too (Usage.purchase bumps it for every success), and no
+    key splits a trial by source. The split comes from the same session: with no `purchase.monthly.trialStart`
+    there, each monthly sale was paid; with as many trial starts as monthly successes, each was a trial; else
+    it is not known."""
+    named = {k for k, _ in START_BUY_ROWS} - {"other"}
+    sold, unsure = set(), set()
+    for r in rs:
+        c = r["counts"]
+        for plan in PLAN_NAMES:
+            prefix = f"purchase.{plan}.from."
+            sources = {k[len(prefix):]: n for k, n in c.items() if k.startswith(prefix) and n > 0}
+            total = c.get(f"purchase.{plan}.success", 0)
+            rows = {src if src in named else "other" for src in sources}
+            if total > sum(sources.values()): rows.add("other")
+            if plan == "lifetime": kind = "lifetime"
+            else:
+                trials = c.get("purchase.monthly.trialStart", 0)
+                kind = "monthly" if not trials else "trial" if trials >= total else None
+            for where in rows:
+                if kind: sold.add((where, kind))
+                else: unsure.add(where)
+    kinds = {k for _, k in sold}
+    if lifetime and "lifetime" not in kinds: sold.add(("other", "lifetime"))
+    if trial and "trial" not in kinds and not unsure: sold.add(("other", "trial"))
+    if paid and "monthly" not in kinds and not unsure: sold.add(("other", "monthly"))
+    return sold, unsure
+
 def start_install(rs, asof):
     """Pure. The yes/no facts of one install for the start test table."""
     trial = has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted")
@@ -1519,13 +1615,17 @@ def start_install(rs, asof):
          "later": any((valid_dsi(r) or 0) >= 1 for r in rs),
          "trial": trial, "paidNoTrial": paid and not trial, "lifetime": lifetime, "paidAfterTrial": trial and has_in(rs, "firstPaid.monthly"),
          "complete": age is not None and age >= 7, "won7": bought and _within_7(day), "wonEver": bought}
+    g["stop"] = start_stop(rs, bought)
+    g["sold"], g["unsure"] = start_buys(rs, trial, paid and not trial, lifetime)
+    g["savingsTrial"] = has_in(rs, "purchase.monthly.trialStart.afterSavings")
+    g["savingsLifetime"] = has_in(rs, "purchase.lifetime.success.afterSavings")
     for t in START_TIPS: g["tip." + t] = has_in(rs, "start.tip." + t)
     for k in SAVINGS_SKIPS: g["skip." + k] = outcome == "skip." + k
     return g
 
 def start_path_counts(sessions, asof=None, start=None):
     """Pure. `sessions` = every pulled session of every channel, tagged by tag_channels. Returns
-    {"A": [install dicts], "B": [...], "noLetter": n, "beforePull": n}. A letter is only given to a new
+    {"A": [install dicts], "B": [...], "noLetter": n, "noLetterEarly": n, "beforePull": n}. A letter is only given to a new
     install, so an install with a letter is a new install. "noLetter" = a new install (is_new_flow_install,
     first session on day 0) whose first app version is one on which some install got a letter.
     `start` ("YYYY-MM-DD", the first day of the pull): an install older than it is left out, because
@@ -1537,7 +1637,7 @@ def start_path_counts(sessions, asof=None, start=None):
     groups = [rs for rs in by.values()
               if not _is_excluded(rs) and not any(device_name(r.get("device")) == "Simulator" for r in rs)]
     versions = {_by_start(rs)[0].get("app") for rs in groups if install_fact(rs, "start.path") in ("A", "B")}
-    out = {"A": [], "B": [], "noLetter": 0, "beforePull": 0}
+    out = {"A": [], "B": [], "noLetter": 0, "noLetterEarly": 0, "beforePull": 0}
     for rs in groups:
         letter = install_fact(rs, "start.path")
         first = _by_start(rs)[0]
@@ -1546,7 +1646,9 @@ def start_path_counts(sessions, asof=None, start=None):
         if not new: continue
         d = install_day(rs)
         if start and d is not None and d.isoformat() < start: out["beforePull"] += 1
-        elif letter is None: out["noLetter"] += 1
+        elif letter is None:
+            out["noLetter"] += 1
+            out["noLetterEarly"] += start_stop(rs) == "early"
         else: out[letter].append(start_install(rs, asof))
     return out
 
@@ -1571,6 +1673,41 @@ def start_verdict(x1, n1, x2, n2):
     ci = newcombe_diff(x1, n1, x2, n2)
     if ci is None or min(n1, n2) < START_MIN_COMPLETE or ci[0] <= 0 <= ci[1]: return "too early to say"
     return "B is higher than A" if ci[0] > 0 else "A is higher than B"
+
+def start_stop_lines(A, B, no_letter, no_letter_early):
+    """Pure. The "Where people stopped" table. A, B = install dicts of start_path_counts."""
+    def cell(G, step): n = sum(1 for g in G if g["stop"] == step); return f"{n} ({pct(n, len(G))})"
+    lines = ["  Where people stopped (all installs so far; the furthest step of each; each install in one row)",
+             f"  {'':<44}{'A':>18}{'B':>18}"]
+    for step, label, only_b in START_STOPS:
+        # "noPrice" is not a normal step: it shows only when it happened.
+        if step == "noPrice" and not any(g["stop"] == step for g in A + B): continue
+        lines.append(f"  {label:<44}{'-' if only_b else cell(A, step):>18}{cell(B, step):>18}")
+    lines.append(f"  {'all new installs with a letter':<44}{len(A):>18}{len(B):>18}")
+    lines.append('  The tools are Keep, Share, Shrink and Delete. Shrink shows only on a video that can be shrunk.')
+    lines.append("  The letter is given at the first launch, when Apple's number arrives, so people who stop early are mostly in the table.")
+    lines.append(f"  New installs with NO letter, not in the table: {no_letter}; of these, stopped before answering Allow access: "
+                 f"{no_letter_early}. Both paths are the same up to there.")
+    return lines
+
+def start_buy_lines(A, B):
+    """Pure. The "Where they started a trial or bought" table. A, B = install dicts of start_path_counts."""
+    kinds = ("trial", "monthly", "lifetime")
+    def row(label, cells): return f"  {label:<36}" + "".join(f"{c:>11}" for c in cells)
+    def cell(G, where, kind): n = sum(1 for g in G if (where, kind) in g["sold"]); return f"{n} ({pct(n, len(G))})"
+    lines = ["  Where they started a trial or bought (installs, and % of the path's new installs; all installs so far)",
+             row("price screen", [f"{p} {k}" for p in ("A", "B") for k in kinds])]
+    for where, label in START_BUY_ROWS:
+        lines.append(row(label, [cell(G, where, k) for G in (A, B) for k in kinds]))
+    lines.append('  "monthly" = paid with no trial. One install can be in two cells.')
+    unsure = [(label, sum(1 for g in A if where in g["unsure"]), sum(1 for g in B if where in g["unsure"]))
+              for where, label in START_BUY_ROWS]
+    lines += [f"  NOT IN THE TABLE, {label}: a monthly sale that the keys cannot call trial or paid: A {a}, B {b}"
+              for label, a, b in unsure if a or b]
+    def n(G, key): return sum(1 for g in G if g[key])
+    lines.append(f"  On the price with the saving band, directly after the numbers screen: trial starts A {n(A, 'savingsTrial')}, "
+                 f"B {n(B, 'savingsTrial')}; lifetime A {n(A, 'savingsLifetime')}, B {n(B, 'savingsLifetime')} (no key for paid monthly).")
+    return lines
 
 def start_path_lines(sessions, asof=None, start=None):
     """Pure. The "Start test" table as a list of lines. See start_path_counts for the arguments."""
@@ -1621,6 +1758,10 @@ def start_path_lines(sessions, asof=None, start=None):
     else:
         lines.append("  No interval: a path has no complete install.")
     lines.append(f"  Result: {start_verdict(xa, na, xb, nb)}. A result needs {START_MIN_COMPLETE} complete installs on each path and an interval without 0.")
+    lines.append("")
+    lines += start_stop_lines(A, B, T["noLetter"], T["noLetterEarly"])
+    lines.append("")
+    lines += start_buy_lines(A, B)
     lines.append("")
     return lines
 

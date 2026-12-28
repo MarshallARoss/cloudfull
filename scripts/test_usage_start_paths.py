@@ -40,7 +40,7 @@ def text(S, asof=ASOF, **kw):
 
 
 def row(S, label, **kw):
-    """The [A, B] cells of the first row that starts with `label`."""
+    """The [A, B] cells of the first row that starts with `label` (the first table comes first)."""
     l = next(l for l in text(S, **kw).splitlines() if l.strip().startswith(label))
     return l[46:64].strip(), l[64:].strip()
 
@@ -124,6 +124,127 @@ class StartPaths(unittest.TestCase):
         S = [inst("a", "A", day="2027-01-02", dsi=5), inst("b", "B")]
         T = U.start_path_counts(S, ASOF, start="2027-01-01")
         self.assertEqual((len(T["A"]), len(T["B"]), T["beforePull"]), (0, 1, 1))
+
+
+def shown(*screens): return {f"onboarding.screen.{s}.shown": 1 for s in screens}
+
+
+def person(name, letter, counts=None, facts=None):
+    """An install with exactly these counts (no price unless given)."""
+    s = inst(name, letter, facts=facts)
+    s["counts"] = dict(counts or {})
+    s["photoPermissionAtStart"] = "notAsked"
+    return s
+
+
+PRICE = {"paywall.shown.onboardingEnd": 1}
+CLOSED = {**PRICE, "paywall.dismissed.from.onboardingEnd": 1}
+def tips(*names): return {**CLOSED, **{f"start.tip.{t}": 1 for t in names}}
+
+
+class Stops(unittest.TestCase):
+    # one path B person for each step
+    B = {"early": shown("welcome"),
+         "denied": {**shown("welcome", "allowAccess"), "photoPermission.denied": 1},
+         "allowed": {"photoPermission.full": 1},
+         "notifications": {"photoPermission.full": 1, **shown("notifications")},
+         "keepBest": shown("notifications", "subscribe"),
+         "numbers": shown("subscribe", "savings"),
+         "price": {**shown("subscribe", "savings"), **PRICE},
+         "noPrice": {**shown("subscribe"), "onboarding.completed": 1},
+         "closed": CLOSED,
+         "swiped": tips("swipe"),
+         "someTools": tips("swipe", "keep", "share", "delete"),
+         "allTools": tips("swipe", "keep", "share", "shrink", "delete"),
+         "filter": tips("swipe", "keep", "filter"),
+         "bin": tips("swipe", "filter", "bin"),
+         "cleared": {**tips("bin", "emptyBin"), "bin.emptiedCount": 1, "start.cleared.shown": 1, "start.cleared.closed": 1},
+         "priceAfterBin": {**tips("bin", "emptyBin"), "bin.emptiedCount": 1, "paywall.shown.hardGate": 1},
+         "bought": {**tips("swipe"), **TRIAL}}
+
+    def test_one_b_person_for_each_stop(self):
+        self.assertEqual(set(self.B), {s for s, _, _ in U.START_STOPS})
+        for step, counts in self.B.items():
+            self.assertEqual(U.start_stop([person("b", "B", counts)], step == "bought"), step, step)
+
+    def test_rows_add_up_to_the_installs(self):
+        S = [person(f"b{i}", "B", c) for i, c in enumerate(self.B.values())]
+        S += [person("a1", "A", shown("walkthrough")), person("a2", "A", PRICE), person("a3", "A", {**PRICE, **TRIAL})]
+        T = U.start_path_counts(S, ASOF)
+        lines = U.start_stop_lines(T["A"], T["B"], 0, 0)
+        rows = [l for l in lines if any(l.strip().startswith(label) for _, label, _ in U.START_STOPS)]
+        self.assertEqual(len(rows), len(U.START_STOPS))
+        count = lambda c: 0 if c.strip() == "-" else int(c.split()[0])
+        self.assertEqual(sum(count(l[46:64]) for l in rows), 3)
+        self.assertEqual(sum(count(l[64:]) for l in rows), len(self.B))
+        for l in rows: self.assertNotEqual(l[64:].strip(), "0 (0%)", l)
+
+    def test_an_a_person(self):
+        # path A has no B steps: a price it could not close is the end, whatever else was counted
+        S = [person("a", "A", {**PRICE, "start.tip.swipe": 1, "bin.emptiedCount": 1})]
+        self.assertEqual(U.start_stop(S), "price")
+        self.assertEqual(row(S, "stopped at the first price"), ("1 (100%)", "0 (–)"))
+        self.assertEqual(row(S, "closed the price, no swipe"), ("-", "0 (–)"))
+
+    def test_the_furthest_step_over_all_sessions(self):
+        S = [person("b", "B", tips("swipe")), inst("b", "B", {"start.tip.filter": 1}, day="2027-01-06", dsi=2)]
+        self.assertEqual(U.start_path_counts(S, ASOF)["B"][0]["stop"], "filter")
+
+    def test_a_person_without_a_letter(self):
+        S = [inst("a", "A"), person("quit", None, shown("welcome")), person("later", None, shown("notifications"))]
+        T = U.start_path_counts(S, ASOF)
+        self.assertEqual((T["noLetter"], T["noLetterEarly"], len(T["A"]) + len(T["B"])), (2, 1, 1))
+        self.assertIn("NO letter, not in the table: 2; of these, stopped before answering Allow access: 1.", text(S))
+
+
+def buys(S, label):
+    """The six cells (A trial, monthly, lifetime, B the same) of one row of the second table."""
+    part = text(S).split("Where they started a trial or bought")[1]
+    l = next(l for l in part.splitlines() if l.strip().startswith(label))
+    return [int(l[38 + 11 * i:49 + 11 * i].split()[0]) for i in range(6)]
+
+
+def trial_from(src): return {**TRIAL, f"purchase.monthly.from.{src}": 1}
+def monthly_from(src): return {"purchase.monthly.success": 1, f"purchase.monthly.from.{src}": 1}
+def lifetime_from(src): return {"purchase.lifetime.success": 1, f"purchase.lifetime.from.{src}": 1}
+
+
+class Buys(unittest.TestCase):
+    def test_a_purchase_from_each_source(self):
+        for where, label in U.START_BUY_ROWS:
+            src = "keep" if where == "other" else where
+            for i, counts in enumerate((trial_from(src), monthly_from(src), lifetime_from(src))):
+                want = [0] * 6
+                want[3 + i] = 1
+                self.assertEqual(buys([inst("b", "B", counts)], label), want, (where, i))
+
+    def test_a_sale_with_no_source_is_unknown(self):
+        S = [inst("a", "A", TRIAL), inst("b", "B", {"firstPaid.lifetime": 1})]
+        self.assertEqual(buys(S, "other or unknown"), [1, 0, 0, 0, 0, 1])
+
+    def test_a_trial_and_a_paid_month_in_one_session_are_not_guessed(self):
+        S = [inst("b", "B", {"purchase.monthly.success": 2, "purchase.monthly.trialStart": 1,
+                             "purchase.monthly.from.eachOpen": 1, "purchase.monthly.from.hardGate": 1})]
+        for _, label in U.START_BUY_ROWS:
+            self.assertEqual(buys(S, label), [0] * 6, label)
+        self.assertIn("price at each open (B only): a monthly sale that the keys cannot call trial or paid: A 0, B 1", text(S))
+
+    def test_a_trial_and_a_later_paid_month_in_two_sessions(self):
+        S = [inst("b", "B", trial_from("eachOpen")), inst("b", "B", monthly_from("hardGate"), day="2027-01-19", dsi=15)]
+        self.assertEqual(buys(S, "price at each open"), [0, 0, 0, 1, 0, 0])
+        self.assertEqual(buys(S, "no-close price"), [0, 0, 0, 0, 1, 0])
+
+    def test_after_the_numbers_screen(self):
+        S = [inst("a", "A", {**trial_from("onboardingEnd"), "purchase.monthly.trialStart.afterSavings": 1}),
+             inst("b", "B", {**lifetime_from("onboardingEnd"), "purchase.lifetime.success.afterSavings": 1})]
+        self.assertIn("trial starts A 1, B 0; lifetime A 0, B 1", text(S))
+
+    def test_keys_of_the_tables_are_read(self):
+        keys = [f"purchase.{p}.from.{s}" for p in U.PLAN_NAMES for s, _ in U.START_BUY_ROWS if s != "other"]
+        keys += ["paywall.shown.hardGate", "purchase.monthly.trialStart.afterSavings", "onboarding.screen.savings.shown",
+                 "purchase.monthly.trialStart", "purchase.monthly.100.trialStart"]
+        for k in keys:
+            self.assertTrue(U.count_is_read(k, set(), []), k)
 
 
 class Verdict(unittest.TestCase):
