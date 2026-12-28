@@ -29,6 +29,8 @@ struct TrashView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     @ObservedObject private var library = PhotoLibraryService.shared
+    /// Path B of the start test: the tip on Empty Bin and the "You cleared" screen. Both stay off on path A.
+    @ObservedObject private var startPath = StartPathStore.shared
     @State private var isEmptying = false
     @State private var freedMessage: String?
     /// Net bytes freed by Empty Bin during this visit of the sheet. The rating request waits for the sheet to close.
@@ -136,11 +138,17 @@ struct TrashView: View {
                 }
             }
         }
-        .presentationDragIndicator(.visible)
+        // Path B, after the first Empty Bin: what was cleared, over the whole sheet.
+        .overlay {
+            if let cleared = startPath.cleared {
+                YouClearedView(bytes: cleared.bytes, isEstimated: cleared.isEstimated)
+            }
+        }
+        .presentationDragIndicator(startPath.cleared == nil ? .visible : .hidden)
         // The batch delete is irreversible once it starts. A swipe dismiss
         // during the delete lets the user believe they can still restore
         // an item that PhotoKit is about to delete.
-        .interactiveDismissDisabled(isEmptying)
+        .interactiveDismissDisabled(isEmptying || startPath.cleared != nil)
         // Limited access (1.3.8): count the rows whose asset is not shared.
         .task(id: "\(trashService.entries.count)-\(library.authStatus.rawValue)") {
             await trashService.refreshNotSharedCount()
@@ -148,8 +156,12 @@ struct TrashView: View {
         // The failed-restore banner applies only to one visit of this sheet.
         // Leaving the sheet clears it, so a stale message does not appear
         // the next time the bin opens.
+        .onAppear { startPath.binSheetIsUp = true }
         .onDisappear {
+            startPath.binSheetIsUp = false
             restoreFailed = false
+            // Safety net: the sheet went away without Continue on "You cleared". No effect on path A.
+            startPath.clearedClosed()
             // The sheet is closing after an Empty Bin that freed bytes: a success moment (the policy checks the size).
             if freedBytesThisVisit > 0 {
                 ReviewPrompt.shared.consider(.binEmptied(bytesFreed: freedBytesThisVisit))
@@ -369,6 +381,12 @@ struct TrashView: View {
         VStack(spacing: 0) {
             Divider()
             VStack(spacing: 12) {
+                // Path B: the tip stays until the bin was emptied. It has its own room, so it covers nothing.
+                if startPath.showsEmptyBinTip, trashService.count > 0, !isEmptying {
+                    StartTipBubble(tip: .emptyBin, arrow: .down)
+                        .frame(maxWidth: .infinity)
+                        .padding(.bottom, -6)   // the arrow sits right above the button
+                }
                 emptyButton
                 if library.authStatus == .limited, trashService.notSharedCount > 0 {
                     Text(BinNotSharedLine.text(count: trashService.notSharedCount))
@@ -432,6 +450,12 @@ struct TrashView: View {
         let freedBytes = freedEntries.reduce(Int64(0)) { $0 + max($1.bytes - $1.replacementBytes, 0) }
         freedBytesThisVisit += freedBytes
         let isEstimated = freedEntries.contains { $0.isEstimatedBytes }
+        // Path B, first Empty Bin: the "You cleared" screen shows, so no rating question on this visit.
+        if startPath.binWasEmptied(bytes: freedBytes, isEstimated: isEstimated) {
+            freedBytesThisVisit = 0
+            // The sheet went away while iOS asked: nobody can see "You cleared", so the price comes now.
+            if !startPath.binSheetIsUp { startPath.clearedClosed() }
+        }
         let freed = Fmt.bytes(freedBytes)
         // iOS keeps a deleted asset in Photos > Recently Deleted for 30
         // days. The storage becomes free after that. The message says

@@ -700,6 +700,9 @@ struct PhotoFeedView: View {
         .onChange(of: photoOptionsStore.options) { _, newValue in
             deck.apply(options: newValue)
         }
+        .onChange(of: showTrash) { _, open in
+            if open { StartPathStore.shared.did(.bin) }   // path B: the bin tip counts here too
+        }
         .sheet(isPresented: $showTrash) {
             TrashView(trashService: trashService)
         }

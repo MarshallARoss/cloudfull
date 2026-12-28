@@ -46,8 +46,9 @@ enum PaywallMetrics {
 }
 
 /// Shown as a `.fullScreenCover(item:)` from `PermissionGateView` for a person who has no current plan
-/// (HARD). It has no close button and no swipe: only a purchase, a restore or an entitlement that arrives
-/// (the gate turns FULL) takes it away. Above whichever screen is up, on any Duo pose.
+/// (HARD). There is no swipe: a purchase, a restore or an entitlement that arrives (the gate turns FULL) takes it
+/// away. Path B of the A/B test also has a close button until the first Empty Bin. Above whichever screen is up,
+/// on any Duo pose.
 ///
 /// The look is the onboarding's own: the blue sky with cloud silhouettes,
 /// the mascot, white cards with navy capsule buttons.
@@ -63,8 +64,8 @@ struct PaywallView: View {
     let source: Entitlements.PaywallSource
 
     @ObservedObject private var entitlements: Entitlements
-    /// The hard paywall (1.3.3): no close button, and the "Try & Buy" title. Read live from
-    /// `Entitlements.gate`, so a fail-open launch that later settles loses its X at once.
+    /// The hard paywall (1.3.3) and the "Try & Buy" title. The close button of path B is read live from
+    /// `Entitlements.paywallCanClose`, so it goes as soon as the test no longer holds the price back.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -171,6 +172,8 @@ struct PaywallView: View {
         .background(alignment: .top) { oneRowLinksProbe }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(OnboardingStyle.sky)
+        // Path B only. An overlay, so no other element moves. Not part of the reveal: it is there at once.
+        .overlay(alignment: .topTrailing) { closeButton }
         .preferredColorScheme(.light)
         .onAppear {
             entitlements.paywallAppeared()
@@ -228,7 +231,7 @@ struct PaywallView: View {
         // up only for the prompt above. Once Apple's manage sheet closes,
         // the cover goes too.
         .onChange(of: showManageSubscriptions) { _, isShown in
-            if !isShown, entitlements.gate == .full { entitlements.clearPaywall() }
+            if !isShown, entitlements.plainGate == .full { entitlements.clearPaywall() }
         }
         .alert("", isPresented: $showPurchaseFailedAlert) {
             Button(PaywallCopy.alertOK, role: .cancel) {}
@@ -239,7 +242,7 @@ struct PaywallView: View {
             // A restore holds the cover up for this alert; once it is
             // answered, an unlocked user's cover goes.
             Button(PaywallCopy.alertOK, role: .cancel) {
-                if entitlements.gate == .full { entitlements.clearPaywall() }
+                if entitlements.plainGate == .full { entitlements.clearPaywall() }
             }
                 .accessibilityIdentifier("paywall_restore_alert")
         } message: {
@@ -258,6 +261,23 @@ struct PaywallView: View {
             showMessageSheetIfDue(isMonthly: true)
         }
         #endif
+    }
+
+    @ViewBuilder private var closeButton: some View {
+        if entitlements.paywallCanClose, !entitlements.isBuyingLifetime, !entitlements.isRestoring {
+            Button {
+                entitlements.closePaywallByPerson()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(OnboardingStyle.navy)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .padding(.trailing, 8)
+            .accessibilityLabel(String(localized: "Close"))
+            .accessibilityIdentifier("paywall_close")
+        }
     }
 
     // MARK: - The "Message me" sheet (1.3.12)
@@ -317,7 +337,7 @@ struct PaywallView: View {
         guard Self.messageSheetDue(
             isMonthly: isMonthly, trialOffered: trialOffered,
             eligibilityRead: entitlements.trialEligibilityRead, eligible: entitlements.isEligibleForTrial,
-            hasEarlierPlan: entitlements.hasEarlierPlan, gateFull: entitlements.gate == .full,
+            hasEarlierPlan: entitlements.hasEarlierPlan, gateFull: entitlements.plainGate == .full,
             alreadyShown: Self.messageSheetAlreadyShown(), otherModalUp: otherModalUp) else { return }
         Self.markMessageSheetShown()
         Usage.shared.messageSheetShown(source: entitlements.paywallRequest ?? source)
@@ -509,8 +529,6 @@ struct PaywallView: View {
             }
             .frame(maxWidth: .infinity)
             .reveal(revealed, order: 0, reduceMotion: reduceMotion)
-
-            // Not part of the reveal: the close button is there at once.
 
         }
     }

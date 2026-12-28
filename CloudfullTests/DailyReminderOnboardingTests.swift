@@ -45,6 +45,17 @@ struct DailyReminderOnboardingTests {
         #expect(again.isAskVisible == false)
     }
 
+    @Test("Path B: a delete during the tips asks nothing; the first delete after them asks")
+    func waitsForTheTips() {
+        var tipsAreUp = true
+        let reminder = DailyReminder(defaults: throwawayDefaults(), tipsAreUp: { tipsAreUp })
+        reminder.noteFirstDelete()
+        #expect(reminder.askStage == .never)
+        tipsAreUp = false
+        reminder.noteFirstDelete()
+        #expect(reminder.askStage == .askedOnce)
+    }
+
     @Test("Skip changes nothing: the first delete shows the card, the done page is the second chance")
     func skipLeavesTheCardAsToday() async throws {
         let defaults = throwawayDefaults()

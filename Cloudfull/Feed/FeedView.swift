@@ -22,6 +22,12 @@ struct FeedView: View {
     @StateObject private var shrinkService: ShrinkService
     @State private var currentPageID: String?
     @State private var showTrash = false
+    /// Path B of the start test. See `StartPathStore`.
+    @ObservedObject private var startPath = StartPathStore.shared
+    /// The active page and whether its video can be shrunk, for the tips on the top row. Path B only.
+    @State private var tipPage: TipPage?
+    /// True after a finger moved the pager, until that move was counted or the app started its own scroll.
+    @State private var userDragged = false
     /// True while the app waits for the first deal after a cold launch.
     /// This stops a slow library scan from looking like a frozen screen.
     /// Set from a `.task` in the pre-first-deal branch of
@@ -368,6 +374,22 @@ struct FeedView: View {
     /// the stage/aspect-ratio math alone, with no chrome-hiding role of
     /// its own left to inherit.
     private var hidesGlobalChrome: Bool { isFullscreen }
+
+    private struct TipPage: Equatable {
+        let id: String
+        let canShrink: Bool
+    }
+
+    /// The tips for the Filter and Bin buttons. None until the page on screen has said what it can do.
+    private var topTips: Set<StartTip> {
+        guard !hidesGlobalChrome, startPath.isB, viewModel.hasDealtFirstDeck else { return [] }
+        if let tipPage, tipPage.id == currentPageID {
+            return startPath.tips(canShrinkHere: tipPage.canShrink, binCount: trashService.count)
+        }
+        // "No videos match" and the last page have no rail, but the top row is there.
+        guard viewModel.deck.isEmpty || currentPageID == Self.doneForTodayPageID else { return [] }
+        return startPath.tips(canShrinkHere: false, binCount: trashService.count)
+    }
 
     /// `landscapePageID != nil && landscapePageID == currentPageID`, not a
     /// stored bool.
@@ -820,6 +842,10 @@ struct FeedView: View {
         .onChange(of: optionsStore.options) { _, newValue in
             viewModel.apply(options: newValue)
         }
+        // One place for every way into the bin.
+        .onChange(of: showTrash) { _, isOpen in
+            if isOpen { StartPathStore.shared.did(.bin) }
+        }
         .sheet(isPresented: $showTrash) {
             TrashView(trashService: trashService)
         }
@@ -1052,7 +1078,14 @@ struct FeedView: View {
                             duoLayout: duoLayout,
                             duoRightGridBottomY: duoRightGridBottomY,
                             laptopControlGroupFrame: laptopControlGroupFrame,
-                            keepRequestNonce: doubleTapKeepNonces[entry.id] ?? 0
+                            keepRequestNonce: doubleTapKeepNonces[entry.id] ?? 0,
+                            onTipStateChanged: { canShrink in
+                                if let canShrink {
+                                    tipPage = TipPage(id: entry.id, canShrink: canShrink)
+                                } else if tipPage?.id == entry.id {
+                                    tipPage = nil
+                                }
+                            }
                         )
                         .opacity(isFullscreen ? 0 : 1)
                         .allowsHitTesting(!isFullscreen)
@@ -1119,6 +1152,9 @@ struct FeedView: View {
         // (attach, play, pause, layer hookup) until this reads idle again.
         .onScrollPhaseChange { _, newPhase in
             ScrollPhaseGate.shared.update(isScrolling: newPhase != .idle)
+            // `.interacting` is a finger on the pager. `.animating` is a scroll the app started.
+            if newPhase == .interacting { userDragged = true }
+            if newPhase == .animating { userDragged = false }
             // A transient callout belongs to the item it fired on. Once
             // the feed moves, leaving it up would look like a second add
             // to the user. See `dismissCalloutForScroll`.
@@ -1177,6 +1213,10 @@ struct FeedView: View {
                let from = viewModel.deck.firstIndex(where: { $0.id == oldValue }),
                let to = viewModel.deck.firstIndex(where: { $0.id == newValue }) {
                 Usage.shared.swipe(mode: .videos, up: to < from)
+                if userDragged {
+                    userDragged = false
+                    StartPathStore.shared.did(.swipe)
+                }
             }
             viewModel.pageBecameCurrent(newValue)
             // The end page ("That's history") is the current page and the scroll has settled: a success moment.
@@ -1574,6 +1614,7 @@ struct FeedView: View {
             if duoLayout.isMirrored {
                 if !suppressDefaultRow {
                     binButton()
+                        .startTopTip(.bin, shows: topTips.contains(.bin), atTrailing: false)
                     counterCapsule
                 }
                 Spacer(minLength: 8)
@@ -1583,6 +1624,7 @@ struct FeedView: View {
                 if !suppressDefaultRow {
                     FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome)
                         .duoGuideMark("top.filter", color: .teal)
+                        .startTopTip(.filter, shows: topTips.contains(.filter), atTrailing: true)
                         .layoutPriority(windowControlLeadingInset > 0 ? -1 : 0)
                     muteButton
                         .layoutPriority(windowControlLeadingInset > 0 ? -1 : 0)
@@ -1595,6 +1637,7 @@ struct FeedView: View {
                         .layoutPriority(windowControlLeadingInset > 0 ? -1 : 0)
                     FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome)
                         .duoGuideMark("top.filter", color: .teal)
+                        .startTopTip(.filter, shows: topTips.contains(.filter), atTrailing: false)
                         .layoutPriority(windowControlLeadingInset > 0 ? -1 : 0)
                 }
                 if let job = activeShrinkJob, let text = shrinkActiveProgressText {
@@ -1604,6 +1647,7 @@ struct FeedView: View {
                 if !suppressDefaultRow {
                     counterCapsule
                     binButton()
+                        .startTopTip(.bin, shows: topTips.contains(.bin), atTrailing: true)
                 }
             }
         }
@@ -1852,18 +1896,22 @@ struct FeedView: View {
         return HStack(spacing: Rail.spacing) {
             if duoLayout.isMirrored {
                 binButton()
+                    .startTopTip(.bin, shows: topTips.contains(.bin), atTrailing: false)
                 counterCapsule
                 Spacer(minLength: 8)
                 FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome)
                     .duoGuideMark("top.filter", color: .teal)
+                    .startTopTip(.filter, shows: topTips.contains(.filter), atTrailing: true)
                 muteButton
             } else {
                 muteButton
                 FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome)
                     .duoGuideMark("top.filter", color: .teal)
+                    .startTopTip(.filter, shows: topTips.contains(.filter), atTrailing: false)
                 Spacer(minLength: 8)
                 counterCapsule
                 binButton()
+                    .startTopTip(.bin, shows: topTips.contains(.bin), atTrailing: true)
             }
         }
         .frame(width: width, height: rowHeight, alignment: .center)
@@ -3399,6 +3447,7 @@ struct ChromeBinCapsuleHeightKey: PreferenceKey {
 /// target.
 private struct FeedPageContent: View {
     @ObservedObject private var library = PhotoLibraryService.shared
+    @ObservedObject private var startPath = StartPathStore.shared
     let entry: DeckEntry
     let isActive: Bool
     let isFinalExhausted: Bool
@@ -3460,6 +3509,8 @@ private struct FeedPageContent: View {
     /// `FeedView.doubleTapKeepNonces`. Watched below; each bump is one
     /// `keepFromDoubleTap()`.
     let keepRequestNonce: Int
+    /// Path B only: the active page says whether its video can be shrunk. `nil` when this page is not the one.
+    let onTipStateChanged: (Bool?) -> Void
 
     /// The single shared source of shield, queue, and safety facts. Read
     /// only from `makeRailState()`, never from `body` directly. Every
@@ -3558,6 +3609,8 @@ private struct FeedPageContent: View {
         /// a destructive action rather than ever exposing a kept video to
         /// one.
         let deleteEnabled: Bool
+        /// True when this state was built from loaded facts.
+        let isSettled: Bool
 
         /// The value before this page's first `.task(id: railInputs)`
         /// completes: no destructive action is offered, as a fail-safe
@@ -3569,7 +3622,8 @@ private struct FeedPageContent: View {
             jobbed: false,
             canShrink: false,
             shrinkDisabledReason: String(localized: "Checking this video…"),
-            deleteEnabled: false
+            deleteEnabled: false,
+            isSettled: false
         )
     }
 
@@ -3629,8 +3683,19 @@ private struct FeedPageContent: View {
             jobbed: jobbed,
             canShrink: canShrink,
             shrinkDisabledReason: reason,
-            deleteEnabled: deleteEnabled
+            deleteEnabled: deleteEnabled,
+            isSettled: meta.isLoaded
         )
+    }
+
+    /// The path B tips on this page's rail. Empty on every other page and on path A.
+    private var tips: Set<StartTip> {
+        guard isActive, !hideForFullscreen else { return [] }
+        return startPath.tips(canShrinkHere: rail.canShrink, binCount: trashService.count)
+    }
+
+    private var tipState: Bool? {
+        startPath.isB && isActive && rail.isSettled ? rail.canShrink : nil
     }
 
     var body: some View {
@@ -3838,6 +3903,7 @@ private struct FeedPageContent: View {
         // reading `meta.coordinate`. That reload also wipes
         // `meta.placeText`, which is fine, since this task re-runs right
         // behind it.
+        .onChange(of: tipState, initial: true) { _, state in onTipStateChanged(state) }
         .task(id: "\(isActive)|\(entry.assetID)|\(meta.isLoaded)") {
             guard isActive, meta.isLoaded else { return }
             // `PageFacts` carries a flat coordinate rather than a
@@ -4432,10 +4498,15 @@ private struct FeedPageContent: View {
         // accessibility identifier below instead of placing one.
         return VStack(spacing: spacing) {
             likeButton(rail)
+                .startSideTip(.keep, shows: tips.contains(.keep), mirrored: duoLayout.isMirrored)
             shareButton
+                .startSideTip(.share, shows: tips.contains(.share), mirrored: duoLayout.isMirrored)
             albumButton
+                .startSideTip(.swipe, shows: tips.contains(.swipe), mirrored: duoLayout.isMirrored, gap: 60)
             shrinkButton(rail)
+                .startSideTip(.shrink, shows: tips.contains(.shrink), mirrored: duoLayout.isMirrored)
             deleteButton(rail)
+                .startSideTip(.delete, shows: tips.contains(.delete) && rail.deleteEnabled, mirrored: duoLayout.isMirrored)
         }
         .environment(\.railShowsLabels, showsLabels)
         .padding(duoLayout.isMirrored ? .leading : .trailing, 10)
@@ -4482,14 +4553,19 @@ private struct FeedPageContent: View {
             }
             likeButton(rail)
                 .duoGuideMark("rail.keep", color: .indigo, active: isActive)
+                .startSideTip(.keep, shows: tips.contains(.keep), mirrored: duoLayout.isMirrored)
             shareButton
                 .duoGuideMark("rail.share", color: .indigo, active: isActive)
+                .startSideTip(.share, shows: tips.contains(.share), mirrored: duoLayout.isMirrored)
             albumButton
                 .duoGuideMark("rail.album", color: .indigo, active: isActive)
+                .startSideTip(.swipe, shows: tips.contains(.swipe), mirrored: duoLayout.isMirrored, gap: 60)
             shrinkButton(rail)
                 .duoGuideMark("rail.shrink", color: .indigo, active: isActive)
+                .startSideTip(.shrink, shows: tips.contains(.shrink), mirrored: duoLayout.isMirrored)
             deleteButton(rail)
                 .duoGuideMark("rail.delete", color: .indigo, active: isActive)
+                .startSideTip(.delete, shows: tips.contains(.delete) && rail.deleteEnabled, mirrored: duoLayout.isMirrored)
         }
         .animation(.easeInOut(duration: 0.2), value: shareCoordinator.calloutMessage)
         .padding(.top, top)
@@ -4553,6 +4629,7 @@ private struct FeedPageContent: View {
             Entitlements.shared.require(.shrink) {
                 Haptics.tap()
                 shrinkBounceToken += 1
+                StartPathStore.shared.did(.shrink)
                 onRequestShrink(entry.assetID)
             }
         } label: {
@@ -4580,6 +4657,7 @@ private struct FeedPageContent: View {
     private var shareButton: some View {
         Button {
             Entitlements.shared.require(.share) {
+                StartPathStore.shared.did(.share)
                 shareCoordinator.beginShare(assetID: entry.assetID)
             }
         } label: {
@@ -4735,6 +4813,7 @@ private struct FeedPageContent: View {
                 if applied {
                     likeAnimationToken += 1
                     Usage.shared.action(.keep, source: .rail, mode: .videos)
+                    StartPathStore.shared.did(.keep)
                     KeepsAlbum.shared.add(assetID)
                 }
                 Haptics.tap()
@@ -4762,6 +4841,7 @@ private struct FeedPageContent: View {
         // feed's double tap.
         guard !viewModel.isLiked(assetID) else {
             Usage.shared.keepTapNoop(mode: .videos)   // a double tap on an already-kept video
+            StartPathStore.shared.did(.keep)
             likeBounceToken += 1
             return
         }
@@ -4770,6 +4850,7 @@ private struct FeedPageContent: View {
             if applied {
                 likeAnimationToken += 1
                 Usage.shared.action(.keep, source: .doubleTap, mode: .videos)
+                StartPathStore.shared.did(.keep)
                 KeepsAlbum.shared.add(assetID)
             }
             Haptics.tap()
@@ -4806,6 +4887,7 @@ private struct FeedPageContent: View {
             if queued { Usage.shared.deleted(mode: .videos, width: meta.pixelWidth, height: meta.pixelHeight, durationMs: meta.durationMs) }
             if queued { DailyReminder.shared.noteFirstDelete() }
             if queued { Haptics.tap() }
+            if queued { StartPathStore.shared.did(.delete) }
             onAdvanceRequested()
         }
     }
@@ -4830,6 +4912,66 @@ extension FeedPageContent.PageMeta {
             subtypeRaw: facts.subtypeRaw,
             createdMs: facts.createdMs
         )
+    }
+}
+
+private extension View {
+    /// A path B tip beside a rail button, outside the button's own frame, so the rail does not move. `gap` is the
+    /// space between the two. The swipe hint sits far from the rail and has its own arrow.
+    func startSideTip(_ tip: StartTip, shows: Bool, mirrored: Bool, gap: CGFloat = 4) -> some View {
+        overlay(alignment: mirrored ? .trailing : .leading) {
+            // An anchor with no size at the button's inner edge. The bubble hangs on it and grows away from the rail.
+            Color.clear
+                .frame(width: 0, height: 0)
+                .overlay(alignment: mirrored ? .leading : .trailing) {
+                    if shows {
+                        StartTipBubble(tip: tip, arrow: tip == .swipe ? .swipeUp : (mirrored ? .leading : .trailing))
+                            .padding(mirrored ? .leading : .trailing, gap)
+                            // The glyph's centre is above the item's centre, by half of the label under it.
+                            .offset(y: -8)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.25), value: shows)
+                .allowsHitTesting(false)
+        }
+    }
+
+}
+
+extension View {
+    /// A path B tip under a top-row button. The bubble and the button share one side edge, so the bubble stays on
+    /// the screen, and the bubble's up arrow is at that edge, under the button.
+    func startTopTip(_ tip: StartTip, shows: Bool, atTrailing: Bool) -> some View {
+        modifier(StartTopTip(tip: tip, shows: shows, atTrailing: atTrailing))
+    }
+}
+
+struct StartTopTip: ViewModifier {
+    let tip: StartTip
+    let shows: Bool
+    let atTrailing: Bool
+    @Environment(\.layoutDirection) private var direction
+
+    /// The bubble draws its arrow first. Turned around, it draws the arrow at the other end.
+    private var bubbleDirection: LayoutDirection {
+        guard atTrailing else { return direction }
+        return direction == .leftToRight ? .rightToLeft : .leftToRight
+    }
+
+    func body(content: Content) -> some View {
+        content.overlay(alignment: atTrailing ? .bottomTrailing : .bottomLeading) {
+            Color.clear
+                .frame(width: 0, height: 0)
+                .overlay(alignment: atTrailing ? .topTrailing : .topLeading) {
+                    if shows {
+                        StartTipBubble(tip: tip, arrow: .swipeUp)
+                            .environment(\.layoutDirection, bubbleDirection)
+                            .padding(.top, 10)
+                    }
+                }
+                .animation(.easeInOut(duration: 0.25), value: shows)
+                .allowsHitTesting(false)
+        }
     }
 }
 

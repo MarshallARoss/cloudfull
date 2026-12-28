@@ -108,6 +108,8 @@ struct OnboardingFlowState: Equatable {
     /// How many videos the library holds. Nil: not counted yet. Stage
     /// `walkthrough` shows the sky alone until the count arrives.
     var videosFound: Int?
+    /// The letter of the A/B test of the first minutes. On `.b` the first run has no walk-through. Replays ignore it.
+    var startPath: StartPath = .a
     /// The walk-through step the view reached last. Not persisted.
     var walkthroughStep: WalkthroughStep?
     /// True once the walk-through ended and shows its Continue.
@@ -228,6 +230,8 @@ enum OnboardingEvent: Equatable {
     case factsSettledFull
     /// A payment was found (a paid record, a cleared verdict) while the restart is up: it ends at once.
     case hardReplayVoided
+    /// The store knows the letter of this install. It comes before the video count of a first run.
+    case startPathKnown(StartPath)
     /// The store counted the videos in the library.
     case videosCounted(Int)
     /// A report from the walk-through view.
@@ -468,11 +472,11 @@ private struct Machine {
                 return
             }
             track(.walkthroughVideosFound(VideosFound(count: count)))
-            if count >= 3 {
+            if count >= 3, s.startPath == .a {
                 if s.screen != .walkthrough { resetWalkthrough() }
                 show(.walkthrough)
             } else {
-                track(.autoSkipped(.walkthrough))
+                if count < 3 { track(.autoSkipped(.walkthrough)) }   // path B leaves the tutorial out by plan: no skip
                 setStage(.notifications)
                 routePostPhotos()
             }
@@ -667,6 +671,8 @@ private struct Machine {
             }
         case .hardReplayVoided:
             if s.hardReplay { endReplay(completed: false) }
+        case .startPathKnown(let path):
+            s.startPath = path
         case .videosCounted(let n):
             s.videosFound = n
             if s.isReplay {

@@ -42,6 +42,8 @@ struct PermissionGateView: View {
     /// through, so one cover shows above both feeds, every Duo pose,
     /// and Settings.
     @ObservedObject private var entitlements = Entitlements.shared
+    /// The A/B test. Observed so the gate is read again when path B ends.
+    @ObservedObject private var startPath = StartPathStore.shared
 
     /// True while the onboarding overlay is on screen.
     private var overlayUp: Bool {
@@ -138,6 +140,23 @@ struct PermissionGateView: View {
         // example after a downgrade to limited access, until a full
         // relaunch.
         .onChange(of: scenePhase) { oldPhase, newPhase in
+            // Path B: each time the app opens, the price is due again (see `enforceHardGate`).
+            if newPhase == .background { startPath.appWentToBackground() }
+            if newPhase == .active, startPath.isB {
+                if entitlements.paywallRequest != nil { startPath.priceCameUp() }   // it is up already: this open has its price
+                enforceHardGate()
+                // The price of this open waits for a fresh look at the store, 5 seconds at most.
+                let departure = startPath.departures
+                Task {
+                    await Entitlements.shared.refresh()
+                    startPath.storeWasRead(after: departure)
+                    enforceHardGate()
+                }
+                Task {
+                    try? await Task.sleep(for: .seconds(5))
+                    startPath.storeWasRead(after: departure)
+                }
+            }
             if newPhase == .active {
                 onboarding.refreshNotificationStatus()
                 library.refreshAuthStatus()
@@ -232,16 +251,19 @@ struct PermissionGateView: View {
             }
         }
         // The hard paywall (1.3.3): re-checked whenever a fact it depends on changes.
-        .onChange(of: entitlements.gate, initial: true) { _, gate in
+        // The flow follows the store facts alone: path B still ends its first run on the price screen.
+        .onChange(of: entitlements.plainGate, initial: true) { _, gate in
             onboarding.send(.gateChanged(isHard: gate == .hardPaywall))
             enforceHardGate()
         }
+        .onChange(of: entitlements.gate) { _, _ in if startPath.isB { enforceHardGate() } }
         .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
         .onChange(of: entitlements.firstReadDone) { _, _ in enforceHardGate() }
         .onChange(of: entitlements.fullSettledTick) { _, _ in onboarding.send(.factsSettledFull) }
         // While the gate is HARD, look every second for a sheet that opened (or closed) under the cover.
         .onReceive(HardCoverGuard.ticker) { _ in
-            if entitlements.gate == .hardPaywall { enforceHardGate() }
+            let pathBNeedsPrice = startPath.isB && (startPath.priceIsDue || entitlements.paywallRequest == .eachOpen)
+            if entitlements.gate == .hardPaywall || pathBNeedsPrice { enforceHardGate() }
         }
         // A payment found while a restarted onboarding is up: it ends at once.
         .onChange(of: entitlements.paymentFoundTick) { _, _ in
@@ -260,6 +282,7 @@ struct PermissionGateView: View {
         // The paywall cover cleared (bought, or closed with its button).
         // The flow ignores this unless it waits for the paywall.
         .onChange(of: entitlements.paywallRequest) { old, new in
+            if new != nil { startPath.priceCameUp() }
             if old != nil, new == nil { enforceHardGate() }
             if old != nil, new == nil {
                 // Send the live Photos answer first, so the order of the two
@@ -308,8 +331,24 @@ struct PermissionGateView: View {
         }
         // A cold launch of a never-paid person shows the onboarding again; its last screen raises the hard paywall.
         // Not before the first entitlement read: a saved verdict can be void (a payment on another device).
+        // A path B person never gets the onboarding again: the plain hard cover comes instead.
         if canPresent, entitlements.firstReadDone, entitlements.gate == .hardPaywall, entitlements.paywallRequest == nil,
-           onboarding.restartForHardGate() { return }
+           !startPath.isB, onboarding.restartForHardGate() { return }
+        // Path B before the first Empty Bin (owner, 2026-12-27): a person who has not paid sees the price each time they
+        // open the app, and can close it. Once per open, never over a sheet or an onboarding screen. It also comes when
+        // "The money part" found no store facts (offline) and the flow ended with no price.
+        // Only while the app is in front: the ticker still runs for a moment after the person left.
+        if startPath.isB, UIApplication.shared.applicationState == .active {
+            // Asked for, but nothing shows it (a raise lost in a dismiss transition or in the background): make it due
+            // again. The change of the request calls this function again, and that call raises it.
+            if entitlements.paywallRequest == .eachOpen, !entitlements.paywallOnScreen, let ago = entitlements.paywallRaisedAgo,
+               ago >= (HardCoverGuard.sheetIsOpen() ? 12 : 3) {
+                startPath.priceIsDueAgain()
+                entitlements.clearPaywall()
+                return
+            }
+            if startPath.priceIsDue, !startPath.waitsForStoreRead, !HardCoverGuard.sheetIsOpen() { entitlements.raiseEachOpenPrice(canPresent: canPresent) }
+        }
         entitlements.enforceHardGate(canPresent: canPresent)
     }
 
@@ -372,7 +411,7 @@ struct PermissionGateView: View {
     private var paywallBinding: Binding<Entitlements.PaywallSource?> {
         Binding(
             get: { entitlements.paywallRequest },
-            // No close path exists: only an unlock (or lost photo access) clears the request.
+            // The system never closes it: an unlock, lost photo access or the path B close button clears the request.
             set: { _ in }
         )
     }

@@ -70,6 +70,8 @@ final class DailyReminder: ObservableObject {
 
     private(set) var askStage: AskStage
     private let defaults: UserDefaults
+    /// Path B of the start test, before the first Empty Bin.
+    private let tipsAreUp: @MainActor () -> Bool
     private let center = UNUserNotificationCenter.current()
 
     #if DEBUG
@@ -81,8 +83,10 @@ final class DailyReminder: ObservableObject {
 
     /// Internal, not private, so a unit test can use throwaway defaults.
     /// `shared` is the only instance the app builds.
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard,
+         tipsAreUp: @escaping @MainActor () -> Bool = { StartPathStore.shared.holdsHardPrice }) {
         self.defaults = defaults
+        self.tipsAreUp = tipsAreUp
         isEnabled = defaults.bool(forKey: Keys.enabled)
         #if DEBUG
         if CommandLine.arguments.contains(Self.resetAskArgument) {
@@ -162,7 +166,8 @@ final class DailyReminder: ObservableObject {
     /// That covers the 0.5 s photo delete animation and the video advance,
     /// so the card never appears on top of either.
     func noteFirstDelete() {
-        guard askStage == .never, !isEnabled else { return }
+        // Path B of the start test: not in the middle of the tips. The first delete after the first Empty Bin asks.
+        guard askStage == .never, !isEnabled, !tipsAreUp() else { return }
         askStage = .askedOnce
         defaults.set(askStage.rawValue, forKey: Keys.askStage)
         Task { @MainActor in

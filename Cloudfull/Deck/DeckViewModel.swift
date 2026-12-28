@@ -331,6 +331,9 @@ final class DeckViewModel: ObservableObject {
             }
         }
 
+        // Before the first screen of the feed: no video matches the app's own filter, so it goes.
+        await dropAppFilterIfNothingMatches()
+
         // Liked ids are shielded forever, and trash-queued ids are pending
         // deletion, so neither may enter this or any later cycle.
         // Filtered-out ids are a second, independent reason for exclusion.
@@ -561,6 +564,7 @@ final class DeckViewModel: ObservableObject {
 
     private func performApply(previous: FeedOptions) async {
         await refreshIndex()
+        await dropAppFilterIfNothingMatches()
 
         if isSortedMode {
             // Position is remembered until sort or filters change. This is
@@ -625,6 +629,22 @@ final class DeckViewModel: ObservableObject {
         saveDeck()                 // Commits `order.nextSlot` only.
         writeDeckSignature()
         persistSortedCursor()
+    }
+
+    /// Shrinkable set by the app at the first open (`FirstOpenFilter`) must never leave the feed empty. When no
+    /// video can be dealt, the filter goes and the index is read again, so the caller deals from the whole
+    /// library. Call only from queued deck work, right after `refreshIndex()`. It cannot loop: the store drops
+    /// its own filter once.
+    @discardableResult
+    private func dropAppFilterIfNothingMatches() async -> Bool {
+        let store = FeedOptionsStore.shared
+        guard options.filters.shrinkable,
+              store.options == options,   // a newer choice is on its way; it gets its own deal
+              !index.contains(where: { resolver.isEligible($0.id) }),
+              store.dropAppShrinkableIfNothingMatches() else { return false }
+        options = store.options   // the view's `apply(options:)` then has nothing to do
+        await refreshIndex()
+        return true
     }
 
     /// One library enumeration feeds the index, the resolver's library
@@ -1414,6 +1434,13 @@ final class DeckViewModel: ObservableObject {
         // shares leaves the live deck. `ephemeralOrder` takes the bookkeeping; nothing is
         // written to `DeckOrder`, `DeckState` or the seen table.
         guard PhotosAccess(library.authStatus).canReadPhotos else {
+            return
+        }
+
+        // The last page on screen left the library and nothing matches the app's own filter: deal again
+        // without it.
+        if !deck.contains(where: { idsSet.contains($0.assetID) }), await dropAppFilterIfNothingMatches() {
+            await performApply(previous: options)
             return
         }
 

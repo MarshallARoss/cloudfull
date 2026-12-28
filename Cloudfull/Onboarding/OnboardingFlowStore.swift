@@ -243,6 +243,10 @@ final class OnboardingFlowStore: ObservableObject {
     private var lastContext: OnboardingUsageContext?
     /// Counts the videos in the library (off the main thread when live).
     private let videoCounter: () async -> Int
+    /// The letter of the A/B test, asked right before the video count of a first run is sent. A test store says A.
+    private let startPath: () -> StartPath
+    /// Sets the filter of the first open. It runs next to the video count of a first run. A test store does nothing.
+    private let firstOpenFilter: () async -> Void
     /// Raises the paywall for an entry. Tests record it.
     private let presentPaywall: (OnboardingPaywallEntry) -> Void
     /// How long "The money part" waits for the settled facts before the person stays FULL.
@@ -319,7 +323,11 @@ final class OnboardingFlowStore: ObservableObject {
          savingsPrices: ICloudPriceTable? = nil,
          savingsTimeout: Duration = .seconds(4),
          savingsProductCurrency: (() -> String?)? = nil,
-         presentSavingsPaywall: ((OnboardingPaywallEntry, String) -> Void)? = nil) {
+         presentSavingsPaywall: ((OnboardingPaywallEntry, String) -> Void)? = nil,
+         startPath: (() -> StartPath)? = nil,
+         firstOpenFilter: (() async -> Void)? = nil) {
+        self.startPath = startPath ?? (inputs != nil ? { .a } : { StartPathStore.shared.letterNow() })
+        self.firstOpenFilter = firstOpenFilter ?? (inputs != nil ? {} : { await FirstOpenFilter.apply() })
         self.savingsProductCurrency = savingsProductCurrency ?? (inputs != nil ? { nil } : { OnboardingFlowStore.currentProductCurrency() })
         self.factsCannotSettle = factsCannotSettle ?? (inputs != nil ? { false } : { NetworkPath.shared.hasAnswer && !NetworkPath.shared.isSatisfied })
         self.factsWait = factsWait
@@ -394,6 +402,12 @@ final class OnboardingFlowStore: ObservableObject {
         self.albumPrewarm = albumPrewarm
             ?? (inputs != nil ? {} : { AlbumListCache.shared.prewarm() })
         let savedStage = defaults.string(forKey: Self.stageKey).flatMap(OnboardingStage.init(rawValue:))
+        // The A/B test: a new install is one with no stage and no Photos answer. Asked before the first launch step
+        // saves a stage.
+        if inputs == nil {
+            StartPathStore.shared.begin(isNewInstall: savedStage == nil && facts.photos == .notDetermined
+                                        && !facts.testShortcut)
+        }
         // F3, once per install, BEFORE the first launch step: the first-payment
         // seed waits for this key (`FirstPayment.seedIfNeeded`).
         if !facts.testShortcut, defaults.string(forKey: FirstPayment.flowVersionKey) == nil,
@@ -414,6 +428,10 @@ final class OnboardingFlowStore: ObservableObject {
             initial.notificationSettingsOpened = true
         } else if savedStage == .done {
             defaults.removeObject(forKey: Self.notificationSettingsKey)
+        }
+        // A resumed first run keeps the letter it has. A new one gets it with the video count.
+        if inputs == nil, savedStage != nil, savedStage != .done {
+            initial.startPath = StartPathStore.shared.letter ?? .a
         }
         let effects = OnboardingFlow.reduce(&initial, .launched)
         // A saved never-paid verdict at a cold launch of a finished person with full Photos: the onboarding
@@ -564,6 +582,7 @@ final class OnboardingFlowStore: ObservableObject {
         let isReplay = state.isReplay
         let recount = recountDelay
         let totalTimeout = videoCountTimeout
+        let filter = firstOpenFilter
         Task { [weak self] in
             var n = await counter()
             var firstMs: Int?
@@ -582,6 +601,9 @@ final class OnboardingFlowStore: ObservableObject {
                 // The first candidate read ran while the library had not loaded and may have cached an empty answer.
                 if n > 0 { me.candidatesRestart() }
             }
+            // A first run also sets the filter of the first open. It starts after the count and the flow never waits
+            // for it, so path A keeps its times.
+            if !isReplay { Task { await filter() } }
             self?.deliverCount(n, token: token, timedOut: false, since: started, isReplay: isReplay, firstCountMs: firstMs, recounted: recounted)
         }
         let timeout = videoCountTimeout
@@ -600,6 +622,8 @@ final class OnboardingFlowStore: ObservableObject {
     private func deliverCount(_ n: Int, token: Int, timedOut: Bool, since started: ContinuousClock.Instant, isReplay: Bool,
                               firstCountMs: Int? = nil, recounted: Bool = false) {
         guard token == countToken, countInFlight else { return }
+        // While the count is still in flight: `send` asks for a count when there is none, and would start a second one.
+        if !isReplay { send(.startPathKnown(startPath())) }
         countInFlight = false
         hideSpinner()
         #if DEBUG
