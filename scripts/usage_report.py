@@ -41,7 +41,7 @@ fetch() has two ways to reach CloudKit:
     installed, and with the system `openssl` binary otherwise -- either
     is enough; no extra dependency has to be installed for this to work.
 """
-import argparse, base64, hashlib, json, os, re, subprocess, sys, tempfile, collections, datetime
+import argparse, base64, hashlib, json, os, re, subprocess, sys, tempfile, collections, datetime, math
 import urllib.error, urllib.request
 
 CONTAINER = "iCloud.com.cloudfull.app"
@@ -506,6 +506,7 @@ DAYS_TO_FIRST_FACTS = ("delete", "keep", "binEmpty", "paywall", "purchase", "pai
 SAVINGS_SKIPS = ("underFifty", "overMax", "noFullAccess", "notReady")   # the numbers screen skip reasons (1.3.12)
 SAVINGS_YEARS = ("1", "5", "10")
 NUMBERS_SCREEN_ERA = (1, 3, 12)   # first version with the numbers screen
+START_TIPS = ("swipe", "keep", "share", "shrink", "delete", "filter", "bin", "emptyBin")   # path B tips of the start test
 
 def _alt(xs): return "(?:" + "|".join(re.escape(x) for x in xs) + ")"
 
@@ -513,7 +514,8 @@ def _alt(xs): return "(?:" + "|".join(re.escape(x) for x in xs) + ")"
 # that print_onboarding_change() and print_onboarding_funnel() print. main()'s
 # unread check counts a key as read only when it matches one of these, so a
 # misspelled value (a step, a source, a reason) still shows as unread.
-_SRC, _P = _alt(ALL_SOURCES), _alt(PLAN_NAMES)
+# `eachOpen` is the path B price at each open (start test). ALL_SOURCES stays the list the dashboard shares.
+_SRC, _P = _alt(ALL_SOURCES + ("eachOpen",)), _alt(PLAN_NAMES)
 _SCR = _alt(ONBOARDING_SCREENS)
 ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"walkthrough\.countTimedOut",
@@ -539,7 +541,7 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"purchaseElsewhere\." + _P + r"\." + _alt(("thisInstall", "otherInstall", "noToken", "familyShared")),
     r"firstPaid\." + _P,
     r"firstPaid\." + _P + r"\.\d+",
-    r"firstPaid\." + _P + r"\.from\." + _alt(ALL_SOURCES + ("none",)),
+    r"firstPaid\." + _P + r"\.from\." + _alt(ALL_SOURCES + ("eachOpen", "none")),
     r"firstPaid\.seededAtUpdate",
     r"ads\.paid\." + _alt(("accepted", "notFirst")),
     r"ads\.paid\.missed\." + _alt(("off", "stale", "droppedFull", "droppedAfterWait", "otherSkip")),
@@ -554,6 +556,10 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"paywall\.savingsBand\.shown(?:\.from\." + _alt(("onboardingEnd", "hardReplay")) + r")?",
     r"paywall\.savingsBand\.droppedCompact",
     r"purchase\." + _alt(("monthly.trialStart", "lifetime.success")) + r"\.afterSavings",
+    # Start test (paths A and B), read by start_path_lines()
+    r"start\.tip\." + _alt(START_TIPS),
+    r"start\.cleared\." + _alt(("shown", "closed")),
+    r"start\.firstFilter\.dropped",
     # Message-me sheet (1.3.12), read by numbers_screen_lines()
     r"paywall\.messageSheet\.shown(?:\.from\." + _SRC + r")?",
     r"paywall\.messageSheet\." + _alt(("message", "trial", "closed")),
@@ -1480,6 +1486,144 @@ def numbers_screen_lines(sessions, by="week"):
     lines.append("")
     return lines
 
+# ---------------------------------------------------------------------------
+# Start test: path A next to path B (ANALYTICS_DOC.md, "Compare the start paths A and B").
+# Definitions are the ones the report already uses: channel and tester rule = onboarding_scope("appStore");
+# legacy/fork/debug = _is_excluded; trial = `purchase.monthly.trialStart` or `paywall.hard.trialStarted`
+# (numbers_screen_lines); monthly payer = monthly_paid_install; lifetime = `purchase.lifetime.success`
+# or `firstPaid.lifetime`; 7 days = _within_7 on `daysToFirst.purchase`; complete = install_age >= 7.
+# ---------------------------------------------------------------------------
+START_MIN_COMPLETE = 100   # fewer complete installs than this on a path: never a winner
+_START_BUY_KEYS = ("purchase.monthly.trialStart", "paywall.hard.trialStarted", "purchase.monthly.success",
+                   "firstPaid.monthly", "purchase.lifetime.success", "firstPaid.lifetime")
+
+def start_install(rs, asof):
+    """Pure. The yes/no facts of one install for the start test table."""
+    trial = has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted")
+    paid = monthly_paid_install(rs)
+    lifetime = has_in(rs, "purchase.lifetime.success") or has_in(rs, "firstPaid.lifetime")
+    bought = trial or paid or lifetime
+    day = install_fact_int(rs, "daysToFirst.purchase")   # a trial start writes it too
+    if day is None:   # the fact is missing: the first pulled session that holds a buy key
+        day = min((valid_dsi(r) for r in rs if valid_dsi(r) is not None and any(r["counts"].get(k, 0) > 0 for k in _START_BUY_KEYS)),
+                  default=None)
+    age = install_age(rs, asof)
+    outcome = install_fact(rs, "savings.outcome")
+    g = {"letter": install_fact(rs, "start.path"), "coin": install_fact(rs, "start.pathSource") == "coin",
+         "price": has_in(rs, "paywall.shown.onboardingEnd"),
+         # The same "hit X" rule as funnel_bucket.
+         "closedX": install_fact(rs, "onboardingPaywallResult") == "dismissed" or has_in(rs, "paywall.dismissed.from.onboardingEnd"),
+         "eachOpen": has_in(rs, "paywall.shown.eachOpen"), "emptied": has_in(rs, "bin.emptiedCount"),
+         "cleared": has_in(rs, "start.cleared.shown"), "screen": outcome == "shown",
+         # The report's "still active 1+ days after install".
+         "later": any((valid_dsi(r) or 0) >= 1 for r in rs),
+         "trial": trial, "paidNoTrial": paid and not trial, "lifetime": lifetime, "paidAfterTrial": trial and has_in(rs, "firstPaid.monthly"),
+         "complete": age is not None and age >= 7, "won7": bought and _within_7(day), "wonEver": bought}
+    for t in START_TIPS: g["tip." + t] = has_in(rs, "start.tip." + t)
+    for k in SAVINGS_SKIPS: g["skip." + k] = outcome == "skip." + k
+    return g
+
+def start_path_counts(sessions, asof=None, start=None):
+    """Pure. `sessions` = every pulled session of every channel, tagged by tag_channels. Returns
+    {"A": [install dicts], "B": [...], "noLetter": n, "beforePull": n}. A letter is only given to a new
+    install, so an install with a letter is a new install. "noLetter" = a new install (is_new_flow_install,
+    first session on day 0) whose first app version is one on which some install got a letter.
+    `start` ("YYYY-MM-DD", the first day of the pull): an install older than it is left out, because
+    its first sessions are missing."""
+    asof = asof or datetime.date.today()
+    S, _ = onboarding_scope(sessions, "appStore")
+    by = collections.defaultdict(list)
+    for r in S: by[r["install"]].append(r)
+    groups = [rs for rs in by.values()
+              if not _is_excluded(rs) and not any(device_name(r.get("device")) == "Simulator" for r in rs)]
+    versions = {_by_start(rs)[0].get("app") for rs in groups if install_fact(rs, "start.path") in ("A", "B")}
+    out = {"A": [], "B": [], "noLetter": 0, "beforePull": 0}
+    for rs in groups:
+        letter = install_fact(rs, "start.path")
+        first = _by_start(rs)[0]
+        new = letter in ("A", "B") or (letter is None and first.get("app") in versions
+                                       and valid_dsi(first) == 0 and is_new_flow_install(rs))
+        if not new: continue
+        d = install_day(rs)
+        if start and d is not None and d.isoformat() < start: out["beforePull"] += 1
+        elif letter is None: out["noLetter"] += 1
+        else: out[letter].append(start_install(rs, asof))
+    return out
+
+def newcombe_diff(x1, n1, x2, n2, z=1.96):
+    """Pure. The 95% interval (low, high) of p2 - p1 for two proportions x1/n1 and x2/n2. Method:
+    Newcombe's hybrid score interval (Newcombe 1998, method 10), from the two Wilson intervals, without
+    continuity correction. It stays sensible with small counts and with 0. None when n1 or n2 is 0."""
+    if not n1 or not n2: return None
+    def wilson(x, n):
+        p, q = x / n, 1 + z * z / n
+        mid = (p + z * z / (2 * n)) / q
+        half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / q
+        return p, mid - half, mid + half
+    p1, l1, u1 = wilson(x1, n1)
+    p2, l2, u2 = wilson(x2, n2)
+    d = p2 - p1
+    return d - math.sqrt((p2 - l2) ** 2 + (u1 - p1) ** 2), d + math.sqrt((u2 - p2) ** 2 + (p1 - l1) ** 2)
+
+def start_verdict(x1, n1, x2, n2):
+    """Pure. A (x1 of n1 complete installs) against B (x2 of n2). A higher path is named only when both
+    paths have START_MIN_COMPLETE complete installs and the 95% interval does not contain 0."""
+    ci = newcombe_diff(x1, n1, x2, n2)
+    if ci is None or min(n1, n2) < START_MIN_COMPLETE or ci[0] <= 0 <= ci[1]: return "too early to say"
+    return "B is higher than A" if ci[0] > 0 else "A is higher than B"
+
+def start_path_lines(sessions, asof=None, start=None):
+    """Pure. The "Start test" table as a list of lines. See start_path_counts for the arguments."""
+    T = start_path_counts(sessions, asof, start)
+    A, B = T["A"], T["B"]
+    extra = [f"  new installs of a version with the test but with NO letter (in neither column): {T['noLetter']}"]
+    if T["beforePull"]:
+        extra.append(f"  left out: {T['beforePull']} install(s) older than the first day of this pull; use an earlier --since")
+    title = "Start test: path A against path B (new App Store installs)"
+    if not A and not B:
+        return [title + ": no install has a letter yet" + (f" (no letter: {T['noLetter']})" if T["noLetter"] else "")
+                + (f" (older than this pull: {T['beforePull']}; use an earlier --since)" if T["beforePull"] else ""), ""]
+    def row(label, a, b): return f"  {label:<44}{a:>18}{b:>18}"
+    def cell(G, key): n = sum(1 for g in G if g[key]); return f"{n} ({pct(n, len(G))})"
+    def both(label, key): return row(label, cell(A, key), cell(B, key))
+    def only_b(label, key): return row(label, "-", cell(B, key))
+    lines = [title, row("", "A", "B"),
+             row("new installs with a letter", str(len(A)), str(len(B))),
+             row("  of these, letter from a coin", str(sum(g["coin"] for g in A)), str(sum(g["coin"] for g in B))),
+             both("saw the first price", "price"),
+             only_b("closed the first price with the X", "closedX"),
+             only_b("saw the price again on opening", "eachOpen")]
+    lines += [only_b(f"tip done: {t}", "tip." + t) for t in START_TIPS]
+    lines += [both("emptied the bin", "emptied"), only_b('"You cleared" shown', "cleared"),
+              both("numbers screen shown", "screen")]
+    lines += [both(f"  numbers screen skipped: {k}", "skip." + k) for k in SAVINGS_SKIPS]
+    lines += [both("used the app on a later day", "later"), both("started a trial", "trial"),
+              both("paid monthly without a trial", "paidNoTrial"), both("bought lifetime", "lifetime"),
+              both("paid monthly after a trial", "paidAfterTrial"),
+              "  MAIN LINE: installs with a trial or a purchase, per 100 installs"]
+    def counts(G, key): return sum(1 for g in G if g[key]), len(G)
+    def rate(x, n): return f"{100 * x / n:.1f} ({x}/{n})" if n else "- (0/0)"
+    def main_rows(a, b):
+        ca, cb = [g for g in a if g["complete"]], [g for g in b if g["complete"]]
+        return [row("  first 7 days, complete installs only", rate(*counts(ca, "won7")), rate(*counts(cb, "won7"))),
+                row("  all installs so far (NOT COMPLETE YET)", rate(*counts(a, "wonEver")), rate(*counts(b, "wonEver")))], ca, cb
+    rows, ca, cb = main_rows(A, B)
+    lines += rows
+    lines.append("  CHECK: the main line without coin letters")
+    lines += main_rows([g for g in A if not g["coin"]], [g for g in B if not g["coin"]])[0]
+    lines += extra
+    xa, na = counts(ca, "won7")
+    xb, nb = counts(cb, "won7")
+    ci = newcombe_diff(xa, na, xb, nb)
+    lines.append(f"  Complete installs (7 days): A = {na}, B = {nb}. A small number is not proof.")
+    if ci:
+        lines.append(f"  B minus A, first 7 days: {100 * (xb / nb - xa / na):+.1f} per 100; 95% interval {100 * ci[0]:+.1f} to {100 * ci[1]:+.1f} (Newcombe).")
+    else:
+        lines.append("  No interval: a path has no complete install.")
+    lines.append(f"  Result: {start_verdict(xa, na, xb, nb)}. A result needs {START_MIN_COMPLETE} complete installs on each path and an interval without 0.")
+    lines.append("")
+    return lines
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--env", default="development", choices=["development", "production"])
@@ -1502,6 +1646,7 @@ def main():
         S = [r for r in fetch(a.env, a.month) if r["day"].startswith(a.month)]
         period = a.month
     tag_channels(S)
+    startS = list(S)   # the start test picks App Store installs itself, so it gets every channel
     # The onboarding block's installs, picked before the channel filter: the tester rule needs
     # each install's sessions on every channel. The same session dicts as S (the pose split
     # below also applies to them).
@@ -1924,10 +2069,10 @@ def main():
             print("  days from install to first paywall/purchase: n/a (no sessions yet)")
 
         # 6. Paywall funnel per source.
-        shown = {s: C.get(f"paywall.shown.{s}", 0) for s in SOURCES}
+        shown = {s: C.get(f"paywall.shown.{s}", 0) for s in SOURCES + ("eachOpen",)}
         boughtBySource, boughtBySourceProduct = collections.Counter(), collections.defaultdict(dict)
         for p in PRODUCTS:
-            for s in SOURCES:
+            for s in SOURCES + ("eachOpen",):
                 n = C.get(f"purchase.{p}.from.{s}", 0)
                 if n: boughtBySource[s] += n; boughtBySourceProduct[s][p] = n
         if sum(shown.values()):
@@ -1995,7 +2140,8 @@ def main():
     for lit in _re.findall(r"""C\.get\(f?['"]([^'"]+)['"]""", src): named.add(_re.sub(r"\{[^}]*\}", "*", lit))
     # Facts stored for lookups and not tabled. Their names appear in this file, so the
     # "facts not read" check below counts them as read.
-    stored_only_facts = ("appleAds.adGroupId", "appleAds.claimType", "appleAds.conversionType", "appleAds.supplyPlacement")
+    stored_only_facts = ("appleAds.adGroupId", "appleAds.claimType", "appleAds.conversionType", "appleAds.supplyPlacement",
+                         "start.firstFilter")
     # Key families the script matches with `startswith`, instead of naming each key.
     scanned = ["setting.", "filterOn.", "filterOff.", "sortChanged.", "shareTarget", "shareTargetRaw.", "shareKind.", "shrink.originalKept.", "notificationTap.", "deleted.videos.res.", "deleted.photos.res.", "video.served.", "daysToFirst.", "settingsLink.", "tip.tapped.", "tip.outcome.", "tip.unavailable.", "bin.restore.",
                "secondsInPose.", "poseChange.", "afterDeleteByButton.", "video.rotatedToFullscreenIn.", "laptopPager.", "duoGrid.", "foldPlayback.", "foldResumeSeconds."]
@@ -2016,6 +2162,7 @@ def main():
     print()
     print_onboarding_change(onboardingS, report_asof(a.month), flow1_cut(pull_start(a.since, a.month)), onboardingScope, a.month)
     print_first_paywall_funnel(onboardingS, *funnel_asof(a.month))
+    for line in start_path_lines(startS, report_asof(a.month), pull_start(a.since, a.month)): print(line)
 
 if __name__ == "__main__":
     main()
