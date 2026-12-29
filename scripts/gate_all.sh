@@ -89,8 +89,8 @@
 #      reported its pool
 #   8  this script ran from somewhere other than the repo copy beside
 #      Cloudfull.xcodeproj
-#   9  source under Cloudfull/, CloudfullUITests/, scripts/, Config/, or
-#      Cloudfull.xcodeproj/ changed during the run
+#   9  source under Cloudfull/, CloudfullClip/, Shared/, CloudfullUITests/,
+#      scripts/, Config/, or Cloudfull.xcodeproj/ changed during the run
 #   10 the empty-bin identity proof failed. One of four checks failed:
 #        - the deleted or restored id count is wrong
 #        - an id appears in both sets
@@ -136,8 +136,9 @@ mkdir -p "$LOGDIR"
 # --- Source fence -----------------------------------------------------
 # The fence is a SHA-256 hash of the sorted "path:mtime:size" for the
 # source files that the build or the gate uses. These files are
-# Cloudfull/ (source, plists, entitlements, and the asset catalog),
-# CloudfullUITests/, scripts/ (including scripts/fixtures/), Config/
+# Cloudfull/ (source, plists, entitlements, string catalogs, and the asset
+# catalog), CloudfullClip/ (the App Clip), Shared/ (code of the app and the
+# App Clip), CloudfullUITests/, scripts/ (including scripts/fixtures/), Config/
 # (the xcconfig files, including the git-ignored Config/AdKeys.xcconfig, and
 # the partial Info.plist), and Cloudfull.xcodeproj/ (which holds the
 # Package.resolved file with the pinned SDK versions).
@@ -152,7 +153,8 @@ mkdir -p "$LOGDIR"
 # that direction is the intended tradeoff.
 source_fence() {
   {
-    find "$PROJ/Cloudfull" \( -name '*.swift' -o -name '*.plist' -o -name '*.entitlements' \) -type f -print0 2>/dev/null
+    find "$PROJ/Cloudfull" \( -name '*.swift' -o -name '*.plist' -o -name '*.entitlements' -o -name '*.xcstrings' \) -type f -print0 2>/dev/null
+    find "$PROJ/CloudfullClip" "$PROJ/Shared" -type f ! -name .DS_Store -print0 2>/dev/null
     find "$PROJ/Cloudfull/Assets.xcassets" -type f -print0 2>/dev/null
     find "$PROJ/CloudfullUITests" -name '*.swift' -type f -print0 2>/dev/null
     find "$PROJ/scripts" \( -name '*.sh' -o -path '*/fixtures/*' \) -type f -print0 2>/dev/null

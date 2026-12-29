@@ -62,3 +62,11 @@ GoogleService-Info.plist
 
 # Local ad still renders (scripts/ad_stills.py)
 ad-stills-out/
+
+# Server leftovers. The server has its own folder outside this repo; these entries
+# exist only so a stray copy can't land here.
+node_modules/
+*serviceAccount*.json
+.secret.local
+firebase-debug*.log
+ui-debug.log
