@@ -199,6 +199,14 @@ def _dec(s):
         return Decimal(0)
 
 
+def _offer_code(row):
+    """The offer or promo code of a row: the value of a column whose name holds "promo code" or "offer code", else ""."""
+    for name, value in row.items():
+        if ("promo code" in name.lower() or "offer code" in name.lower()) and value.strip():
+            return value.strip()
+    return ""
+
+
 def _day_stats(rows):
     downloads = redownloads = updates = Decimal(0)
     # Free vs. paid downloads, split by "Customer Price" -- Cloudfull 1.1
@@ -210,7 +218,7 @@ def _day_stats(rows):
     # a fresh subscribe and "Renewal" for a renewal. A free-trial start
     # is a "New" row with a $0 "Customer Price" (Apple's introductory
     # offer), counted separately in trial_starts as well as monthly_new.
-    monthly_new = monthly_renewal = trial_starts = Decimal(0)
+    monthly_new = monthly_renewal = trial_starts = code_months = Decimal(0)
     iap_units, proceeds, unmapped = collections.Counter(), collections.Counter(), collections.Counter()
     # The same iap_units total, split by SKU substring into the three
     # known in-app purchase families, plus a raw-SKU fallback bucket for
@@ -242,7 +250,10 @@ def _day_stats(rows):
                 sub = r.get("Subscription")
                 if sub == "New":
                     monthly_new += units
-                    if _dec(r.get("Customer Price")) == 0: trial_starts += units
+                    if _dec(r.get("Customer Price")) == 0:
+                        # A free month by code is not a 7-day trial: it has its own count.
+                        if _offer_code(r): code_months += units
+                        else: trial_starts += units
                 elif sub == "Renewal":
                     monthly_renewal += units
             else:
@@ -258,6 +269,7 @@ def _day_stats(rows):
             "iap_units": iap_units, "iap_tips": iap_tips, "iap_lifetime": iap_lifetime,
             "iap_monthly": iap_monthly, "iap_other": iap_other,
             "monthly_new": monthly_new, "monthly_renewal": monthly_renewal, "trial_starts": trial_starts,
+            "free_months_by_code": code_months,
             "proceeds": proceeds, "unmapped": unmapped}
 
 
@@ -270,6 +282,7 @@ def _empty_day_stats():
             "iap_lifetime": collections.Counter(), "iap_monthly": collections.Counter(),
             "iap_other": collections.Counter(),
             "monthly_new": Decimal(0), "monthly_renewal": Decimal(0), "trial_starts": Decimal(0),
+            "free_months_by_code": Decimal(0),
             "proceeds": collections.Counter(), "unmapped": collections.Counter()}
 
 
@@ -296,6 +309,7 @@ def _aggregate(cache, days):
            "iap_lifetime": collections.Counter(), "iap_monthly": collections.Counter(),
            "iap_other": collections.Counter(),
            "monthly_new": Decimal(0), "monthly_renewal": Decimal(0), "trial_starts": Decimal(0),
+           "free_months_by_code": Decimal(0),
            "proceeds": collections.Counter(), "unmapped": collections.Counter()}
     pending = []
     for d in days:
@@ -307,6 +321,7 @@ def _aggregate(cache, days):
         agg["downloads_paid"] += st["downloads_paid"]; agg["downloads_free"] += st["downloads_free"]
         agg["monthly_new"] += st["monthly_new"]; agg["monthly_renewal"] += st["monthly_renewal"]
         agg["trial_starts"] += st["trial_starts"]
+        agg["free_months_by_code"] += st["free_months_by_code"]
         agg["iap_units"].update(st["iap_units"]); agg["iap_tips"].update(st["iap_tips"])
         agg["iap_lifetime"].update(st["iap_lifetime"]); agg["iap_monthly"].update(st["iap_monthly"])
         agg["iap_other"].update(st["iap_other"])
@@ -350,6 +365,7 @@ def _print_day(day, stats):
     if stats["monthly_new"] or stats["monthly_renewal"]:
         parts.append(f"subscription new={_fmt_units(stats['monthly_new'])} renewal={_fmt_units(stats['monthly_renewal'])}")
     if stats["trial_starts"]: parts.append(f"trial-starts={_fmt_units(stats['trial_starts'])}")
+    if stats["free_months_by_code"]: parts.append(f"free months by code={_fmt_units(stats['free_months_by_code'])}")
     if stats["unmapped"]: parts.append("unknown product type " + " ".join(f"{k}={_fmt_units(v)}" for k, v in sorted(stats["unmapped"].items())))
     proceeds = "  ".join(f"{v:.2f} {c}" for c, v in sorted(stats["proceeds"].items())) or "0.00"
     print(f"  {day}  " + "  ".join(parts) + f"   proceeds {proceeds}")
@@ -371,6 +387,7 @@ def _print_totals(title, totals, pending):
     if totals["monthly_new"] or totals["monthly_renewal"]:
         print(f"  subscription new={_fmt_units(totals['monthly_new'])} renewal={_fmt_units(totals['monthly_renewal'])}")
     if totals["trial_starts"]: print(f"  trial starts: {_fmt_units(totals['trial_starts'])}")
+    if totals["free_months_by_code"]: print(f"  free months by code: {_fmt_units(totals['free_months_by_code'])}")
     if totals["unmapped"]: print("  unknown product type: " + "  ".join(f"{k}={_fmt_units(v)}" for k, v in sorted(totals["unmapped"].items())))
     proceeds = "  ".join(f"{v:.2f} {c}" for c, v in sorted(totals["proceeds"].items())) or "0.00"
     print(f"  proceeds: {proceeds}")
@@ -388,6 +405,8 @@ def _json_totals(totals):
         "iap_other": {k: _num(v) for k, v in totals["iap_other"].items()},
         "monthly_new": _num(totals["monthly_new"]), "monthly_renewal": _num(totals["monthly_renewal"]),
         "trial_starts": _num(totals["trial_starts"]),
+        # Only when there is one, so the output for older data does not change.
+        **({"free_months_by_code": _num(totals["free_months_by_code"])} if totals["free_months_by_code"] else {}),
         "proceeds": {c: float(v) for c, v in totals["proceeds"].items()},
         "unmapped_product_types": {k: _num(v) for k, v in totals["unmapped"].items()},
     }
