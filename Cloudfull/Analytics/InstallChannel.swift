@@ -27,23 +27,29 @@ final class InstallChannelResolver {
     )
 
     /// The channel for a StoreKit environment; anything else is `unknown`.
-    static func channel(for environment: AppStore.Environment) -> String {
-        if environment == .production { return "appStore" }
-        if environment == .sandbox { return "testFlight" }
-        if environment == .xcode { return "debug" }
-        return "unknown"
+    static func channel(for environment: StoreEnvironment) -> String {
+        switch environment {
+        case .production: return "appStore"
+        case .sandbox: return "testFlight"
+        case .xcode: return "debug"
+        case .other: return "unknown"
+        }
     }
 
     /// Reads `AppTransaction.shared`, which never shows a sign-in sheet (only
     /// `refresh()` can). Returns nil when the read fails or the environment is unknown.
     static func readFromStoreKit() async -> String? {
         guard let result = try? await AppTransaction.shared else { return nil }
-        let environment: AppStore.Environment
-        switch result {
-        case .verified(let transaction): environment = transaction.environment
-        case .unverified(let transaction, _): environment = transaction.environment
-        }
-        let channel = channel(for: environment)
+        return channelAndNote(LiveStoreFactsSource.facts(from: result))
+    }
+
+    /// The channel for the facts of one read. A verified production read also hands the facts to
+    /// `note` (the install word, written once per install), because the first read of
+    /// `Entitlements` can fail and this retry may be the first answer. Logs nothing.
+    @MainActor static func channelAndNote(_ facts: AppTransactionFacts,
+                                          note: @MainActor (AppTransactionFacts) -> Void = { InstallKind.note($0) }) -> String? {
+        if facts.environment == .production, facts.isVerified { note(facts) }
+        let channel = channel(for: facts.environment)
         return channel == "unknown" ? nil : channel
     }
 

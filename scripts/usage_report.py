@@ -1487,6 +1487,41 @@ def numbers_screen_lines(sessions, by="week"):
     lines.append("")
     return lines
 
+# The first app version that writes `install.kind`. The version number of the build that ships it is not decided
+# yet: change this ONE constant when it is. An install with no session from this version or later is "older version".
+INSTALL_KIND_FROM_APP = (1, 3, 15)
+
+def before_pull(rs, start):
+    """Pure. True when the install's first day is before `start` ("YYYY-MM-DD", the first day of the pull),
+    so its first sessions are missing. False when `start` or the install day is unknown."""
+    d = install_day(rs)
+    return bool(start and d is not None and d.isoformat() < start)
+
+def install_kind_counts(sessions, start=None):
+    """Pure. {"new", "back", "notKnown", "olderVersion"}: App Store installs whose first day is inside the pull
+    (`start`, see before_pull). Early buyers (legacy, fork or debug entitlement), test installs and simulator
+    installs are left out. `olderVersion` = no session of the install comes from a build that writes the fact
+    (INSTALL_KIND_FROM_APP) and the install has no word. `notKnown` = a session from such a build, but no word."""
+    S, _ = onboarding_scope(sessions, "appStore")
+    by = collections.defaultdict(list)
+    for r in S: by[r["install"]].append(r)
+    c = {"new": 0, "back": 0, "notKnown": 0, "olderVersion": 0}
+    for rs in by.values():
+        if _is_excluded(rs) or any(device_name(r.get("device")) == "Simulator" for r in rs): continue
+        if before_pull(rs, start): continue
+        v = install_fact(rs, "install.kind")
+        if v in ("new", "back"): c[v] += 1
+        elif any((app_version(r) or (0, 0, 0)) >= INSTALL_KIND_FROM_APP for r in rs): c["notKnown"] += 1
+        else: c["olderVersion"] += 1
+    return c
+
+def install_kind_lines(sessions, start=None):
+    """Pure. One line: App Store installs per `install.kind` (new / back / not known / older version), for installs
+    whose first day is inside the pull. Early buyers are left out. See install_kind_counts."""
+    c = install_kind_counts(sessions, start)
+    return ["", f"Installs per install.kind (App Store, first day inside the pull, early buyers left out): "
+                f"new {c['new']}  back {c['back']}  not known {c['notKnown']}  older version {c['olderVersion']}"]
+
 # ---------------------------------------------------------------------------
 # Start test: path A next to path B (ANALYTICS_DOC.md, "Compare the start paths A and B").
 # Definitions are the ones the report already uses: channel and tester rule = onboarding_scope("appStore");
@@ -1644,8 +1679,7 @@ def start_path_counts(sessions, asof=None, start=None):
         new = letter in ("A", "B") or (letter is None and first.get("app") in versions
                                        and valid_dsi(first) == 0 and is_new_flow_install(rs))
         if not new: continue
-        d = install_day(rs)
-        if start and d is not None and d.isoformat() < start: out["beforePull"] += 1
+        if before_pull(rs, start): out["beforePull"] += 1
         elif letter is None:
             out["noLetter"] += 1
             out["noLetterEarly"] += start_stop(rs) == "early"
@@ -2377,6 +2411,7 @@ def main():
     print_onboarding_change(onboardingS, report_asof(a.month), flow1_cut(pull_start(a.since, a.month)), onboardingScope, a.month)
     print_first_paywall_funnel(onboardingS, *funnel_asof(a.month))
     for line in start_path_lines(startS, report_asof(a.month), pull_start(a.since, a.month)): print(line)
+    for line in install_kind_lines(startS, pull_start(a.since, a.month)): print(line)
 
 if __name__ == "__main__":
     main()

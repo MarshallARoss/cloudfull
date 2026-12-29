@@ -416,6 +416,7 @@ on a change of shape/mode or at the end of a session.
 | `trial.converted` | The first payment after a free trial this install started was reported to the ad code (a monthly renewal with no offer, not revoked, not shared, no later than 35 days after its purchase date). Counted one time for each original transaction. Never the transaction id, price, or currency. | Exact integer, running total. |
 | `daysToFirst.paywall` / `daysToFirst.purchase` | Days from install to the first paywall raise, and to the first successful purchase, each written once ever. `daysToFirst.paywall` is usually `0` when the first paywall came from the onboarding (after 1.1); a screen 6 that is resumed on a later day gives that day. After 1.2: `daysToFirst.paywall` is `0` for each new person (the onboarding paywall). | Exact integer, written once per phone. |
 | `mainThreadStallsOver250ms` | Main-thread stalls longer than 250ms this session. Written only in DEBUG builds, never in the App Store build. | Exact integer. |
+| `install.kind` | Whether this Apple Account had the app before. `new` = first download of this Apple Account. `back` = the account had the app before (deleted and downloaded again, or a second device set up without a copy). Missing = not known (not the App Store, not verified, or no date). Written once per install from the fresh purchase record, as a word only: never the Apple date, the transaction id or a hash of them. An install fact. **Rule: new people of a period = `install.kind` = `new` AND the first day of the install is inside that period.** A person who updates also gets the word, and it describes the original install. **Limits:** a delete and a new download inside 1 hour of the first download shows `new`. A download that takes more than 1 hour, or a phone clock more than 1 hour ahead, can show `back` for a new person. Early buyers are left out of the report line. No CloudKit field is added. | `new` or `back`. |
 | `start.path` | The letter of this new install in the start test (`A`: tutorial, then the price with no close button; `B`: price with a close button, tips, then the price with no close button after the first Empty Bin). An install fact. | `A` or `B`. |
 | `start.pathSource` | What decided the letter: Apple's number of the download (`apple`), or a coin when that number was not there in time (`coin`). An install fact. | `apple` or `coin`. |
 | `start.firstFilter` | Both paths, new installs: the first feed opened with the Shrinkable filter on (`shrinkable`) or without it (`none`). An install fact. | `shrinkable` or `none`. |
@@ -462,7 +463,7 @@ These keys come with the daily streak, the bar to the next iCloud plan and the b
 
 Some facts are about the install, not the session: `onboardingFlowVersion`,
 `onboardingPaywallResult`, `daysToFirst.paywallAfterOnboarding`,
-`daysToFirst.paid` and (1.3.12) `savings.outcome` (`shown` or
+`daysToFirst.paid`, `install.kind` (`new` or `back`, see its row) and (1.3.12) `savings.outcome` (`shown` or
 `skip.<reason>`; `shown` replaces a skip, a skip never replaces `shown`),
 `savings.tier` (`200GB`, `2TB`, `6TB` or `12TB`: the iCloud tier that holds the
 library), `savings.prices` (the price-table row: a storefront code, `euro` or

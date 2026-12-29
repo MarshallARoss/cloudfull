@@ -217,6 +217,6 @@ struct InstallChannelTests {
         #expect(InstallChannelResolver.channel(for: .production) == "appStore")
         #expect(InstallChannelResolver.channel(for: .sandbox) == "testFlight")
         #expect(InstallChannelResolver.channel(for: .xcode) == "debug")
-        #expect(InstallChannelResolver.channel(for: AppStore.Environment(rawValue: "other")) == "unknown")
+        #expect(InstallChannelResolver.channel(for: .other) == "unknown")
     }
 }
