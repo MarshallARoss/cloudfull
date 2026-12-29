@@ -19,6 +19,11 @@ Usage:
       # The "Onboarding change" block needs --since 2026-12 in every later month: flow 1 began with
       # version 1.2 on 2026-12-07, and a pull that starts after that day cuts flow 1.
 
+The "Referral" block reads the referral server too when both of these are set; without them it prints
+"server numbers: not read":
+  CLOUDFULL_REPORT_URL     The server's address (https), with or without /v1/report.
+  CLOUDFULL_REPORT_TOKEN   The report token. It is never printed.
+
 fetch() has two ways to reach CloudKit:
   - By default (a Mac with Xcode), it shells out to `xcrun cktool`, as above.
   - If the environment variable CLOUDKIT_KEY_ID is set, it instead calls
@@ -654,11 +659,18 @@ def app_version(r):
 
 TRIAL_ERA_APP = (1, 3, 3)   # from this version a monthly `purchase.monthly.success` can be a free-trial start
 
+def code_month_install(rs):
+    """Pure. True when the install has the fact `referral.joined`: its monthly plan began as a friend's free month by code.
+    Such an install is its own group. A friend cannot pay before day 30, so it is in no trial line and no 7-day trial rate,
+    and it is a monthly buyer only with `firstPaid.monthly`."""
+    return any(r["facts"].get("referral.joined") == "1" for r in rs)
+
 def monthly_paid_install(rs):
     """Pure. True when the install paid for a monthly plan: `firstPaid.monthly` (a real charge). For data from before
     trials existed (no session on 1.3.3 or later, no trial key) a `purchase.monthly.success` was a payment, so it counts.
     A trial start alone is NOT a buyer (1.3.5: 10 trials and 0 charges are 0 buyers)."""
     if has_in(rs, "firstPaid.monthly"): return True
+    if code_month_install(rs): return False
     if not has_in(rs, "purchase.monthly.success"): return False
     if has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted"): return False
     return not any((app_version(r) or (0, 0, 0)) >= TRIAL_ERA_APP for r in rs)
@@ -666,7 +678,7 @@ def monthly_paid_install(rs):
 def monthly_trial_only_install(rs):
     """Pure. True when the install started a monthly free trial and has no real charge: `purchase.monthly.trialStart`,
     or for 1.3.3 and 1.3.4 data `paywall.hard.trialStarted`, or a monthly success with no `firstPaid.monthly`."""
-    if monthly_paid_install(rs): return False
+    if monthly_paid_install(rs) or code_month_install(rs): return False
     return (has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted")
             or has_in(rs, "purchase.monthly.success"))
 
@@ -791,7 +803,8 @@ def _money_30(rs, flow):
         # it, and so does `firstPaid.monthly`. An install that started a trial and has a renewal in the window
         # has its first paid month in the renewals: adding the first month again would count it twice.
         # `purchase.monthly.trialStart` is the 1.3.5 key; `paywall.hard.trialStarted` is the 1.3.3 and 1.3.4 one.
-        started_trial = has_in(w, "purchase.monthly.trialStart") or has_in(w, "paywall.hard.trialStarted")
+        started_trial = (has_in(w, "purchase.monthly.trialStart") or has_in(w, "paywall.hard.trialStarted")
+                         or code_month_install(rs))   # a code month is free too: the first charge is a renewal
         if not (started_trial and renewals > 0):
             total += max(TIER_PRICE["monthly"][t] for t in monthly)     # the first month at the tier bought
         for tier, price in TIER_PRICE["monthly"].items():
@@ -930,7 +943,7 @@ def onboarding_change(S, asof=None):
         daysKey = "daysToFirst.purchase" if f == "1" else "daysToFirst.paid"
         payers = [rs for rs in L if paid(rs)]
         within7 = [rs for rs in payers if _within_7(install_fact_int(rs, daysKey))]
-        mature7 = [rs for rs in L if aged(rs, 7)]
+        mature7 = [rs for rs in L if aged(rs, 7) and not code_month_install(rs)]
         mature30 = [rs for rs in L if aged(rs, 30)]
         # N10, the same rule in both flows: list-price money in the first 30 days (_money_30).
         perInstall = [_money_30(rs, f) for rs in mature30]
@@ -1037,7 +1050,9 @@ def onboarding_change(S, asof=None):
         # firstPaid.<p>.<tier>: installs per plan and price tier (K25).
         "firstPaidTiers": collections.Counter(k[len("firstPaid."):] for rs in by.values()
                                               for k in {k for r in rs for k, v in r["counts"].items() if v > 0 and re.fullmatch(r"firstPaid\.(monthly|lifetime)\.\d+", k)}),
-        "successInstalls": {p: sum(1 for rs in by.values() if has_in(rs, f"purchase.{p}.success")) for p in PLAN_NAMES},
+        "successInstalls": {p: sum(1 for rs in by.values() if has_in(rs, f"purchase.{p}.success")
+                                   and not (p == "monthly" and code_month_install(rs))) for p in PLAN_NAMES},
+        "codeMonthInstalls": sum(1 for rs in by.values() if code_month_install(rs)),
         "trialOnlyInstalls": sum(1 for rs in by.values() if monthly_trial_only_install(rs)),
         "seeded": sum(1 for rs in by.values() if has_in(rs, "firstPaid.seededAtUpdate")),
         "elsewhere": {o: sum(r["counts"].get(f"purchaseElsewhere.{p}.{o}", 0) for r in allS for p in PLAN_NAMES) for o in ("thisInstall", "otherInstall", "noToken", "familyShared")},
@@ -1146,6 +1161,8 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
     Y = O["pay"]
     print(f"  clean payers (firstPaid) in installs: " + "  ".join(f"{p}={n}" for p, n in Y["firstPaidInstalls"].items())
           + "   purchase success in installs (a monthly success includes trial starts): " + "  ".join(f"{p}={n}" for p, n in Y["successInstalls"].items()) + f"   trial started, not charged: {Y['trialOnlyInstalls']}" + f"   paid before the update (seeded) {Y['seeded']}")
+    if Y["codeMonthInstalls"]:
+        print(f"  free month by code: {Y['codeMonthInstalls']} installs (their own group: not in the 7-day rates, not in the trial or monthly success counts above)")
     print("  clean payers by plan and price tier (installs): " + ("  ".join(f"{k}={n}" for k, n in sorted(Y["firstPaidTiers"].items())) or "none yet"))
     print("  unlocks that reached the app through Apple, by owner (counts): " + "  ".join(f"{o}={n}" for o, n in Y["elsewhere"].items()))
     print(f"  Paid ad event (counts): handed to Meta {Y['metaPaid']}   accepted {Y['accepted']}   not first payment {Y['notFirst']}   missed: " + "  ".join(f"{o}={n}" for o, n in Y["missed"].items()))
@@ -1206,6 +1223,8 @@ FUNNEL_ROWS = (
     ("deadEndPending", "Dead end close: Ask to Buy (dismissedPending)"),
     ("unknown", "Unknown (fits no row)"),
 )
+# Its own row, after "Trial started". It is printed only when a window has such an install, so it is not in FUNNEL_ROWS.
+CODE_MONTH_ROW = ("code_month", "Free month by code")
 _NEW_FLOW_KEYS = ("paywall.shown.onboardingEnd", "onboarding.screen.subscribe.continue")
 
 def _la_date(iso):
@@ -1254,6 +1273,7 @@ def funnel_bucket(rs):
     res = install_fact(rs, "onboardingPaywallResult")
     shown = has_in(rs, "paywall.shown.onboardingEnd")
     if any(has_in(rs, f"firstPaid.{p}.from.onboardingEnd") for p in PLAN_NAMES): return "paid_first", None
+    if code_month_install(rs): return "code_month", None
     if res == "purchased" or any(has_in(rs, f"purchase.{p}.from.onboardingEnd") for p in PLAN_NAMES): return "trial_started", None
     for value, row in (("restored", "restored"), ("unlockedElsewhere", "unlockedElsewhere"),
                        ("dismissedNoPlans", "deadEndNoPlans"), ("dismissedPending", "deadEndPending")):
@@ -1306,6 +1326,8 @@ def first_paywall_funnel(S, asof=None, closed=False):
             W = out["windows"][name]
             W["n"] += 1   # the independent count: every in-window new install not left out
             W["rows"][row] = W["rows"].get(row, 0) + 1
+            if row == "code_month" and any(has_in(rs, f"firstPaid.{p}") for p in PLAN_NAMES):
+                W["codeMonthPaid"] = W.get("codeMonthPaid", 0) + 1
             if row == "paid_first" and count_in(rs, "paywall.shown.onboardingEnd") > 1: W["paidFirstRelaunch"] += 1
             if row == "dropped_before": W["drop"][detail] += 1
             if row == "closed_at_paywall" and has_in(rs, "paywall.leftApp.from.onboardingEnd"): W["closedLeftApp"] += 1
@@ -1321,7 +1343,7 @@ def first_paywall_funnel(S, asof=None, closed=False):
                         timed[name][k[len("paywall.timedClose."):-len(".from.onboardingEnd")]] += v
     for name in wins:
         W = out["windows"][name]
-        W["sum"] = sum(W["rows"].get(k, 0) for k, _ in FUNNEL_ROWS)   # a row key outside FUNNEL_ROWS makes this differ from n
+        W["sum"] = sum(W["rows"].get(k, 0) for k, _ in FUNNEL_ROWS + (CODE_MONTH_ROW,))   # a row key outside FUNNEL_ROWS makes this differ from n
         W["seconds"] = {o: (secs[name][o] / n, n) for o, n in sorted(timed[name].items()) if n}
     return out
 
@@ -1335,9 +1357,10 @@ def funnel_lines(F):
         lo, hi = F["ranges"][name]
         lines.append(f"  {name} ({lo.isoformat() if lo == hi else lo.isoformat() + '..' + hi.isoformat()}): {n} new installs")
         if not n: continue
-        for key, label in FUNNEL_ROWS:
-            c = W["rows"][key]
-            extra = ""
+        for key, label in FUNNEL_ROWS[:6] + (CODE_MONTH_ROW,) + FUNNEL_ROWS[6:]:
+            c = W["rows"].get(key, 0)
+            if key == "code_month" and not c: continue
+            extra = f"   of which paid a real charge: {W.get('codeMonthPaid', 0)}" if key == "code_month" else ""
             if key == "dropped_before" and c: extra = "   last screen: " + "  ".join(f"{s}={W['drop'].get(s, 0)}" for s in ONB_SCREENS + ("none",))
             if key == "paid_first" and c: extra = f"   of which after a relaunch (paywall shown more than once): {W['paidFirstRelaunch']}"
             if key == "closed_at_paywall" and c: extra = f"   left the app on the paywall (leftApp seen): {W['closedLeftApp']}"
@@ -1408,9 +1431,10 @@ def numbers_screen_lines(sessions, by="week"):
     The caller picks the channel (--channel appStore). Empty when no install in the list is on 1.3.12 or later."""
     groups = collections.defaultdict(list)
     for r in sessions: groups[r["install"]].append(r)
-    installs, left_out, no_day = [], 0, 0
+    installs, left_out, no_day, by_code = [], 0, 0, 0
     for rs in groups.values():
         if _is_excluded(rs): left_out += 1; continue
+        if code_month_install(rs): by_code += 1; continue
         v = app_version(_by_start(rs)[0])
         d = install_day(rs)
         if v is None or d is None: no_day += 1; continue
@@ -1432,7 +1456,8 @@ def numbers_screen_lines(sessions, by="week"):
     A = [g for g in installs if g["after"]]
     if not A: return []
     lines = [f"Numbers screen (1.3.12): before / after by install version ({'install day' if by == 'day' else 'install week, Monday'})",
-             f"  installs left out: {left_out} (legacy/fork/debug)" + (f"   without version or install day: {no_day}" if no_day else "")]
+             f"  installs left out: {left_out} (legacy/fork/debug)" + (f"   without version or install day: {no_day}" if no_day else "")
+             + (f"   free month by code (own group): {by_code}" if by_code else "")]
     lines.append("  Table 1: BEFORE (version below 1.3.12) and AFTER (1.3.12 and later). reached = reached the paywall point; rates are per reached install")
     for era, label in ((False, "BEFORE"), (True, "AFTER")):
         E = [g for g in installs if g["after"] == era]
@@ -1672,14 +1697,15 @@ def start_path_counts(sessions, asof=None, start=None):
     groups = [rs for rs in by.values()
               if not _is_excluded(rs) and not any(device_name(r.get("device")) == "Simulator" for r in rs)]
     versions = {_by_start(rs)[0].get("app") for rs in groups if install_fact(rs, "start.path") in ("A", "B")}
-    out = {"A": [], "B": [], "noLetter": 0, "noLetterEarly": 0, "beforePull": 0}
+    out = {"A": [], "B": [], "noLetter": 0, "noLetterEarly": 0, "beforePull": 0, "codeMonth": 0}
     for rs in groups:
         letter = install_fact(rs, "start.path")
         first = _by_start(rs)[0]
         new = letter in ("A", "B") or (letter is None and first.get("app") in versions
                                        and valid_dsi(first) == 0 and is_new_flow_install(rs))
         if not new: continue
-        if before_pull(rs, start): out["beforePull"] += 1
+        if code_month_install(rs): out["codeMonth"] += 1
+        elif before_pull(rs, start): out["beforePull"] += 1
         elif letter is None:
             out["noLetter"] += 1
             out["noLetterEarly"] += start_stop(rs) == "early"
@@ -1750,10 +1776,13 @@ def start_path_lines(sessions, asof=None, start=None):
     extra = [f"  new installs of a version with the test but with NO letter (in neither column): {T['noLetter']}"]
     if T["beforePull"]:
         extra.append(f"  left out: {T['beforePull']} install(s) older than the first day of this pull; use an earlier --since")
+    if T["codeMonth"]:
+        extra.append(f"  left out of both paths: {T['codeMonth']} install(s) with a free month by code")
     title = "Start test: path A against path B (new App Store installs)"
     if not A and not B:
         return [title + ": no install has a letter yet" + (f" (no letter: {T['noLetter']})" if T["noLetter"] else "")
-                + (f" (older than this pull: {T['beforePull']}; use an earlier --since)" if T["beforePull"] else ""), ""]
+                + (f" (older than this pull: {T['beforePull']}; use an earlier --since)" if T["beforePull"] else "")
+                + (f" (free month by code, left out: {T['codeMonth']})" if T["codeMonth"] else ""), ""]
     def row(label, a, b): return f"  {label:<44}{a:>18}{b:>18}"
     def cell(G, key): n = sum(1 for g in G if g[key]); return f"{n} ({pct(n, len(G))})"
     def both(label, key): return row(label, cell(A, key), cell(B, key))
@@ -1823,7 +1852,7 @@ def streak_installs(sessions):
         paid = bool(_paid_plans_flow2(rs)) or monthly_paid_install(rs)
         out.append({"rs": rs, "best": max(bests) if bests else None, "current": install_fact_int(rs, "streak.current"),
                     "country": newest.get("country") or "-", "path": install_fact(rs, "start.path") or "-",
-                    "paid": "paid" if paid else ("trial" if monthly_trial_only_install(rs) else "no")})
+                    "paid": "paid" if paid else "code" if code_month_install(rs) else "trial" if monthly_trial_only_install(rs) else "no"})
     return out
 
 def streak_lines(sessions):
@@ -1870,6 +1899,131 @@ def streak_lines(sessions):
                  f"time changes={n('setting.streakReminderTime')}  taps={n('notificationTap.streak')}  installs with it on={on} off={off}")
     lines.append("")
     return lines
+
+REFERRAL_PLACES = ("gift", "settings")
+REFERRAL_CODE_SOURCES = ("link", "paste", "typed")
+REFERRAL_PASTE_RESULTS = ("good", "noCode", "badCode", "ownCode", "offline", "hadPlan")
+REFERRAL_REWARD_MONTHS = ("1", "2", "3", "6", "12")
+# (install fact, label): the newest value of each install that has a code.
+REFERRAL_SHARER_FACTS = (("referral.friendsJoined", "friends joined"), ("referral.friendsPaid", "friends paid"),
+                         ("referral.monthsEarned", "months earned"), ("referral.monthsUsed", "months used"))
+SERVER_NOT_READ = "  server numbers: not read"
+
+def referral_installs(sessions):
+    """Pure. The session lists of the installs that carry a referral key (a `referral.*` count or install fact, or a tap on a
+    friend notification). Fork, debug and Simulator installs are left out. Early buyers stay: they can share."""
+    by = collections.defaultdict(list)
+    for r in sessions: by[r["install"]].append(r)
+    out = []
+    for rs in by.values():
+        if any(r["facts"].get(k) in ("fork", "debug") for r in rs for k in ("entitlementAtOpen", "entitlement")): continue
+        if any(device_name(r.get("device")) == "Simulator" for r in rs): continue
+        if any(k.startswith(("referral.", "notificationTap.friend")) for r in rs for k in list(r["counts"]) + list(r["facts"])):
+            out.append(rs)
+    return out
+
+def referral_lines(sessions, server=None):
+    """Pure. The "Referral" block as a list of lines. `sessions` is already cut to the channel by the caller (--channel).
+    No install id is printed. `server` = the lines of server_lines(); None = the server was not read."""
+    server = [SERVER_NOT_READ] if server is None else server
+    title = "Referral (give a month, get a month)"
+    I = referral_installs(sessions)
+    if not I: return [title + ": no data yet (no install has a referral key)"] + server + [""]
+    C = collections.Counter()
+    for rs in I:
+        for r in rs: C.update(r["counts"])
+    def row(prefix, names): return "  ".join(f"{x}={C[prefix + x]}" for x in names)
+    def people(key): return sum(1 for rs in I if has_in(rs, key))
+    def with_fact(key): return sum(1 for rs in I if install_fact(rs, key) == "1")
+    targets = sorted(((k[len("referral.share."):], v) for k, v in C.items()
+                      if k.startswith("referral.share.") and not k.startswith("referral.share.tap.")), key=lambda kv: (-kv[1], kv[0]))
+    sharers = [rs for rs in I if any(install_fact(rs, k) is not None for k, _ in REFERRAL_SHARER_FACTS)]
+    lines = [f"{title} ({len(I)} installs)",
+             f"  Gift screen shown: {C['referral.gift.shown']} ({people('referral.gift.shown')} installs)   gift row tapped in Settings: {C['referral.settings.opened']}",
+             f"  \"Share my link\" taps: {row('referral.share.tap.', REFERRAL_PLACES)}   skip taps: {row('referral.skip.', REFERRAL_PLACES)}",
+             "  Shares by target: " + ("  ".join(f"{k}={v}" for k, v in targets) or "none"),
+             f"  Code box opened: {row('referral.code.open.', ('paywall', 'settings'))}   Paste taps: {C['referral.paste.tap']}",
+             f"  Codes added by source: {row('referral.code.source.', REFERRAL_CODE_SOURCES)}",
+             f"  Code box results: {row('referral.paste.result.', REFERRAL_PASTE_RESULTS)}",
+             f"  \"You already have Cloudfull\" shown: {C['referral.hasApp.shown']}",
+             f"  Friends: joined (free month started or set) {with_fact('referral.joined')} installs   first paid {with_fact('referral.firstPaid')} installs",
+             f"  Rewards: shown={C['referral.reward.shown']}  taken={C['referral.reward.taken']}  cancelled={C['referral.reward.cancelled']}  "
+             f"closed={C['referral.reward.closed']}  waiting={C['referral.reward.waits']}",
+             f"  Months taken in one confirm: {row('referral.reward.months.', REFERRAL_REWARD_MONTHS)}",
+             f"  Push question: {row('referral.push.', ('asked', 'yes', 'no', 'off'))}   "
+             f"taps: friendJoined={C['notificationTap.friendJoined']}  friendPaid={C['notificationTap.friendPaid']}",
+             f"  Sharers ({len(sharers)} installs with a code; newest value of each; two installs of one person count two times): "
+             + "  ".join(f"{label}={sum(install_fact_int(rs, k) or 0 for rs in sharers)}" for k, label in REFERRAL_SHARER_FACTS)]
+    return lines + server + [""]
+
+def referral_started(sessions, lo, hi):
+    """Pure. The people who started from `lo` through `hi` ("YYYY-MM-DD"): App Store installs whose first session is on day 0
+    and in these days. Early buyers, test and Simulator installs are left out. This is the lower part of the k factor."""
+    S, _ = onboarding_scope(sessions, "appStore")
+    by = collections.defaultdict(list)
+    for r in S: by[r["install"]].append(r)
+    n = 0
+    for rs in by.values():
+        if _is_excluded(rs) or any(device_name(r.get("device")) == "Simulator" for r in rs): continue
+        first = _by_start(rs)[0]
+        if valid_dsi(first) == 0 and lo <= (first.get("day") or "") <= hi: n += 1
+    return n
+
+def server_lines(data, started, app_shares):
+    """Pure. The server block from the answer of GET /v1/report: {"totals": {...}, "top": [{"code", ...}],
+    "alarms": [...], "lastNoteAt": ...}. A part that the answer does not have is shown as "-". `started` =
+    referral_started() for the same days. `app_shares` = shares counted in the app records."""
+    T = data.get("totals") if isinstance(data, dict) else None
+    if not isinstance(T, dict): return [SERVER_NOT_READ + " (the answer has no totals)"]
+    def v(d, k): return d.get(k, "-")
+    joined = T.get("joined")
+    k = f"{joined / started:.2f} ({joined} joined / {started} started)" if started and isinstance(joined, int) else f"- ({v(T, 'joined')} joined / {started} started)"
+    lines = ["  Server numbers",
+             f"    shares (app records)={app_shares}  " + "  ".join(f"{x}={v(T, x)}" for x in ("opened", "getApp", "card", "other", "claimed", "joined", "paid", "given", "sent", "orphans", "errors")),
+             f"    k factor: {k}"]
+    top = [c for c in (data.get("top") or []) if isinstance(c, dict)][:10]
+    lines.append("    top codes:" if top else "    top codes: none")
+    lines += [f"      {str(v(c, 'code')):<10}" + "  ".join(f"{x}={v(c, x)}" for x in ("claimed", "joined", "paid", "given", "sent"))
+              + (f"  FLAGGED {c['flaggedOn']}" if c.get("flaggedOn") else "") for c in top]
+    note = data.get("lastNoteAt")
+    if isinstance(note, (int, float)):
+        note = datetime.datetime.fromtimestamp(note / 1000 if note > 1e11 else note, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    lines.append(f"    last Apple note: {note or '-'}")
+    alarms = data.get("alarms")
+    if not isinstance(alarms, list): lines.append("    alarms: not in the server answer")
+    elif not alarms: lines.append("    alarms: none")
+    else: lines += ["    ALARM " + (a if isinstance(a, str) else json.dumps(a, sort_keys=True)) for a in alarms]
+    return lines
+
+def fetch_server_report(url, token, lo, hi):
+    """GET /v1/report for the days `lo` through `hi`. `url` = the server's address, with or without "/v1/report". The token
+    goes only over https, or to this Mac (the emulator). Raises ValueError with a text that never holds the token."""
+    import urllib.parse
+    base = url.rstrip("/")
+    if not base.endswith("/v1/report"): base += "/v1/report"
+    u = urllib.parse.urlsplit(base)
+    if u.scheme != "https" and u.hostname not in ("127.0.0.1", "localhost"): raise ValueError("the address is not https")
+    req = urllib.request.Request(base + "?" + urllib.parse.urlencode({"from": lo, "to": hi}), headers={"Authorization": f"Bearer {token}"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        raise ValueError(f"HTTP {e.code}") from None
+    except OSError:
+        raise ValueError("no connection") from None
+    except ValueError:
+        raise ValueError("the answer or the address is not valid") from None
+
+def server_block(sessions, shown, lo, hi):
+    """The server lines, or "not read" when CLOUDFULL_REPORT_URL or CLOUDFULL_REPORT_TOKEN is not set or the call fails.
+    `sessions` = every channel (for the k factor); `shown` = the sessions of the report (for the shares)."""
+    url, token = os.environ.get("CLOUDFULL_REPORT_URL"), os.environ.get("CLOUDFULL_REPORT_TOKEN")
+    if not url or not token: return [SERVER_NOT_READ]
+    try: data = fetch_server_report(url, token, lo, hi)
+    except ValueError as e: return [f"{SERVER_NOT_READ} ({e})"]
+    shares = sum(n for rs in referral_installs(shown) for r in rs for k, n in r["counts"].items()
+                 if k.startswith("referral.share.") and not k.startswith("referral.share.tap.") and k != "referral.share.cancelled")
+    return server_lines(data, referral_started(sessions, lo, hi), shares)
 
 def main():
     ap = argparse.ArgumentParser()
@@ -2033,6 +2187,9 @@ def main():
     for line in hard_paywall_lines(C): print(line)
     for line in numbers_screen_lines(S, a.by): print(line)
     for line in streak_lines(S): print(line)
+    month_end = datetime.date(int(a.month[:4]) + (a.month[5:7] == "12"), int(a.month[5:7]) % 12 + 1, 1) - datetime.timedelta(days=1)
+    last_day = min(month_end, datetime.date.today()).isoformat()
+    for line in referral_lines(S, server_block(startS, S, pull_start(a.since, a.month), last_day)): print(line)
 
 
     print("Waiting")
@@ -2245,6 +2402,9 @@ def main():
         print(f"  installs with plan data: {nInst}   scrolled: {scrolled} ({pct(scrolled, nInst)})   saw the paywall: {sawPaywall} ({pct(sawPaywall, nInst)})")
         print(f"  bought monthly: {boughtMonthly} installs ({successByProduct['monthly']} purchase events)   bought lifetime: {boughtLifetime} installs ({successByProduct['lifetime']} purchase events)   early buyers (legacy): {earlyBuyers}")
         print(f"  started a monthly trial, not charged yet: {trialOnly} installs (bought monthly counts a real charge, firstPaid.monthly, not a trial start)")
+        byCode = [rs for rs in byInstall.values() if code_month_install(rs)]
+        if byCode:
+            print(f"  free month by code: {len(byCode)} installs, {sum(1 for rs in byCode if any(has_in(rs, f'firstPaid.{p}') for p in PRODUCTS))} of them paid a real charge (their own group: not in the trial line above)")
 
         startedPurchase = sum(1 for rs in byInstall.values() if any(k.startswith("purchase.") and k.endswith(".started") and v > 0 for r in rs for k, v in r["counts"].items()))
         print(f"  started a purchase: {startedPurchase} installs ({pct(startedPurchase, sawPaywall)} of those who saw the paywall)")
@@ -2302,6 +2462,8 @@ def main():
             return "15+"
         neverBought, bought = collections.Counter(), collections.Counter()
         for rs in byInstall.values():
+            if code_month_install(rs) and not monthly_paid_install(rs) and not hasCount(rs, "purchase.lifetime.success"):
+                continue   # a free month by code is not a purchase with money
             if hasPurchaseSuccess(rs):
                 d = factInt(rs, "daysToFirst.purchase")
                 if d is not None: bought[bucket(d)] += 1
@@ -2392,7 +2554,7 @@ def main():
                          "start.firstFilter")
     # Key families the script matches with `startswith`, instead of naming each key.
     scanned = ["setting.", "filterOn.", "filterOff.", "sortChanged.", "shareTarget", "shareTargetRaw.", "shareKind.", "shrink.originalKept.", "notificationTap.", "deleted.videos.res.", "deleted.photos.res.", "video.served.", "daysToFirst.", "settingsLink.", "tip.tapped.", "tip.outcome.", "tip.unavailable.", "bin.restore.",
-               "secondsInPose.", "poseChange.", "afterDeleteByButton.", "video.rotatedToFullscreenIn.", "laptopPager.", "duoGrid.", "foldPlayback.", "foldResumeSeconds."]
+               "referral.", "secondsInPose.", "poseChange.", "afterDeleteByButton.", "video.rotatedToFullscreenIn.", "laptopPager.", "duoGrid.", "foldPlayback.", "foldResumeSeconds."]
     # `paywall.seconds.`, `paywall.timedClose.` and `paywall.leftApp` were prefixes here. They are
     # exact families now (EXACT_FAMILIES), with every name the app writes in ONBOARDING_KEY_PATTERNS.
     # The new onboarding families and the exact families (EXACT_FAMILIES): exact names only
