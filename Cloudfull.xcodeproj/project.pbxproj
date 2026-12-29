@@ -11,6 +11,7 @@
 		A1D0AD0000000000000000B2 /* FirebaseAnalytics in Frameworks */ = {isa = PBXBuildFile; productRef = A1D0AD0000000000000000C2 /* FirebaseAnalytics */; };
 		A1D0AD0000000000000000B3 /* TikTokBusinessSDK in Frameworks */ = {isa = PBXBuildFile; productRef = A1D0AD0000000000000000C3 /* TikTokBusinessSDK */; };
 		24BA96B149BA354D34DF6C3C /* Cloudfull.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 5A6BD74F25E6A1E294A87BA9 /* Cloudfull.storekit */; };
+		C11B00000000000000000001 /* CloudfullClip.app in Embed App Clips */ = {isa = PBXBuildFile; fileRef = C11B00000000000000000004 /* CloudfullClip.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -28,7 +29,28 @@
 			remoteGlobalIDString = C7B094CA9F59400D8D3CAB91;
 			remoteInfo = Cloudfull;
 		};
+		C11B00000000000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = D80B67A36AAA4727A45A2BBB /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C11B0000000000000000000C;
+			remoteInfo = CloudfullClip;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		C11B00000000000000000003 /* Embed App Clips */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/AppClips";
+			dstSubfolderSpec = 16;
+			files = (
+				C11B00000000000000000001 /* CloudfullClip.app in Embed App Clips */,
+			);
+			name = "Embed App Clips";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A1D0AD0000000000000000E1 /* Cloudfull.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Cloudfull.xcconfig; sourceTree = "<group>"; };
@@ -38,7 +60,29 @@
 		5A6BD74F25E6A1E294A87BA9 /* Cloudfull.storekit */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text; path = Cloudfull.storekit; sourceTree = "<group>"; };
 		B8CDEEE2DE0948A39FEEF2BF /* CloudfullUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = CloudfullUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		C8496FFE477B4F0C89098F92 /* Cloudfull.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Cloudfull.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C11B00000000000000000004 /* CloudfullClip.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = CloudfullClip.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		C11B00000000000000000005 /* Exceptions for "CloudfullClip" folder in "CloudfullClip" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = C11B0000000000000000000C /* CloudfullClip */;
+		};
+		C11B00000000000000000006 /* Exceptions for "Cloudfull" folder in "CloudfullClip" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Onboarding/CloudMascot.swift,
+				Onboarding/OnboardingScaffold.swift,
+				Onboarding/OnboardingStyle.swift,
+				Onboarding/SkyBackground.swift,
+				Streak/BalancedText.swift,
+			);
+			target = C11B0000000000000000000C /* CloudfullClip */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		20352C7D624ECDF488A76875 /* CloudfullTests */ = {
@@ -55,6 +99,7 @@
 		7FAB512853194B7192AB2A1C /* Cloudfull */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
+				C11B00000000000000000006 /* Exceptions for "Cloudfull" folder in "CloudfullClip" target */,
 			);
 			explicitFileTypes = {
 			};
@@ -72,6 +117,29 @@
 			explicitFolders = (
 			);
 			path = CloudfullUITests;
+			sourceTree = "<group>";
+		};
+		C11B00000000000000000007 /* CloudfullClip */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				C11B00000000000000000005 /* Exceptions for "CloudfullClip" folder in "CloudfullClip" target */,
+			);
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = CloudfullClip;
+			sourceTree = "<group>";
+		};
+		C11B00000000000000000008 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
+			explicitFileTypes = {
+			};
+			explicitFolders = (
+			);
+			path = Shared;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -101,6 +169,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C11B00000000000000000009 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -123,6 +198,8 @@
 				EBD1C02CFA714256885C1760 /* Products */,
 				5A6BD74F25E6A1E294A87BA9 /* Cloudfull.storekit */,
 				20352C7D624ECDF488A76875 /* CloudfullTests */,
+				C11B00000000000000000007 /* CloudfullClip */,
+				C11B00000000000000000008 /* Shared */,
 			);
 			sourceTree = "<group>";
 		};
@@ -132,6 +209,7 @@
 				C8496FFE477B4F0C89098F92 /* Cloudfull.app */,
 				B8CDEEE2DE0948A39FEEF2BF /* CloudfullUITests.xctest */,
 				2DDCF90145CC06C37CAF5FDA /* CloudfullTests.xctest */,
+				C11B00000000000000000004 /* CloudfullClip.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -188,13 +266,16 @@
 				EC6ECF3F9805408CB23345F4 /* Sources */,
 				10A8501CCD384F9DA26A8ABB /* Frameworks */,
 				282C3FDFEF8445C1BF917020 /* Resources */,
+				C11B00000000000000000003 /* Embed App Clips */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				C11B0000000000000000000D /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				7FAB512853194B7192AB2A1C /* Cloudfull */,
+				C11B00000000000000000008 /* Shared */,
 			);
 			name = Cloudfull;
 			packageProductDependencies = (
@@ -205,6 +286,27 @@
 			productName = Cloudfull;
 			productReference = C8496FFE477B4F0C89098F92 /* Cloudfull.app */;
 			productType = "com.apple.product-type.application";
+		};
+		C11B0000000000000000000C /* CloudfullClip */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = C11B00000000000000000010 /* Build configuration list for PBXNativeTarget "CloudfullClip" */;
+			buildPhases = (
+				C11B0000000000000000000A /* Sources */,
+				C11B00000000000000000009 /* Frameworks */,
+				C11B0000000000000000000B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				C11B00000000000000000007 /* CloudfullClip */,
+				C11B00000000000000000008 /* Shared */,
+			);
+			name = CloudfullClip;
+			productName = CloudfullClip;
+			productReference = C11B00000000000000000004 /* CloudfullClip.app */;
+			productType = "com.apple.product-type.application.on-demand-install-capable";
 		};
 /* End PBXNativeTarget section */
 
@@ -225,6 +327,9 @@
 						TestTargetID = C7B094CA9F59400D8D3CAB91;
 					};
 					C7B094CA9F59400D8D3CAB91 = {
+						CreatedOnToolsVersion = 26.6;
+					};
+					C11B0000000000000000000C = {
 						CreatedOnToolsVersion = 26.6;
 					};
 				};
@@ -260,6 +365,7 @@
 				C7B094CA9F59400D8D3CAB91 /* Cloudfull */,
 				4F94E0CC7CE941889C998FD1 /* CloudfullUITests */,
 				A8930D6426EBC13F7626BB66 /* CloudfullTests */,
+				C11B0000000000000000000C /* CloudfullClip */,
 			);
 		};
 /* End PBXProject section */
@@ -281,6 +387,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		F6AFBA681FE240E9BE2DFAE6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C11B0000000000000000000B /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -311,6 +424,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		C11B0000000000000000000A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -324,6 +444,11 @@
 			name = Cloudfull;
 			target = C7B094CA9F59400D8D3CAB91 /* Cloudfull */;
 			targetProxy = 241E210686FE4303E9084F98 /* PBXContainerItemProxy */;
+		};
+		C11B0000000000000000000D /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C11B0000000000000000000C /* CloudfullClip */;
+			targetProxy = C11B00000000000000000002 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -591,6 +716,66 @@
 			};
 			name = Release;
 		};
+		C11B0000000000000000000E /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = CloudfullClip/CloudfullClip.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = TFC8WMVJ84;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CloudfullClip/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Cloudfull;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.3.14;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cloudfull.app.Clip;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		C11B0000000000000000000F /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = CloudfullClip/CloudfullClip.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = TFC8WMVJ84;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = CloudfullClip/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Cloudfull;
+				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.3.14;
+				PRODUCT_BUNDLE_IDENTIFIER = com.cloudfull.app.Clip;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -626,6 +811,15 @@
 			buildConfigurations = (
 				B6EE829A9B903DA11F0C2320 /* Debug */,
 				E25C39A492BAB06AB8CDC417 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		C11B00000000000000000010 /* Build configuration list for PBXNativeTarget "CloudfullClip" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C11B0000000000000000000E /* Debug */,
+				C11B0000000000000000000F /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
