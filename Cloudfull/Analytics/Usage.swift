@@ -398,7 +398,7 @@ final class Usage {
         }
     }
     func notificationPermissionAnswered(granted: Bool) { trailAdd(granted ? "notif.allowed" : "notif.denied"); bump(granted ? "notificationPermission.allowed" : "notificationPermission.denied") }
-    enum NotificationKind: String { case daily }
+    enum NotificationKind: String { case daily, streak }
     /// One flag plus a kind, so a future notification type becomes a new
     /// value, not a new key.
     func notificationTap(_ kind: NotificationKind) {
@@ -756,6 +756,45 @@ final class Usage {
     func startFirstFilter(shrinkable: Bool) { setInstallFact("start.firstFilter", shrinkable ? "shrinkable" : "none") }
     /// The app took its own Shrinkable filter off again because no video matched.
     func startFirstFilterDropped() { bump("start.firstFilter.dropped", userEvent: false, poseTwin: false) }
+
+    // MARK: The streak, the next plan, the bin tip (1.3.15). New keys only. "Seen" keys are not user events.
+
+    /// The three install facts of the streak. Written into this session and every later one.
+    func streakFacts(current: Int, best: Int, brokenCount: Int) {
+        setInstallFact("streak.current", String(current))
+        setInstallFact("streak.best", String(best))
+        setInstallFact("streak.brokenCount", String(brokenCount))
+    }
+    /// A streak broke: the length it had and the days the person was away (session facts), and one count.
+    func streakBroke(length: Int, daysAway: Int) {
+        set("streak.brokenLength", String(length))
+        set("streak.daysAway", String(daysAway))
+        bump("streak.broken", userEvent: false, poseTwin: false)
+    }
+    func streakPillShown() { bump("streak.pill.shown", userEvent: false, poseTwin: false) }
+    func streakBigDayShown(_ day: Int) { bump("streak.bigDay.shown.\(day)", userEvent: false, poseTwin: false) }
+    func streakBigDayShare() { bump("streak.bigDay.share", poseTwin: false) }
+    func streakWelcomeBackShown() { bump("streak.welcomeBack.shown", userEvent: false, poseTwin: false) }
+
+    func binTipShown() { bump("binTip.shown", userEvent: false, poseTwin: false) }
+    func binTipTapped() { bump("binTip.tapped", poseTwin: false) }
+    func binCardShown() { bump("binCard.shown", userEvent: false, poseTwin: false) }
+
+    /// The screen after Empty Bin: `kind` is `plan`, `near`, `total` or `reached`.
+    func clearedShown(kind: String) { bump("cleared.shown.\(kind)", userEvent: false, poseTwin: false) }
+    func clearedClosed() { bump("cleared.closed", poseTwin: false) }
+    func clearedShare() { bump("cleared.share", poseTwin: false) }
+    /// The GB to the next plan as a band only: `0-10`, `10-25`, `25-50`, `50+`.
+    func clearedGBToGo(band: String) { set("cleared.gbToGo", band) }
+    /// A plan reached for the first time: `50GB`, `200GB`, `2TB` or `6TB`.
+    func nextPlanReached(_ tier: String) { bump("nextPlan.reached.\(tier)", userEvent: false, poseTwin: false) }
+    func nextPlanShowMeHow() { bump("nextPlan.showMeHow", poseTwin: false) }
+    func nextPlanPlanLink() { bump("nextPlan.planLink", poseTwin: false) }
+    /// Which link opened: `direct`, `subscriptions` or `steps`.
+    func nextPlanLink(_ kind: String) { bump("nextPlan.link.\(kind)", poseTwin: false) }
+
+    func streakReminderSwitched(on: Bool) { bump(on ? "streakReminder.on" : "streakReminder.off") }
+    func streakReminderSetting(on: Bool) { set("streakReminderOn", on ? "1" : "0") }
 
     // MARK: Onboarding trail (`onboarding.trail`, see `OnboardingTrail`)
 

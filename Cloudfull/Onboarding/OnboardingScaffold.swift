@@ -23,10 +23,14 @@ enum OnboardingLayout {
 /// view never measures or sets it. The background is not part of it.
 struct OnboardingScaffold<Content: View, Buttons: View>: View {
     let layout: OnboardingLayout
+    /// Only for the next plan and streak screens: at an accessibility text size the button area gets a solid sky
+    /// background, so no text shows between or behind the buttons. Off by default: other screens never change.
+    var solidButtonArea: Bool = false
     @ViewBuilder let content: Content
     @ViewBuilder let buttons: Buttons
 
     @State private var availableHeight: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var topPadding: CGFloat {
         switch layout {
@@ -52,6 +56,12 @@ struct OnboardingScaffold<Content: View, Buttons: View>: View {
                 .frame(maxWidth: OnboardingStyle.maxColumnWidth)
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, 16)
+                .background {
+                    if solidButtonArea && dynamicTypeSize.isAccessibilitySize {
+                        OnboardingStyle.sky.ignoresSafeArea(edges: .bottom)
+                            .accessibilityIdentifier("button_area_solid")
+                    }
+                }
         }
     }
 }

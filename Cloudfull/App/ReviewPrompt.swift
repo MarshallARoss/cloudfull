@@ -46,6 +46,8 @@ struct ReviewPromptState: Equatable {
     var isSheetPresented: Bool
     /// The app is in the foreground (`UIApplication.applicationState == .active`). The system shows no rating prompt otherwise.
     var isAppActive: Bool
+    /// A streak full screen is up (`StreakCover.isUp`). The rating question waits for it.
+    var isStreakScreenUp: Bool = false
 }
 
 /// Decides whether to ask for an App Store rating now. Pure logic: no UIKit,
@@ -67,7 +69,7 @@ enum ReviewPromptPolicy {
     static func shouldAsk(_ trigger: ReviewPromptTrigger, state: ReviewPromptState) -> Bool {
         guard state.entitled else { return false }
         guard state.isAppActive else { return false }
-        guard !state.isOnboarding, !state.isPaywallShown, !state.isSheetPresented else { return false }
+        guard !state.isOnboarding, !state.isPaywallShown, !state.isSheetPresented, !state.isStreakScreenUp else { return false }
         guard let installDate = state.installDate,
               state.now.timeIntervalSince(installDate) >= minimumInstallAge else { return false }
         if case .binEmptied(let bytesFreed) = trigger, bytesFreed < minimumBinBytesFreed { return false }
@@ -176,6 +178,15 @@ final class ReviewPrompt: ObservableObject {
         pendingSince = nil
     }
 
+    /// A rating question is due: a check runs, or a request waits for the host. A streak message waits for it.
+    /// Never for ever: a waiting request counts only while the app is in front and it is younger than 10 s.
+    static let busyLimit: TimeInterval = 10
+    var isBusy: Bool {
+        if task != nil { return true }
+        guard pendingTrigger != nil, let since = pendingSince else { return false }
+        return clock().timeIntervalSince(since) < Self.busyLimit && stateProvider(clock()).isAppActive
+    }
+
     /// Waits for a running check to end. For tests.
     func waitForPending() async { await task?.value }
 
@@ -191,7 +202,8 @@ final class ReviewPrompt: ObservableObject {
             isOnboarding: OnboardingFlowStore.shared.state.isPresented(photos: PhotosAccess(PhotoLibraryService.shared.authStatus)),
             isPaywallShown: entitlements.paywallRequest != nil || entitlements.paywallOnScreen,
             isSheetPresented: HardCoverGuard.sheetIsOpen(),
-            isAppActive: UIApplication.shared.applicationState == .active
+            isAppActive: UIApplication.shared.applicationState == .active,
+            isStreakScreenUp: StreakCover.shared.isUp
         )
         #if DEBUG
         // `-cloudfull-review-force`: entitled, old enough, and no earlier request, so a Debug build can show the prompt.

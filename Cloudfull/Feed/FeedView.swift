@@ -296,6 +296,8 @@ struct FeedView: View {
     @ObservedObject private var optionsStore = FeedOptionsStore.shared
     /// True while the first-run onboarding covers the feed: build and load, but no playback.
     @ObservedObject private var feedHold = FeedHold.shared
+    /// The streak full screen is up: the video pauses, as under the bin.
+    @ObservedObject private var streakCover = StreakCover.shared
     /// A first-run onboarding keeps the feed idle until its notifications stage.
     @ObservedObject private var feedGate = FeedStartGate.shared
     /// The pager id of the end-of-date page. Not a deck entry, so every
@@ -338,7 +340,7 @@ struct FeedView: View {
     /// feed (`FeedHold`). The feed then builds and loads, but plays no video
     /// and makes no sound until the onboarding leaves.
     private var isFeedSuspended: Bool {
-        showTrash || shrinkTarget != nil || feedHold.isHeld
+        showTrash || shrinkTarget != nil || feedHold.isHeld || streakCover.isUp
     }
 
     /// True unless the bin, the shrink sheet, the album picker, or the
@@ -1625,7 +1627,7 @@ struct FeedView: View {
         return HStack(alignment: .top, spacing: 8) {
             if duoLayout.isMirrored {
                 if !suppressDefaultRow {
-                    binButton()
+                    binButton(tipAtTrailing: false)
                         .startTopTip(.bin, shows: topTips.contains(.bin), atTrailing: false)
                     counterCapsule
                 }
@@ -1783,7 +1785,7 @@ struct FeedView: View {
                 FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome)
                     .duoGuideMark("top.filter", color: .teal)
                     .position(x: centers[1].x, y: centers[1].y - extraShift)
-                chromeColumnBinCapsule()
+                chromeColumnBinCapsule(tipAtTrailing: !duoLayout.isMirrored)
                     .position(centers[2])
             }
         }
@@ -1907,7 +1909,7 @@ struct FeedView: View {
         // order, just read from the other end.
         return HStack(spacing: Rail.spacing) {
             if duoLayout.isMirrored {
-                binButton()
+                binButton(tipAtTrailing: false)
                     .startTopTip(.bin, shows: topTips.contains(.bin), atTrailing: false)
                 counterCapsule
                 Spacer(minLength: 8)
@@ -1993,7 +1995,7 @@ struct FeedView: View {
                 let width = duoLayout.isMirrored ? containerSize.width - nearX : nearX
                 HStack(spacing: 12) {
                     if duoLayout.isMirrored {
-                        binButton()
+                        binButton(tipAtTrailing: false)
                         FilterMenuView(store: optionsStore, hidesChrome: hidesGlobalChrome)
                             .duoGuideMark("top.filter", color: .teal)
                         muteButton
@@ -2305,7 +2307,7 @@ struct FeedView: View {
     /// `chromeColumn` instead keeps this a plain circle and draws the
     /// same text as its own separate, clamped label under it — see
     /// that function's own comment.
-    private func binButton(showsInlineBadge: Bool = true) -> some View {
+    private func binButton(showsInlineBadge: Bool = true, tipAtTrailing: Bool = true) -> some View {
         Button { Usage.shared.binOpened(); showTrash = true } label: {
             HStack(spacing: 5) {
                 Image(systemName: "archivebox.fill")
@@ -2370,6 +2372,8 @@ struct FeedView: View {
         // See `muteButton`'s identical comment: one shared view, one
         // mark, correct for every one of its 4 call sites.
         .duoGuideMark("top.bin", color: .teal)
+        // The bin tip (1.3.15): "You have 12 GB in your bin". A tap on it opens the bin.
+        .binTip(atTrailing: tipAtTrailing) { Usage.shared.binOpened(); showTrash = true }
     }
 
     /// Pose 3/4/4W's own Bin button (round-5 wireframe, the "Bin open"
@@ -2395,7 +2399,7 @@ struct FeedView: View {
     /// and size lines are clamped to that same width minus 2pt on each
     /// side, with `.minimumScaleFactor` to shrink rather than clip a
     /// wide byte figure ("1.2 GB") that does not fit at full size.
-    private func chromeColumnBinCapsule() -> some View {
+    private func chromeColumnBinCapsule(tipAtTrailing: Bool) -> some View {
         BinCapsuleButton(count: trashService.count, sizeText: binSizeText) {
             Usage.shared.binOpened()
             showTrash = true
@@ -2417,6 +2421,8 @@ struct FeedView: View {
                 Color.clear.preference(key: ChromeBinCapsuleHeightKey.self, value: proxy.size.height)
             }
         )
+        // The bin tip (1.3.15) on poses 3, 4 and 4W too. A tap on it opens the bin.
+        .binTip(atTrailing: tipAtTrailing) { Usage.shared.binOpened(); showTrash = true }
     }
 
     /// The bin pill's own on-screen text: just the count when nothing is

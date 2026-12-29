@@ -1,0 +1,128 @@
+//
+//  MessageGate.swift
+//  Cloudfull
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// Does a timer of ours do anything now? Only while the app is in front. (First line of `StreakHost.evaluate()` and of
+/// the bin tip check.)
+enum ForegroundRule {
+    #if canImport(UIKit)
+    static func mayRun(_ state: UIApplication.State) -> Bool { state == .active }
+    @MainActor static var mayRunNow: Bool { mayRun(UIApplication.shared.applicationState) }
+    #endif
+}
+
+/// When may the app show a message of its own (the streak message, the bin tip)? Only when nothing else asks for the
+/// person's attention. If not, the message waits.
+struct MessageGate: Equatable {
+    var photosReadable = true
+    var feedUp = true
+    var onboardingUp = false
+    var paywallUp = false
+    /// The price of path B is still due, or a hard price waits.
+    var priceWaits = false
+    var accessReadSettled = true
+    var sheetOpen = false
+    var reminderCardUp = false
+    var onSettingsTab = false
+    /// A tip of path B is up (no streak message and no bin tip shows over one).
+    var startTipUp = false
+    /// The app is in front (`UIApplication.applicationState == .active`). A timer that fires in the background
+    /// must use up nothing, because nobody sees it.
+    var appActive = true
+    /// The rating question is due or on its way (after a bin close). A streak message waits for it.
+    var ratingDue = false
+
+    /// The full screen, the pill and the bin tip. They all wait for the same things, a start tip included.
+    var isClear: Bool {
+        appActive && photosReadable && feedUp && !onboardingUp && !paywallUp && !priceWaits && accessReadSettled
+            && !sheetOpen && !reminderCardUp && !onSettingsTab && !startTipUp && !ratingDue
+    }
+
+    /// A streak message. A start tip of path B blocks only the day 1 message. From day 2 on the message goes first and
+    /// the tip hides while it is up (`StartTipBubble`) and comes back after it.
+    func isClear(forMessage message: StreakMessage) -> Bool {
+        var gate = self
+        if case .pill(let day) = message, day <= 1 {} else { gate.startTipUp = false }
+        return gate.isClear
+    }
+
+    /// Kept for the callers of the pill: the pill waits for the same things as the full screen.
+    var isClearForPill: Bool { isClear }
+
+    /// The rule for the reminder: can the person use the app now? (Not stuck at a hard price.)
+    var personCanUseApp: Bool { photosReadable && !priceWaits && !paywallUp && !onboardingUp }
+}
+
+#if canImport(UIKit)
+
+/// The access read of THIS return to the foreground. A streak message waits for it, so the price always comes first.
+/// It ends when the read is done, or after the same 5 seconds the path B price waits (offline).
+@MainActor
+final class ForegroundAccessRead {
+    static let shared = ForegroundAccessRead()
+    static let limitSeconds: Double = 5
+
+    private(set) var isPending = false
+    private var token = 0
+
+    /// A return to the foreground starts a read. Returns the token that its end must show.
+    @discardableResult
+    func begin() -> Int {
+        token += 1
+        isPending = true
+        return token
+    }
+
+    /// The read ended (or the time ran out). An end of an older read does not end a newer one.
+    func finish(_ ended: Int) {
+        if ended == token { isPending = false }
+    }
+
+    /// Starts the read and its time limit. `read` is the access read itself.
+    func track(limit: Double = ForegroundAccessRead.limitSeconds, _ read: @escaping () async -> Void) {
+        let mine = begin()
+        Task { @MainActor in
+            await read()
+            finish(mine)
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(limit))
+            finish(mine)
+        }
+    }
+}
+
+extension MessageGate {
+    /// The gate as the app is now.
+    @MainActor
+    static func live() -> MessageGate {
+        let entitlements = Entitlements.shared
+        let startPath = StartPathStore.shared
+        let library = PhotoLibraryService.shared
+        var gate = MessageGate()
+        gate.photosReadable = PhotosAccess(library.authStatus).canReadPhotos
+        gate.feedUp = !FeedHold.shared.isHeld
+        gate.onboardingUp = OnboardingFlowStore.shared.state.isPresented(photos: PhotosAccess(library.authStatus))
+        gate.paywallUp = entitlements.paywallRequest != nil
+        let locked = entitlements.plainGate == .hardPaywall
+        gate.priceWaits = locked && (entitlements.gate == .hardPaywall || (startPath.isB && (startPath.priceIsDue || startPath.waitsForStoreRead)))
+        gate.accessReadSettled = entitlements.firstReadDone && !startPath.waitsForStoreRead && !ForegroundAccessRead.shared.isPending
+        gate.sheetOpen = HardCoverGuard.sheetIsOpen()
+        gate.reminderCardUp = DailyReminder.shared.isAskVisible
+        gate.onSettingsTab = AppModeStore.shared.mode == .settings
+        gate.startTipUp = startPath.isB && !startPath.binEmptied
+        gate.appActive = ForegroundRule.mayRunNow
+        gate.ratingDue = ReviewPrompt.shared.isBusy
+        return gate
+    }
+}
+#endif

@@ -38,6 +38,9 @@ struct SettingsView: View {
     @AppStorage(AppModeStore.openModeKey) private var openMode = AppMode.videos.rawValue
     /// The daily "On this date" reminder.
     @ObservedObject private var reminder = DailyReminder.shared
+    /// The daily streak and its own reminder (1.3.15).
+    @ObservedObject private var streak = StreakStore.shared
+    @ObservedObject private var streakReminder = StreakReminder.shared
     /// Backs `accessSection` below: the unlock status row, and the
     /// Unlock / Manage Subscription / Buy Lifetime / Restore rows that
     /// depend on it.
@@ -146,6 +149,7 @@ struct SettingsView: View {
                     // list this way keeps each piece small for the compiler.
                     List {
                         appHeaderSection
+                        streakSection
                         reminderSection
                         preferencesSection(duoLayout: duoLayout)
                         storageSection
@@ -226,6 +230,7 @@ struct SettingsView: View {
             .onChange(of: openMuted) { _, _ in Usage.shared.settingChanged("openMuted") }
             .onChange(of: reminder.isEnabled) { _, _ in Usage.shared.settingChanged("dailyReminder") }
             .onChange(of: reminder.time) { _, _ in Usage.shared.settingChanged("dailyReminderHour") }
+            .onChange(of: streakReminder.time) { _, _ in Usage.shared.settingChanged("streakReminderTime") }
             // Analytics only — see `FeedView`'s identical `onChange`.
             // Known limit: this screen passes `hinge: nil` to
             // `resolvedDuoLayout`. Tent is only detected on the Videos
@@ -292,6 +297,34 @@ struct SettingsView: View {
         }
     }
 
+    // The streak: days in a row and the best one. Right below the header.
+    private var streakSection: some View {
+        Section {
+            HStack {
+                Text(StreakCopy.daysInARowRow)
+                Spacer()
+                HStack(spacing: 4) {
+                    StreakBolt(size: 14)
+                    Text(streak.current.formatted()).fontWeight(.semibold).monospacedDigit()
+                }
+                .accessibilityHidden(true)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(StreakCopy.daysInARowRow), \(streak.current)")
+            .accessibilityIdentifier("settings_streak_current")
+            HStack {
+                Text(StreakCopy.bestStreakRow)
+                Spacer()
+                Text(StreakCopy.daysLabel(streak.best)).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(StreakCopy.bestStreakRow), \(StreakCopy.daysLabel(streak.best))")
+            .accessibilityIdentifier("settings_streak_best")
+        } header: {
+            Text(StreakCopy.streak)
+        }
+    }
+
     // The daily reminder fires once a day, at a time the user picks.
     // Turning it on is what asks iOS for permission; the app never asks
     // at launch.
@@ -308,7 +341,18 @@ struct SettingsView: View {
                 DatePicker("Time", selection: $reminder.time, displayedComponents: .hourAndMinute)
                     .accessibilityIdentifier("settings_reminder_time")
             }
-            if reminder.isDenied {
+            Toggle(StreakCopy.streakReminder, isOn: Binding(
+                get: { streakReminder.switchShowsOn },
+                set: { on in
+                    if on { Task { await streakReminder.enable() } } else { streakReminder.disable() }
+                }
+            ))
+            .accessibilityIdentifier("settings_streak_reminder_enabled")
+            if streakReminder.switchShowsOn {
+                DatePicker("Time", selection: $streakReminder.time, displayedComponents: .hourAndMinute)
+                    .accessibilityIdentifier("settings_streak_reminder_time")
+            }
+            if reminder.isDenied || streakReminder.isDenied {
                 Button("Turn on notifications in iOS Settings") {
                     Usage.shared.settingsOpenIOSSettingsTapped()
                     if let url = URL(string: UIApplication.openSettingsURLString) {

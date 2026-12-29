@@ -12,6 +12,7 @@ import SwiftData
 import UIKit
 
 struct PermissionGateView: View {
+    @ObservedObject private var streakCover = StreakCover.shared
 
     @ObservedObject private var library = PhotoLibraryService.shared
     @Environment(\.modelContext) private var modelContext
@@ -53,7 +54,7 @@ struct PermissionGateView: View {
     /// The sky look (light, dark status bar) shows on the onboarding and on
     /// the two photo gates. The rest of the app stays dark.
     private var usesSkyLook: Bool {
-        if overlayUp { return true }
+        if overlayUp || streakCover.isUp { return true }   // the streak full screen is sky: dark status bar text
         switch library.authStatus {
         case .denied, .restricted: return true
         default: return false
@@ -165,7 +166,8 @@ struct PermissionGateView: View {
                 // are gone, but a stale request would re-raise the old
                 // paywall, uncounted, when access returns.
                 if !PhotosAccess(library.authStatus).canReadPhotos { Entitlements.shared.clearPaywall() }
-                Task { await Entitlements.shared.refresh() }
+                // The streak message of this return waits for this read (the price comes first), 5 seconds at most.
+                ForegroundAccessRead.shared.track { await Entitlements.shared.refresh() }
             }
             // One session per real foreground. A change from `.inactive`
             // to `.active` — Control Center, a notification banner, a
@@ -212,6 +214,8 @@ struct PermissionGateView: View {
                 }
                 Usage.shared.flush()
             }
+            // The daily streak counts this open (a foreground, never a background launch).
+            if newPhase == .active { StreakOpen.noted() }
             // Records the access level the user has after they return
             // from the Settings app after a gate's "Open Settings" button.
             if newPhase == .active, Self.sentToSettings {

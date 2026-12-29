@@ -1,0 +1,322 @@
+//
+//  BinTipTests.swift
+//  CloudfullTests
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import Testing
+import Foundation
+@testable import Cloudfull
+
+/// The bin tip and the estimate holder (1.3.15).
+@Suite("BinTipTests", .serialized)
+@MainActor
+struct BinTipTests {
+    private func defaults() -> UserDefaults {
+        let name = "BinTipTests.\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        return d
+    }
+
+    @Test("The limit is one constant of 10 GB, and the tip needs the limit or more")
+    func limit() {
+        #expect(BinTipRule.limitBytes == 10_000_000_000)
+        #expect(!BinTipRule.shouldShow(pendingBytes: 9_999_999_999, lastShownDay: nil, today: "2026-12-28"))
+        #expect(BinTipRule.shouldShow(pendingBytes: 10_000_000_000, lastShownDay: nil, today: "2026-12-28"))
+    }
+
+    @Test("At most once per calendar day")
+    func oncePerDay() {
+        #expect(!BinTipRule.shouldShow(pendingBytes: 12_000_000_000, lastShownDay: "2026-12-28", today: "2026-12-28"))
+        #expect(BinTipRule.shouldShow(pendingBytes: 12_000_000_000, lastShownDay: "2026-12-27", today: "2026-12-28"))
+    }
+
+    @Test("The store shows the tip once, saves the day, and a new store the same day shows nothing")
+    func storeOncePerDay() {
+        let d = defaults()
+        let world = StreakStoreTests.World(2026, 12, 28)
+        let store = BinTipStore(defaults: d, now: { world.now }, calendar: { world.calendar })
+        store.hostAppeared()
+        store.consider(pendingBytes: 12_000_000_000, gate: MessageGate(), blocked: false, appIsActive: { true })
+        #expect(store.isUp)
+        #expect(store.bytes == 12_000_000_000)
+        store.binOpened()
+        #expect(!store.isUp)
+        store.consider(pendingBytes: 12_000_000_000, gate: MessageGate(), blocked: false, appIsActive: { true })
+        #expect(!store.isUp, "not twice on one day")
+        let relaunch = BinTipStore(defaults: d, now: { world.now }, calendar: { world.calendar })
+        relaunch.hostAppeared()
+        relaunch.consider(pendingBytes: 12_000_000_000, gate: MessageGate(), blocked: false, appIsActive: { true })
+        #expect(!relaunch.isUp)
+        world.move(days: 1)
+        relaunch.consider(pendingBytes: 12_000_000_000, gate: MessageGate(), blocked: false, appIsActive: { true })
+        #expect(relaunch.isUp, "the next day it may show again")
+    }
+
+    @Test("A start tip, a streak message, a sheet or a price screen holds the tip back, and it does not use up the day")
+    func blockedWaits() {
+        let d = defaults()
+        let world = StreakStoreTests.World(2026, 12, 28)
+        let store = BinTipStore(defaults: d, now: { world.now }, calendar: { world.calendar })
+        store.hostAppeared()
+        store.consider(pendingBytes: 12_000_000_000, gate: MessageGate(), blocked: true, appIsActive: { true })
+        #expect(!store.isUp)
+        var sheet = MessageGate(); sheet.sheetOpen = true
+        store.consider(pendingBytes: 12_000_000_000, gate: sheet, blocked: false, appIsActive: { true })
+        #expect(!store.isUp)
+        var price = MessageGate(); price.paywallUp = true
+        store.consider(pendingBytes: 12_000_000_000, gate: price, blocked: false, appIsActive: { true })
+        #expect(!store.isUp)
+        store.consider(pendingBytes: 12_000_000_000, gate: MessageGate(), blocked: false, appIsActive: { true })
+        #expect(store.isUp, "all that waited did not use up the day")
+    }
+
+    @Test("A tap counts and closes the tip")
+    func tap() {
+        let world = StreakStoreTests.World(2026, 12, 28)
+        let store = BinTipStore(defaults: defaults(), now: { world.now }, calendar: { world.calendar })
+        store.hostAppeared()
+        store.consider(pendingBytes: 12_000_000_000, gate: MessageGate(), blocked: false, appIsActive: { true })
+        store.tapped()
+        #expect(!store.isUp)
+    }
+
+    // MARK: The estimate holder
+
+    @Test("The estimate is made when asked, in memory, and an empty takes the freed bytes from it with no new estimate")
+    func estimateHolder() async throws {
+        var runs = 0
+        let store = NextPlanStore(defaults: defaults(), estimator: { runs += 1; return 80_000_000_000 }, isFullAccess: { true })
+        #expect(store.estimate == nil)
+        store.startEstimate()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(store.estimate == 80_000_000_000)
+        store.binWasEmptied(freed: 12_000_000_000)
+        #expect(store.estimate == 68_000_000_000)
+        #expect(runs == 1, "no new estimate on the screen after Empty Bin")
+        store.binWasEmptied(freed: 100_000_000_000)
+        #expect(store.estimate == 0)
+    }
+
+    @Test("Limited access has no estimate")
+    func limitedHasNone() {
+        let store = NextPlanStore(defaults: defaults(), estimator: { 80_000_000_000 }, isFullAccess: { false })
+        store.startEstimate()
+        #expect(store.estimate == nil)
+    }
+
+    @Test("Only the plan names are saved, and a plan is reached once")
+    func reachedIsSavedByName() {
+        let d = defaults()
+        let store = NextPlanStore(defaults: d, estimator: { nil }, isFullAccess: { true })
+        #expect(store.reachedTiers.isEmpty)
+        store.markReached(.gb50)
+        store.markReached(.gb50)
+        #expect(d.stringArray(forKey: NextPlanStore.reachedKey) == ["50GB"])
+        #expect(NextPlanStore(defaults: d, estimator: { nil }, isFullAccess: { true }).reachedTiers == ["50GB"])
+        // No library number reaches the disk.
+        for key in d.dictionaryRepresentation().keys { #expect(!key.lowercased().contains("estimate")) }
+    }
+
+    // MARK: Fix round 1
+
+    @Test("Fix 19: the tip is not used up while the app is not in front, and shows when it is")
+    func notInTheBackground() {
+        let world = StreakStoreTests.World(2026, 12, 28)
+        let store = BinTipStore(defaults: defaults(), now: { world.now }, calendar: { world.calendar })
+        store.hostAppeared()
+        store.consider(pendingBytes: 12_000_000_000, gate: MessageGate(), blocked: false, appIsActive: { false })
+        #expect(!store.isUp)
+        store.consider(pendingBytes: 12_000_000_000, gate: MessageGate(), blocked: false, appIsActive: { true })
+        #expect(store.isUp, "the day was not used up in the background")
+        var background = MessageGate(); background.appActive = false
+        #expect(!background.isClear && !background.isClearForPill)
+        #expect(!ForegroundRule.mayRun(.background) && !ForegroundRule.mayRun(.inactive) && ForegroundRule.mayRun(.active))
+    }
+
+    @Test("Fix 5: a pose with no bin button that can hold the bubble never runs, counts or speaks")
+    func noHostNoTip() {
+        let world = StreakStoreTests.World(2026, 12, 28)
+        let d = defaults()
+        let store = BinTipStore(defaults: d, now: { world.now }, calendar: { world.calendar })
+        store.consider(pendingBytes: 12_000_000_000, gate: MessageGate(), blocked: false, appIsActive: { true })
+        #expect(!store.isUp)
+        #expect(d.string(forKey: BinTipStore.lastDayKey) == nil, "the day is not used up")
+        store.hostAppeared(); store.hostDisappeared()
+        store.consider(pendingBytes: 12_000_000_000, gate: MessageGate(), blocked: false, appIsActive: { true })
+        #expect(!store.isUp, "the host went away again")
+        store.hostAppeared()
+        store.consider(pendingBytes: 12_000_000_000, gate: MessageGate(), blocked: false, appIsActive: { true })
+        #expect(store.isUp)
+    }
+
+    @Test("Fix 24: the cheap checks come first, so the gate is not read when the tip is not due")
+    func lazyGate() {
+        let world = StreakStoreTests.World(2026, 12, 28)
+        let store = BinTipStore(defaults: defaults(), now: { world.now }, calendar: { world.calendar })
+        store.hostAppeared()
+        var reads = 0
+        func gate() -> MessageGate { reads += 1; return MessageGate() }
+        store.consider(pendingBytes: 1_000_000_000, gate: gate(), blocked: false, appIsActive: { true })
+        #expect(reads == 0, "a small bin: no gate read")
+        store.consider(pendingBytes: 12_000_000_000, gate: gate(), blocked: false, appIsActive: { true })
+        #expect(reads == 1)
+        store.binOpened()
+        store.consider(pendingBytes: 12_000_000_000, gate: gate(), blocked: false, appIsActive: { true })
+        #expect(reads == 1, "shown today: no gate read")
+    }
+
+    @Test("Fix 10: the ready-to-go bubble is no button, the tip under the bin button is")
+    func bubbleTrait() {
+        #expect(BinTipBubble(text: "x").isButton)
+        #expect(!BinTipBubble(text: "x", isButton: false).isButton)
+    }
+
+    @Test("Fix 15: one estimate is kept for an hour, minus what was emptied, and a new bin open does not estimate again")
+    func estimateKeptAnHour() async throws {
+        var runs = 0
+        var clock = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = NextPlanStore(defaults: defaults(), estimator: { runs += 1; return 80_000_000_000 },
+                                  isFullAccess: { true }, now: { clock })
+        store.startEstimate()
+        try await Task.sleep(for: .milliseconds(100))
+        store.binWasEmptied(freed: 10_000_000_000)
+        store.startEstimate()                                    // the bin opens again
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(runs == 1)
+        #expect(store.estimate == 70_000_000_000, "minus what was emptied")
+        clock = clock.addingTimeInterval(3_599)
+        store.startEstimate()
+        #expect(runs == 1)
+        clock = clock.addingTimeInterval(2)                      // over the hour
+        store.startEstimate()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(runs == 2)
+        #expect(store.estimate == 80_000_000_000)
+    }
+
+    @Test("Fix 1: an empty while the estimate runs keeps the crossing, so the next empty can reach the plan")
+    func lateEstimateKeepsTheCrossing() async throws {
+        let d = defaults()
+        let store = NextPlanStore(defaults: d, estimator: {
+            try? await Task.sleep(for: .milliseconds(150))
+            return 53_000_000_000          // S + C: the library before the empty of 2 GB
+        }, isFullAccess: { true })
+        store.startEstimate()
+        store.binWasEmptied(freed: 2_000_000_000)
+        #expect(store.screen(clearedNow: 2_000_000_000, reclaimedTotal: 2_000_000_000) == .total, "no estimate yet")
+        try await Task.sleep(for: .milliseconds(350))
+        #expect(store.estimate == 51_000_000_000)
+        #expect(store.aim == .gb50, "the plan that was crossed is known from the answer")
+        store.binWasEmptied(freed: 2_000_000_000)
+        guard case .plan(.gb50, let toGo, _) = store.screen(clearedNow: 2_000_000_000, reclaimedTotal: 4_000_000_000) else {
+            Issue.record("expected About 1 GB to go"); return
+        }
+        #expect(toGo == 1_000_000_000)
+        store.binWasEmptied(freed: 2_000_000_000)
+        guard case .reached(.gb50, _) = store.screen(clearedNow: 2_000_000_000, reclaimedTotal: 6_000_000_000) else {
+            Issue.record("expected You did it"); return
+        }
+    }
+
+    @Test("Fix 1: 51 GB, clear 2, clear 2, clear 2 gives About 1 GB to go, then You did it, once; the aim is a name only")
+    func smallStepsReachThePlan() {
+        let d = defaults()
+        let store = NextPlanStore(defaults: d, estimator: { nil }, isFullAccess: { true })
+        store.debugSetEstimate(53_000_000_000)
+        store.binWasEmptied(freed: 2_000_000_000)                                   // S = 51
+        guard case .plan(.gb50, let first, _) = store.screen(clearedNow: 2_000_000_000, reclaimedTotal: 2_000_000_000) else {
+            Issue.record("first empty is a plan screen"); return
+        }
+        #expect(first == 1_000_000_000)
+        #expect(d.string(forKey: NextPlanStore.aimKey) == "50GB", "the aim is the tier name, never a size")
+        store.binWasEmptied(freed: 2_000_000_000)                                   // S = 49
+        guard case .plan(.gb50, let second, _) = store.screen(clearedNow: 2_000_000_000, reclaimedTotal: 4_000_000_000) else {
+            Issue.record("second empty is still About 1 GB to go"); return
+        }
+        #expect(second == 1_000_000_000)
+        store.binWasEmptied(freed: 2_000_000_000)                                   // S = 47
+        guard case .reached(.gb50, .gb200) = store.screen(clearedNow: 2_000_000_000, reclaimedTotal: 6_000_000_000) else {
+            Issue.record("third empty reaches the plan"); return
+        }
+        store.markReached(.gb50)                                                    // the screen was shown
+        #expect(store.aim == nil, "reached clears the aim")
+        #expect(store.reachedTiers == ["50GB"])
+        store.binWasEmptied(freed: 2_000_000_000)                                   // S = 45
+        if case .reached = store.screen(clearedNow: 2_000_000_000, reclaimedTotal: 8_000_000_000) { Issue.record("once per tier") }
+        for key in d.dictionaryRepresentation().keys where key.hasPrefix("nextPlan") {
+            #expect(["nextPlan.reached", "nextPlan.aim"].contains(key))
+        }
+    }
+
+    @Test("Fix 1: the computed target wins when it is larger than the aim, and the aim holds when it is not")
+    func aimAndComputedTarget() {
+        func screen(_ s: Double, _ c: Double, aim: ICloudTier?) -> NextPlanScreen {
+            NextPlanMath.screen(librarySize: Int64(s * 1e9), clearedTotal: Int64(c * 1e9), clearedNow: Int64(c * 1e9), aim: aim)
+        }
+        // The library grew past 200 GB: the computed 200 GB plan wins over an old 50 GB aim.
+        guard case .plan(.gb200, _, _) = screen(230, 5, aim: .gb50) else { Issue.record("computed target wins"); return }
+        // No computed target (the library is under 50 GB before the empty) but an aim: the aim is the target.
+        guard case .reached(.gb50, _) = screen(46, 2, aim: .gb50) else { Issue.record("aim is the target"); return }
+        // No aim: a library that was already under the plan before the empty has no plan screen.
+        #expect(screen(46, 2, aim: nil) == .total)
+    }
+
+    @Test("Fix 21 and 13: the screen is made only while the bin sheet is up")
+    func screenOnlyWhileSheetUp() {
+        #expect(NextPlanMath.mayMakeScreen(freedBytes: 5, firstOfPathB: false, binSheetIsUp: true))
+        #expect(!NextPlanMath.mayMakeScreen(freedBytes: 5, firstOfPathB: false, binSheetIsUp: false))
+        #expect(!NextPlanMath.mayMakeScreen(freedBytes: 0, firstOfPathB: false, binSheetIsUp: true))
+        #expect(NextPlanMath.mayMakeScreen(freedBytes: 0, firstOfPathB: true, binSheetIsUp: true))
+        #expect(!NextPlanMath.mayMakeScreen(freedBytes: 0, firstOfPathB: true, binSheetIsUp: false))
+    }
+
+    @Test("Round 2 point 1: path B's first empty shows a full bar, keeps the tier as the aim, and the next empty says You did it")
+    func pathBFirstEmptyKeepsTheAim() {
+        let d = defaults()
+        let store = NextPlanStore(defaults: d, estimator: { nil }, isFullAccess: { true })
+        store.debugSetEstimate(55_000_000_000)
+        store.binWasEmptied(freed: 10_000_000_000)                                  // S = 45
+        guard case .reached(.gb50, _) = store.screen(clearedNow: 10_000_000_000, reclaimedTotal: 10_000_000_000) else {
+            Issue.record("reached"); return
+        }
+        store.saveAimIfLarger(.gb50)                                                // what TrashView does for path B's first
+        #expect(store.reachedTiers.isEmpty, "the tier is not marked as reached")
+        #expect(store.aim == .gb50)
+        store.binWasEmptied(freed: 1_000_000_000)                                   // S = 44
+        guard case .reached(.gb50, _) = store.screen(clearedNow: 1_000_000_000, reclaimedTotal: 11_000_000_000) else {
+            Issue.record("You did it on the next empty"); return
+        }
+    }
+
+    @Test("Round 2 point 5: a late estimate does not replace a larger live aim")
+    func lateEstimateKeepsLargerAim() async throws {
+        let d = defaults()
+        let store = NextPlanStore(defaults: d, estimator: {
+            try? await Task.sleep(for: .milliseconds(100))
+            return 53_000_000_000
+        }, isFullAccess: { true })
+        store.saveAimIfLarger(.gb200)
+        store.startEstimate()
+        store.binWasEmptied(freed: 2_000_000_000)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.aim == .gb200, "the larger live aim stays")
+        store.markReached(.gb200)
+        store.saveAimIfLarger(.gb50)
+        #expect(store.aim == .gb50, "no live aim: the new tier is saved")
+    }
+
+    @Test("Round 2 point 8: the bin card uses the same goal as the next screen (the aim)")
+    func binCardUsesAim() {
+        let none = NextPlanMath.binCard(librarySize: 46_000_000_000, clearedTotal: 0, pendingBytes: 2_000_000_000)
+        #expect(none == nil, "no computed target and no aim: no card")
+        let withAim = NextPlanMath.binCard(librarySize: 46_000_000_000, clearedTotal: 0, pendingBytes: 2_000_000_000, aim: .gb50)
+        #expect(withAim?.tier == .gb50)
+        #expect(withAim?.isPlan == true)
+        let larger = NextPlanMath.binCard(librarySize: 230_000_000_000, clearedTotal: 0, pendingBytes: 2_000_000_000, aim: .gb50)
+        #expect(larger?.tier == .gb200, "the computed plan wins when larger")
+    }
+}
