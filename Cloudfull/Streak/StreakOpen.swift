@@ -23,10 +23,18 @@ enum StreakLaunch {
     static let bestArgument = "-cloudfull-streak-best="
     /// `-cloudfull-streak-cleared=<GB>`: the streak screens show this as the all-time cleared total (display only).
     static let clearedArgument = "-cloudfull-streak-cleared="
+    /// `-cloudfull-saved-gb=<GB>`: the Settings top card shows this as the all-time saved total (display only).
+    static let savedArgument = "-cloudfull-saved-gb="
 
     #if DEBUG
     private static func value(of prefix: String) -> String? {
         ProcessInfo.processInfo.arguments.first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+    }
+
+    /// A GB argument as bytes. Nil for text that is no number, for nan, inf, negative and huge values.
+    private static func bytes(of prefix: String) -> Int64? {
+        guard let gb = value(of: prefix).flatMap({ Double($0) }), gb.isFinite, gb >= 0, gb <= 1e9 else { return nil }
+        return Int64(gb * 1e9)
     }
     #endif
 
@@ -57,7 +65,16 @@ enum StreakLaunch {
     /// Bytes shown as the cleared total on the streak screens, or nil.
     static var clearedBytes: Int64? {
         #if DEBUG
-        return value(of: clearedArgument).flatMap { Double($0) }.map { Int64($0 * 1e9) }
+        return bytes(of: clearedArgument)
+        #else
+        return nil
+        #endif
+    }
+
+    /// Bytes shown as the saved total in the Settings top card, or nil.
+    static var savedBytes: Int64? {
+        #if DEBUG
+        return bytes(of: savedArgument)
         #else
         return nil
         #endif

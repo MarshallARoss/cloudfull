@@ -14,6 +14,9 @@ import SwiftUI
 /// `bottomBand: 0`. Settings has no 9:16 stage, so the switcher sits on
 /// the bottom safe area.
 struct SettingsView: View {
+    /// The bin: its all-time total of saved bytes goes in the top card.
+    @ObservedObject var trashService: TrashService
+
     /// No row on this screen writes this key. `PhotoFeedView` reads it
     /// once, in its `.task`, to seed the session-only `isLiveOn` toggle
     /// (`live_toggle`).
@@ -148,8 +151,7 @@ struct SettingsView: View {
                     // SourceKit to give up type-checking it; splitting the
                     // list this way keeps each piece small for the compiler.
                     List {
-                        appHeaderSection
-                        streakSection
+                        topCardSection
                         reminderSection
                         preferencesSection(duoLayout: duoLayout)
                         storageSection
@@ -175,8 +177,8 @@ struct SettingsView: View {
                         }
                         return .systemAction
                     })
-                    // `appHeader` already shows the name and icon at the
-                    // top. An inline title keeps the name from showing
+                    // The top card already shows the name ("Cloudfull") with
+                    // the cloud. An inline title keeps the name from showing
                     // twice.
                     .navigationBarTitleDisplayMode(.inline)
                     // The switcher stays expanded on Settings and floats
@@ -285,43 +287,14 @@ struct SettingsView: View {
 
     // MARK: - Sections
 
-    // An inset grouped `List` draws each `Section` as a card. Clear the
-    // row background, insets, and separator so the header sits on the
-    // page and not in a card.
-    private var appHeaderSection: some View {
+    // The blue top card: storage saved, cloud, streak, and the best streak bar. No side inset: the card has the same
+    // width as the Reminder and Preferences cards.
+    private var topCardSection: some View {
         Section {
-            appHeader
+            SettingsTopCard(trashService: trashService, streak: streak)
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
                 .listRowSeparator(.hidden)
-        }
-    }
-
-    // The streak: days in a row and the best one. Right below the header.
-    private var streakSection: some View {
-        Section {
-            HStack {
-                Text(StreakCopy.daysInARowRow)
-                Spacer()
-                HStack(spacing: 4) {
-                    StreakBolt(size: 14)
-                    Text(streak.current.formatted()).fontWeight(.semibold).monospacedDigit()
-                }
-                .accessibilityHidden(true)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(StreakCopy.daysInARowRow), \(streak.current)")
-            .accessibilityIdentifier("settings_streak_current")
-            HStack {
-                Text(StreakCopy.bestStreakRow)
-                Spacer()
-                Text(StreakCopy.daysLabel(streak.best)).foregroundStyle(.secondary).monospacedDigit()
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(StreakCopy.bestStreakRow), \(StreakCopy.daysLabel(streak.best))")
-            .accessibilityIdentifier("settings_streak_best")
-        } header: {
-            Text(StreakCopy.streak)
         }
     }
 
@@ -681,46 +654,6 @@ struct SettingsView: View {
                 .multilineTextAlignment(.center)
                 .accessibilityIdentifier("settings_version")
         }
-    }
-
-    // MARK: - App header
-
-    private var appHeader: some View {
-        // Centered, and the screen's only title.
-        VStack(spacing: 10) {
-            appIconView
-            Text(verbatim: "Cloudfull")
-                .font(.title2.weight(.semibold))
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-    }
-
-    /// Shows the app icon, or a placeholder glyph if no image loads.
-    @ViewBuilder
-    private var appIconView: some View {
-        if let appIconImage {
-            Image(uiImage: appIconImage)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        } else {
-            // No icon image loaded.
-            Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: 64))
-                .foregroundStyle(.white)
-                .frame(width: 88, height: 88)
-                .glassEffect(.regular, in: Circle())
-        }
-    }
-
-    /// Tries three lookups in order: the preview image for the selected
-    /// icon, then "AppIcon", then "AppIconPreview". `actool` compiles the
-    /// appiconset into `Assets.car`, so these loose preview PNGs are the
-    /// reliable source for the icon currently in use.
-    private var appIconImage: UIImage? {
-        UIImage(named: appIcon.previewResource) ?? UIImage(named: "AppIcon") ?? UIImage(named: "AppIconPreview")
     }
 
     /// One outbound-link row, used by the "Assistance" and "Check out Marshall’s

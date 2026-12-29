@@ -44,8 +44,13 @@ enum StreakCopy {
     static var letsGo: String { String(localized: "Let's go", comment: "Button on the welcome back screen.") }
     static var keepGoing: String { String(localized: "Keep going") }
     static var share: String { String(localized: "Share") }
-    static var streak: String { String(localized: "Streak", comment: "Settings section title for the daily streak.") }
-    static var daysInARowRow: String { String(localized: "Days in a row", comment: "Settings row: the streak now.") }
+    static var savedAllTime: String { String(localized: "saved all time", comment: "Settings top card: small line under the total storage the person saved. The size is a separate big number.") }
+    /// The leading text of the best streak bar in the Settings top card, for example "Best streak: 30 days".
+    static func bestLine(_ days: Int) -> String { "\(bestStreakRow): \(daysLabel(days))" }
+    static var bestYet: String { String(localized: "Your best streak yet!", comment: "Settings top card: text under the bar when the streak now is the best one so far.") }
+    static func daysToGo(_ days: Int) -> String {
+        String(localized: "\(days) days to go", comment: "Settings top card: text under the bar, days left to reach the best streak, for example '18 days to go'. Plural by number.")
+    }
     static var bestStreakRow: String { String(localized: "Best streak", comment: "Settings row: the longest streak.") }
     static var streakReminder: String { String(localized: "Streak reminder", comment: "Settings switch for the streak reminder notification.") }
     static func iCleared(_ size: String) -> String {
@@ -175,14 +180,14 @@ struct StreakFullScreen: View {
                 .padding(.bottom, 20)
                 StreakNumberCard(number: current, caption: caption)
             } buttons: {
-                Button(isWelcomeBack ? StreakCopy.letsGo : StreakCopy.keepGoing, action: onClose)
-                    .buttonStyle(SkyPrimaryButtonStyle())
-                    .accessibilityIdentifier("streak_close")
                 if !isWelcomeBack {
                     Button(StreakCopy.share, action: onShare)
                         .buttonStyle(SkySecondaryButtonStyle())
                         .accessibilityIdentifier("streak_share")
                 }
+                Button(isWelcomeBack ? StreakCopy.letsGo : StreakCopy.keepGoing, action: onClose)
+                    .buttonStyle(SkyPrimaryButtonStyle())
+                    .accessibilityIdentifier("streak_close")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

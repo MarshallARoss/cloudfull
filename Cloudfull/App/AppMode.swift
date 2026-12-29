@@ -105,7 +105,7 @@ struct RootView: View {
             case .photos:
                 PhotoFeedView(trashService: trash)
             case .settings:
-                SettingsView()
+                SettingsView(trashService: trash)
             }
             // The one-time reminder ask sits above whichever mode is
             // active, so both modes show the same card.

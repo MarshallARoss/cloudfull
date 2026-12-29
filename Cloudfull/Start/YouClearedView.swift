@@ -271,24 +271,24 @@ struct YouClearedView: View {
 
     @ViewBuilder private var buttons: some View {
         if isReached {
+            Button(StreakCopy.keepGoing) { keepGoing() }
+                .buttonStyle(SkySecondaryButtonStyle())
+                .accessibilityIdentifier("start_cleared_continue")
             Button(ClearedCopy.showMeHow) {
                 Usage.shared.nextPlanShowMeHow()
                 showsSteps = true
             }
             .buttonStyle(SkyPrimaryButtonStyle())
             .accessibilityIdentifier("cleared_show_me_how")
-            Button(StreakCopy.keepGoing) { keepGoing() }
-                .buttonStyle(SkySecondaryButtonStyle())
-                .accessibilityIdentifier("start_cleared_continue")
         } else {
-            Button(StreakCopy.keepGoing) { keepGoing() }
-                .buttonStyle(SkyPrimaryButtonStyle())
-                .accessibilityIdentifier("start_cleared_continue")
             if content.showsShare {
                 Button(StreakCopy.share) { shareTapped() }
                     .buttonStyle(SkySecondaryButtonStyle())
                     .accessibilityIdentifier("cleared_share")
             }
+            Button(StreakCopy.keepGoing) { keepGoing() }
+                .buttonStyle(SkyPrimaryButtonStyle())
+                .accessibilityIdentifier("start_cleared_continue")
         }
     }
 
@@ -396,15 +396,15 @@ private struct ChangePlanSteps: View {
                 .foregroundStyle(OnboardingStyle.body)
                 .padding(.top, 14)
         } buttons: {
+            Button(ClearedCopy.done, action: onDone)
+                .buttonStyle(SkySecondaryButtonStyle())
+                .accessibilityIdentifier("cleared_steps_done")
             Button(ClearedCopy.openSettings) {
                 // The same order of links as the plan link; the steps are on screen already.
                 PlanLink.open { }
             }
             .buttonStyle(SkyPrimaryButtonStyle())
             .accessibilityIdentifier("cleared_steps_open")
-            Button(ClearedCopy.done, action: onDone)
-                .buttonStyle(SkySecondaryButtonStyle())
-                .accessibilityIdentifier("cleared_steps_done")
         }
     }
 }

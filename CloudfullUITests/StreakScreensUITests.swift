@@ -235,6 +235,97 @@ final class StreakScreensUITests: XCTestCase {
         picture("11-settings", after: 1)
     }
 
+    // MARK: The top card of Settings (pictures 1 to 6) and the order of the buttons
+
+    /// Opens Settings with a saved total and a streak, closes the streak message first, and takes a picture of the top.
+    private func settingsTop(_ args: [String], name: String, ax5: Bool = false, bar: Bool = true) {
+        launch(args, ax5: ax5)
+        if element("streak_screen").waitForExistence(timeout: 20) { element("streak_close").tap() }
+        else { _ = element("streak_pill").waitForExistence(timeout: 90) }
+        Thread.sleep(forTimeInterval: 2)
+        closeDailyCard()
+        openSettings()
+        see("settings_saved_total", 10)
+        see("settings_streak_current", 10)
+        if bar { see("settings_streak_best", 10) }
+        else { XCTAssertFalse(element("settings_streak_best").exists, "a best streak under 3 days shows no bar") }
+        XCTAssertTrue(element("settings_cloud").exists, "the cloud is not in the card")
+        picture(name, after: 1.5)
+        // At the largest text size the card is taller than the screen: a second picture of the rest.
+        if ax5 {
+            app.swipeUp(velocity: .slow)
+            picture(name + "-rest", after: 1.5)
+        }
+    }
+
+    func testSettingsTop48GB12Days() {
+        settingsTop(["-cloudfull-streak=12", "-cloudfull-streak-best=30", "-cloudfull-saved-gb=48"], name: "01-settings-48gb-12")
+        XCTAssertTrue(element("settings_streak_best").label.contains("18"), "the bar does not say 18 days to go")
+        XCTAssertTrue(element("settings_saved_total").label.contains("48"), "the saved total is not 48")
+    }
+
+    func testSettingsTop48GBNewRecord() {
+        settingsTop(["-cloudfull-streak=31", "-cloudfull-streak-best=31", "-cloudfull-saved-gb=48"], name: "01b-settings-48gb-31-record")
+        XCTAssertTrue(element("settings_streak_best").label.contains("31"), "the record bar does not say 31 days")
+    }
+
+    func testSettingsTop12TB1000Days() {
+        settingsTop(["-cloudfull-streak=1000", "-cloudfull-streak-best=1000", "-cloudfull-saved-gb=1200"], name: "02-settings-12tb-1000")
+    }
+
+    func testSettingsTopZero1Day() {
+        settingsTop(["-cloudfull-streak=1", "-cloudfull-streak-best=1", "-cloudfull-saved-gb=0"], name: "03-settings-0-1", bar: false)
+    }
+
+    func testSettingsTopLongLeftOnly() {
+        settingsTop(["-cloudfull-streak=7", "-cloudfull-streak-best=30", "-cloudfull-saved-gb=1200"], name: "04a-settings-long-left")
+    }
+
+    func testSettingsTopLongRightOnly() {
+        settingsTop(["-cloudfull-streak=1000", "-cloudfull-streak-best=1000", "-cloudfull-saved-gb=0"], name: "04b-settings-long-right")
+    }
+
+    func testSettingsTopLargestText() {
+        settingsTop(["-cloudfull-streak=12", "-cloudfull-streak-best=30", "-cloudfull-saved-gb=48"], name: "05-settings-ax5", ax5: true)
+    }
+
+    func testSettingsTopGerman() {
+        settingsTop(["-cloudfull-streak=12", "-cloudfull-streak-best=30", "-cloudfull-saved-gb=1200", "-AppleLanguages", "(de)", "-AppleLocale", "de_DE"],
+                    name: "06-settings-de")
+    }
+
+    /// The main (navy) button is the lowest one on the cleared screen.
+    func testButtonOrderCleared() {
+        launch(["-cloudfull-streak=12", "-cloudfull-nextplan=78,12,12"])
+        see("start_cleared", 90)
+        see("cleared_share", 10)
+        see("start_cleared_continue", 10)
+        XCTAssertLessThan(element("cleared_share").frame.minY, element("start_cleared_continue").frame.minY,
+                          "the navy button is not below the white one")
+    }
+
+    /// The same on the screen of a big day.
+    func testButtonOrderBigDay() {
+        launch(["-cloudfull-streak=7", "-cloudfull-streak-best=7", "-cloudfull-streak-cleared=40"])
+        see("streak_screen", 90)
+        see("streak_share", 10)
+        XCTAssertLessThan(element("streak_share").frame.minY, element("streak_close").frame.minY,
+                          "the navy button is not below the white one")
+    }
+
+    /// And on the plan reached screen and the steps page.
+    func testButtonOrderReachedAndSteps() {
+        launch(["-cloudfull-streak=12", "-cloudfull-nextplan=45,15,15"])
+        see("start_cleared", 90)
+        see("cleared_show_me_how", 10)
+        XCTAssertLessThan(element("start_cleared_continue").frame.minY, element("cleared_show_me_how").frame.minY,
+                          "the navy button is not below the white one")
+        element("cleared_show_me_how").tap()
+        see("cleared_steps_title", 10)
+        XCTAssertLessThan(element("cleared_steps_done").frame.minY, element("cleared_steps_open").frame.minY,
+                          "the navy button is not below the white one")
+    }
+
     /// Taps a Settings switch at its right edge when it is off, and allows the iOS question when it comes.
     private func turnOn(_ id: String) {
         let toggle = element(id)
