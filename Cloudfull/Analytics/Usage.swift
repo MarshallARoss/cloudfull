@@ -660,6 +660,15 @@ final class Usage {
     /// A purchase was completed by redeeming an App Store offer code.
     /// Never the code itself.
     func purchaseViaOfferCode() { bump("purchase.viaOfferCode") }
+    /// A monthly plan's free month from an offer code (referral). It writes the keys that an offer code counts in
+    /// `handle`, with the same meaning, and keeps them when no session is open. No money moved, so it writes no
+    /// "bought" word, no trial start, no hard paywall outcome and no paywall source.
+    func codeMonth(tier: String?, owner: String) {
+        countKept("purchase.viaOfferCode")
+        countKept("purchase.monthly.success")
+        if let tier { countKept("purchase.monthly.\(tier).success") }
+        countKept("purchaseElsewhere.monthly.\(owner)")
+    }
     func restore(_ outcome: RestoreOutcome) {
         bump("restore.\(outcome.rawValue)")
         if outcome == .restored { hardOutcome("restored") }
