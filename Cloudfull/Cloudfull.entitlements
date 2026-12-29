@@ -15,5 +15,22 @@
 	<array>
 		<string>CloudKit</string>
 	</array>
+	<!-- Friend links: the App Clip leaves the code in the group, and links of this host open the app. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.cloudfull.app</string>
+	</array>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:get.cloudfull.app</string>
+		<string>appclips:get.cloudfull.app</string>
+	</array>
+	<key>com.apple.developer.associated-appclips-app-identifiers</key>
+	<array>
+		<string>$(AppIdentifierPrefix)com.cloudfull.app.Clip</string>
+	</array>
+	<!-- Messages about friends. The store export changes this to production. -->
+	<key>aps-environment</key>
+	<string>development</string>
 </dict>
 </plist>
