@@ -110,7 +110,9 @@ final class FakeReferralPush: ReferralPushSystem {
 /// as after a new start of the app.
 @MainActor
 final class ReferralHarness {
-    let defaults: UserDefaults
+    var defaults: UserDefaults
+    /// The real money code, in place of the fake.
+    var realMoney: ReferralMoney?
     let inboxDefaults: UserDefaults
     let server = FakeServerClient()
     let money = FakeReferralMoney()
@@ -147,7 +149,7 @@ final class ReferralHarness {
     var inbox: ReferralInbox { ReferralInbox(defaults: inboxDefaults) }
 
     func store(forcedOn: Bool = false) -> ReferralStore {
-        ReferralStore(client: server, money: money, defaults: defaults, inbox: inbox, usage: usage, pushSystem: push,
+        ReferralStore(client: server, money: realMoney ?? money, defaults: defaults, inbox: inbox, usage: usage, pushSystem: push,
                       now: { self.now },
                       appTransaction: {
                           if self.appTxDelay > 0 { try? await Task.sleep(for: .seconds(self.appTxDelay)) }

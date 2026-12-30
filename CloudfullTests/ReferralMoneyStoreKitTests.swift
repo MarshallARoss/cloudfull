@@ -730,6 +730,45 @@ extension EntitlementsStoreKitTests {
         #expect(RedeemPending.current(defaults: rig.defaults) == nil)
     }
 
+    @Test("WI5-3: a check that finds the money code busy does not use up the tap, and reads StoreKit after it")
+    func checkAfterACutOffCheck() async {
+        defer { tearDown() }
+        let rig = MoneyRig()
+        let entitlements = rig.make()
+        await moneyRefresh(entitlements) { entitlements.access == .locked }
+        let h = ReferralHarness()
+        h.defaults = rig.defaults
+        h.realMoney = entitlements
+        h.now = Date()
+        h.redeemLimit = 0.6
+        let store = await h.ready()
+        _ = await store.submit(text: "K7MWP4XR", source: .typed)
+        #expect(await store.startFreeMonth(source: nil) == .opened)
+        let first = RedeemPending.current(defaults: rig.defaults)?.at
+        // The first check is cut off at the limit, its read still hangs.
+        rig.source.holdFirstAppTransaction = true
+        await store.pollRedeem()
+        #expect(rig.source.isHolding, "the read did not hang, so this run proves nothing")
+        store.priceVisitEnded()
+        h.now += 1
+        #expect(await store.startFreeMonth(source: nil) == .opened)
+        await store.pollRedeem()
+        #expect(!store.offerFellBack, "no read, so no answer")
+        #expect(rig.defaults.object(forKey: "referral.checkedTap") as? Date == first)
+        #expect(!store.isRedeeming)
+        // The read ends during the next check: that check waits for it, then reads StoreKit itself.
+        let release = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            rig.source.releaseHeld()
+        }
+        let start = Date()
+        await store.pollRedeem()
+        await release.value
+        #expect(Date().timeIntervalSince(start) >= 0.3)
+        #expect(rig.defaults.object(forKey: "referral.checkedTap") as? Date != first)
+        #expect(store.offerFellBack, "StoreKit was read and had nothing")
+    }
+
     // MARK: Gate G2
 
     private func moneyVerified(_ result: VerificationResult<Transaction>) throws -> Transaction {
@@ -760,7 +799,7 @@ extension EntitlementsStoreKitTests {
             }
             return false
         }
-        #expect(second == .nothing)
+        #expect(second == .busy)
         #expect(secondAsks == 0)
         #expect(asks == 2)
     }

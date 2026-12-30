@@ -1388,6 +1388,8 @@ final class Entitlements: ObservableObject {
         /// Apple or our server says the code is set and the month starts later (the free week).
         case set
         case nothing
+        /// Another poll runs: nothing was read.
+        case busy
     }
 
     /// The waits of `pollAfterRedeem`, in seconds from its start.
@@ -1399,12 +1401,13 @@ final class Entitlements: ObservableObject {
 
     /// After the return from Apple's code page: reads StoreKit and asks the server until something changes,
     /// for 15 seconds. `serverSaysSet` is the `/v1/me` call with `askApple`: true when the claim is accepted.
-    /// One poll at a time: a second call while one runs returns `.nothing` at once. A read of StoreKit that takes
+    /// One poll at a time: a second call while one runs returns `.busy` at once. A read of StoreKit that takes
     /// longer than `readLimit` ends the poll, so a hang cannot refuse each later poll until a restart.
     func pollAfterRedeem(times: [TimeInterval] = Entitlements.redeemPollTimes,
                          readLimit: TimeInterval = Entitlements.redeemReadLimit,
                          serverSaysSet: @MainActor () async -> Bool = { false }) async -> RedeemPoll {
-        guard !redeemPollRunning, let pending = RedeemPending.current(defaults: defaults),
+        guard !redeemPollRunning else { return .busy }
+        guard let pending = RedeemPending.current(defaults: defaults),
               now().timeIntervalSince(pending.at) < Self.redeemPendingLifetime else { return .nothing }
         redeemPollRunning = true
         defer { redeemPollRunning = false }

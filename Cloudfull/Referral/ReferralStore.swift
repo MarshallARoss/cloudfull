@@ -1090,9 +1090,20 @@ final class ReferralStore: ObservableObject {
         var running: Task<Void, Never>?
     }
 
+    /// One check. An earlier one that was cut off at the limit can still hold the money code: this one waits for it,
+    /// at most `redeemLimit`, and then reads StoreKit itself.
+    private func pollStoreAndServer() async -> Entitlements.RedeemPoll {
+        let start = ContinuousClock.now
+        while true {
+            let result = await onePoll()
+            guard result == .busy, ContinuousClock.now - start < .seconds(redeemLimit) else { return result }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
     /// The money code's check, with our server's question on the side: a server that hangs holds up no read of
     /// StoreKit, and the whole check ends at `redeemLimit`.
-    private func pollStoreAndServer() async -> Entitlements.RedeemPoll {
+    private func onePoll() async -> Entitlements.RedeemPoll {
         let question = ServerQuestion()
         let poll = Task { @MainActor in
             await self.money.pollRedeem { await self.answer(question) }
@@ -1173,6 +1184,9 @@ final class ReferralStore: ObservableObject {
             }
             defaults.set(pending.at, forKey: Key.checkedTap)
             if money.referralPerson.access == .locked { offerFellBack = true }
+        case .busy:
+            // No read of StoreKit: the tap keeps its check.
+            break
         }
         changed()
     }
