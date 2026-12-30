@@ -40,6 +40,8 @@ final class ReferralPush: ObservableObject {
     static let onKey = "referral.pushOn"
     /// The server still has to hear "off".
     static let offPendingKey = "referral.pushOffPending"
+    /// The person turned the messages off on this phone.
+    static let turnedOffKey = "referral.pushTurnedOff"
 
     #if DEBUG
     static let apns = "development"
@@ -73,6 +75,14 @@ final class ReferralPush: ObservableObject {
     var switchShowsOn: Bool { isOn && !isDenied }
     private var isAllowed: Bool {
         authorization == .authorized || authorization == .provisional || authorization == .ephemeral
+    }
+
+    /// "Off" still has to reach the server.
+    var isOffPending: Bool { defaults.bool(forKey: Self.offPendingKey) }
+
+    /// The server says that it has an address. After "off" on this phone it must not, so "off" goes again.
+    func serverHas(address: Bool) {
+        if address, !isOn, defaults.bool(forKey: Self.turnedOffKey) { defaults.set(true, forKey: Self.offPendingKey) }
     }
 
     /// The `push` field of `/v1/me`, or nil.
@@ -117,6 +127,7 @@ final class ReferralPush: ObservableObject {
             isOn = false
             defaults.set(false, forKey: Self.onKey)
             defaults.set(true, forKey: Self.offPendingKey)
+            defaults.set(true, forKey: Self.turnedOffKey)
             system.unregister()
             token = nil
             await send?()
@@ -133,6 +144,7 @@ final class ReferralPush: ObservableObject {
         isOn = true
         defaults.set(true, forKey: Self.onKey)
         defaults.removeObject(forKey: Self.offPendingKey)
+        defaults.removeObject(forKey: Self.turnedOffKey)
         if isAllowed { system.register() }
     }
 
@@ -150,5 +162,6 @@ final class ReferralPush: ObservableObject {
         isOn = false
         defaults.removeObject(forKey: Self.onKey)
         defaults.removeObject(forKey: Self.offPendingKey)
+        defaults.removeObject(forKey: Self.turnedOffKey)
     }
 }

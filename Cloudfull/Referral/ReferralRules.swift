@@ -243,8 +243,10 @@ enum ReferralRules {
         case .ready:
             guard let months = readyMonths(reward, confirmedAt: confirmedAt, now: now) else { return nil }
             return .ready(friends: friends, months: months)
-        case .waitsFree: return .waitsFree(friends: friends, months: max(1, reward.waiting))
-        case .waitsFirstPayment: return .waitsFirstPayment(friends: friends, months: max(1, reward.waiting))
+        // The server can say "waits" with no month left (a refund, or the confirm took the last one).
+        case .waitsFree: return reward.waiting > 0 ? .waitsFree(friends: friends, months: reward.waiting) : nil
+        case .waitsFirstPayment:
+            return reward.waiting > 0 ? .waitsFirstPayment(friends: friends, months: reward.waiting) : nil
         }
     }
 
