@@ -17,7 +17,7 @@ struct ReferralUsageCodeMonthTests {
     private static let expected = [
         "purchase.viaOfferCode": 1,
         "purchase.monthly.success": 1,
-        "purchase.monthly.100b.success": 1,
+        "purchase.monthly.100.success": 1,
         "purchaseElsewhere.monthly.noToken": 1,
     ]
 
@@ -34,7 +34,7 @@ struct ReferralUsageCodeMonthTests {
         usage.beginSession(cold: false)
         let before = usage.current.counts
         let factsBefore = usage.current.facts
-        usage.codeMonth(tier: "100b", owner: "noToken")
+        usage.codeMonth(tier: "100", owner: "noToken")
         var added = usage.current.counts
         for (key, n) in before { added[key, default: 0] -= n }
         #expect(added.filter { $0.value != 0 } == Self.expected)
@@ -47,7 +47,7 @@ struct ReferralUsageCodeMonthTests {
         let usage = Usage(defaults: throwawayDefaults())
         usage.beginSession(cold: false)
         usage.endSession(by: "test")
-        usage.codeMonth(tier: "100b", owner: "noToken")
+        usage.codeMonth(tier: "100", owner: "noToken")
         usage.beginSession(cold: false)
         for (key, n) in Self.expected { #expect(usage.current.counts[key] == n, "\(key)") }
     }
