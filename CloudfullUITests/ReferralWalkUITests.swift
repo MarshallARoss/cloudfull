@@ -408,6 +408,13 @@ final class ReferralWalkUITests: FeedUITestCase {
         step("server-down-add")
         if element("paywall_enter_code").waitForExistence(timeout: 5) {
             tap("paywall_enter_code")
+            // Seen two times with a slow computer: the first tap after Apple's sheet gave no box. It counts as a
+            // failure, and the second tap lets the walk go on.
+            if !element("referral_code_field").waitForExistence(timeout: 8) {
+                picture("first-tap-gave-no-box")
+                check(false, "the first tap on Enter code gave no box")
+                tap("paywall_enter_code")
+            }
             expect("referral_code_field")
             type("tabcdefg")
             tap("referral_code_add")
