@@ -39,6 +39,7 @@ struct EntitlementFact: Equatable {
     var productID: String
     var expirationDate: Date?
     var revocationDate: Date?
+    /// A free period at the start of the plan: the 7 free days, or a free month from an offer code.
     var isIntroOffer: Bool
     var renewalState: RenewalState?
     var gracePeriodExpiresAt: Date?
@@ -46,6 +47,8 @@ struct EntitlementFact: Equatable {
     /// When this subscription was first bought, for the
     /// `subscription.ageDays` analytics fact. Not used by the resolver.
     var originalPurchaseDate: Date? = nil
+    /// The plan comes from Family Sharing. Not used by the resolver.
+    var isFamilyShared: Bool = false
 }
 
 /// What `AccessResolver` decided the app is allowed to do, and why. A pure

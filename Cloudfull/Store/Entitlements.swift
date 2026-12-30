@@ -46,6 +46,21 @@ protocol StoreFactsSource {
     /// a sign-in sheet. Only `restore()` calls it.
     func sync() async throws
     func isEligibleForIntroOffer(_ product: Product) async -> Bool
+    /// The current entitlements that are a free month from an offer code (`noteCodeMonth`'s backstop).
+    func codeMonthTransactions() async -> [Transaction]
+}
+
+extension StoreFactsSource {
+    func codeMonthTransactions() async -> [Transaction] {
+        var found: [Transaction] = []
+        for await result in Transaction.currentEntitlements {
+            guard case .verified(let transaction) = result,
+                  StoreProducts.isUnlockProduct(transaction.productID),
+                  transaction.offerKind == .codeFree else { continue }
+            found.append(transaction)
+        }
+        return found
+    }
 }
 
 /// Owns the one `Transaction.updates` listener for the whole app (unlock
@@ -107,6 +122,8 @@ final class Entitlements: ObservableObject {
     /// `product.subscription?.status` returns: the entry whose state is
     /// `.subscribed` or `.inGracePeriod`, else the first entry.
     @Published private(set) var subscriptionStatus: Product.SubscriptionInfo.Status?
+    /// True when the plan comes only from Family Sharing.
+    @Published private(set) var isFamilyPlan = false
     @Published private(set) var products: [Product] = []
     @Published private(set) var isEligibleForTrial = false
     /// False until the first read of the intro-offer eligibility finished. Until then the paywall wording and the
@@ -463,6 +480,19 @@ final class Entitlements: ObservableObject {
     /// Writes the install word (`new` or `back`) from the fresh purchase record. A test injects its own.
     private let installKindNote: @MainActor (AppTransactionFacts) -> Void
 
+    /// Where a code month and the charges after it are recorded. A test injects its own.
+    private let firstPayment: FirstPayment
+    /// `nil` in the app: the ad facade is `AdEvents.shared`. A test injects its own recorder.
+    private let testAdEvents: AdEvents?
+    private let usage: Usage
+
+    /// Set by the referral code. Runs each time a free month from a code starts or extends a plan here.
+    var onCodeMonthStarted: (@MainActor () -> Void)?
+    /// Counts the same moments, for `pollAfterRedeem`.
+    private var codeMonthTick = 0
+    static let countedCodeIDsKey = "referral.countedCodeIDs"
+    static let countedCodeIDsCap = 64
+
     /// Designated initializer, for tests to inject a fake `source`. Use
     /// `Entitlements.shared` everywhere else.
     init(source: StoreFactsSource, now: @escaping () -> Date = Date.init, transactionUsage: TransactionUsage? = nil,
@@ -471,7 +501,11 @@ final class Entitlements: ObservableObject {
          pathKnown: @escaping () -> Bool = { NetworkPath.shared.hasAnswer },
          launchArguments: [String] = ProcessInfo.processInfo.arguments, firstReadCap: TimeInterval = 5,
          startPathHolds: @escaping @MainActor () -> Bool = { StartPathStore.shared.holdsHardPrice },
-         installKindNote: @escaping @MainActor (AppTransactionFacts) -> Void = { InstallKind.note($0) }) {
+         installKindNote: @escaping @MainActor (AppTransactionFacts) -> Void = { InstallKind.note($0) },
+         firstPayment: FirstPayment? = nil, adEvents: AdEvents? = nil, usage: Usage? = nil) {
+        self.firstPayment = firstPayment ?? .shared
+        testAdEvents = adEvents
+        self.usage = usage ?? .shared
         self.startPathHolds = startPathHolds
         self.installKindNote = installKindNote
         self.firstReadCap = firstReadCap
@@ -724,6 +758,7 @@ final class Entitlements: ObservableObject {
             if covered { provenPurchase = nil } else { resolved = proven.access }
         }
         lastAppTx = appTx
+        let familyOnly = provenPurchase == nil && Self.isFamilyOnly(entitlements)
         // The payment history is read BEFORE `apply`, so the paid record exists by the moment a lapsed
         // payer's access turns locked. `Transaction.all` is on the device: it works offline and after a reinstall.
         // Read only for a person who looks locked: a payer does not wait on `Transaction.all`.
@@ -741,7 +776,13 @@ final class Entitlements: ObservableObject {
             clearEverPaid()
         }
         apply(resolved)
+        let familyPlan = familyOnly && (resolved.analyticsKind == .monthly || resolved.analyticsKind == .trial || resolved == .lifetime)
+        if isFamilyPlan != familyPlan { isFamilyPlan = familyPlan }
         markFirstRead()   // entitlements read and applied: a void verdict is cleared; the slow status reads below do not wait
+        // The backstop for a free month from a code that the listener and the unfinished list did not see.
+        if monthlyFact?.isIntroOffer == true {
+            for transaction in await source.codeMonthTransactions() { noteCodeMonth(transaction) }
+        }
 
         let statusRead = await refreshSubscriptionDerivedState()
         completeRun(appTx: appTx, statusRead: statusRead)
@@ -750,6 +791,12 @@ final class Entitlements: ObservableObject {
         // records the session before this first refresh is done. So they
         // are re-recorded after every refresh; `set` is idempotent.
         Usage.shared.accessState(access.analyticsKind, trialDaysLeft: trialDaysLeft, subscriptionAgeDays: subscriptionAgeDays, autoRenew: autoRenew, tier: entitlementTier, inGracePeriod: inGracePeriod)
+    }
+
+    /// Pure: there is a plan, and every unrevoked entitlement comes from Family Sharing.
+    static func isFamilyOnly(_ entitlements: [EntitlementFact]) -> Bool {
+        let live = entitlements.filter { $0.revocationDate == nil }
+        return !live.isEmpty && live.allSatisfy(\.isFamilyShared)
     }
 
     /// A refresh result that says `.locked` or `.unknown` loses to a purchase this process verified (the floor).
@@ -970,7 +1017,7 @@ final class Entitlements: ObservableObject {
         var expiredTrial = false
         for status in statuses {
             let latest = status.transaction.unsafePayloadValue
-            let isFreeTrial = latest.offer?.type == .introductory && latest.offer?.paymentMode == .freeTrial
+            let isFreeTrial = latest.offerKind.isFreeStart
             let lapse = AccessGate.lapse(state: Self.map(status.state), latestIsFreeTrial: isFreeTrial)
             if lapse.everPaid, !everPaid { setEverPaid() }
             if lapse.trialExpiredUnpaid { expiredTrial = true }
@@ -1124,7 +1171,10 @@ final class Entitlements: ObservableObject {
             return
         }
         if StoreProducts.isUnlockProduct(transaction.productID) {
-            if transaction.offer?.type == .code {
+            let offerKind = transaction.offerKind
+            // A free month of the monthly plan from an offer code has its own counts (`noteCodeMonth`).
+            let isCodeMonth = offerKind == .codeFree && Usage.purchaseProduct(for: transaction.productID) == .monthly
+            if transaction.offer?.type == .code, !isCodeMonth {
                 Usage.shared.purchaseViaOfferCode()
             }
             // The usage record counts a renewal and a refund here, each transaction id once. No
@@ -1136,31 +1186,43 @@ final class Entitlements: ObservableObject {
             // renewal is not a purchase, and neither is a refund or
             // revocation. (`product.purchase()` results are
             // not delivered here, so this never double counts.)
-            if transaction.reason == .purchase, transaction.revocationDate == nil, let kind = Usage.purchaseProduct(for: transaction.productID) {
+            if isCodeMonth {
+                noteCodeMonth(transaction)
+            } else if offerKind == .promoFree, transaction.reason == .purchase {
+                // A sharer's free month that this process did not confirm (their other device): no money
+                // moved and nothing new started, so no purchase count, first payment or ad event.
+            } else if transaction.reason == .purchase, transaction.revocationDate == nil, let kind = Usage.purchaseProduct(for: transaction.productID) {
                 Usage.shared.purchase(kind, .success, tier: StoreProducts.tier(of: transaction.productID), isTrial: transaction.offer?.type == .introductory)
                 Usage.shared.purchaseElsewhere(kind, owner: Self.purchaseOwner(
                     isFamilyShared: transaction.ownershipType != .purchased,
                     token: transaction.appAccountToken,
                     installToken: AdEvents.installAccountToken()))
                 // The first-payment marker is set before the ad call, so the ad facade can compare it.
-                FirstPayment.shared.note(transaction, kind: kind, tier: StoreProducts.tier(of: transaction.productID),
-                                         source: paywallRequest, localPurchase: false,
-                                         installToken: AdEvents.installAccountToken())
+                firstPayment.note(transaction, kind: kind, tier: StoreProducts.tier(of: transaction.productID),
+                                  source: paywallRequest, localPurchase: false,
+                                  installToken: AdEvents.installAccountToken())
                 // Another device of the same buyer gets this transaction too; only the install
                 // whose token is on it counts the sale, so one sale is not counted twice.
-                AdEvents.shared.purchased(AdPurchaseFact(transaction, kind: kind, installToken: AdEvents.installAccountToken()))
+                // The app's two calls stay written out: a source check counts the planned ad call sites.
+                let sale = AdPurchaseFact(transaction, kind: kind, installToken: AdEvents.installAccountToken())
+                if let testAdEvents { testAdEvents.purchased(sale) } else { AdEvents.shared.purchased(sale) }
             } else if transaction.reason == .renewal, transaction.revocationDate == nil,
                       transaction.offer?.paymentMode != .freeTrial,
                       Usage.purchaseProduct(for: transaction.productID) == .monthly {
                 // A monthly renewal. The ad facade checks first, with no wait, whether it can be the first
                 // payment after a free trial this install started. Only then does it take the normal
                 // purchase path; every other renewal touches no pending list. Synchronous, before `finish()`.
-                FirstPayment.shared.note(transaction, kind: .monthly, tier: StoreProducts.tier(of: transaction.productID),
-                                         source: nil, localPurchase: false,
-                                         installToken: AdEvents.installAccountToken())
-                AdEvents.shared.considerFirstPaid(
-                    AdPurchaseFact(transaction, kind: .monthly, installToken: AdEvents.installAccountToken()),
-                    countOthers: true)
+                // A plan that this install started or extended with a code counts as bought here.
+                let local = CodePlans.contains(transaction.originalID, defaults: defaults)
+                firstPayment.note(transaction, kind: .monthly, tier: StoreProducts.tier(of: transaction.productID),
+                                  source: nil, localPurchase: local,
+                                  installToken: AdEvents.installAccountToken())
+                let renewal = AdPurchaseFact(transaction, kind: .monthly, localPurchase: local, installToken: AdEvents.installAccountToken())
+                if let testAdEvents {
+                    testAdEvents.considerFirstPaid(renewal, countOthers: true)
+                } else {
+                    AdEvents.shared.considerFirstPaid(renewal, countOthers: true)
+                }
             }
             // A refund of the purchase this process proved ends the floor,
             // so the next refresh can lock again.
@@ -1191,7 +1253,153 @@ final class Entitlements: ObservableObject {
         // The updates listener may never see this transaction, so a renewal or a refund that
         // waited for this launch is counted here too. Each id counts once.
         transactionUsage.note(transaction)
+        // Also a free month from a code: a finished transaction does not come back.
+        if transaction.offerKind == .codeFree { noteCodeMonth(transaction) }
         await transaction.finish()
+    }
+
+    // MARK: - Free month from a code
+
+    /// A free month of the monthly plan that an offer code started. Called from the listener, the unfinished
+    /// list and the entitlement read; each transaction id counts once. It does not read the reason (Apple can
+    /// write a month after the free week as a renewal) or a token (a redemption in the App Store has none).
+    func noteCodeMonth(_ transaction: Transaction) {
+        guard transaction.offerKind == .codeFree, Usage.purchaseProduct(for: transaction.productID) == .monthly,
+              transaction.revocationDate == nil, transaction.ownershipType == .purchased else { return }
+        var counted = defaults.stringArray(forKey: Self.countedCodeIDsKey) ?? []
+        guard !counted.contains(String(transaction.id)) else { return }
+        counted.append(String(transaction.id))
+        if counted.count > Self.countedCodeIDsCap { counted.removeFirst(counted.count - Self.countedCodeIDsCap) }
+        defaults.set(counted, forKey: Self.countedCodeIDsKey)
+
+        let tier = StoreProducts.tier(of: transaction.productID)
+        usage.codeMonth(tier: tier, owner: Self.purchaseOwner(isFamilyShared: false, token: transaction.appAccountToken,
+                                                              installToken: AdEvents.installAccountToken(defaults: defaults)))
+        let adEvents = testAdEvents ?? .shared
+        if firstPayment.knowsTrial(originalID: transaction.originalID) {
+            // This install started the free week of this plan: the trial goes on, so no second StartTrial.
+            CodePlans.add(transaction.originalID, defaults: defaults)
+            if let end = transaction.expirationDate {
+                firstPayment.extendTrialEnd(originalID: transaction.originalID, to: end)
+                adEvents.extendTrialEnd(originalID: transaction.originalID, to: end)
+            }
+        } else if SavedClaim.isOpen(defaults: defaults) {
+            // This install added the friend's code: the plan starts here.
+            CodePlans.add(transaction.originalID, defaults: defaults)
+            firstPayment.note(transaction, kind: .monthly, tier: tier,
+                              source: RedeemPending.current(defaults: defaults)?.source, localPurchase: true,
+                              installToken: nil, startsCodeMonth: true)
+            var fact = AdPurchaseFact(transaction, kind: .monthly, localPurchase: true)
+            fact.isPurchaseReason = true
+            fact.isRenewalReason = false
+            if now().timeIntervalSince(transaction.purchaseDate) < AdEvents.freshness {
+                adEvents.purchased(fact)
+            } else {
+                adEvents.rememberLateTrial(fact)
+            }
+            RedeemPending.clear(defaults: defaults)
+        } else {
+            return   // another device, or a code from somewhere else
+        }
+        usage.setInstallFact("referral.joined", "1")
+        codeMonthTick += 1
+        onCodeMonthStarted?()
+    }
+
+    enum RedeemPoll: Equatable {
+        /// The free month is here: the app unlocked, or the month was recorded.
+        case started
+        /// Apple or our server says the code is set and the month starts later (the free week).
+        case set
+        case nothing
+    }
+
+    /// The waits of `pollAfterRedeem`, in seconds from its start.
+    nonisolated static let redeemPollTimes: [TimeInterval] = [0, 1, 2, 4, 8, 15]
+    /// A tap older than this is not polled for.
+    static let redeemPendingLifetime: TimeInterval = 3600
+
+    /// After the return from Apple's code page: reads StoreKit and asks the server until something changes,
+    /// for 15 seconds. `serverSaysSet` is the `/v1/me` call with `askApple`: true when the claim is accepted.
+    func pollAfterRedeem(times: [TimeInterval] = Entitlements.redeemPollTimes,
+                         serverSaysSet: @MainActor () async -> Bool = { false }) async -> RedeemPoll {
+        guard let pending = RedeemPending.current(defaults: defaults),
+              now().timeIntervalSince(pending.at) < Self.redeemPendingLifetime else { return .nothing }
+        let wasLocked = access == .locked
+        let tick = codeMonthTick
+        var waited: TimeInterval = 0
+        for time in times {
+            if time > waited {
+                try? await Task.sleep(nanoseconds: UInt64((time - waited) * 1_000_000_000))
+                waited = time
+            }
+            if Task.isCancelled { break }
+            await refresh()
+            if codeMonthTick != tick || (wasLocked && access.isUnlocked && access != .unknown) { return .started }
+            let serverSet = await serverSaysSet()
+            if serverSet || renewsWithFriendOffer {
+                RedeemPending.clear(defaults: defaults)
+                return .set
+            }
+        }
+        return .nothing
+    }
+
+    /// The next bill of the plan carries the friend's offer code.
+    private var renewsWithFriendOffer: Bool {
+        guard case .verified(let renewalInfo) = subscriptionStatus?.renewalInfo, let offer = renewalInfo.offer else { return false }
+        return offer.type == .code && offer.id == OfferKind.friendOfferName
+    }
+
+    // MARK: - Confirm a free month
+
+    enum RewardOutcome: Equatable {
+        case confirmed, cancelled, pending, failed
+    }
+
+    /// The sharer's "Confirm with Apple": buys the plan with the promotional offer that our server signed.
+    /// Its own path, never `handlePurchase`: no money moves, so no purchase count, first payment or ad event.
+    /// The caller asks the server to read Apple after `.confirmed`.
+    func confirmReward(answer: RewardOffer,
+                       purchase: (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult) async -> RewardOutcome {
+        // An older plan's product (`monthly.299`) may not be in `products`.
+        var product = products.first { $0.id == answer.productId }
+        if product == nil { product = try? await Product.products(for: [answer.productId]).first }
+        guard let product else {
+            logger.error("The reward's product did not load: \(answer.productId, privacy: .public)")
+            return .failed
+        }
+        var options = AdEvents.purchaseOptions()
+        options.formUnion(Product.PurchaseOption.promotionalOffer(answer.offerId, compactJWS: answer.jws))
+        let result: Product.PurchaseResult
+        do {
+            result = try await purchase(product, options)
+        } catch StoreKitError.userCancelled {
+            return .cancelled
+        } catch {
+            logger.error("The reward purchase threw: \(error.localizedDescription, privacy: .public)")
+            return .failed
+        }
+        switch result {
+        case .success(let verification):
+            guard case .verified(let transaction) = verification else { return .failed }
+            await transaction.finish()
+            // A lapsed sharer: the same floor under the refresh as after a purchase.
+            if access == .locked, transaction.revocationDate == nil {
+                let proven = Self.accessProven(by: transaction, kind: .monthly)
+                provenPurchase = (transaction.id, proven)
+                provenProductID = transaction.productID
+                apply(proven)
+            }
+            await refresh()
+            return .confirmed
+        case .userCancelled:
+            return .cancelled
+        case .pending:
+            return .pending
+        @unknown default:
+            return .failed
+        }
     }
 
     // MARK: - Purchase
@@ -1350,7 +1558,7 @@ final class Entitlements: ObservableObject {
         case .lifetime:
             return .lifetime
         case .monthly:
-            return .monthly(expiresAt: transaction.expirationDate, isTrial: transaction.offer?.type == .introductory, willAutoRenew: true, inGracePeriod: false)
+            return .monthly(expiresAt: transaction.expirationDate, isTrial: transaction.offerKind.isFreeStart, willAutoRenew: true, inGracePeriod: false)
         }
     }
 
@@ -1606,22 +1814,24 @@ struct LiveStoreFactsSource: StoreFactsSource {
                transaction.offer?.paymentMode != .freeTrial,
                transaction.productID.hasPrefix(StoreProducts.monthlyPrefix) {
                 await MainActor.run {
+                    let local = CodePlans.contains(transaction.originalID)
                     FirstPayment.shared.note(transaction, kind: .monthly, tier: StoreProducts.tier(of: transaction.productID),
-                                             source: nil, localPurchase: false,
+                                             source: nil, localPurchase: local,
                                              installToken: AdEvents.installAccountToken())
                     AdEvents.shared.considerFirstPaid(
-                        AdPurchaseFact(transaction, kind: .monthly, installToken: AdEvents.installAccountToken()))
+                        AdPurchaseFact(transaction, kind: .monthly, localPurchase: local, installToken: AdEvents.installAccountToken()))
                 }
             }
             facts.append(EntitlementFact(
                 productID: transaction.productID,
                 expirationDate: transaction.expirationDate,
                 revocationDate: transaction.revocationDate,
-                isIntroOffer: transaction.offer?.type == .introductory,
+                isIntroOffer: transaction.offerKind.isFreeStart,
                 renewalState: nil,
                 gracePeriodExpiresAt: nil,
                 willAutoRenew: nil,
-                originalPurchaseDate: transaction.originalPurchaseDate
+                originalPurchaseDate: transaction.originalPurchaseDate,
+                isFamilyShared: transaction.ownershipType == .familyShared
             ))
         }
         return facts
@@ -1641,8 +1851,7 @@ struct LiveStoreFactsSource: StoreFactsSource {
             let isLifetime = transaction.productID.hasPrefix(StoreProducts.lifetimePrefix)
             var isPaidMonthly = false
             if transaction.productID.hasPrefix(StoreProducts.monthlyPrefix) {
-                let isFreeTrial = transaction.offer?.type == .introductory && transaction.offer?.paymentMode == .freeTrial
-                isPaidMonthly = !isFreeTrial
+                isPaidMonthly = !transaction.offerKind.isFree
             }
             guard isLifetime || isPaidMonthly else { continue }
             // A revoked transaction is not a payment: an own refund, or a Family Sharing plan that ended.
