@@ -337,6 +337,9 @@ struct AdPurchaseFact: Equatable, Sendable {
     /// `appAccountToken` is this install's token. Another device of the same buyer has another
     /// token, so one sale never counts twice.
     var isFromThisInstall: Bool
+    /// A charge of a plan that this install started or extended with a friend's code. Apple can write the
+    /// first one as a purchase (the plan turned on again), and it is still the payment after the free month.
+    var isCodePlanCharge: Bool = false
     var storeKitTransaction: Transaction?
 
     /// `localPurchase`: the call comes from `handlePurchase`, where this process ran the purchase.
@@ -366,7 +369,7 @@ struct AdPurchaseFact: Equatable, Sendable {
             && a.isPurchaseReason == b.isPurchaseReason && a.isRenewalReason == b.isRenewalReason
             && a.isFreeTrial == b.isFreeTrial && a.originalID == b.originalID && a.expirationDate == b.expirationDate && a.isRevoked == b.isRevoked
             && a.isFamilyShared == b.isFamilyShared && a.isUpgraded == b.isUpgraded
-            && a.isFromThisInstall == b.isFromThisInstall
+            && a.isFromThisInstall == b.isFromThisInstall && a.isCodePlanCharge == b.isCodePlanCharge
     }
 }
 
@@ -500,6 +503,8 @@ final class AdEvents {
     private var gateClosedAtLaunch = false
     /// True from the launch decision until the storefront is known. Purchases are held meanwhile.
     private(set) var waitingForRegion = false
+    /// Late code months seen before the launch decision. `apply` remembers or drops them.
+    private var pendingLateTrials: [AdPurchaseFact] = []
     private let makeSinks: @MainActor (AdKeys) -> [any AdSink]
     private var sinks: [any AdSink] = []
     private var launchTask: Task<Void, Never>?
@@ -705,6 +710,10 @@ final class AdEvents {
         launchDecided = true
         self.waitingForRegion = waitingForRegion
         recordGateUsage(result, keys: keys, waiting: waitingForRegion)
+        // Before the held purchases: a held charge needs the trial that it follows.
+        let lateTrials = pendingLateTrials
+        pendingLateTrials = []
+        for fact in lateTrials { rememberLateTrial(fact) }
         let held = pendingFacts
         let heldEvents = pendingEvents
         if waitingForRegion {
@@ -1062,12 +1071,18 @@ final class AdEvents {
         defaults.set(ends, forKey: Self.trialEndDatesKey)
     }
 
-    /// A free month that the app sees later than the 24 hour rule: no StartTrial goes out, but the trial
-    /// is remembered, so the later first payment is still found.
+    /// A free month that gets no StartTrial (the app saw it after the 24 hour rule, or it follows an earlier
+    /// period of the plan): the trial is remembered, so the later first payment is still found. Not counted
+    /// as `trial.started`, which says fresh and reported. Nothing is saved where the ad gate is closed, and
+    /// before the launch decision the fact waits in memory.
     func rememberLateTrial(_ fact: AdPurchaseFact) {
         guard fact.kind == .monthly, fact.isFreeTrial, !fact.isRevoked, !fact.isFamilyShared,
               fact.isFromThisInstall else { return }
-        noteTrialStart(fact)
+        if isActive || waitingForRegion {
+            noteTrialStart(fact, counted: false)
+        } else if !launchDecided, !gateClosedAtLaunch, pendingLateTrials.count < Self.pendingCap {
+            pendingLateTrials.append(fact)
+        }
     }
 
     private func trialIDs(_ key: String) -> [String] { defaults.stringArray(forKey: key) ?? [] }
@@ -1089,10 +1104,11 @@ final class AdEvents {
         return ends?[String(originalID)].map { Date(timeIntervalSince1970: $0) }
     }
 
-    /// True for a monthly renewal (not a free trial itself) whose `originalID` is a trial this install
+    /// True for a monthly renewal (or any charge of a code plan; never a free trial itself) whose `originalID` is a trial this install
     /// started and whose first payment was not reported yet. Reads two bounded `UserDefaults` lists.
     func isFirstPaidAfterTrial(_ fact: AdPurchaseFact) -> Bool {
-        guard fact.isRenewalReason, !fact.isFreeTrial, fact.kind == .monthly else { return false }
+        guard fact.isRenewalReason || (fact.isCodePlanCharge && fact.isPurchaseReason),
+              !fact.isFreeTrial, fact.kind == .monthly else { return false }
         let id = String(fact.originalID)
         guard trialIDs(Self.trialOriginalIDsKey).contains(id), !trialIDs(Self.trialConvertedIDsKey).contains(id),
               let end = trialEnd(of: fact.originalID) else { return false }
@@ -1102,14 +1118,14 @@ final class AdEvents {
     }
 
     /// Remembers the trial once (and counts `trial.started` once) for each `originalID`.
-    private func noteTrialStart(_ fact: AdPurchaseFact) {
+    private func noteTrialStart(_ fact: AdPurchaseFact, counted: Bool = true) {
         guard !trialIDs(Self.trialOriginalIDsKey).contains(String(fact.originalID)) else { return }
         let end = fact.expirationDate ?? fact.purchaseDate.addingTimeInterval(Self.trialLengthFallback)
         var ends = (defaults.dictionary(forKey: Self.trialEndDatesKey) as? [String: Double]) ?? [:]
         ends[String(fact.originalID)] = end.timeIntervalSince1970
         defaults.set(ends, forKey: Self.trialEndDatesKey)
         appendTrialID(fact.originalID, key: Self.trialOriginalIDsKey)
-        usage.count("trial.started")
+        if counted { usage.count("trial.started") }
     }
 
     private func noteTrialConverted(_ fact: AdPurchaseFact) {
@@ -1124,6 +1140,12 @@ final class AdEvents {
     /// Not a candidate: no pending list and none of the purchase outcomes are touched. `countOthers`
     /// (the renewal listener) counts `ads.purchase.notFirstPaid`, and only where the ad path is active.
     func considerFirstPaid(_ fact: AdPurchaseFact, countOthers: Bool = false) {
+        // The trial of this charge still waits for the launch decision: the charge waits with it.
+        if !launchDecided, !gateClosedAtLaunch, !fact.isFreeTrial,
+           pendingLateTrials.contains(where: { $0.originalID == fact.originalID }) {
+            purchased(fact)
+            return
+        }
         guard isFirstPaidAfterTrial(fact) else {
             if countOthers, isActive, !waitingForRegion { usage.purchase(.notFirstPaid) }
             // The marker holds this renewal, but the facade no longer takes it as the first payment

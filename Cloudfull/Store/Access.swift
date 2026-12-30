@@ -49,6 +49,8 @@ struct EntitlementFact: Equatable {
     var originalPurchaseDate: Date? = nil
     /// The plan comes from Family Sharing. Not used by the resolver.
     var isFamilyShared: Bool = false
+    /// The `originalID` of an own monthly plan whose current period is paid, else nil. Not used by the resolver.
+    var paidPlanID: UInt64? = nil
 }
 
 /// What `AccessResolver` decided the app is allowed to do, and why. A pure

@@ -134,11 +134,79 @@ struct ReferralMoneyTests {
         events.rememberLateTrial(AdPurchaseFact(StandIn(), kind: .monthly, localPurchase: true))
         #expect(ends()["100"] == 1_800_000_000)
         #expect(sink.events.isEmpty)
-        #expect(log.counts.contains("trial.started"))
+        #expect(!log.counts.contains("trial.started"))   // that key says: fresh and reported
         events.extendTrialEnd(originalID: 100, to: later)
         #expect(ends()["100"] == later.timeIntervalSince1970)
         events.extendTrialEnd(originalID: 100, to: Date(timeIntervalSince1970: 1_700_000_000))
         #expect(ends()["100"] == later.timeIntervalSince1970)
+    }
+
+    private let openGate = AdGateResult(sdksMayStart: true, appleAdsMayRun: true)
+    private let closedGate = AdGateResult(sdksMayStart: false, appleAdsMayRun: false)
+    private let metaKeys = AdKeys(metaAppID: "1", metaClientToken: "t", tiktokAppID: nil, tiktokAccessToken: nil,
+                                  hasFirebaseConfig: false)
+
+    private func facade(_ defaults: UserDefaults, _ sink: FakeAdSink, _ log: AdUsageLog) -> AdEvents {
+        AdEvents(defaults: defaults, now: { Date() }, makeSinks: { _ in [sink] }, usage: log.usage)
+    }
+
+    @Test("A late code month leaves nothing where the ad gate is closed, and waits for the launch decision")
+    func lateTrialAndTheGate() {
+        let late = AdPurchaseFact(StandIn(), kind: .monthly, localPurchase: true)
+        let ids = { (defaults: UserDefaults) in defaults.stringArray(forKey: AdEvents.trialOriginalIDsKey) ?? [] }
+
+        let closed = suite()
+        let closedLog = AdUsageLog()
+        let off = facade(closed, FakeAdSink(), closedLog)
+        off.apply(closedGate, keys: metaKeys)
+        off.rememberLateTrial(late)
+        #expect(ids(closed).isEmpty)
+        #expect(!closedLog.counts.contains("trial.started"))
+
+        let early = suite()
+        let earlyOff = facade(early, FakeAdSink(), AdUsageLog())
+        earlyOff.rememberLateTrial(late)
+        #expect(ids(early).isEmpty)
+        earlyOff.apply(closedGate, keys: metaKeys)
+        #expect(ids(early).isEmpty)
+    }
+
+    @Test("Before the launch decision a late code month and its first charge both wait, then Subscribe goes out")
+    func lateTrialAndChargeBeforeTheDecision() {
+        let defaults = suite()
+        let sink = FakeAdSink()
+        let log = AdUsageLog()
+        let events = facade(defaults, sink, log)
+        var charge = StandIn()
+        charge.id = 2
+        charge.offerIsFreeTrial = false
+        charge.reason = .renewal
+        charge.price = 1
+        events.rememberLateTrial(AdPurchaseFact(StandIn(), kind: .monthly, localPurchase: true))
+        events.considerFirstPaid(AdPurchaseFact(charge, kind: .monthly, localPurchase: true))
+        #expect(sink.events.isEmpty)
+        events.apply(openGate, keys: metaKeys)
+        #expect(sink.events == [.subscribed(AdPurchase(kind: .monthly, price: 1, currencyCode: "USD", storeKitTransaction: nil))])
+        #expect(!log.counts.contains("trial.started"))
+    }
+
+    /// The source check of `AdEventsTests` counts only `AdEvents.shared.`; the code month calls the facade
+    /// through a local name.
+    @Test("Source check: the money code has three ad calls through the local name, and the confirm has none")
+    func codeMonthAdCallSites() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("Cloudfull/Store/Entitlements.swift"), encoding: .utf8)
+        #expect(source.components(separatedBy: "adEvents.").count - 1 == 3)
+        for call in ["adEvents.extendTrialEnd(", "adEvents.purchased(fact)", "adEvents.rememberLateTrial(fact)"] {
+            #expect(source.components(separatedBy: call).count - 1 == 1, "\(call)")
+        }
+        let start = try #require(source.range(of: "func confirmReward(answer: RewardOffer,"))
+        let tail = source[start.lowerBound...]
+        let end = tail.range(of: "\n    }\n")?.upperBound ?? tail.endIndex
+        let confirm = tail[..<end]
+        for word in [".purchased(", "considerFirstPaid(", "AdEvents.shared", "FirstPayment", "firstPayment"] {
+            #expect(!confirm.contains(word), "\(word)")
+        }
     }
 
     @Test("The saved marks: redeem pending, code plans (20 at most) and the claim")

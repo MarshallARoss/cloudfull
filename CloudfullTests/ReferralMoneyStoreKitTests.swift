@@ -49,12 +49,16 @@ private final class MoneyRig {
 
     deinit { UserDefaults().removePersistentDomain(forName: name) }
 
-    func make(source other: StoreFactsSource? = nil, secondLookDelay: TimeInterval = 30) -> Entitlements {
+    func make(source other: StoreFactsSource? = nil, secondLookDelay: TimeInterval = 30,
+              extraArguments: [String] = []) -> Entitlements {
         let token = token
         let counter = TransactionUsage(defaults: defaults, record: { [weak self] in self?.kinds.append($0) },
                                        installToken: { token })
-        let entitlements = Entitlements(source: other ?? source, transactionUsage: counter, defaults: defaults,
+        let facts = RigFactsSource(fake: source, live: LiveStoreFactsSource(testFirstPayment: payment, testAdEvents: events,
+                                                                           defaults: defaults))
+        let entitlements = Entitlements(source: other ?? facts, transactionUsage: counter, defaults: defaults,
                                         secondLookDelay: secondLookDelay, isOnline: { true }, pathKnown: { true },
+                                        launchArguments: ProcessInfo.processInfo.arguments + extraArguments,
                                         startPathHolds: { false }, installKindNote: { _ in },
                                         firstPayment: payment, adEvents: events, usage: usage)
         entitlements.onCodeMonthStarted = { [weak self] in self?.joinedCalls += 1 }
@@ -69,6 +73,29 @@ private final class MoneyRig {
         (defaults.stringArray(forKey: FirstPayment.trialEndsKey) ?? [])
             .first { $0.hasPrefix("\(originalID)=") }.flatMap { Double($0.split(separator: "=")[1]) }
     }
+}
+
+/// The rig's fake store, with the real entitlement read writing to the rig's own records.
+private final class RigFactsSource: StoreFactsSource {
+    let fake: FakeStoreFactsSource
+    let live: LiveStoreFactsSource
+    init(fake: FakeStoreFactsSource, live: LiveStoreFactsSource) {
+        self.fake = fake
+        self.live = live
+    }
+    var canMakePayments: Bool { fake.canMakePayments }
+    func appTransaction() async -> AppTransactionFacts? { await fake.appTransaction() }
+    func currentEntitlements() async -> [EntitlementFact] {
+        if fake.hideEntitlements { return [] }
+        return await live.currentEntitlements().filter { !fake.hiddenProductIDs.contains($0.productID) }
+    }
+    func subscriptionStatuses(for product: Product) async throws -> [Product.SubscriptionInfo.Status] {
+        try await fake.subscriptionStatuses(for: product)
+    }
+    func paymentHistory() async -> PaymentHistory { await fake.paymentHistory() }
+    func products() async throws -> [Product] { try await fake.products() }
+    func sync() async throws { try await fake.sync() }
+    func isEligibleForIntroOffer(_ product: Product) async -> Bool { await fake.isEligibleForIntroOffer(product) }
 }
 
 private func codeKeys(owner: String) -> [String: Int] {
@@ -286,6 +313,7 @@ extension EntitlementsStoreKitTests {
         SavedClaim.save(code: "K7MWP4XR", status: "added", defaults: rig.defaults)
         let week = try await startFreeWeek(rig, knownHere: true)
         let entitlements = rig.make()
+        RedeemPending.save(source: nil, defaults: rig.defaults)
         _ = try await session.buyProduct(identifier: StoreProducts.monthly, options: [.appAccountToken(rig.token), friendCode])
         try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
         let month = try await moneyTransaction { $0.offerKind == .codeFree }
@@ -293,6 +321,11 @@ extension EntitlementsStoreKitTests {
         #expect(t.reason == .renewal)
         #expect(t.originalID == week.originalID)
         await entitlements.handle(month)
+        #expect(RedeemPending.current(defaults: rig.defaults) == nil)
+        var asks = 0
+        let again = await entitlements.pollAfterRedeem(times: [0]) { asks += 1; return true }
+        #expect(again == .nothing)
+        #expect(asks == 0)
         await moneyRefresh(entitlements) { entitlements.access.isUnlocked }
 
         #expect(isTrialPlan(entitlements.access) == true)
@@ -334,8 +367,7 @@ extension EntitlementsStoreKitTests {
         #expect(rig.joined == "1")
         #expect(rig.payment.knowsTrial(originalID: t.originalID))
         #expect(rig.adTrialEnd[String(t.originalID)] == t.expirationDate?.timeIntervalSince1970)
-        #expect(rig.sink.events.count == 1)
-        if case .trialStarted? = rig.sink.events.first {} else { Issue.record("Expected StartTrial, got \(rig.sink.events)") }
+        #expect(rig.sink.events.isEmpty)   // the plan started with the free week: no second StartTrial
     }
 
     @Test("Referral: a code after a free week that ended (Apple writes a purchase): no second StartTrial, the trial end moves")
@@ -350,7 +382,13 @@ extension EntitlementsStoreKitTests {
         let start = try await session.buyProduct(identifier: StoreProducts.monthly, options: [friendCode])
         #expect(start.reason == .purchase)
         #expect(start.originalID == week.originalID)
+        RedeemPending.save(source: nil, defaults: rig.defaults)
         await entitlements.handle(try await moneyResult(start.id))
+        #expect(RedeemPending.current(defaults: rig.defaults) == nil)
+        var asks = 0
+        let again = await entitlements.pollAfterRedeem(times: [0]) { asks += 1; return true }
+        #expect(again == .nothing)
+        #expect(asks == 0)
 
         #expect(rig.counts == codeKeys(owner: "noToken"))
         #expect(rig.joined == "1")
@@ -608,6 +646,7 @@ extension EntitlementsStoreKitTests {
         #expect(outcome == .started)
         #expect(asks < 5)
         #expect(rig.joinedCalls == 1)
+        #expect(RedeemPending.current(defaults: rig.defaults) == nil)
     }
 
     @Test("Referral: in the free week the poll answers set when the next bill carries the friend's code")
@@ -640,6 +679,245 @@ extension EntitlementsStoreKitTests {
         #expect(said == .set)
         #expect(asks == 4)
         #expect(RedeemPending.current(defaults: rig.defaults) == nil)
+    }
+
+    // MARK: Gate G2
+
+    private func moneyVerified(_ result: VerificationResult<Transaction>) throws -> Transaction {
+        struct Unverified: Error {}
+        guard case .verified(let transaction) = result else { throw Unverified() }
+        return transaction
+    }
+
+    private func moneyEvents(_ paid: Transaction) -> [AdEvent] {
+        let money = AdPurchase(kind: .monthly, price: paid.price, currencyCode: paid.currency?.identifier, storeKitTransaction: nil)
+        return [.subscribed(money), .paid(money)]
+    }
+
+    @Test("Referral gate: a second poll while one runs does nothing")
+    func pollRunsOnce() async {
+        defer { tearDown() }
+        let rig = MoneyRig()
+        RedeemPending.save(source: nil, defaults: rig.defaults)
+        let entitlements = rig.make()
+        await moneyRefresh(entitlements) { entitlements.access == .locked }
+        var asks = 0
+        var secondAsks = 0
+        var second: Entitlements.RedeemPoll?
+        _ = await entitlements.pollAfterRedeem(times: [0, 0.1]) {
+            asks += 1
+            if asks == 1 {
+                second = await entitlements.pollAfterRedeem(times: [0]) { secondAsks += 1; return false }
+            }
+            return false
+        }
+        #expect(second == .nothing)
+        #expect(secondAsks == 0)
+        #expect(asks == 2)
+    }
+
+    @Test("Referral gate: an unlock from something else during the poll is not 'started'")
+    func pollSeesAnotherUnlock() async {
+        defer { tearDown() }
+        let rig = MoneyRig()
+        SavedClaim.save(code: "K7MWP4XR", status: "added", defaults: rig.defaults)
+        RedeemPending.save(source: .onboardingEnd, defaults: rig.defaults)
+        let entitlements = rig.make()
+        await moneyRefresh(entitlements) { entitlements.access == .locked }
+        var asks = 0
+        let session = session
+        let outcome = await entitlements.pollAfterRedeem(times: [0, 1, 2, 4, 8]) {
+            asks += 1
+            if asks == 1 { _ = try? await session.buyProduct(identifier: StoreProducts.lifetime) }
+            return false
+        }
+        #expect(entitlements.access == .lifetime)
+        #expect(outcome == .nothing)
+        #expect(asks < 5)
+        #expect(rig.joinedCalls == 0)
+        #expect(RedeemPending.current(defaults: rig.defaults) == nil)
+    }
+
+    @Test("Referral gate: a confirm that gives back an old, ended transaction does not unlock")
+    func confirmRewardOldTransaction() async throws {
+        defer { tearDown() }
+        let rig = MoneyRig()
+        let old = try await session.buyProduct(identifier: StoreProducts.legacyMonthly, options: [daysAgo(70, .cancelImmediately)])
+        let entitlements = rig.make()
+        await moneyRefresh(entitlements) { entitlements.access == .locked }
+        let offer = RewardOffer(months: 1, productId: StoreProducts.legacyMonthly, offerId: "give_1_299", jws: "a.b.c")
+        let outcome = await entitlements.confirmReward(answer: offer) { _, _ in .success(.verified(old)) }
+        #expect(outcome == .confirmed)   // Apple said success; only its facts decide the access
+        #expect(entitlements.access == .locked)
+        await entitlements.refresh()
+        #expect(entitlements.access == .locked)
+    }
+
+    @Test("Referral gate: with a DEBUG access value, a code month and a confirm end the override")
+    func codeMonthAndConfirmEndOverride() async throws {
+        defer { tearDown() }
+        let rig = MoneyRig()
+        SavedClaim.save(code: "K7MWP4XR", status: "added", defaults: rig.defaults)
+        let entitlements = rig.make(extraArguments: ["-cloudfull-access=none"])
+        await moneyRefresh(entitlements) { entitlements.access == .locked }
+        let start = try await session.buyProduct(identifier: StoreProducts.monthly, options: [friendCode])
+        await entitlements.handle(try await moneyResult(start.id))
+        await moneyRefresh(entitlements) { entitlements.access.isUnlocked }
+        #expect(entitlements.access.isUnlocked)
+
+        session.clearTransactions()
+        let lapsed = MoneyRig()
+        _ = try await session.buyProduct(identifier: StoreProducts.legacyMonthly, options: [daysAgo(70, .cancelImmediately)])
+        let sharer = lapsed.make(extraArguments: ["-cloudfull-access=none"])
+        await moneyRefresh(sharer) { sharer.access == .locked }
+        let offer = RewardOffer(months: 1, productId: StoreProducts.legacyMonthly, offerId: "give_1_299", jws: "a.b.c")
+        let session = session
+        let outcome = await sharer.confirmReward(answer: offer) { product, _ in
+            let transaction = try await session.buyProduct(identifier: product.id, options: [.promotionalOffer(id: "give_1_299")])
+            return .success(.verified(transaction))
+        }
+        #expect(outcome == .confirmed)
+        #expect(sharer.access.isUnlocked)
+    }
+
+    @Test("Referral gate: the entitlement read on a new install counts nothing; a claim saved later joins")
+    func backstopNeedsProof() async throws {
+        defer { tearDown() }
+        let rig = MoneyRig()
+        _ = try await session.buyProduct(identifier: StoreProducts.monthly, options: [friendCode])
+        await finishEverything()
+        let entitlements = rig.make()
+        await moneyRefresh(entitlements) { entitlements.access.isUnlocked }
+        await entitlements.refresh()
+        #expect(rig.counts.isEmpty)
+        #expect(rig.joined == nil)
+        #expect(rig.sink.events.isEmpty)
+
+        SavedClaim.save(code: "K7MWP4XR", status: "added", defaults: rig.defaults)
+        await entitlements.refresh()
+        await entitlements.refresh()
+        #expect(rig.counts == codeKeys(owner: "noToken"))
+        #expect(rig.joined == "1")
+        #expect(rig.joinedCalls == 1)
+    }
+
+    @Test("Referral gate: a month that the listener counted 'elsewhere' joins a later claim, with no second count")
+    func countedThenJoined() async throws {
+        defer { tearDown() }
+        let rig = MoneyRig()
+        let entitlements = rig.make()
+        let start = try await session.buyProduct(identifier: StoreProducts.monthly, options: [friendCode])
+        await entitlements.handle(try await moneyResult(start.id))
+        #expect(rig.joined == nil)
+        SavedClaim.save(code: "K7MWP4XR", status: "added", defaults: rig.defaults)
+        await moneyRefresh(entitlements) { rig.joinedCalls > 0 }
+        #expect(rig.counts == codeKeys(owner: "noToken"))
+        #expect(rig.joined == "1")
+        #expect(rig.joinedCalls == 1)
+    }
+
+    @Test("Referral gate: the code month was finished on another device; the paid plan finds it", arguments: ["added", "paid"])
+    func paidPlanFindsTheCodeMonth(claimStatus: String) async throws {
+        defer { tearDown() }
+        let rig = MoneyRig()
+        SavedClaim.save(code: "K7MWP4XR", status: claimStatus, defaults: rig.defaults)
+        _ = try await session.buyProduct(identifier: StoreProducts.monthly, options: [daysAgo(40), friendCode])
+        let paid = try moneyVerified(try await moneyTransaction { $0.reason == .renewal && $0.offerKind == .paid })
+        await finishEverything()
+        let entitlements = rig.make()
+        await moneyRefresh(entitlements) { rig.payment.marker != nil }
+        await entitlements.refresh()
+        #expect(rig.payment.marker == String(paid.id))
+        #expect(rig.sink.events == moneyEvents(paid))
+        #expect(rig.joined == "1")
+        #expect(CodePlans.contains(paid.originalID, defaults: rig.defaults))
+    }
+
+    /// A code month that ended with auto-renew off, so that the plan can be turned on again with no token:
+    /// Apple writes a purchase. The 7 free days are used first, as the test store would else give them again.
+    private func endedCodeMonth(daysAgo days: Double) async throws -> VerificationResult<Transaction> {
+        _ = try await session.buyProduct(identifier: StoreProducts.monthly, options: [daysAgo(days + 30, .cancelImmediately)])
+        _ = try await session.buyProduct(identifier: StoreProducts.monthly, options: [daysAgo(days, .cancelImmediately), friendCode])
+        return try await moneyTransaction { $0.offerKind == .codeFree }
+    }
+
+    @Test("Referral gate: the first $1 as a purchase (plan turned on again) is this install's first payment")
+    func resubscribeAfterCodeMonth() async throws {
+        defer { tearDown() }
+        let rig = MoneyRig()
+        SavedClaim.save(code: "K7MWP4XR", status: "added", defaults: rig.defaults)
+        let month = try await endedCodeMonth(daysAgo: 32)
+        rig.source.hideEntitlements = true   // the listener path alone
+        let entitlements = rig.make()
+        await entitlements.handle(month)
+        let again = try await session.buyProduct(identifier: StoreProducts.monthly)
+        #expect(again.reason == .purchase)
+        #expect(again.offerKind == .paid)
+        #expect(again.appAccountToken == nil)
+        #expect(again.originalID == (try moneyVerified(month)).originalID)
+        await entitlements.handle(try await moneyResult(again.id))
+        #expect(rig.payment.marker == String(again.id))
+        #expect(rig.sink.events == moneyEvents(again))
+
+        try session.forceRenewalOfSubscription(productIdentifier: StoreProducts.monthly)
+        let renewal = try await moneyTransaction { $0.reason == .renewal && $0.offerKind == .paid && $0.id > again.id }
+        await entitlements.handle(renewal)
+        #expect(rig.payment.marker == String(again.id))
+        #expect(rig.sink.events == moneyEvents(again))
+    }
+
+    @Test("Referral gate: the same purchase seen only by the entitlement read, days late")
+    func resubscribeSeenByTheReadAlone() async throws {
+        defer { tearDown() }
+        let rig = MoneyRig()
+        SavedClaim.save(code: "K7MWP4XR", status: "added", defaults: rig.defaults)
+        let month = try await endedCodeMonth(daysAgo: 40)
+        let again = try await session.buyProduct(identifier: StoreProducts.monthly, options: [daysAgo(5)])
+        #expect(again.reason == .purchase)
+        let charge = try await moneyResult(again.id)
+        let entitlements = rig.make()
+        await entitlements.finishUnfinishedTransaction(month)
+        await entitlements.finishUnfinishedTransaction(charge)
+        await moneyRefresh(entitlements) { rig.payment.marker != nil }
+        await entitlements.refresh()
+        #expect(rig.payment.marker == String(again.id))
+        #expect(rig.sink.events == moneyEvents(again))
+    }
+
+    @Test("Referral gate: month and charge both left unfinished by a closed app: Subscribe and Paid once")
+    func chargeAfterClosedApp() async throws {
+        defer { tearDown() }
+        let rig = MoneyRig()
+        SavedClaim.save(code: "K7MWP4XR", status: "added", defaults: rig.defaults)
+        _ = try await session.buyProduct(identifier: StoreProducts.monthly, options: [daysAgo(40), friendCode])
+        let month = try await moneyTransaction { $0.offerKind == .codeFree }
+        let charge = try await moneyTransaction { $0.reason == .renewal && $0.offerKind == .paid }
+        let entitlements = rig.make()
+        await entitlements.finishUnfinishedTransaction(month)
+        await entitlements.finishUnfinishedTransaction(charge)
+        await moneyRefresh(entitlements) { rig.payment.marker != nil }
+        await entitlements.refresh()
+        let paid = try moneyVerified(charge)
+        #expect(rig.payment.marker == String(paid.id))
+        #expect(rig.sink.events == moneyEvents(paid))
+    }
+
+    @Test("Referral gate: the charge heard before the month: Subscribe and Paid once")
+    func chargeBeforeMonth() async throws {
+        defer { tearDown() }
+        let rig = MoneyRig()
+        SavedClaim.save(code: "K7MWP4XR", status: "added", defaults: rig.defaults)
+        _ = try await session.buyProduct(identifier: StoreProducts.monthly, options: [daysAgo(40), friendCode])
+        let month = try await moneyTransaction { $0.offerKind == .codeFree }
+        let charge = try await moneyTransaction { $0.reason == .renewal && $0.offerKind == .paid }
+        let entitlements = rig.make()
+        await entitlements.handle(charge)
+        await entitlements.handle(month)
+        await moneyRefresh(entitlements) { rig.payment.marker != nil }
+        await entitlements.refresh()
+        let paid = try moneyVerified(charge)
+        #expect(rig.payment.marker == String(paid.id))
+        #expect(rig.sink.events == moneyEvents(paid))
     }
 
     // MARK: Family Sharing
