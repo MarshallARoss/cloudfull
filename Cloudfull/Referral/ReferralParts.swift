@@ -19,23 +19,30 @@ struct GiftRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 14) {
-                Image(systemName: "gift")
-                    .font(.system(size: 19 * scale, weight: .semibold))
-                    .accessibilityHidden(true)
-                Group {
-                    if typeSize.isAccessibilitySize {
-                        BalancedText(text: title, alignment: .leading)
-                    } else {
-                        Text(title).lineLimit(1).minimumScaleFactor(0.6)
+            Group {
+                if typeSize.isAccessibilitySize {
+                    // The largest text sizes: two lines and no icons, so no line holds one or two words alone.
+                    Text(BalancedText.balanced(title, lines: 2) ?? title)
+                        .font(.system(size: 18 * scale, weight: .heavy))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.4)
+                        .multilineTextAlignment(.center)
+                } else {
+                    HStack(spacing: 14) {
+                        Image(systemName: "gift")
+                            .font(.system(size: 19 * scale, weight: .semibold))
+                            .accessibilityHidden(true)
+                        Text(title)
+                            .font(.system(size: 18 * scale, weight: .heavy))
+                            .tracking(-0.3)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 15 * scale, weight: .bold))
+                            .accessibilityHidden(true)
                     }
                 }
-                .font(.system(size: 18 * scale, weight: .heavy))
-                .tracking(-0.3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 15 * scale, weight: .bold))
-                    .accessibilityHidden(true)
             }
             .foregroundStyle(OnboardingStyle.navy)
             .padding(.horizontal, 20)
@@ -108,5 +115,174 @@ struct CountsCard: View {
         }
         .font(.system(size: 18 * scale, weight: .semibold))
         .foregroundStyle(OnboardingStyle.navy)
+    }
+}
+
+// MARK: - The frame of the full screens
+
+/// Every referral full screen: the sky, the content in the middle, the buttons at the bottom (the onboarding
+/// scaffold). In the pictures the middle of the content is the middle of the space above 170 pt from the bottom.
+/// Content that does not fit scrolls.
+struct ReferralScreenScaffold<Content: View, Buttons: View>: View {
+    let identifier: String
+    @ViewBuilder let content: Content
+    @ViewBuilder let buttons: Buttons
+
+    /// The height under the status bar, down to the bottom edge of the screen.
+    @State private var height: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        ZStack {
+            SkyBackground(step: 0, drifts: false)
+            OnboardingScaffold(layout: .top, solidButtonArea: true) {
+                VStack(spacing: 0) { content }
+                    .frame(maxWidth: .infinity)
+                    .padding(.bottom, 20)
+                    // 170 pt stay free at the bottom. The scaffold adds 24 pt above and 16 pt below, and 4 pt less
+                    // keeps a short screen from scrolling.
+                    .frame(minHeight: typeSize.isAccessibilitySize ? 0 : max(0, height - 198))
+            } buttons: {
+                buttons
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height + $0.safeAreaInsets.bottom } action: { height = $0 }
+        .background(OnboardingStyle.sky.ignoresSafeArea())
+        .environment(\.colorScheme, .light)
+        // Dark status bar text on the sky, as on the streak screen.
+        .preferredColorScheme(.light)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isModal)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// The cloud over a title. It does not move.
+struct ReferralCloud: View {
+    var width: CGFloat = 170
+    @Environment(\.onboardingCompact) private var compact
+
+    var body: some View {
+        CloudMascot(width: compact ? width * 0.7 : width)
+            .padding(.bottom, compact ? 12 : 18)
+    }
+}
+
+/// A title with the line breaks of the picture. A line never breaks a second time: the whole title gets smaller
+/// instead, so no line holds one or two words alone.
+struct ReferralTitle: View {
+    let text: String
+
+    private var lines: Int { text.components(separatedBy: "\n").count }
+
+    var body: some View {
+        SkyTitle(text: text, size: .large, identifier: "referral_title")
+            .lineLimit(lines)
+            .minimumScaleFactor(0.5)
+            .padding(.bottom, 20)
+    }
+}
+
+/// The text under a title. Each line of the picture stays one line when it fits, else it wraps in balanced lines.
+struct ReferralBody: View {
+    let text: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(Array(text.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
+                if line.contains(" ") || typeSize.isAccessibilitySize {
+                    BalancedText(text: line)
+                } else {
+                    // No spaces (Japanese, Chinese): a free wrap could leave one sign alone.
+                    Text(line).lineLimit(1).minimumScaleFactor(0.6)
+                }
+            }
+        }
+        .font(.body)
+        .foregroundStyle(OnboardingStyle.body)
+        .multilineTextAlignment(.center)
+        // In the pictures the lines are wider than the buttons.
+        .padding(.horizontal, -10)
+        .padding(.bottom, 22)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("referral_body")
+    }
+}
+
+/// The navy button, the lowest one. While it waits it shows its progress and takes no second tap.
+struct ReferralMainButton: View {
+    let title: String
+    var busy = false
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .opacity(busy ? 0 : 1)
+                .overlay { if busy { ProgressView().tint(.white) } }
+        }
+        .buttonStyle(SkyPrimaryButtonStyle())
+        .disabled(busy)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// The white button, above the navy one.
+struct ReferralSecondButton: View {
+    let title: String
+    var disabled = false
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(title, action: action)
+            .buttonStyle(SkySecondaryButtonStyle())
+            .disabled(disabled)
+            .accessibilityIdentifier(identifier)
+    }
+}
+
+// MARK: - Seen
+
+/// Calls `action` one time, after the view was 0.5 s on the screen with the app in front.
+private struct ReferralSeenModifier: ViewModifier {
+    let action: @MainActor () -> Void
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var done = false
+
+    func body(content: Content) -> some View {
+        content.task(id: scenePhase) {
+            guard !done, scenePhase == .active else { return }
+            try? await Task.sleep(for: .seconds(SeenRule.seconds))
+            guard !Task.isCancelled, !done, ForegroundRule.mayRunNow else { return }
+            done = true
+            action()
+        }
+    }
+}
+
+extension View {
+    func referralSeen(_ action: @escaping @MainActor () -> Void) -> some View {
+        modifier(ReferralSeenModifier(action: action))
+    }
+}
+
+/// An alert with one of the lines of the code box and the button OK.
+struct ReferralAlert: Identifiable, Equatable {
+    let id = UUID()
+    let message: String
+}
+
+extension View {
+    func referralAlert(_ alert: Binding<ReferralAlert?>) -> some View {
+        self.alert(alert.wrappedValue?.message ?? "",
+                   isPresented: Binding(get: { alert.wrappedValue != nil },
+                                        set: { if !$0 { alert.wrappedValue = nil } })) {
+            Button(PaywallCopy.alertOK) {}
+        }
     }
 }

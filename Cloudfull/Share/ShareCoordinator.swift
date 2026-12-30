@@ -9,6 +9,7 @@ import SwiftUI
 import Foundation
 import Photos
 import UIKit
+import UniformTypeIdentifiers
 
 /// Runs the rail's share flow: the Wi-Fi guard, file resolution, the
 /// system share sheet, and the album picker. Each feed view (`FeedView`,
@@ -356,6 +357,31 @@ final class ShareCoordinator: ObservableObject {
                                         activityItemsOverride: [url], isWalkthrough: true)
     }
 
+    /// What waits for the sheet of `presentMessage`. It gets the raw name of the target, or nil when nothing was
+    /// shared.
+    private var messageFinished: (@MainActor (String?) -> Void)?
+
+    /// Presents the system share sheet with a message and a link (the friend link). The link is a URL and the
+    /// message is a String, so Messages and Mail show both. It holds no library asset: no "Add to album", and none of
+    /// the feed's share keys. `finished` is called one time, when the sheet ends.
+    /// Returns false when another share is up. Then `finished` is not called.
+    @discardableResult
+    func presentMessage(text: String, url: URL, finished: @escaping @MainActor (String?) -> Void) -> Bool {
+        guard probeState == .idle else { return false }
+        messageFinished = finished
+        probeState = .presented
+        presentedShare = PresentedShare(assetID: "", url: url, isTemporaryCopy: false, additionalURLs: [],
+                                        activityItemsOverride: [ShareMessageItemSource(text: text, link: url), url],
+                                        isWalkthrough: true)
+        return true
+    }
+
+    private func endMessageShare(_ target: String?) {
+        guard let finished = messageFinished else { return }
+        messageFinished = nil
+        finished(target)
+    }
+
     /// `ActivityViewControllerHost` calls this when UIKit has really
     /// presented the sheet. Only a walk-through share reacts.
     func sheetDidPresent() {
@@ -382,6 +408,7 @@ final class ShareCoordinator: ObservableObject {
         presentedShare = nil
         purgePendingTemporaryURL()
         endWalkthroughShare(nil)
+        endMessageShare(nil)
     }
 
     /// Returns true for `ShareItemResolver.Failure.cancelled`. The
@@ -407,8 +434,15 @@ final class ShareCoordinator: ObservableObject {
     }
 
     /// `ActivityViewControllerHost` calls this from
-    /// `completionWithItemsHandler`.
-    func shareSheetFinished(activityType: UIActivity.ActivityType?) {
+    /// `completionWithItemsHandler`. `completed` is false when the person
+    /// left the target without sharing; only `presentMessage` reads it.
+    func shareSheetFinished(activityType: UIActivity.ActivityType?, completed: Bool = true) {
+        if messageFinished != nil {
+            probeState = .idle
+            presentedShare = nil
+            endMessageShare(completed ? activityType?.rawValue : nil)
+            return
+        }
         if let file = imageShareURL {
             imageShareURL = nil
             probeState = .idle
@@ -495,5 +529,33 @@ final class ShareCoordinator: ObservableObject {
         #if DEBUG
         lastAlbumAdd = (assetID: assetID, albumID: albumID, count: count)
         #endif
+    }
+}
+
+/// The message that goes with a friend link. Every target that takes text gets it. AirDrop gets the link alone,
+/// else it would save the line as a text file.
+final class ShareMessageItemSource: NSObject, UIActivityItemSource {
+    private let text: String
+    private let link: URL
+
+    init(text: String, link: URL) {
+        self.text = text
+        self.link = link
+    }
+
+    /// The placeholder is the link, not the text: share extensions that take no text (TikTok) still show, as in
+    /// `ShareSignatureItemSource`.
+    func activityViewControllerPlaceholderItem(_ activityViewController: UIActivityViewController) -> Any {
+        link
+    }
+
+    func activityViewController(_ activityViewController: UIActivityViewController,
+                                itemForActivityType activityType: UIActivity.ActivityType?) -> Any? {
+        activityType == .airDrop ? nil : text
+    }
+
+    func activityViewController(_ activityViewController: UIActivityViewController,
+                                dataTypeIdentifierForActivityType activityType: UIActivity.ActivityType?) -> String {
+        (activityType == .airDrop ? UTType.url : UTType.plainText).identifier
     }
 }

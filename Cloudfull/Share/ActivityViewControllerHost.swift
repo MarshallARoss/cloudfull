@@ -55,8 +55,8 @@ struct ActivityViewControllerHost: UIViewControllerRepresentable {
                 .assignToContact, .addToReadingList, .print, .openInIBooks,
                 .markupAsPDF, .saveToCameraRoll
             ]
-            controller.completionWithItemsHandler = { [weak coordinator] activityType, _, _, _ in
-                coordinator?.shareSheetFinished(activityType: activityType)
+            controller.completionWithItemsHandler = { [weak coordinator] activityType, completed, _, _ in
+                coordinator?.shareSheetFinished(activityType: activityType, completed: completed)
             }
             controller.view.accessibilityIdentifier = "share_sheet"
             // On this iOS version, a compact single-item activity card is
