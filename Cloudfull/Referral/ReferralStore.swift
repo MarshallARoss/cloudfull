@@ -525,6 +525,9 @@ final class ReferralStore: ObservableObject {
     func priceVisitEnded() {
         leftDuringCheck = true
         visit += 1
+        // A return or a call that came before this leave starts no check in the background.
+        cameBack = false
+        askedAgain = false
         offerAgain()
     }
 

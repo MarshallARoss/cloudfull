@@ -275,4 +275,38 @@ struct ReferralGateFourTests {
         #expect(store.priceState == .normal)
         #expect(!store.isRedeeming)
     }
+
+    @Test("R3: a return and a second leave during a check: no follow-up check starts in the background")
+    func leftAgainDuringTheCheck() async {
+        let h = ReferralHarness()
+        let store = await tapped(h)
+        let check = await running(h, store)
+        store.priceVisitEnded()
+        await store.pollRedeem()
+        store.priceVisitEnded()
+        await check.value
+        #expect(h.money.polls == 1)
+        #expect(checkedTap(h) == nil)
+        #expect(store.priceState == .codeAdded)
+    }
+
+    @Test("R3: a newer tap, a return and a leave: the spinner of the newer tap ends after the next return")
+    func newerTapEndsAfterTheNextReturn() async {
+        let h = ReferralHarness()
+        let store = await tapped(h)
+        await store.pollRedeem()
+        store.priceVisitEnded()
+        let quiet = await running(h, store)
+        h.now += 60
+        #expect(await store.startFreeMonth(source: nil) == .opened)
+        await store.pollRedeem()
+        store.priceVisitEnded()
+        await quiet.value
+        #expect(h.money.polls == 2, "nothing starts in the background")
+        let next = await running(h, store, seconds: 0.2)
+        await next.value
+        #expect(!store.isRedeeming)
+        #expect(checkedTap(h) == h.now)
+        #expect(store.priceState == .normal)
+    }
 }
