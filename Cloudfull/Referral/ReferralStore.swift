@@ -235,6 +235,12 @@ final class ReferralStore: ObservableObject {
     private var polling = false
     /// A check was asked for while one ran.
     private var askedAgain = false
+    /// Goes up at each `.background` and at each good claim.
+    private var visit = 0
+    /// The app went to the background during the check that runs.
+    private var leftDuringCheck = false
+    /// A check was asked for after that: the person is back.
+    private var cameBack = false
     /// The next reads of the switches after a failed one, while a code waits.
     private var switchRetry: Task<Void, Never>?
     private var isRetryingSwitch = false
@@ -515,8 +521,14 @@ final class ReferralStore: ObservableObject {
 
     private func changed() { objectWillChange.send() }
 
-    /// The visit of the price screen ended: the free month is offered again.
+    /// The app went to the background: this visit of the price screen ended.
     func priceVisitEnded() {
+        leftDuringCheck = true
+        visit += 1
+        offerAgain()
+    }
+
+    private func offerAgain() {
         if offerFellBack { offerFellBack = false }
     }
 
@@ -607,7 +619,7 @@ final class ReferralStore: ObservableObject {
 
     /// The price screen is on the screen. It never waits for this.
     func priceScreenAppeared() async {
-        priceVisitEnded()
+        offerAgain()
         await configStore.refresh()
         changed()
         // The screen's task is cancelled when it goes away, so the reads stop with it.
@@ -955,7 +967,9 @@ final class ReferralStore: ObservableObject {
             }
             // Saved first: the money code reads it when the free month arrives, also after a kill.
             SavedClaim.save(code: claimed, status: (state.claim?.status ?? .added).rawValue, defaults: defaults)
-            priceVisitEnded()
+            // A check that runs now is about the code before this one.
+            visit += 1
+            offerAgain()
             if before != claimed {
                 defaults.removeObject(forKey: Key.claimPhase)
                 defaults.removeObject(forKey: Key.claimInWeek)
@@ -1114,10 +1128,14 @@ final class ReferralStore: ObservableObject {
         }
         guard !polling else {
             askedAgain = true
+            if leftDuringCheck { cameBack = true }
             return
         }
         polling = true
         askedAgain = false
+        leftDuringCheck = false
+        cameBack = false
+        let visitAtStart = visit
         // The button spins for the first check after a tap. A later one runs quietly, so the offer stays usable.
         let first = defaults.object(forKey: Key.checkedTap) as? Date != pending.at
         if first { isRedeeming = true }
@@ -1145,6 +1163,12 @@ final class ReferralStore: ObservableObject {
             // the price screen, and the code stays saved: the next visit offers the free month again, and a month that
             // Apple gives later still opens the app. In the free week there is nothing to fall back to.
             guard first else { break }
+            // The app left, or a code came, during this check: it answers for an old visit and does not use up the
+            // tap. A return that came during it gets its own full check.
+            guard visit == visitAtStart else {
+                if cameBack { await pollRedeem() }
+                break
+            }
             defaults.set(pending.at, forKey: Key.checkedTap)
             if money.referralPerson.access == .locked { offerFellBack = true }
         }

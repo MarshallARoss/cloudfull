@@ -119,4 +119,76 @@ struct ReferralGateFourTests {
         #expect(store.friendState == .started)
         #expect(!store.offerFellBack)
     }
+    // MARK: WI5: the last review
+
+    private let otherCode = "M9QRT3VB"
+
+    /// A check that runs for `seconds`, started and under way.
+    private func running(_ h: ReferralHarness, _ store: ReferralStore, seconds: TimeInterval = 0.4) async -> Task<Void, Never> {
+        h.money.pollSleeps = seconds
+        let polls = h.money.polls
+        let check = Task { await store.pollRedeem() }
+        for _ in 0..<100 where h.money.polls == polls { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(h.money.polls == polls + 1)
+        return check
+    }
+
+    private func checkedTap(_ h: ReferralHarness) -> Date? { h.defaults.object(forKey: "referral.checkedTap") as? Date }
+
+    @Test("WI5-1: a check that the app left brings no offers back and does not use up the tap")
+    func leftDuringTheCheck() async {
+        let h = ReferralHarness()
+        let store = await tapped(h)
+        let check = await running(h, store)
+        store.priceVisitEnded()
+        await check.value
+        #expect(store.priceState == .codeAdded)
+        #expect(checkedTap(h) == nil)
+        #expect(!store.isRedeeming)
+        let next = await running(h, store, seconds: 0.2)
+        #expect(store.isRedeeming, "the next check is a first one")
+        await next.value
+        #expect(store.priceState == .normal)
+    }
+
+    @Test("WI5-1: a return during a check that the app left gets its own full check, one time")
+    func returnDuringTheCheck() async {
+        let h = ReferralHarness()
+        let store = await tapped(h)
+        let check = await running(h, store)
+        store.priceVisitEnded()
+        // The price screen and the activation both call at a return.
+        await store.pollRedeem()
+        await store.pollRedeem()
+        await check.value
+        #expect(h.money.polls == 2)
+        #expect(checkedTap(h) != nil)
+        #expect(store.priceState == .normal, "the second check ran to its end in this visit")
+        #expect(!store.isRedeeming)
+    }
+
+    @Test("WI5-1: a normal return is one check, also with two calls")
+    func normalReturnIsOneCheck() async {
+        let h = ReferralHarness()
+        let store = await tapped(h)
+        store.priceVisitEnded()
+        let check = await running(h, store, seconds: 0.2)
+        await store.pollRedeem()
+        await check.value
+        #expect(h.money.polls == 1)
+        #expect(store.priceState == .normal)
+    }
+
+    @Test("WI5-4: a code that was added during a check stays on the screen after that check")
+    func codeAddedDuringTheCheck() async {
+        let h = ReferralHarness()
+        let store = await tapped(h)
+        let check = await running(h, store)
+        h.server.state = ServerState()
+        _ = await store.submit(text: otherCode, source: .typed)
+        #expect(store.claimCode == otherCode)
+        await check.value
+        #expect(store.priceState == .codeAdded)
+        #expect(h.money.polls == 1)
+    }
 }
