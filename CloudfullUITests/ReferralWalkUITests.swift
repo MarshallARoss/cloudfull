@@ -283,17 +283,14 @@ final class ReferralWalkUITests: FeedUITestCase {
         _ = ask("on")
         app.terminate()
         note("before delete:\n\(ask("dump codes,people,claims,grants"))")
-        start(access: "monthly")
-        expect("chin_nav_button", within: 60)
-        // The switch-off step left a gift due, so it comes now that the switch is on again.
-        clearWaitingScreens()
-        openSettings()
-        pause(2)
-        deleteByLink()
-        readCalls()
+        deleteByLink(access: "monthly")
+        let forget = readCalls()
+        check(forget.range(of: "POST /v1/forget [^\n]*-> 200", options: .regularExpression) != nil,
+              "delete: no /v1/forget with 200")
         let after = ask("dump codes,people,claims,grants")
         note("after delete:\n\(after)")
         check(!after.contains("codes \(code)"), "delete: the code is still on the server")
+        check(!after.contains("code=\(code) kind"), "delete: the person is still on the server")
         pause(2)
         leaveAndOpenSettings()
         pause(3)
@@ -408,8 +405,8 @@ final class ReferralWalkUITests: FeedUITestCase {
         step("server-down-add")
         if element("paywall_enter_code").waitForExistence(timeout: 5) {
             tap("paywall_enter_code")
-            // Seen one time with a slow computer: the first tap after Apple's sheet gave no box. It counts as a
-            // failure, and the second tap lets the walk go on.
+            // With no box the walk fails here and goes on with a second tap. A first tap that gave no box was the
+            // "Message me" sheet over the button (the app's own counts showed it): it is closed above now.
             if !element("referral_code_field").waitForExistence(timeout: 8) {
                 picture("first-tap-gave-no-box")
                 check(false, "the first tap on Enter code gave no box")
@@ -527,16 +524,14 @@ final class ReferralWalkUITests: FeedUITestCase {
         _ = ask("on")
         app.terminate()
         note("before delete:\n\(ask("dump codes,people,claims"))")
-        start(access: "trial")
-        expect("chin_nav_button", within: 60)
-        clearWaitingScreens()
-        openSettings()
-        pause(2)
-        deleteByLink()
-        note("delete, calls:\n\(readCalls())")
+        deleteByLink(access: "trial")
+        let forget = readCalls()
+        check(forget.range(of: "POST /v1/forget [^\n]*-> 200", options: .regularExpression) != nil,
+              "delete: no /v1/forget with 200")
         let after = ask("dump codes,people,claims")
         note("after delete:\n\(after)")
         check(!after.contains("codes \(own)"), "delete: the own code is still on the server")
+        check(!after.contains("code=\(own) kind"), "delete: the person is still on the server")
         check(!after.contains("code=\(third) status"), "delete: the claim is still on the server")
         pause(2)
         leaveAndOpenSettings()
@@ -894,6 +889,24 @@ final class ReferralWalkUITests: FeedUITestCase {
         leaveSystemSheet()
         pause(2)
         dismissAlert()
+        closeMessageSheet(name)
+    }
+
+    /// The "Message me" sheet: one time per install, after Apple's buy window is closed. It covers the price screen
+    /// until a swipe down.
+    private func closeMessageSheet(_ name: String) {
+        let support = element("paywall_message_sheet_support")
+        guard support.waitForExistence(timeout: 4) else {
+            note("no Message me sheet after \(name)")
+            return
+        }
+        pause(1)
+        picture(name + "-message-sheet")
+        note("the Message me sheet came after \(name): swiped down")
+        let window = app.windows.firstMatch
+        support.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: -2))
+            .press(forDuration: 0.05, thenDragTo: window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+        check(support.waitForNonExistence(timeout: 5), "the Message me sheet did not close")
     }
 
     private func type(_ text: String) {
@@ -924,8 +937,10 @@ final class ReferralWalkUITests: FeedUITestCase {
         pause(1.5)
     }
 
-    private func deleteByLink() {
-        openLink("https://get.cloudfull.app/delete")
+    /// Starts the app again with the delete link, as a tap on it does, and taps Delete.
+    private func deleteByLink(access: String) {
+        app.terminate()
+        start(access: access, extra: ["-cloudfull-open-link=https://get.cloudfull.app/delete"])
         let alert = realAlert
         guard alert.waitForExistence(timeout: 15) else {
             check(false, "the delete link showed no alert")
@@ -942,5 +957,8 @@ final class ReferralWalkUITests: FeedUITestCase {
             check(false, "delete ended with an alert: \(left)")
             dismissAlert()
         }
+        expect("chin_nav_button", within: 60)
+        // The switch-off step of walk 1 left a gift due: a screen that waited may stand over the feed.
+        clearWaitingScreens()
     }
 }
