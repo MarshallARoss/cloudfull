@@ -389,4 +389,59 @@ struct ReferralGateFourTests {
         #expect(h.server.claimCalls.count == 1)
         #expect(store.claimCode == code)
     }
+
+    // MARK: the third repairs: the review of the second ones
+
+    /// The server fails the first claim only, or every claim.
+    private func failClaims(_ h: ReferralHarness, _ failure: ServerFailure, always: Bool) {
+        h.server.beforeAnswer = { [unowned server = h.server] in
+            let calls = server.claimCalls.count
+            server.failure = calls == 1 || (always && calls > 1) ? failure : nil
+        }
+    }
+
+    @Test("S1: the link's claim fails one time, and the retry stood back for it: it goes one more time",
+          arguments: [ServerFailure.offline, .busy])
+    func linkClaimGoesAgain(failure: ServerFailure) async {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        failClaims(h, failure, always: false)
+        await linkThenActivation(h, store)
+        #expect(h.server.claimCalls.count == 2)
+        #expect(store.claimCode == code)
+        #expect(store.pendingCode == nil)
+    }
+
+    @Test("S1: a server that always fails gets the code two times, and the code waits",
+          arguments: [ServerFailure.offline, .busy])
+    func linkClaimGoesTwoTimesAtMost(failure: ServerFailure) async {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        failClaims(h, failure, always: true)
+        await linkThenActivation(h, store)
+        #expect(h.server.claimCalls.count == 2)
+        #expect(store.pendingCode == code)
+    }
+
+    @Test("S1: a link with no retry behind it sends its code one time")
+    func linkAloneClaimsOneTime() async {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        failClaims(h, .busy, always: true)
+        await store.handle(url: h.link(code))
+        #expect(h.server.claimCalls.count == 1)
+        #expect(store.pendingCode == code)
+    }
+
+    @Test("S1: a code from before the first purchase also goes one more time")
+    func boughtCodeGoesAgain() async {
+        let h = ReferralHarness()
+        h.money.referralPerson = paidPerson
+        h.money.firstPurchase = h.now + 10
+        let store = await h.ready()
+        failClaims(h, .busy, always: false)
+        await linkThenActivation(h, store)
+        #expect(h.server.claimCalls.count == 2)
+        #expect(store.pendingCode == nil)
+    }
 }

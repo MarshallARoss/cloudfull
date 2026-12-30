@@ -243,6 +243,8 @@ final class ReferralStore: ObservableObject {
     private var cameBack = false
     /// The code of the link or App Clip that `arrive` works on now.
     private var arriving: String?
+    /// The retry of the waiting code stood back for the code of `arrive`, so that run sends it again if it fails.
+    private var retrySkipped = false
     /// The next reads of the switches after a failed one, while a code waits.
     private var switchRetry: Task<Void, Never>?
     private var isRetryingSwitch = false
@@ -706,6 +708,7 @@ final class ReferralStore: ObservableObject {
         // Until the end of this run the code is this run's: the retry of a waiting code leaves it alone, so the
         // link gets its answer.
         arriving = code
+        retrySkipped = false
         defer { if arriving == code { arriving = nil } }
         let run = generation
         // The same code again keeps the time when the phone first got it.
@@ -731,7 +734,7 @@ final class ReferralStore: ObservableObject {
         // The last code wins: one that a newer code replaced or set aside during a wait is left alone.
         guard code == ownCode || pendingCode == code else { return }
         if bought {
-            retryAfterRefusal(await claim(code, source: .link, savedAt: savedAt, retry: true))
+            retryAfterRefusal(await claimForLink(code, savedAt: savedAt, run: run))
             return
         }
         switch ReferralRules.linkAction(code: code, ownCode: ownCode, person: person, trialCode: config.trialCode) {
@@ -740,7 +743,7 @@ final class ReferralStore: ObservableObject {
             route = .share
         case .claim:
             // A server "had a plan" for a person who is locked now: the plan ended, or it was refunded.
-            let result = await claim(code, source: .link, savedAt: savedAt, retry: true)
+            let result = await claimForLink(code, savedAt: savedAt, run: run)
             if result == .hadPlan, !isStale(run), person.access == .locked {
                 route = .codeBox(code: code, hadPlan: true)
             }
@@ -756,6 +759,14 @@ final class ReferralStore: ObservableObject {
             clearPending(code)
             route = .alreadyHave
         }
+    }
+
+    /// The claim of a link. When it fails and the retry of the waiting code stood back for it in this visit,
+    /// nobody else sends it: it goes one more time.
+    private func claimForLink(_ code: String, savedAt: Date, run: Int) async -> ReferralCodeResult {
+        let result = await claim(code, source: .link, savedAt: savedAt, retry: true)
+        guard result == .offline || result == .busy, retrySkipped, !isStale(run) else { return result }
+        return await claim(code, source: .link, savedAt: savedAt, retry: true)
     }
 
     func routeHandled() { route = nil }
@@ -877,13 +888,20 @@ final class ReferralStore: ObservableObject {
         return (code, source, at.map(Date.init(timeIntervalSince1970:)) ?? now())
     }
 
+    /// `arrive` works on this code, so the retry of the waiting code leaves it alone.
+    private func leftToArrive(_ code: String) -> Bool {
+        guard code == arriving else { return false }
+        retrySkipped = true
+        return true
+    }
+
     /// The code that waits for the server. A refused one gives way to the one before it.
     private func retryPending() async {
         let run = generation
         var tried: Set<String> = []
-        while isOn, let next = pending, next.code != arriving, tried.insert(next.code).inserted {
+        while isOn, let next = pending, !leftToArrive(next.code), tried.insert(next.code).inserted {
             await money.awaitSettled()
-            guard !isStale(run), pendingCode == next.code, next.code != arriving else { return }
+            guard !isStale(run), pendingCode == next.code, !leftToArrive(next.code) else { return }
             // In the free week a code from a link is sent by the person's own tap on "Add". A code that was here
             // before the free week started goes at once.
             if next.source == .link, personType == .freeWeek {
@@ -950,7 +968,7 @@ final class ReferralStore: ObservableObject {
             bought = answer
         }
         // A link that came during these waits answers for this code.
-        if waiting, code == arriving { return .kept }
+        if waiting, leftToArrive(code) { return .kept }
         if !bought {
             if personType == .freeWeek, !config.trialCode, claimStatus == nil { return .kept }
             clearPending(code)
