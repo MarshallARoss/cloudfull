@@ -830,19 +830,24 @@ final class ReferralWalkUITests: FeedUITestCase {
 
     /// Apple's sheet (purchase or code): its close or cancel button, wherever the system put it.
     private func leaveSystemSheet() {
-        if answerApplesAlert() { return }
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for source in [app!, springboard] {
-            for name in ["Cancel", "Close", "xmark", "Done", "Dismiss"] {
-                let button = source.buttons[name].firstMatch
-                if button.exists, button.isHittable {
-                    note("left Apple's sheet with the button \(name)")
-                    button.tap()
-                    pause(2)
-                    return
+        // A slow computer can still be sliding the sheet in: look again for some time.
+        let deadline = Date().addingTimeInterval(20)
+        repeat {
+            if answerApplesAlert() { return }
+            for source in [app!, springboard] {
+                for name in ["Cancel", "Close", "xmark", "dismiss", "Done", "Dismiss"] {
+                    let button = source.buttons[name].firstMatch
+                    if button.exists, button.isHittable {
+                        note("left Apple's sheet with the button \(name)")
+                        button.tap()
+                        pause(2)
+                        return
+                    }
                 }
             }
-        }
+            pause(1)
+        } while Date() < deadline
         note("no button of an Apple sheet found")
     }
 
