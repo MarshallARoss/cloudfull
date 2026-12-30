@@ -52,10 +52,11 @@ struct ReferralDebugHost: View {
         .first { $0.hasPrefix(ReferralDebugHost.launchArgument) }
         .map { String($0.dropFirst(ReferralDebugHost.launchArgument.count)) }
 
-    /// A full screen of this file is up: the app around it takes the sky look, as with a real referral screen.
+    /// A sky screen of this file is up (a price screen too): the app around it takes the sky look, as with a real one.
+    /// The Settings rows stay dark.
     static var showsFullScreen: Bool {
         guard let requestedScreen else { return false }
-        let drawnElsewhere = Int(requestedScreen).map { [1, 4, 6, 8, 14, 15, 19, 21, 24, 25, 26, 27, 31, 38, 44, 115].contains($0) }
+        let drawnElsewhere = Int(requestedScreen).map { [8, 14, 31, 38, 44].contains($0) }
         return drawnElsewhere != true
     }
 
