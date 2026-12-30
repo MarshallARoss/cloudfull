@@ -21,6 +21,8 @@ final class FakeServerClient: ServerClient {
     /// The code that `make` gives.
     var ownCode = "TFAKECDE"
     var claimAnswer: ClaimAnswer?
+    /// How a good claim of this server goes to Apple.
+    var redeemAction = RedeemAction.link(URL(string: "https://apps.apple.com/redeem?ctx=offercodes&code=FAKE")!)
     /// An answer for one code. It wins over `claimAnswer`.
     var claimAnswers: [String: ClaimAnswer] = [:]
     var rewardAnswer: RewardAnswer = .refused(.none)
@@ -64,7 +66,7 @@ final class FakeServerClient: ServerClient {
         if let failure { throw failure }
         if let answer = claimAnswers[request.code] ?? claimAnswer { return answer }
         state.claim = .init(code: request.code, status: .added)
-        return .good(.link(URL(string: "https://apps.apple.com/redeem?ctx=offercodes&code=FAKE")!), state)
+        return .good(redeemAction, state)
     }
 
     func reward(appTx: String) async throws -> RewardAnswer {

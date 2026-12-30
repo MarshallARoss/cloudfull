@@ -183,6 +183,8 @@ final class ReferralStore: ObservableObject {
         static let backSynced = "referral.backSynced"
         /// The first tap on Apple's page for this claim.
         static let appleTappedAt = "referral.appleTappedAt"
+        /// The tap on Apple's page whose check found nothing.
+        static let checkedTap = "referral.checkedTap"
         static let claimedAt = "referral.claimedAt"
         /// The server gave this install a code or a claim.
         static let usedServer = "referral.usedServer"
@@ -231,6 +233,8 @@ final class ReferralStore: ObservableObject {
     private var redeem: RedeemAction?
     private var started = false
     private var polling = false
+    /// A check was asked for while one ran.
+    private var askedAgain = false
     /// The next reads of the switches after a failed one, while a code waits.
     private var switchRetry: Task<Void, Never>?
     private var isRetryingSwitch = false
@@ -295,20 +299,25 @@ final class ReferralStore: ObservableObject {
         if !StoreProducts.isOfficialBuild || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
             client = NoServerClient()
         }
+        var transaction: () async -> String? = ReferralStore.liveAppTransaction
         #if DEBUG
         for argument in ProcessInfo.processInfo.arguments {
             if argument == "-cloudfull-referral-on" { forcedOn = true }
             if argument.hasPrefix("-cloudfull-server=") {
                 let value = String(argument.dropFirst("-cloudfull-server=".count))
-                if value == "fake" {
-                    client = FakeServerClient()
+                if value == "fake" || value == "fake-sheet" {
+                    // The fake server checks nothing, so a UI test needs no `AppTransaction` of a test store.
+                    let fake = FakeServerClient()
+                    if value == "fake-sheet" { fake.redeemAction = .sheet(code: "friend-month") }
+                    client = fake
+                    transaction = { "fake-app-transaction" }
                 } else if let base = URL(string: value) {
                     client = LiveServerClient(base: base)
                 }
             }
         }
         #endif
-        return ReferralStore(client: client, money: Entitlements.shared, forcedOn: forcedOn)
+        return ReferralStore(client: client, money: Entitlements.shared, appTransaction: transaction, forcedOn: forcedOn)
     }
 
     static func liveAppTransaction() async -> String? {
@@ -341,6 +350,15 @@ final class ReferralStore: ObservableObject {
         return await Self.within(appTransactionLimit) { await read() }
     }
 
+    /// Apple's code sheet. False only with no window to open it in. A sheet that the person closed with X throws
+    /// `StoreKitError.userCancelled`, and Apple shows its own errors inside the sheet: every throw is a return from
+    /// Apple like every other one (G4-4).
+    static func presentCodeSheet(_ present: (() async throws -> Void)?) async -> Bool {
+        guard let present else { return false }
+        try? await present()
+        return true
+    }
+
     /// Opens Apple's page, or (sandbox) copies our one-time code and opens Apple's sheet.
     static func liveOpenApple(_ action: RedeemAction) async -> Bool {
         switch action {
@@ -349,9 +367,10 @@ final class ReferralStore: ObservableObject {
         case .sheet(let code):
             UIPasteboard.general.string = code
             let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
-            else { return false }
-            return (try? await AppStore.presentOfferCodeRedeemSheet(in: scene)) != nil
+            let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+            return await presentCodeSheet(scene.map { scene in
+                { try await AppStore.presentOfferCodeRedeemSheet(in: scene) }
+            })
         }
     }
 
@@ -1032,6 +1051,8 @@ final class ReferralStore: ObservableObject {
             return .busy
         }
         changed()
+        // Apple's sheet is inside the app: no return comes after it, so the check is here.
+        if case .sheet = action { await pollRedeem() }
         return .opened
     }
 
@@ -1060,7 +1081,7 @@ final class ReferralStore: ObservableObject {
     private func pollStoreAndServer() async -> Entitlements.RedeemPoll {
         let question = ServerQuestion()
         let poll = Task { @MainActor in
-            await self.money.pollRedeem { [weak self] in await self?.answer(question) ?? false }
+            await self.money.pollRedeem { await self.answer(question) }
         }
         // A read of StoreKit that hangs does not end with a cancel, so the wait itself has the limit.
         let result = await Self.within(redeemLimit) { () -> Entitlements.RedeemPoll? in await poll.value }
@@ -1086,16 +1107,28 @@ final class ReferralStore: ObservableObject {
 
     /// After the return: StoreKit and the server, for 15 seconds.
     func pollRedeem() async {
-        guard !polling, let pending = RedeemPending.current(defaults: defaults),
+        guard let pending = RedeemPending.current(defaults: defaults),
               now().timeIntervalSince(pending.at) < Entitlements.redeemPendingLifetime else {
             if !polling { isRedeeming = false }
             return
         }
+        guard !polling else {
+            askedAgain = true
+            return
+        }
         polling = true
-        isRedeeming = true
+        askedAgain = false
+        // The button spins for the first check after a tap. A later one runs quietly, so the offer stays usable.
+        let first = defaults.object(forKey: Key.checkedTap) as? Date != pending.at
+        if first { isRedeeming = true }
         let run = generation
         let result = await pollStoreAndServer()
         polling = false
+        // A newer tap came while this check ran: it has its own check, at its own return.
+        if !isStale(run), let newer = RedeemPending.current(defaults: defaults), newer.at != pending.at {
+            if askedAgain { await pollRedeem() }
+            return
+        }
         isRedeeming = false
         guard !isStale(run) else { return }
         switch result {
@@ -1108,7 +1141,12 @@ final class ReferralStore: ObservableObject {
                 markStarted()
             }
         case .nothing:
-            break
+            // Nothing came of this visit to Apple (refused, or closed). The normal offers come back for this visit of
+            // the price screen, and the code stays saved: the next visit offers the free month again, and a month that
+            // Apple gives later still opens the app. In the free week there is nothing to fall back to.
+            guard first else { break }
+            defaults.set(pending.at, forKey: Key.checkedTap)
+            if money.referralPerson.access == .locked { offerFellBack = true }
         }
         changed()
     }
@@ -1537,7 +1575,7 @@ final class ReferralStore: ObservableObject {
         // stay on the phone and are never sent.
         dropPending()
         for key in [Key.preview, Key.code, Key.state, Key.claimSource, Key.claimPhase, Key.claimInWeek, Key.confirmedAt, Key.giftDue, Key.addedDue,
-                    Key.seenPaid, Key.cardFriends, Key.paywallPaid, Key.lastSync, Key.sentKind, Key.appleTappedAt,
+                    Key.seenPaid, Key.cardFriends, Key.paywallPaid, Key.lastSync, Key.sentKind, Key.appleTappedAt, Key.checkedTap,
                     Key.claimedAt, Key.usedServer, Key.resync] {
             defaults.removeObject(forKey: key)
         }
@@ -1555,7 +1593,7 @@ final class ReferralStore: ObservableObject {
     private func dropServerValues() {
         for key in [Key.code, Key.state, Key.claimSource, Key.claimPhase, Key.claimInWeek, Key.confirmedAt,
                     Key.addedDue, Key.seenPaid, Key.cardFriends, Key.paywallPaid, Key.lastSync, Key.backSynced,
-                    Key.sentKind, Key.appleTappedAt, Key.claimedAt, ReferralPush.sentTokenKey] {
+                    Key.sentKind, Key.appleTappedAt, Key.checkedTap, Key.claimedAt, ReferralPush.sentTokenKey] {
             defaults.removeObject(forKey: key)
         }
         // A person with a code or a claim asks one time, so the code and a ready month of this set come back.

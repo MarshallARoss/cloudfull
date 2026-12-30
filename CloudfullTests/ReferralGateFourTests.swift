@@ -1,0 +1,122 @@
+//
+//  ReferralGateFourTests.swift
+//  CloudfullTests
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import Testing
+import Foundation
+import StoreKit
+@testable import Cloudfull
+
+/// What the last review found (G4-1, G4-4): the way back from Apple's page or sheet when nothing came of it.
+@Suite("ReferralGateFourTests", .serialized)
+@MainActor
+struct ReferralGateFourTests {
+    private let code = "K7MWP4XR"
+
+    private var sheetAnswer: ClaimAnswer {
+        .good(.sheet(code: "SEEDCODE1"), ServerState(claim: .init(code: code, status: .added)))
+    }
+
+    /// A new, locked person who added a code and went to Apple's page.
+    private func tapped(_ h: ReferralHarness) async -> ReferralStore {
+        let store = await h.ready()
+        _ = await store.submit(text: code, source: .typed)
+        #expect(await store.startFreeMonth(source: .onboardingEnd) == .opened)
+        return store
+    }
+
+    @Test("G4-1: a check that found nothing brings the normal offers back for this visit, and the code stays")
+    func nothingFoundBringsTheOffersBack() async {
+        let h = ReferralHarness()
+        let store = await tapped(h)
+        await store.pollRedeem()
+        #expect(store.priceState == .normal, "the $1 plan with the free days can be started")
+        #expect(PaywallReferral(store).state == .normal)
+        #expect(store.claimCode == code)
+        #expect(store.friendState == .added)
+        #expect(SavedClaim.current(defaults: h.defaults)?.status == "added")
+        #expect(RedeemPending.current(defaults: h.defaults)?.source == .onboardingEnd)
+        #expect(!store.isRedeeming)
+    }
+
+    @Test("G4-1: the next visit offers the free month again, the later check runs quietly, and a late month counts")
+    func nextVisitOffersItAgain() async {
+        let h = ReferralHarness()
+        let store = await tapped(h)
+        await store.pollRedeem()
+        store.priceVisitEnded()
+        #expect(store.priceState == .codeAdded)
+        // The return reads StoreKit again. The button does not spin and the offer stays.
+        h.money.pollSleeps = 0.2
+        let check = Task { await store.activate() }
+        try? await Task.sleep(for: .milliseconds(80))
+        #expect(h.money.polls == 2)
+        #expect(!store.isRedeeming, "the button stays free")
+        #expect(store.priceState == .codeAdded)
+        await check.value
+        #expect(store.priceState == .codeAdded, "the offers came back once, for the visit after the tap")
+        // Apple's page is confirmed after all: the money code says so.
+        h.money.onCodeMonthStarted?()
+        #expect(store.friendState == .started)
+        #expect(store.priceState == .normal)
+    }
+
+    @Test("G4-1: a second tap gets its own check, with the spinner")
+    func secondTapIsCheckedAgain() async {
+        let h = ReferralHarness()
+        let store = await tapped(h)
+        await store.pollRedeem()
+        store.priceVisitEnded()
+        h.now += 60
+        #expect(await store.startFreeMonth(source: nil) == .opened)
+        #expect(store.isRedeeming)
+        await store.pollRedeem()
+        #expect(store.priceState == .normal)
+    }
+
+    @Test("G4-1: in the free week nothing falls back")
+    func freeWeekKeepsItsState() async {
+        let h = ReferralHarness()
+        h.money.referralPerson = .init(access: FakeReferralMoney.trial())
+        let store = await h.ready()
+        _ = await store.submit(text: code, source: .typed)
+        _ = await store.startFreeMonth(source: nil)
+        await store.pollRedeem()
+        #expect(!store.offerFellBack)
+        #expect(store.friendState == .added)
+    }
+
+    @Test("G4-4: a code sheet that was closed is a return from Apple, not an error")
+    func closedSheetIsAReturn() async {
+        // What a close with X throws (seen with the test store, 2026-12-30).
+        #expect(await ReferralStore.presentCodeSheet({ throw StoreKitError.userCancelled }))
+        #expect(await ReferralStore.presentCodeSheet({}))
+        #expect(await !ReferralStore.presentCodeSheet(nil), "no window: nothing opened")
+    }
+
+    @Test("G4-4: after Apple's sheet the app checks, keeps the code, and gives the normal offers back")
+    func sheetIsChecked() async {
+        let h = ReferralHarness()
+        h.server.claimAnswer = sheetAnswer
+        let store = await tapped(h)
+        #expect(h.money.polls == 1, "the sheet sends no return to the app, so the tap itself checks")
+        #expect(store.priceState == .normal)
+        #expect(store.claimCode == code)
+        #expect(RedeemPending.current(defaults: h.defaults) != nil)
+        #expect(!store.isRedeeming)
+    }
+
+    @Test("G4-4: a month from Apple's sheet: started")
+    func sheetStartsTheMonth() async {
+        let h = ReferralHarness()
+        h.server.claimAnswer = sheetAnswer
+        h.money.pollResult = .started
+        let store = await tapped(h)
+        #expect(store.friendState == .started)
+        #expect(!store.offerFellBack)
+    }
+}

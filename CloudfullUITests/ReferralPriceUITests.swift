@@ -6,6 +6,7 @@
 //  SPDX-License-Identifier: GPL-3.0-or-later
 //
 
+import StoreKitTest
 import XCTest
 
 /// "Give a month, get a month" on the price screen and in Settings, in the running app. No test here talks to
@@ -47,20 +48,65 @@ final class ReferralPriceUITests: FeedUITestCase {
         keepShot("referral_code_box")
         add.tap()
 
-        // A good answer closes the box. An error keeps the box and the text.
-        let error = element("referral_code_error")
-        let gone = NSPredicate(format: "exists == false")
-        let closed = XCTNSPredicateExpectation(predicate: gone, object: field)
-        if XCTWaiter().wait(for: [closed], timeout: 20) == .completed {
-            XCTAssertTrue(element("paywall_free_month_button").waitForExistence(timeout: 10),
-                          "the box closed but the price screen did not change")
-            XCTAssertTrue(element("paywall_code_added").exists)
-            keepShot("referral_code_added")
-        } else {
-            XCTAssertTrue(error.exists, "the box stayed open with no error line")
-            XCTAssertEqual(field.value as? String, "K7MWP4XR", "the text did not stay after an error")
-            keepShot("referral_code_error")
-        }
+        // Screen 19. The fake server takes the code, so the box closes and the price screen changes.
+        XCTAssertTrue(field.waitForNonExistence(timeout: 20), "the box did not close after a good code")
+        expectFreeMonth("after \"Add\"")
+        keepShot("referral_code_added")
+    }
+
+    /// Apple's code sheet (sandbox and TestFlight), closed with X: no alert, the normal offers come back for this
+    /// visit, the code stays, and the next visit offers the free month again.
+    func testClosedCodeSheetIsNoError() throws {
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Cloudfull.storekit")
+        let session = try SKTestSession(contentsOf: file)
+        session.resetToDefaultState()
+        session.clearTransactions()
+        launch(resettingState: true,
+               extraArguments: ["-cloudfull-access=none", "-cloudfull-referral-reset", "-cloudfull-referral-on",
+                                "-cloudfull-server=fake-sheet"])
+        XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 20), "the price screen did not rise")
+        element("paywall_enter_code").tap()
+        let field = element("referral_code_field")
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the code box did not open")
+        element("referral_code_add").tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        field.typeText("k7mwp4xr")
+        element("referral_code_add").tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 20), "the box did not close after a good code")
+        expectFreeMonth("after \"Add\"")
+
+        element("paywall_free_month_button").tap()
+        closeApplesSheet()
+
+        let free = app.buttons["Start 7-day free trial"].firstMatch
+        XCTAssertTrue(free.waitForExistence(timeout: 40), "after the closed sheet: no $1 offer")
+        XCTAssertFalse(app.alerts.firstMatch.exists, "a closed sheet showed an alert")
+        XCTAssertFalse(app.staticTexts["That did not work. Try again in a minute."].exists)
+        keepShot("referral_after_closed_sheet")
+
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        app.activate()
+        expectFreeMonth("at the next visit")
+        keepShot("referral_next_visit")
+    }
+
+    /// Apple's code sheet is the system's view, so it is in SpringBoard's tree and not in the app's. Of all of it,
+    /// the test sees the X ("Close", identifier `xmark`).
+    private func closeApplesSheet() {
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let close = springboard.buttons["xmark"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 30), "Apple's code sheet did not open")
+        Thread.sleep(forTimeInterval: 2)
+        keepShot("referral_apple_sheet")
+        close.tap()
+    }
+
+    private func expectFreeMonth(_ when: String) {
+        XCTAssertTrue(element("paywall_free_month_button").waitForExistence(timeout: 10),
+                      "\(when): no \"Start my free month\"")
+        XCTAssertTrue(element("paywall_code_added").exists, "\(when): no \"Code added\"")
     }
 
     func testPriceScreenWithSwitchOffHasOneCard() {
@@ -86,7 +132,7 @@ final class ReferralPriceUITests: FeedUITestCase {
     }
 
     private func keepShot(_ name: String) {
-        let shot = XCTAttachment(screenshot: app.screenshot())
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         shot.name = name
         shot.lifetime = .keepAlways
         add(shot)
