@@ -155,7 +155,53 @@
    "name": "Cloudfull Unlock",
    "subscriptions": [
     {
-     "adHocOffers": [],
+     "adHocOffers": [
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C10",
+       "numberOfPeriods": 1,
+       "offerID": "give_1_299",
+       "paymentMode": "free",
+       "referenceName": "give_1_299",
+       "subscriptionPeriod": "P1M"
+      },
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C11",
+       "numberOfPeriods": 1,
+       "offerID": "give_2_299",
+       "paymentMode": "free",
+       "referenceName": "give_2_299",
+       "subscriptionPeriod": "P2M"
+      },
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C12",
+       "numberOfPeriods": 1,
+       "offerID": "give_3_299",
+       "paymentMode": "free",
+       "referenceName": "give_3_299",
+       "subscriptionPeriod": "P3M"
+      },
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C13",
+       "numberOfPeriods": 1,
+       "offerID": "give_6_299",
+       "paymentMode": "free",
+       "referenceName": "give_6_299",
+       "subscriptionPeriod": "P6M"
+      },
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C14",
+       "numberOfPeriods": 1,
+       "offerID": "give_12_299",
+       "paymentMode": "free",
+       "referenceName": "give_12_299",
+       "subscriptionPeriod": "P1Y"
+      }
+     ],
      "codeOffers": [],
      "displayPrice": "2.99",
      "familyShareable": true,
@@ -181,7 +227,53 @@
      "winbackOffers": []
     },
     {
-     "adHocOffers": [],
+     "adHocOffers": [
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C20",
+       "numberOfPeriods": 1,
+       "offerID": "give_1_100",
+       "paymentMode": "free",
+       "referenceName": "give_1_100",
+       "subscriptionPeriod": "P1M"
+      },
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C21",
+       "numberOfPeriods": 1,
+       "offerID": "give_2_100",
+       "paymentMode": "free",
+       "referenceName": "give_2_100",
+       "subscriptionPeriod": "P2M"
+      },
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C22",
+       "numberOfPeriods": 1,
+       "offerID": "give_3_100",
+       "paymentMode": "free",
+       "referenceName": "give_3_100",
+       "subscriptionPeriod": "P3M"
+      },
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C23",
+       "numberOfPeriods": 1,
+       "offerID": "give_6_100",
+       "paymentMode": "free",
+       "referenceName": "give_6_100",
+       "subscriptionPeriod": "P6M"
+      },
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C24",
+       "numberOfPeriods": 1,
+       "offerID": "give_12_100",
+       "paymentMode": "free",
+       "referenceName": "give_12_100",
+       "subscriptionPeriod": "P1Y"
+      }
+     ],
      "codeOffers": [],
      "displayPrice": "1.00",
      "familyShareable": true,
@@ -207,8 +299,69 @@
      "winbackOffers": []
     },
     {
-     "adHocOffers": [],
-     "codeOffers": [],
+     "adHocOffers": [
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C30",
+       "numberOfPeriods": 1,
+       "offerID": "give_1_100b",
+       "paymentMode": "free",
+       "referenceName": "give_1_100b",
+       "subscriptionPeriod": "P1M"
+      },
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C31",
+       "numberOfPeriods": 1,
+       "offerID": "give_2_100b",
+       "paymentMode": "free",
+       "referenceName": "give_2_100b",
+       "subscriptionPeriod": "P2M"
+      },
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C32",
+       "numberOfPeriods": 1,
+       "offerID": "give_3_100b",
+       "paymentMode": "free",
+       "referenceName": "give_3_100b",
+       "subscriptionPeriod": "P3M"
+      },
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C33",
+       "numberOfPeriods": 1,
+       "offerID": "give_6_100b",
+       "paymentMode": "free",
+       "referenceName": "give_6_100b",
+       "subscriptionPeriod": "P6M"
+      },
+      {
+       "displayPrice": "0.00",
+       "internalID": "F5D2C34",
+       "numberOfPeriods": 1,
+       "offerID": "give_12_100b",
+       "paymentMode": "free",
+       "referenceName": "give_12_100b",
+       "subscriptionPeriod": "P1Y"
+      }
+     ],
+     "codeOffers": [
+      {
+       "eligibility": [
+        "new",
+        "existing",
+        "expired"
+       ],
+       "displayPrice": "0.00",
+       "internalID": "F5D2D001",
+       "isStackable": false,
+       "numberOfPeriods": 1,
+       "paymentMode": "free",
+       "referenceName": "friend-month",
+       "subscriptionPeriod": "P1M"
+      }
+     ],
      "displayPrice": "1.00",
      "familyShareable": true,
      "groupNumber": 1,
