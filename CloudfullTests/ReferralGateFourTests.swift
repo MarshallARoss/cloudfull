@@ -244,4 +244,20 @@ struct ReferralGateFourTests {
         #expect(host.presentedViewController == nil, "the sheet with the 7-day trial stayed over the free month")
         #expect(Usage.shared.current.counts["paywall.messageSheet.closed"] == closed)
     }
+
+    // MARK: WI6: the review of the repairs
+
+    @Test("R2: a network that comes back during a check is no leave: one check, and the offers come back")
+    func networkDuringTheCheck() async {
+        let h = ReferralHarness()
+        let store = await tapped(h)
+        let check = await running(h, store)
+        await store.networkCameBack()
+        await store.pollRedeem()
+        await check.value
+        #expect(h.money.polls == 1)
+        #expect(checkedTap(h) != nil)
+        #expect(store.priceState == .normal)
+        #expect(!store.isRedeeming)
+    }
 }

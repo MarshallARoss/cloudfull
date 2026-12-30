@@ -658,7 +658,8 @@ final class ReferralStore: ObservableObject {
     }
 
     func networkCameBack() async {
-        priceVisitEnded()
+        // The person did not leave: a check that runs stays a check of this visit.
+        offerAgain()
         await configStore.refresh()
         changed()
         guard isOn else { return }
