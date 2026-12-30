@@ -102,6 +102,13 @@ final class ForegroundAccessRead {
 }
 
 extension MessageGate {
+    /// The access read of this open is done. `waitsForStoreRead` is set for everybody when the app leaves, and only
+    /// path B reads the store for it: everybody else waits for `ForegroundAccessRead` alone.
+    @MainActor
+    static func accessReadSettled(firstReadDone: Bool, startPath: StartPathStore, returnReadPending: Bool) -> Bool {
+        firstReadDone && !(startPath.isB && startPath.waitsForStoreRead) && !returnReadPending
+    }
+
     /// The gate as the app is now.
     @MainActor
     static func live() -> MessageGate {
@@ -115,12 +122,13 @@ extension MessageGate {
         gate.paywallUp = entitlements.paywallRequest != nil
         let locked = entitlements.plainGate == .hardPaywall
         gate.priceWaits = locked && (entitlements.gate == .hardPaywall || (startPath.isB && (startPath.priceIsDue || startPath.waitsForStoreRead)))
-        gate.accessReadSettled = entitlements.firstReadDone && !startPath.waitsForStoreRead && !ForegroundAccessRead.shared.isPending
+        gate.accessReadSettled = accessReadSettled(firstReadDone: entitlements.firstReadDone, startPath: startPath,
+                                                   returnReadPending: ForegroundAccessRead.shared.isPending)
         gate.sheetOpen = HardCoverGuard.sheetIsOpen()
         gate.reminderCardUp = DailyReminder.shared.isAskVisible
         gate.onSettingsTab = AppModeStore.shared.mode == .settings
         gate.startTipUp = startPath.isB && !startPath.binEmptied
-        gate.appActive = ForegroundRule.mayRunNow
+        gate.appActive = ForegroundRule.mayRunNow && !(StreakLaunch.waitsForReturn && startPath.departures == 0)
         gate.ratingDue = ReviewPrompt.shared.isBusy
         return gate
     }

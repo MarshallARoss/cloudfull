@@ -26,6 +26,10 @@ enum StreakLaunch {
     /// `-cloudfull-saved-gb=<GB>`: the Settings top card shows this as the all-time saved total (display only).
     static let savedArgument = "-cloudfull-saved-gb="
 
+    /// `-cloudfull-streak-after-return`: no screen of the message gate comes before the app left the screen one time.
+    /// For the UI test of the gate after a return from the background.
+    static let afterReturnArgument = "-cloudfull-streak-after-return"
+
     #if DEBUG
     private static func value(of prefix: String) -> String? {
         ProcessInfo.processInfo.arguments.first { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
@@ -37,6 +41,14 @@ enum StreakLaunch {
         return Int64(gb * 1e9)
     }
     #endif
+
+    static var waitsForReturn: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains(afterReturnArgument)
+        #else
+        return false
+        #endif
+    }
 
     static var streak: Int? {
         #if DEBUG

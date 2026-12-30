@@ -381,6 +381,24 @@ struct StreakStoreTests {
         #expect(gate.isClear(forMessage: .pill(day: 2)), "after the limit the last known state is used")
     }
 
+    @Test("After a trip to the background only path B waits for its own store read",
+          arguments: [StartPath.a, .b, nil])
+    func returnFromBackgroundDoesNotCloseTheGate(path: StartPath?) {
+        let name = "GateReturn.\(UUID().uuidString)"
+        let d = UserDefaults(suiteName: name)!
+        d.removePersistentDomain(forName: name)
+        let paths = StartPathStore(defaults: d, takesPart: false, debugLetter: path, readID: { nil }, usage: nil)
+        func settled(returnReadPending: Bool = false) -> Bool {
+            MessageGate.accessReadSettled(firstReadDone: true, startPath: paths, returnReadPending: returnReadPending)
+        }
+        #expect(settled())
+        paths.appWentToBackground()
+        #expect(!settled(returnReadPending: true), "every letter waits for the read of this return")
+        #expect(settled() == (path != .b), "nobody but path B ever hears that its read is done")
+        paths.storeWasRead(after: paths.departures)
+        #expect(settled())
+    }
+
     @Test("Round 2 point 11: cleared.shown.* is written once when the screen shows, and zero times when the sheet closed first")
     func clearedShownCountsOnce() {
         let name = "ClearedCount.\(UUID().uuidString)"
