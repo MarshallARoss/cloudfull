@@ -132,12 +132,13 @@ struct PaywallView: View {
     /// `entitlements`, `referral`, `askToBuyPending` and `preview` are seams for the pictures and tests;
     /// production keeps the defaults.
     @MainActor
-    init(source: Entitlements.PaywallSource, entitlements: Entitlements = .shared, askToBuyPending: Bool = false,
-         referral: ReferralStore = .shared, preview: PaywallReferral? = nil, previewBand: String? = nil) {
+    init(source: Entitlements.PaywallSource, entitlements: Entitlements? = nil, askToBuyPending: Bool = false,
+         referral: ReferralStore? = nil, preview: PaywallReferral? = nil, previewBand: String? = nil) {
         self.preview = preview
         self.previewBand = previewBand
         self.source = source
-        _entitlements = ObservedObject(wrappedValue: entitlements)
+        let referral = referral ?? .shared
+        _entitlements = ObservedObject(wrappedValue: entitlements ?? .shared)
         _referral = ObservedObject(wrappedValue: referral)
         _shownReferral = State(initialValue: preview ?? PaywallReferral(referral))
         _showAskToBuyPendingDeadEnd = State(initialValue: askToBuyPending)

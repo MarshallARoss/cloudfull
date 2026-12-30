@@ -31,9 +31,9 @@ struct AddedScreen: View {
 
     @ObservedObject private var store: ReferralStore
 
-    init(price: String, store: ReferralStore = .shared, onClose: @escaping () -> Void) {
+    init(price: String, store: ReferralStore? = nil, onClose: @escaping () -> Void) {
         self.price = price
-        self.store = store
+        self.store = store ?? .shared
         self.onClose = onClose
     }
 

@@ -35,8 +35,8 @@ struct AlreadyHaveScreen: View {
     @ObservedObject private var store: ReferralStore
     @State private var counted = false
 
-    init(store: ReferralStore = .shared, onClose: @escaping () -> Void) {
-        self.store = store
+    init(store: ReferralStore? = nil, onClose: @escaping () -> Void) {
+        self.store = store ?? .shared
         self.onClose = onClose
     }
 

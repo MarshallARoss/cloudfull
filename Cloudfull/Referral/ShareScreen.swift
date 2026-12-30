@@ -29,7 +29,7 @@ final class ReferralSharing: ObservableObject {
                finished: @escaping @MainActor (Bool) -> Void) {
         guard !busy else { return }
         busy = true
-        Task {
+        Task { [self] in
             switch await store.shareTapped(from: place) {
             case .ready(let url):
                 let opened = coordinator.presentMessage(text: ReferralCopy.Share.message, url: url) { [weak self] activity in
@@ -130,9 +130,9 @@ struct ShareScreen: View {
     @ObservedObject private var store: ReferralStore
     @StateObject private var sharing = ReferralSharing()
 
-    init(variant: ReferralShareVariant, store: ReferralStore = .shared, onClose: @escaping () -> Void) {
+    init(variant: ReferralShareVariant, store: ReferralStore? = nil, onClose: @escaping () -> Void) {
         self.variant = variant
-        self.store = store
+        self.store = store ?? .shared
         self.onClose = onClose
     }
 

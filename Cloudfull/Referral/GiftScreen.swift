@@ -46,9 +46,9 @@ struct GiftScreen: View {
     @ObservedObject private var store: ReferralStore
     @StateObject private var sharing = ReferralSharing()
 
-    init(variant: ReferralShareVariant, store: ReferralStore = .shared, onClose: @escaping () -> Void) {
+    init(variant: ReferralShareVariant, store: ReferralStore? = nil, onClose: @escaping () -> Void) {
         self.variant = variant
-        self.store = store
+        self.store = store ?? .shared
         self.onClose = onClose
     }
 

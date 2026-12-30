@@ -100,9 +100,9 @@ struct RewardScreen: View {
     @State private var confirming = false
     @State private var alert: ReferralAlert?
 
-    init(card: ReferralRewardCard, store: ReferralStore = .shared, onClose: @escaping () -> Void) {
+    init(card: ReferralRewardCard, store: ReferralStore? = nil, onClose: @escaping () -> Void) {
         self.card = card
-        self.store = store
+        self.store = store ?? .shared
         self.onClose = onClose
     }
 

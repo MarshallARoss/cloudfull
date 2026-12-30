@@ -59,11 +59,11 @@ struct CodeSheet: View {
 
     static let sideInset: CGFloat = 24
     /// How long the line N9 stays before the box closes.
-    static let closeDelay: Duration = .seconds(2)
+    nonisolated static let closeDelay: Duration = .seconds(2)
 
     /// `error` is a seam for the pictures.
     @MainActor
-    init(store: ReferralStore = .shared, request: CodeBoxRequest = CodeBoxRequest(),
+    init(store: ReferralStore? = nil, request: CodeBoxRequest = CodeBoxRequest(),
          paywallSource: Entitlements.PaywallSource? = nil, error: String? = nil, isPreview: Bool = false,
          entitlements: Entitlements? = nil, sendsAtOnce: Bool = false, tapsAddAgain: Bool = false,
          closeDelay: Duration = CodeSheet.closeDelay) {
@@ -73,7 +73,7 @@ struct CodeSheet: View {
         self.isPreview = isPreview
         self.request = request
         _entitlements = ObservedObject(wrappedValue: entitlements ?? .shared)
-        self.store = store
+        self.store = store ?? .shared
         self.paywallSource = paywallSource
         _text = State(initialValue: request.code)
         _error = State(initialValue: error ?? (request.hadPlan ? ReferralCopy.CodeBox.newPeopleOnly : nil))

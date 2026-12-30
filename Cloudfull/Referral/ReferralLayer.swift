@@ -38,7 +38,7 @@ final class ReferralCover: ObservableObject {
     func dismiss() { if screen != nil { screen = nil } }
 
     /// The share screen for this person: from a gift row or a friend message.
-    func openShare(store: ReferralStore = .shared) { present(.share(store.shareVariant)) }
+    func openShare(store: ReferralStore? = nil) { present(.share((store ?? .shared).shareVariant)) }
 }
 
 /// A sky screen of ours is up: the streak screen or a referral screen. The status bar, the video pause, VoiceOver,
@@ -125,9 +125,9 @@ struct ReferralLayer: View {
 
     /// A test gives its own store and cover. The app takes the shared ones.
     @MainActor
-    init(store: ReferralStore = .shared, cover: ReferralCover = .shared) {
-        _store = ObservedObject(wrappedValue: store)
-        _cover = ObservedObject(wrappedValue: cover)
+    init(store: ReferralStore? = nil, cover: ReferralCover? = nil) {
+        _store = ObservedObject(wrappedValue: store ?? .shared)
+        _cover = ObservedObject(wrappedValue: cover ?? .shared)
     }
 
     var body: some View {
