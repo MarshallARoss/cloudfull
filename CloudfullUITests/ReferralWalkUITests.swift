@@ -262,7 +262,8 @@ final class ReferralWalkUITests: FeedUITestCase {
         picture("off-settings")
         check(!element("referral_friends_header").exists, "switch off: the Friends section shows")
         check(!element("referral_settings_gift").exists, "switch off: the gift row shows")
-        openLink("https://get.cloudfull.app/f/\(code)")
+        openLink("https://get.cloudfull.app/f/\(code)", access: "monthly", on: false)
+        expect("chin_nav_button", within: 60)
         pause(5)
         picture("off-after-link")
         check(!element("referral_share").exists && !element("referral_already").exists,
@@ -430,7 +431,8 @@ final class ReferralWalkUITests: FeedUITestCase {
         expect("paywall_enter_code")
         let linked = seededCode()
         readCalls()
-        openLink("https://get.cloudfull.app/f/\(linked)")
+        openLink("https://get.cloudfull.app/f/\(linked)", access: "none")
+        expectPriceScreen()
         pause(8)
         picture("price-after-link")
         let linkCalls = readCalls()
@@ -505,7 +507,8 @@ final class ReferralWalkUITests: FeedUITestCase {
         check(!element("paywall_free_month_button").exists, "switch off: Start my free month shows")
         check(!element("paywall_enter_code").exists, "switch off: the code card shows")
         check(element("paywall_support").exists, "switch off: no Message me card")
-        openLink("https://get.cloudfull.app/f/\(linked)")
+        openLink("https://get.cloudfull.app/f/\(linked)", access: "none", on: false)
+        expectPriceScreen()
         pause(5)
         picture("off-price-after-link")
         check(!element("referral_code_field").exists && !element("paywall_free_month_button").exists,
@@ -632,8 +635,6 @@ final class ReferralWalkUITests: FeedUITestCase {
         let frame = element(button).frame
         note("button \(button) frame \(frame), hittable \(element(button).isHittable)")
         dumpTrees("tap-did-nothing-" + button)
-        note(ask("hit \(Int(frame.midX)) \(Int(frame.midY))"))
-        note(ask("gate"))
         app.terminate()
         start(access: access)
         expect("chin_nav_button", within: 60)
@@ -725,10 +726,11 @@ final class ReferralWalkUITests: FeedUITestCase {
     }
 
     /// iOS opens a get.cloudfull.app link in the app only when that site serves its association file, and a
-    /// simulator has no such site. The walk script hands the running app's scene delegate the same activity.
-    private func openLink(_ address: String) {
-        let answer = ask("link \(address)")
-        if !answer.isEmpty { note("link delivery: \(answer)") }
+    /// simulator has no such site. So the app starts anew with the link, as a tap on it starts a closed app. No
+    /// debugger touches the app.
+    private func openLink(_ address: String, access: String, on: Bool = true) {
+        app.terminate()
+        start(access: access, on: on, extra: ["-cloudfull-open-link=\(address)"])
     }
 
     /// A screen of the friend feature that waits for this start comes first: it goes away, with a picture.
