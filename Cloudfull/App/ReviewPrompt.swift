@@ -46,8 +46,11 @@ struct ReviewPromptState: Equatable {
     var isSheetPresented: Bool
     /// The app is in the foreground (`UIApplication.applicationState == .active`). The system shows no rating prompt otherwise.
     var isAppActive: Bool
-    /// A streak full screen is up (`StreakCover.isUp`). The rating question waits for it.
+    /// A sky screen of ours is up (`SkyCover.isUp`): the streak screen or a referral screen. The rating question
+    /// waits for it.
     var isStreakScreenUp: Bool = false
+    /// A referral screen is up, or one is due (`ReferralStore.holdsRating`).
+    var isReferralDueOrUp: Bool = false
 }
 
 /// Decides whether to ask for an App Store rating now. Pure logic: no UIKit,
@@ -69,7 +72,8 @@ enum ReviewPromptPolicy {
     static func shouldAsk(_ trigger: ReviewPromptTrigger, state: ReviewPromptState) -> Bool {
         guard state.entitled else { return false }
         guard state.isAppActive else { return false }
-        guard !state.isOnboarding, !state.isPaywallShown, !state.isSheetPresented, !state.isStreakScreenUp else { return false }
+        guard !state.isOnboarding, !state.isPaywallShown, !state.isSheetPresented, !state.isStreakScreenUp,
+              !state.isReferralDueOrUp else { return false }
         guard let installDate = state.installDate,
               state.now.timeIntervalSince(installDate) >= minimumInstallAge else { return false }
         if case .binEmptied(let bytesFreed) = trigger, bytesFreed < minimumBinBytesFreed { return false }
@@ -203,7 +207,8 @@ final class ReviewPrompt: ObservableObject {
             isPaywallShown: entitlements.paywallRequest != nil || entitlements.paywallOnScreen,
             isSheetPresented: HardCoverGuard.sheetIsOpen(),
             isAppActive: UIApplication.shared.applicationState == .active,
-            isStreakScreenUp: StreakCover.shared.isUp
+            isStreakScreenUp: SkyCover.shared.isUp,
+            isReferralDueOrUp: ReferralCover.shared.isUp || ReferralStore.shared.holdsRating
         )
         #if DEBUG
         // `-cloudfull-review-force`: entitled, old enough, and no earlier request, so a Debug build can show the prompt.

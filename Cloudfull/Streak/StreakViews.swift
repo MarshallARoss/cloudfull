@@ -448,7 +448,7 @@ struct StreakHost: View {
         closeStaleFull()
         guard let message = StreakEvaluation.step(appState: UIApplication.shared.applicationState, gate: MessageGate.live(),
                                                   streak: streak, reminder: StreakReminder.shared, lastUsable: &lastUsable),
-              pill == nil, cover.message == nil else { return }
+              pill == nil, cover.message == nil, !ReferralCover.shared.isUp else { return }
         switch message {
         case .pill(let day):
             let text = day <= 1 ? StreakCopy.startsToday : StreakCopy.daysInARowBang(day)

@@ -529,6 +529,9 @@ struct TrashView: View {
         // and the reclaimed pill then show the same figure.
         let freedBytes = freedEntries.reduce(Int64(0)) { $0 + max($1.bytes - $1.replacementBytes, 0) }
         freedBytesThisVisit += freedBytes
+        ReferralStore.shared.binWasEmptied(freedBytes: freedBytes)
+        // The gift screen comes after this sheet: no rating question on this visit.
+        if ReferralStore.shared.isGiftDue { freedBytesThisVisit = 0 }
         let isEstimated = freedEntries.contains { $0.isEstimatedBytes }
         // The library is the estimate minus what was freed. The estimate is not made again on this screen.
         nextPlan.binWasEmptied(freed: freedBytes)

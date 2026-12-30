@@ -86,7 +86,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var modeStore = AppModeStore.shared
     @ObservedObject private var reminder = DailyReminder.shared
-    @ObservedObject private var streakCover = StreakCover.shared
+    @ObservedObject private var skyCover = SkyCover.shared
     private let deck: DeckViewModel
     private let trash: TrashService
     private let shrink: ShrinkService
@@ -127,9 +127,9 @@ struct RootView: View {
             MainStallReadoutView()
             #endif
         }
-        // VoiceOver must not reach the feed behind the full streak screen: it is an overlay, not a system cover, so
-        // what is behind it is hidden from accessibility while it is up (the screen is also modal).
-        .accessibilityHidden(streakCover.isUp)
+        // VoiceOver must not reach the feed behind the full streak screen or a referral screen: they are overlays, not
+        // system covers, so what is behind them is hidden from accessibility while one is up (they are also modal).
+        .accessibilityHidden(skyCover.isUp)
         // The bin tip waits for a clear app and shows at most once a day.
         .onChange(of: trash.pendingBytes) { _, _ in considerBinTip() }
         // The 1 s tick runs only while the scene is active, and ends when it leaves.
@@ -144,10 +144,12 @@ struct RootView: View {
         // The Limited-access bar (1.3.8). An inset, not an overlay: the feed lays out
         // below it, so it never covers a feed control. Shown on the two feeds only.
         .safeAreaInset(edge: .top, spacing: 0) {
-            if modeStore.mode != .settings { LimitedAccessBar().accessibilityHidden(streakCover.isUp) }
+            if modeStore.mode != .settings { LimitedAccessBar().accessibilityHidden(skyCover.isUp) }
         }
         // The streak full screen covers the Limited-access bar too, so it is drawn outside the inset.
         .overlay { StreakFullLayer(trash: trash) }
+        // The referral screens, above everything of the root.
+        .overlay { ReferralLayer() }
     }
 
     private func considerBinTip() {
@@ -161,7 +163,7 @@ struct RootView: View {
             pendingBytes: BinTipRule.effectiveBytes(real: trash.pendingBytes),
             gate: MessageGate.live(),
             blocked: (startPath.isB && !startPath.binEmptied) || startPath.cleared != nil
-                || StreakStore.shared.messageForToday != nil || cover.isUp || cover.pillUp)
+                || StreakStore.shared.messageForToday != nil || SkyCover.shared.isUp || cover.pillUp)
     }
 
     #if DEBUG

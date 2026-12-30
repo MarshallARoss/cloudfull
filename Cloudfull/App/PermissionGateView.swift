@@ -12,7 +12,7 @@ import SwiftData
 import UIKit
 
 struct PermissionGateView: View {
-    @ObservedObject private var streakCover = StreakCover.shared
+    @ObservedObject private var skyCover = SkyCover.shared
 
     @ObservedObject private var library = PhotoLibraryService.shared
     @Environment(\.modelContext) private var modelContext
@@ -54,7 +54,10 @@ struct PermissionGateView: View {
     /// The sky look (light, dark status bar) shows on the onboarding and on
     /// the two photo gates. The rest of the app stays dark.
     private var usesSkyLook: Bool {
-        if overlayUp || streakCover.isUp { return true }   // the streak full screen is sky: dark status bar text
+        if overlayUp || skyCover.isUp { return true }   // the streak and referral screens are sky: dark status bar text
+        #if DEBUG
+        if ReferralDebugHost.showsFullScreen { return true }
+        #endif
         switch library.authStatus {
         case .denied, .restricted: return true
         default: return false
@@ -122,6 +125,9 @@ struct PermissionGateView: View {
             // The feed-hold probe sits here, outside `RootView`, because
             // `RootView` is accessibility-hidden while the overlay is up.
             FeedHoldProbe()
+            // `-cloudfull-referral=<n>`: one screen of the referral design over everything.
+            ReferralDebugHost()
+                .zIndex(2)
             #endif
         }
         // The compact rule: one value from the full-bleed container height,
@@ -133,6 +139,8 @@ struct PermissionGateView: View {
             isCompact = OnboardingLayout.isCompact(containerHeight: height)
         }
         .environment(\.onboardingCompact, isCompact)
+        // A link or a message asked for a screen. This view is up in every state of the app.
+        .modifier(ReferralRouteHost())
         // Only the onboarding and the photo gates are light. This used to be
         // one `.preferredColorScheme(.dark)` on the window in `CloudfullApp`.
         .preferredColorScheme(usesSkyLook ? .light : .dark)
@@ -161,6 +169,8 @@ struct PermissionGateView: View {
             if newPhase == .active {
                 onboarding.refreshNotificationStatus()
                 library.refreshAuthStatus()
+                // "Give a month, get a month": asks the server again. It never waits for it.
+                ReferralStore.shared.appBecameActive()
                 // The paywall cover hangs off `authorizedView`. If photo
                 // access just left `.authorized`, that view and its cover
                 // are gone, but a stale request would re-raise the old

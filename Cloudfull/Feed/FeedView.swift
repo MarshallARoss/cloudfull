@@ -297,7 +297,7 @@ struct FeedView: View {
     /// True while the first-run onboarding covers the feed: build and load, but no playback.
     @ObservedObject private var feedHold = FeedHold.shared
     /// The streak full screen is up: the video pauses, as under the bin.
-    @ObservedObject private var streakCover = StreakCover.shared
+    @ObservedObject private var skyCover = SkyCover.shared
     /// A first-run onboarding keeps the feed idle until its notifications stage.
     @ObservedObject private var feedGate = FeedStartGate.shared
     /// The pager id of the end-of-date page. Not a deck entry, so every
@@ -340,7 +340,7 @@ struct FeedView: View {
     /// feed (`FeedHold`). The feed then builds and loads, but plays no video
     /// and makes no sound until the onboarding leaves.
     private var isFeedSuspended: Bool {
-        showTrash || shrinkTarget != nil || feedHold.isHeld || streakCover.isUp
+        showTrash || shrinkTarget != nil || feedHold.isHeld || skyCover.isUp
     }
 
     /// True unless the bin, the shrink sheet, the album picker, or the

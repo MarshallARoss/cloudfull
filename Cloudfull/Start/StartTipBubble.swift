@@ -27,10 +27,11 @@ struct StartTipBubble: View {
     }()
 
     @ObservedObject private var cover = StreakCover.shared
+    @ObservedObject private var sky = SkyCover.shared
 
     /// The tip hides while a streak message is up, and comes back after it.
     var body: some View {
-        if !cover.pillUp && !cover.isUp { bubble }
+        if !cover.pillUp && !sky.isUp { bubble }
     }
 
     private var bubble: some View {

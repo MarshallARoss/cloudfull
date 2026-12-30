@@ -81,9 +81,19 @@ final class CloudfullAppDelegate: NSObject, UIApplicationDelegate {
         // Set before launch finishes. Otherwise a notification tap that
         // cold-starts the app is delivered to nobody.
         UNUserNotificationCenter.current().delegate = self
+        // "Give a month, get a month". No wait here: it only sets its listeners.
+        #if DEBUG
+        ReferralDebugHost.seed()
+        #endif
+        ReferralStore.shared.start()
         Task { @MainActor in await DailyReminder.shared.refreshAuthorization() }
         AdEvents.shared.scheduleLaunch()
         return true
+    }
+
+    /// The push token for the messages about friends. Asked for only after "Yes, tell me".
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        ReferralStore.shared.didRegisterForPush(deviceToken)
     }
 
     /// The pre-iOS 27 counterpart of
@@ -144,6 +154,8 @@ extension CloudfullAppDelegate: UNUserNotificationCenterDelegate {
             Task { @MainActor in DailyReminder.shared.handleNotificationTap() }
         } else if userInfo[DailyReminder.actionKey] as? String == StreakReminder.actionStreak {
             Task { @MainActor in StreakReminder.shared.handleNotificationTap() }
+        } else if let action = userInfo[DailyReminder.actionKey] as? String {
+            Task { @MainActor in ReferralStore.shared.notificationTapped(action: action) }
         }
         completionHandler()
     }
@@ -163,6 +175,20 @@ final class CloudfullSceneDelegate: NSObject, UIWindowSceneDelegate {
         if let item = connectionOptions.shortcutItem {
             Self.open(item)
         }
+        // A cold start from a friend's link.
+        for activity in connectionOptions.userActivities {
+            Self.open(activity)
+        }
+    }
+
+    /// A link to get.cloudfull.app while the app is running.
+    func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
+        Self.open(userActivity)
+    }
+
+    private static func open(_ activity: NSUserActivity) {
+        guard activity.activityType == NSUserActivityTypeBrowsingWeb, let url = activity.webpageURL else { return }
+        ReferralStore.shared.open(url: url)
     }
 
     /// Decision A, real interface rotation with a dynamic orientation
