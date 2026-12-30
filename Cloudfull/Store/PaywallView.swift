@@ -129,11 +129,12 @@ struct PaywallView: View {
     /// The saving band of a DEBUG screen ("$24"): there the numbers screen never ran.
     private let previewBand: String?
 
-    /// `entitlements`, `referral`, `askToBuyPending` and `preview` are seams for the pictures and tests;
+    /// `entitlements`, `referral`, `askToBuyPending`, `messageSheet` and `preview` are seams for the pictures and tests;
     /// production keeps the defaults.
     @MainActor
     init(source: Entitlements.PaywallSource, entitlements: Entitlements? = nil, askToBuyPending: Bool = false,
-         referral: ReferralStore? = nil, preview: PaywallReferral? = nil, previewBand: String? = nil) {
+         referral: ReferralStore? = nil, preview: PaywallReferral? = nil, previewBand: String? = nil,
+         messageSheet: Bool = false) {
         self.preview = preview
         self.previewBand = previewBand
         self.source = source
@@ -142,6 +143,7 @@ struct PaywallView: View {
         _referral = ObservedObject(wrappedValue: referral)
         _shownReferral = State(initialValue: preview ?? PaywallReferral(referral))
         _showAskToBuyPendingDeadEnd = State(initialValue: askToBuyPending)
+        _showMessageSheet = State(initialValue: messageSheet)
     }
 
     /// Duo book pose: the column stops short of spanning the hinge.
@@ -283,6 +285,12 @@ struct PaywallView: View {
             }
             .onChange(of: shownReferral.state, initial: true) { _, state in
                 if case .friendPaid = state, preview == nil { referral.priceFriendPaidShown() }
+                // The "Message me" sheet offers the 7 free days: never over a friend's free month. The app closes it,
+                // so it is no swipe and counts no `closed`.
+                if state != .normal, showMessageSheet {
+                    messageSheetActed = true
+                    showMessageSheet = false
+                }
             }
             .onChange(of: referral.route, initial: true) { _, _ in takeRoute() }
             .onChange(of: otherModalUp) { _, up in

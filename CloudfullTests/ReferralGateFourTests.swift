@@ -9,6 +9,7 @@
 import Testing
 import Foundation
 import StoreKit
+import SwiftUI
 @testable import Cloudfull
 
 /// What the last review found (G4-1, G4-4): the way back from Apple's page or sheet when nothing came of it.
@@ -119,6 +120,7 @@ struct ReferralGateFourTests {
         #expect(store.friendState == .started)
         #expect(!store.offerFellBack)
     }
+
     // MARK: WI5: the last review
 
     private let otherCode = "M9QRT3VB"
@@ -213,5 +215,33 @@ struct ReferralGateFourTests {
         await quiet.value
         #expect(h.money.polls == 3)
         #expect(!store.isRedeeming)
+    }
+
+    @Test("WI5-5: the Message me sheet closes when the price screen offers the friend's month, with no closed count")
+    func messageSheetClosesForAFriendsMonth() async throws {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        let entitlements = Entitlements(source: FakeStoreFactsSource(), defaults: ReferralHarness.throwaway("sheet"))
+        await entitlements.refresh()
+        let closed = Usage.shared.current.counts["paywall.messageSheet.closed"]
+        let host = UIHostingController(rootView: PaywallView(source: .onboardingEnd, entitlements: entitlements,
+                                                             referral: store, messageSheet: true))
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            host.dismiss(animated: false)
+            window.isHidden = true
+        }
+        for _ in 0..<50 where host.presentedViewController == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        try #require(host.presentedViewController != nil, "the sheet did not show")
+        // Its own entry ends first.
+        try? await Task.sleep(for: .seconds(1))
+        _ = await store.submit(text: code, source: .typed)
+        #expect(store.priceState == .codeAdded)
+        for _ in 0..<50 where host.presentedViewController != nil { try? await Task.sleep(for: .milliseconds(100)) }
+        #expect(host.presentedViewController == nil, "the sheet with the 7-day trial stayed over the free month")
+        #expect(Usage.shared.current.counts["paywall.messageSheet.closed"] == closed)
     }
 }
