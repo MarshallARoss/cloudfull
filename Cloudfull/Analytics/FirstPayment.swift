@@ -96,11 +96,14 @@ final class FirstPayment {
     /// A renewal also waits for the seed: until `seedIfNeeded` has run (or the install is a new one,
     /// flow `2`), a renewal never sets the marker. An install from before this build may carry a
     /// renewal of a plan bought on an old build; the seed decides that person (`preUpdate`).
+    ///
+    /// `startsCodeMonth`: a free month from an offer code that starts the plan on this install. Apple can
+    /// write it as a renewal (after the free week), so the reason is not read for it.
     func note<T: AdTransactionFacts>(_ transaction: T, kind: Usage.PurchaseProduct, tier: String?,
                                      source: Entitlements.PaywallSource?, localPurchase: Bool,
-                                     installToken: UUID?) {
+                                     installToken: UUID?, startsCodeMonth: Bool = false) {
         if transaction.offerIsFreeTrial {
-            if kind == .monthly, transaction.reason == .purchase, transaction.revocationDate == nil,
+            if kind == .monthly, transaction.reason == .purchase || startsCodeMonth, transaction.revocationDate == nil,
                transaction.ownershipType == .purchased,
                localPurchase || (installToken != nil && transaction.appAccountToken == installToken) {
                 saveTrialEnd(transaction)
@@ -169,6 +172,20 @@ final class FirstPayment {
         var entries = (defaults.stringArray(forKey: Self.trialEndsKey) ?? []).filter { !$0.hasPrefix(prefix) }
         entries.append(prefix + String(end.timeIntervalSince1970))
         if entries.count > AdEvents.trialIDsCap { entries.removeFirst(entries.count - AdEvents.trialIDsCap) }
+        defaults.set(entries, forKey: Self.trialEndsKey)
+    }
+
+    /// True when this install started a free trial of this plan.
+    func knowsTrial(originalID: UInt64) -> Bool { trialEnd(of: originalID) != nil }
+
+    /// A free month on a plan whose trial this install started: the first payment now follows the end of
+    /// that month. Changes the date of an entry that exists, to a later one only. Never adds an entry.
+    func extendTrialEnd(originalID: UInt64, to end: Date) {
+        guard let current = trialEnd(of: originalID), end > current else { return }
+        let prefix = "\(originalID)="
+        let entries = (defaults.stringArray(forKey: Self.trialEndsKey) ?? []).map {
+            $0.hasPrefix(prefix) ? prefix + String(end.timeIntervalSince1970) : $0
+        }
         defaults.set(entries, forKey: Self.trialEndsKey)
     }
 

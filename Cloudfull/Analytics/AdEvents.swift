@@ -1052,6 +1052,24 @@ final class AdEvents {
 
     // MARK: Free trial
 
+    /// A free month on a plan whose trial this install started: moves the remembered end to a later date,
+    /// so the first payment after it is still found. Never adds a trial and sends nothing.
+    func extendTrialEnd(originalID: UInt64, to end: Date) {
+        let key = String(originalID)
+        guard var ends = defaults.dictionary(forKey: Self.trialEndDatesKey) as? [String: Double],
+              let current = ends[key], end.timeIntervalSince1970 > current else { return }
+        ends[key] = end.timeIntervalSince1970
+        defaults.set(ends, forKey: Self.trialEndDatesKey)
+    }
+
+    /// A free month that the app sees later than the 24 hour rule: no StartTrial goes out, but the trial
+    /// is remembered, so the later first payment is still found.
+    func rememberLateTrial(_ fact: AdPurchaseFact) {
+        guard fact.kind == .monthly, fact.isFreeTrial, !fact.isRevoked, !fact.isFamilyShared,
+              fact.isFromThisInstall else { return }
+        noteTrialStart(fact)
+    }
+
     private func trialIDs(_ key: String) -> [String] { defaults.stringArray(forKey: key) ?? [] }
 
     private func appendTrialID(_ id: UInt64, key: String) {
