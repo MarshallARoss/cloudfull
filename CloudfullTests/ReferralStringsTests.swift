@@ -44,7 +44,7 @@ struct ReferralStringsTests {
         "You get one free month.\nIt comes after your first paid month.", "Confirm with Apple",
         "Your free month\nis added", "It starts after your free week.\nThen it is %@ a month.",
         "Know when\na friend joins?", "We send you a message when\na friend joins, and when they pay.",
-        "No thanks", "Yes, tell me",
+        "No thanks", "Yes, tell me", "We send you a message when\na friend joins.",
         "Delete your link?", "Your link stops working, and free months that wait go away.",
     ]
 

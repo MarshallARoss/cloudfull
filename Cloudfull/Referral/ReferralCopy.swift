@@ -246,6 +246,9 @@ enum ReferralCopy {
     enum PushAsk {
         static var title: String { String(localized: "Know when\na friend joins?", comment: "Two forced lines. Place (design screen numbers): 43 (title).") }
         static var body: String { String(localized: "We send you a message when\na friend joins, and when they pay.", comment: "Two forced lines. Place (design screen numbers): 43 (body).") }
+        /// Lifetime, $6.99 and family people earn nothing and get no message when a friend pays.
+        static var joinedOnlyBody: String { String(localized: "We send you a message when\na friend joins.", comment: "Two forced lines. The body for people who earn no month: the full line without its end. Place (design screen numbers): 43 (body), Lifetime, $6.99, family.") }
+        static func body(earns: Bool) -> String { earns ? body : joinedOnlyBody }
         static var noThanks: String { String(localized: "No thanks", comment: "Declines messages. Place (design screen numbers): 43 (white button).") }
         static var yesTellMe: String { String(localized: "Yes, tell me", comment: "Agrees to messages. Place (design screen numbers): 43 (main button).") }
     }

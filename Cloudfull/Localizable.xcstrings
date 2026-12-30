@@ -32871,6 +32871,71 @@
         }
       }
     },
+    "We send you a message when\na friend joins." : {
+      "comment" : "Two forced lines. The body for people who earn no month: the full line without its end. Place (design screen numbers): 43 (body), Lifetime, $6.99, family.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wir schicken dir eine Mitteilung,\nwenn ein Freund dabei ist."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te avisamos cuando\nun amigo se une."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Te avisamos cuando\nun amigo se une."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous vous envoyons une notification\nquand un ami s’inscrit."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ti mandiamo una notifica quando\nun amico si iscrive."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "友だちが参加したときに\n通知します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "친구가 가입할 때\n알림을 보내 드려요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avisamos você quando\num amigo entrar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "朋友加入时，\n我们会给你发通知。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "朋友加入時，\n我們會傳通知給你。"
+          }
+        }
+      }
+    },
     "We send you a message when\na friend joins, and when they pay." : {
       "comment" : "Two forced lines. Place (design screen numbers): 43 (body).",
       "localizations" : {

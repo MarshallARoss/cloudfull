@@ -10,6 +10,8 @@ import SwiftUI
 
 /// Screen 43, one time after the first share sheet. Fixed data, no store.
 struct PushAskScreenView: View {
+    /// False for Lifetime, $6.99 and family people.
+    var earns = true
     var busy = false
     let onNo: () -> Void
     let onYes: () -> Void
@@ -18,7 +20,7 @@ struct PushAskScreenView: View {
         ReferralScreenScaffold(identifier: "referral_push_ask") {
             ReferralCloud(width: 190)
             ReferralTitle(text: ReferralCopy.PushAsk.title)
-            ReferralBody(text: ReferralCopy.PushAsk.body)
+            ReferralBody(text: ReferralCopy.PushAsk.body(earns: earns))
         } buttons: {
             ReferralSecondButton(title: ReferralCopy.PushAsk.noThanks, disabled: busy,
                                  identifier: "referral_no", action: onNo)
@@ -40,7 +42,8 @@ struct PushAskScreen: View {
     }
 
     var body: some View {
-        PushAskScreenView(busy: busy, onNo: { answer(false) }, onYes: { answer(true) })
+        PushAskScreenView(earns: ReferralRules.earns(store.person), busy: busy,
+                          onNo: { answer(false) }, onYes: { answer(true) })
             .referralSeen { store.pushQuestionShown() }
     }
 
