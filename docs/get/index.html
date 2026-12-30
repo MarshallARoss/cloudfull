@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get Cloudfull: Is your cloud full?</title>
+<meta name="description" content="Scroll your camera roll. Keep the best, delete the rest, and shrink big videos.">
+<link rel="canonical" href="https://cloudfull.app/get/">
+<meta property="og:title" content="Is your cloud full?">
+<meta property="og:description" content="Scroll your camera roll. Keep the best, delete the rest, and shrink big videos.">
+<meta property="og:site_name" content="Cloudfull">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://cloudfull.app/get/">
+<meta property="og:image" content="https://cloudfull.app/icon.png">
+<meta property="og:image:width" content="1024">
+<meta property="og:image:height" content="1024">
+<meta name="twitter:card" content="summary">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
+<style>
+:root{--sky:#81D3FE;--light:#9EDDFE;--navy:#1B1E2D;--white:#FFFFFF}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{color-scheme:light;background:var(--sky);color:var(--navy);font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;overflow:hidden}
+.app{position:relative;height:100vh;height:100dvh;max-width:430px;margin:0 auto;display:flex;flex-direction:column;overflow:hidden;background:var(--navy);container-type:inline-size}
+.top{position:absolute;z-index:5;inset:14px 16px auto;display:flex;justify-content:space-between;align-items:center;color:var(--white);pointer-events:none}
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:18px;text-shadow:0 1px 8px rgba(27,30,45,.5)}
+.brand img{width:32px;height:32px;border-radius:9px}
+.top{transition:color .4s}.dark{color:var(--navy)}.dark .brand{text-shadow:none}.dark .bin{color:var(--white)}
+.bin{display:flex;align-items:center;gap:6px;background:rgba(27,30,45,.72);border-radius:18px;padding:7px 13px;font-weight:600;font-size:14px}
+.bin svg{width:16px;height:16px}
+.bin.hit{animation:hit .5s}
+.feed{flex:1;overflow-y:auto;scroll-snap-type:y mandatory;scrollbar-width:none;overscroll-behavior:contain}
+.feed::-webkit-scrollbar{display:none}
+.card{position:relative;height:100%;scroll-snap-align:start;scroll-snap-stop:always;overflow:hidden;color:var(--white);background:var(--navy)}
+.card video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.card::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(27,30,45,.62),rgba(27,30,45,0) 42%,rgba(27,30,45,0) 66%,rgba(27,30,45,.62));pointer-events:none}
+h1,h2{position:absolute;z-index:3;left:16px;right:16px;top:66px;margin:0;font-weight:900;font-size:min(10cqw,43px);line-height:1.02;letter-spacing:-.035em;text-shadow:0 2px 18px rgba(27,30,45,.35);white-space:nowrap}
+h1 small,h2 small{display:block;font-size:20px;font-weight:700;letter-spacing:-.01em;line-height:1.25;margin-top:9px}
+.rail{position:absolute;z-index:4;right:8px;bottom:58px;display:grid;gap:9px}
+.rail button{all:unset;cursor:pointer;display:grid;justify-items:center;gap:2px;width:52px;min-height:46px;color:var(--white);font-size:11px;font-weight:600;text-shadow:0 1px 6px rgba(27,30,45,.7)}
+.rail svg{width:29px;height:29px;filter:drop-shadow(0 1px 4px rgba(27,30,45,.5))}
+button:focus-visible,a:focus-visible{outline:3px solid var(--white);outline-offset:3px;border-radius:12px}
+svg{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.kept svg{fill:var(--sky);stroke:var(--sky);animation:pop .5s}.kept{color:var(--sky)!important}
+.tap svg{animation:pop .5s}
+.meta{position:absolute;z-index:3;left:16px;bottom:16px;font-size:14px;font-weight:700}
+.meta span{display:block;font-weight:500;font-size:12px;opacity:.85}
+.hint{position:absolute;z-index:3;left:0;right:0;bottom:78px;text-align:center;font-weight:700;font-size:16px;text-shadow:0 1px 8px rgba(27,30,45,.6);animation:up 1.5s infinite;pointer-events:none}
+.hint svg{display:block;width:30px;height:30px;margin:0 auto}
+.shot{position:absolute;z-index:3;left:50%;top:49%;width:min(66%,270px);transform:translate(-50%,-44%);background:var(--white);color:var(--navy);border-radius:22px;padding:22px 20px;box-shadow:0 20px 50px rgba(27,30,45,.5);font-size:15px}
+.shot b{display:block;font-size:19px;margin-bottom:12px}
+.shot p{margin:0;padding:9px 0;border-top:1px solid rgba(27,30,45,.14)}
+.shot i{display:block;font-style:normal;font-size:13px;opacity:.66}
+.sky{background:var(--sky);color:var(--navy)}.sky::after{display:none}
+.sky h2{text-shadow:none}
+.puff{position:absolute;background:var(--light);border-radius:999px;width:230px;height:76px}
+.puff::before{content:"";position:absolute;left:46px;top:-46px;width:112px;height:112px;border-radius:50%;background:inherit}
+.junk .after{position:absolute;inset:0;background:var(--sky);color:var(--navy);opacity:0;transition:opacity .45s .35s}
+.junk .after img{position:absolute;left:50%;top:50%;width:62%;transform:translate(-50%,-45%)}
+.junk .after h2{text-shadow:none}
+.junk.gone .shot{animation:fly .75s cubic-bezier(.5,-.2,.8,.4) forwards}
+.junk.gone>h2,.junk.gone .rail,.junk.gone .meta{opacity:0;transition:opacity .3s}
+.junk.gone .after{opacity:1}.junk.gone::after{opacity:0}
+.size{position:absolute;z-index:3;left:16px;right:76px;bottom:74px;background:rgba(27,30,45,.86);border-radius:18px;padding:15px 16px}
+.size div{display:flex;justify-content:space-between;font-weight:700;font-size:16px}
+.bar{height:13px;border-radius:7px;background:rgba(255,255,255,.2);margin-top:11px;overflow:hidden}
+.bar u{display:block;height:100%;width:100%;border-radius:7px;background:var(--sky);transition:width 1.5s cubic-bezier(.3,0,.1,1)}
+.small .bar u{width:17%}
+.end{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:64px 16px 16px}
+.end img{position:relative;width:min(64%,270px);animation:bob 3.4s ease-in-out infinite}
+.end h2{position:relative;inset:auto;font-size:min(10.6cqw,45px);margin-top:2px}
+.end q{position:relative;font-size:21px;font-weight:700;margin-top:18px;quotes:"“" "”"}
+.end p{position:relative;margin:4px 0 0;font-weight:600}
+.get{position:relative;z-index:6;background:var(--sky);color:var(--navy);display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px max(13px,env(safe-area-inset-bottom))}
+.get div{font-weight:800;font-size:17px;line-height:1.2}.get div span{display:block;font-size:14px;font-weight:600;letter-spacing:.02em}
+.get img{display:block;height:54px;width:auto}
+.get a:focus-visible{outline-color:var(--navy)}
+@keyframes pop{40%{transform:scale(1.55)}}@keyframes hit{40%{transform:scale(1.25)}}
+@keyframes up{50%{transform:translateY(-9px)}}@keyframes bob{50%{transform:translateY(-12px)}}
+@keyframes fly{to{transform:translate(38%,-190%) scale(.06) rotate(14deg);opacity:0}}
+@media(min-width:600px) and (min-height:700px){.app{height:calc(100dvh - 40px);max-height:900px;margin:20px auto;border-radius:38px;box-shadow:0 24px 60px rgba(27,30,45,.35)}}
+@media(max-height:620px){.rail{gap:2px}.rail svg{width:25px;height:25px}.end img{width:38%}}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important;transition-duration:.01s!important}.hint{animation:none}}
+</style>
+</head>
+<body>
+<div class="app">
+<div class="top"><div class="brand"><img src="icon.png" alt="">Cloudfull</div><div class="bin" id="bin"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg><span id="n">0 MB</span></div></div>
+<div class="feed" id="feed" tabindex="0" aria-label="Swipe up to see how Cloudfull works">
+
+<section class="card"><video src="beach.mp4" poster="beach.jpg" muted loop playsinline autoplay></video>
+<h1>Is your cloud full?<small>Scroll your camera roll.</small></h1>
+<div class="hint"><svg viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></svg>Swipe up</div>
+<div class="rail"></div><div class="meta">October 13, 2014<span>4K · 0:16</span></div></section>
+
+<section class="card" data-do="keep"><video src="birthday.mp4" poster="birthday.jpg" muted loop playsinline preload="none"></video>
+<h2>Keep the best<small>Relive your life, not someone else’s.</small></h2>
+<div class="rail"></div><div class="meta">March 9, 2019<span>4K · 0:14</span></div></section>
+
+<section class="card junk" data-do="delete">
+<h2>Delete the rest<small>You don’t need all those screenshots.</small></h2>
+<div class="shot"><b>Your cake order</b><p><i>Cake</i>Vanilla, two layers</p><p><i>Message</i>Happy Birthday Kevin</p><p><i>Pick up</i>Saturday, 2 PM</p></div>
+<div class="rail"></div><div class="meta">March 6, 2019<span>Screenshot</span></div>
+<div class="after"><span class="puff" style="left:-70px;top:24%"></span><span class="puff" style="right:-90px;top:78%"></span><h2>Space for activities</h2><img src="cloud.png" alt=""></div></section>
+
+<section class="card" data-do="shrink"><video src="concert.mp4" poster="concert.jpg" muted loop playsinline preload="none"></video>
+<h2>Shrink big videos<small>Same memory. Less space.</small></h2>
+<div class="size"><div><span class="k">4K</span><span class="v">18.2 MB</span></div><div class="bar"><u></u></div></div>
+<div class="rail"></div><div class="meta">July 19, 2022<span class="q">4K · 0:17</span></div></section>
+
+<section class="card"><video src="dogs.mp4" poster="dogs.jpg" muted loop playsinline preload="none"></video>
+<h2 style="font-size:min(8.6cqw,37px)">Real life. Not Reel life.<small>The best lifestyle content is your own.</small></h2>
+<div class="rail"></div><div class="meta">October 13, 2024<span>4K · 0:10</span></div></section>
+
+<section class="card sky end"><span class="puff" style="left:-80px;top:16%"></span><span class="puff" style="right:-100px;top:34%"></span><span class="puff" style="left:-60px;bottom:6%"></span>
+<img src="cloud.png" alt="Smiling cloud"><h2>Go Scroll Yourself</h2><q>This app saved my phone</q><p>★★★★★ App Store review</p></section>
+</div>
+<div class="get"><div>Get Cloudfull<span>★★★★★ 5.0</span></div><a class="store" href="https://apps.apple.com/app/apple-store/id6816547769?pt=120504839&amp;ct=cfwas-get&amp;mt=8"><img src="../app-store-badge.svg" alt="Download on the App Store"></a></div>
+</div>
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s),all=s=>[...document.querySelectorAll(s)];
+const store=$(".store"),feed=$("#feed");
+const I={Keep:"M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.6 4.2 4.2 0 0 0 7 18z",Share:"M13 5l7 6-7 6v-4c-5 0-7.500 1.500-9 5 .3-6 3.500-9 9-9z",Album:"M8 8h12v11H8zM4 15V4h12M14 11v5M11.500 13.500h5",Shrink:"M20 4l-6 6m0-5v5h5M4 20l6-6m0 5v-5H5",Delete:"M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"};
+const keep=(c,on=true)=>$("[data-b=Keep]",c)?.classList.toggle("kept",on);
+const toss=c=>{if(c.classList.contains("gone"))return;const b=$("[data-b=Delete]",c);b.classList.add("tap");setTimeout(()=>{c.classList.add("gone");setTimeout(()=>{$("#n").textContent="1 · 3 MB";$("#bin").classList.add("hit");tint(c)},450)},380)};
+const shrink=c=>{if(c.classList.contains("small"))return;$("[data-b=Shrink]",c).classList.add("tap");setTimeout(()=>{c.classList.add("small");$(".k",c).textContent="1080p";$(".v",c).textContent="3.1 MB";$(".q",c).textContent="1080p · 0:17"},380)};
+all(".rail").forEach(r=>{const c=r.closest(".card");for(const k in I){const b=document.createElement("button");b.dataset.b=k;b.type="button";b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+I[k]+'"/></svg>'+k;
+b.addEventListener("click",()=>{if(k==="Keep")keep(c,!b.classList.contains("kept"));else if(k==="Delete"&&c.dataset.do==="delete")toss(c);else if(k==="Shrink"&&c.dataset.do==="shrink")shrink(c);else store.click()});r.append(b)}});
+const tint=c=>$(".top").classList.toggle("dark",c.matches(".sky,.gone"));
+const run={keep,delete:toss,shrink};let timer;
+const see=new IntersectionObserver(es=>es.forEach(e=>{const c=e.target,v=$("video",c);
+if(e.isIntersecting){tint(c);v?.play().catch(()=>{});const n=$("video",c.nextElementSibling||c);if(n)n.preload="auto";clearTimeout(timer);if(c.dataset.do)timer=setTimeout(()=>run[c.dataset.do](c),1500)}else v?.pause()}),{root:feed,threshold:.6});
+all(".card").forEach(c=>see.observe(c));
+addEventListener("keydown",e=>{const d={ArrowDown:1,ArrowUp:-1}[e.key];if(d){e.preventDefault();feed.scrollBy({top:d*feed.clientHeight,behavior:"smooth"})}});
+}
+</script>
+</body>
+</html>
