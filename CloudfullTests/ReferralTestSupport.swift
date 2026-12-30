@@ -34,11 +34,19 @@ final class FakeReferralMoney: ReferralMoney {
     /// A poll of this many seconds with no server question. A cancel ends it.
     var pollSleeps: TimeInterval = 0
     private(set) var steps = 0
+    /// A poll that hangs for this many seconds. A cancel does not end it.
+    var pollHangs: TimeInterval = 0
+    /// Seconds that the read of the first purchase hangs.
+    var firstPurchaseHangs: TimeInterval = 0
 
     func awaitSettled() async { await settleGate?() }
-    func firstPurchaseDate() async -> Date? { firstPurchase }
+    func firstPurchaseDate() async -> Date? {
+        await Self.hang(firstPurchaseHangs)
+        return firstPurchase
+    }
     func pollRedeem(serverSaysSet: @escaping @MainActor () async -> Bool) async -> Entitlements.RedeemPoll {
         polls += 1
+        await Self.hang(pollHangs)
         if pollSleeps > 0 { try? await Task.sleep(for: .seconds(pollSleeps)) }
         for _ in 0..<pollSteps {
             if Task.isCancelled { break }
@@ -49,10 +57,30 @@ final class FakeReferralMoney: ReferralMoney {
         if pollAsksServer, await serverSaysSet() { return .set }
         return pollResult
     }
+    /// The confirm hangs for this many seconds, before Apple's sheet or after Apple's answer. A cancel does not
+    /// end it, as with a StoreKit read.
+    var confirmHangsBeforeSheet: TimeInterval = 0
+    var confirmHangsAfterAnswer: TimeInterval = 0
+    /// What `sheetOpens` said.
+    private(set) var sheetAllowed: [Bool] = []
     func confirmReward(answer: RewardOffer,
-                       purchase: (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult) async -> Entitlements.RewardOutcome {
+                       purchase: @escaping (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult,
+                       sheetOpens: @escaping @MainActor () -> Bool,
+                       appleAnswered: @escaping @MainActor (Entitlements.RewardOutcome) -> Void) async -> Entitlements.RewardOutcome {
         confirmed.append(answer)
+        await Self.hang(confirmHangsBeforeSheet)
+        let allowed = sheetOpens()
+        sheetAllowed.append(allowed)
+        guard allowed else { return .failed }
+        appleAnswered(confirmOutcome)
+        await Self.hang(confirmHangsAfterAnswer)
         return confirmOutcome
+    }
+
+    /// Waits also when the calling task is cancelled.
+    static func hang(_ seconds: TimeInterval) async {
+        guard seconds > 0 else { return }
+        await Task.detached { try? await Task.sleep(for: .seconds(seconds)) }.value
     }
 
     static func trial(renews: Bool = true) -> Access {
@@ -98,6 +126,7 @@ final class ReferralHarness {
     var appTransactionLimit: TimeInterval = 5
     var redeemLimit: TimeInterval = 16
     var redeemServerWait: TimeInterval = 1
+    var configRetryDelays: [TimeInterval] = []
     private(set) var opened: [RedeemAction] = []
     var opens = true
 
@@ -131,7 +160,7 @@ final class ReferralHarness {
                       openApple: { action in self.open(action) },
                       isOfficialBuild: isOfficialBuild, forcedOn: forcedOn,
                       appTransactionLimit: appTransactionLimit, redeemLimit: redeemLimit,
-                      redeemServerWait: redeemServerWait)
+                      redeemServerWait: redeemServerWait, configRetryDelays: configRetryDelays)
     }
 
     private func open(_ action: RedeemAction) -> Bool {

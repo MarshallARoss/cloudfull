@@ -23,8 +23,12 @@ protocol ReferralMoney: AnyObject {
     /// The person's first purchase of Cloudfull, or nil.
     func firstPurchaseDate() async -> Date?
     func pollRedeem(serverSaysSet: @escaping @MainActor () async -> Bool) async -> Entitlements.RedeemPoll
+    /// `sheetOpens` is asked before Apple's sheet: false means that the caller gave up, so no sheet may open.
+    /// `appleAnswered` comes as soon as the sheet closed with an answer, before the plan is read again.
     func confirmReward(answer: RewardOffer,
-                       purchase: (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult) async -> Entitlements.RewardOutcome
+                       purchase: @escaping (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult,
+                       sheetOpens: @escaping @MainActor () -> Bool,
+                       appleAnswered: @escaping @MainActor (Entitlements.RewardOutcome) -> Void) async -> Entitlements.RewardOutcome
     var onCodeMonthStarted: (@MainActor () -> Void)? { get set }
     /// Fires when the person's plan changes, so the server hears the new kind at once.
     var personChanges: AnyPublisher<Void, Never> { get }
@@ -40,6 +44,31 @@ extension Entitlements: ReferralMoney {
         while !firstReadDone, waits < 60, !Task.isCancelled {
             try? await Task.sleep(for: .milliseconds(100))
             waits += 1
+        }
+    }
+
+    func confirmReward(answer: RewardOffer,
+                       purchase: @escaping (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult,
+                       sheetOpens: @escaping @MainActor () -> Bool,
+                       appleAnswered: @escaping @MainActor (RewardOutcome) -> Void) async -> RewardOutcome {
+        await confirmReward(answer: answer) { product, options in
+            guard sheetOpens() else { throw CancellationError() }
+            let result = try await purchase(product, options)
+            appleAnswered(self.said(result))
+            return result
+        }
+    }
+
+    /// Apple's answer alone, with the same rule as `confirmReward` for a period that ended.
+    private func said(_ result: Product.PurchaseResult) -> RewardOutcome {
+        switch result {
+        case .success(let verification):
+            guard case .verified(let transaction) = verification else { return .failed }
+            let ended = transaction.revocationDate != nil || transaction.expirationDate.map { $0 <= Date() } == true
+            return ended && access == .locked ? .failed : .confirmed
+        case .userCancelled: return .cancelled
+        case .pending: return .pending
+        @unknown default: return .failed
         }
     }
 
@@ -152,11 +181,23 @@ final class ReferralStore: ObservableObject {
         static let paywallPaid = "referral.paywallPaid"
         static let lastSync = "referral.lastSync"
         static let backSynced = "referral.backSynced"
+        /// The first tap on Apple's page for this claim.
+        static let appleTappedAt = "referral.appleTappedAt"
+        static let claimedAt = "referral.claimedAt"
+        /// The server gave this install a code or a claim.
+        static let usedServer = "referral.usedServer"
+        /// The data set changed: one `/v1/me` brings this person's values back.
+        static let resync = "referral.resync"
     }
 
     static let activeSyncGap: TimeInterval = 15 * 60
     static let screenSyncGap: TimeInterval = 60
     static let olderPendingCap = 3
+    /// How long the price screen keeps the code state while StoreKit does not show Apple's offer.
+    static let appleWait: TimeInterval = 3600
+    /// A friend who has not paid after this long asks less often.
+    static let oldClaimAge: TimeInterval = 40 * 86400
+    static let oldClaimSyncGap: TimeInterval = 12 * 3600
 
     private let client: ServerClient
     private let money: ReferralMoney
@@ -172,6 +213,8 @@ final class ReferralStore: ObservableObject {
     private let appTransactionLimit: TimeInterval
     private let redeemLimit: TimeInterval
     private let redeemServerWait: TimeInterval
+    /// The waits before the switch read is tried again.
+    private let configRetryDelays: [TimeInterval]
     let push: ReferralPush
 
     /// A screen that a link or a message asked for. The layer shows it and calls `routeHandled()`.
@@ -185,6 +228,9 @@ final class ReferralStore: ObservableObject {
     private var redeem: RedeemAction?
     private var started = false
     private var polling = false
+    /// The next reads of the switches after a failed one, while a code waits.
+    private var switchRetry: Task<Void, Never>?
+    private var isRetryingSwitch = false
     private var claimChain: Task<ReferralCodeResult, Never>?
     /// The `me` calls go one after the other: the server keeps what it hears last.
     private var meChain: Task<ServerFailure?, Never>?
@@ -215,7 +261,9 @@ final class ReferralStore: ObservableObject {
          forcedOn: Bool = false,
          appTransactionLimit: TimeInterval = 5,
          redeemLimit: TimeInterval = 16,
-         redeemServerWait: TimeInterval = 1) {
+         redeemServerWait: TimeInterval = 1,
+         configRetryDelays: [TimeInterval] = [5, 15, 30]) {
+        self.configRetryDelays = configRetryDelays
         self.appTransactionLimit = appTransactionLimit
         self.redeemLimit = redeemLimit
         self.redeemServerWait = redeemServerWait
@@ -231,8 +279,9 @@ final class ReferralStore: ObservableObject {
         self.isOfficialBuild = isOfficialBuild
         configStore = ServerConfigStore(client: client, defaults: defaults, now: now, forcedOn: forcedOn,
                                         isTest: { await ReferralStore.within(appTransactionLimit) { await isTestStore() } })
-        push = ReferralPush(system: pushSystem ?? SystemReferralPush(), defaults: defaults, usage: usage)
+        push = ReferralPush(system: pushSystem ?? SystemReferralPush(), defaults: defaults, usage: usage, now: now)
         push.send = { [weak self] in _ = await self?.sync() }
+        push.sendWhenDue = { [weak self] in await self?.syncIfDue(gap: ReferralStore.activeSyncGap) }
         configStore.onDataSetChanged = { [weak self] in self?.dropServerValues() }
     }
 
@@ -348,11 +397,18 @@ final class ReferralStore: ObservableObject {
     }
 
     /// Apple has the offer (our server says so) and StoreKit on this phone does not show it yet.
-    private var waitsForApple: Bool {
+    private var appleHasOffer: Bool {
         let person = money.referralPerson
         return claimStatus == .joined && SavedClaim.current(defaults: defaults) != nil
             && serverState.claim?.accepted == true && defaults.string(forKey: Key.claimPhase) == nil
             && usage.installFact("referral.joined") == nil && person.access == .locked && !person.everPaid
+    }
+
+    /// The wait for StoreKit ends `appleWait` after the first tap on Apple's page, so the person can always buy.
+    private var waitsForApple: Bool {
+        guard appleHasOffer, let tapped = defaults.object(forKey: Key.appleTappedAt) as? Date else { return false }
+        let age = now().timeIntervalSince(tapped)
+        return age >= 0 && age < Self.appleWait
     }
 
     private var inTrial: Bool {
@@ -469,8 +525,9 @@ final class ReferralStore: ObservableObject {
 
     private func personChanged() {
         changed()
-        guard isOn, ownCode != nil || claimStatus.map({ $0 < .paid }) == true, kindIsNew else { return }
-        background = Task { _ = await self.sync() }
+        guard isOn, ownCode != nil || claimStatus.map({ $0 < .paid }) == true else { return }
+        // The kind is compared after the first read of StoreKit, and after a call that runs now.
+        background = Task { _ = await self.sync(onlyIf: { self.kindIsNew }) }
     }
 
     /// Call at each `.active`.
@@ -492,6 +549,10 @@ final class ReferralStore: ObservableObject {
 
     private func runActivation() async {
         expireConfirmed()
+        // The reads that were due stop here. This return reads anew.
+        switchRetry?.cancel()
+        await switchRetry?.value
+        switchRetry = nil
         let entry = inbox.take()
         // Saved before any wait, so a code survives a kill.
         if let entry { savePending(entry.code, source: .link, savedAt: entry.savedAt) }
@@ -501,6 +562,7 @@ final class ReferralStore: ObservableObject {
             await configStore.refresh()
             changed()
         }
+        retrySwitchLater()
         guard isOn else {
             // With the switch off nothing goes out, except an "off" for the messages that still waits.
             if push.isOffPending { await sync() }
@@ -509,6 +571,7 @@ final class ReferralStore: ObservableObject {
         await push.refresh()
         if entry == nil { await retryPending() }
         await pollRedeem()
+        if defaults.bool(forKey: Key.resync) { await sync() }
         await syncIfDue(gap: Self.activeSyncGap)
         await syncNewPhone()
     }
@@ -517,8 +580,39 @@ final class ReferralStore: ObservableObject {
     func priceScreenAppeared() async {
         await configStore.refresh()
         changed()
+        // The screen's task is cancelled when it goes away, so the reads stop with it.
+        await retrySwitch(while: { true })
         guard isOn else { return }
         await retryPending()
+    }
+
+    /// A code waits and the switches did not come: they are read again.
+    private func retrySwitchLater() {
+        guard configStore.lastReadFailed, pendingCode != nil, switchRetry == nil else { return }
+        switchRetry = Task {
+            await self.retrySwitch(while: { self.pendingCode != nil })
+            self.switchRetry = nil
+        }
+    }
+
+    /// After a failed read: again after each of `configRetryDelays`, then not before the next `.active`.
+    private func retrySwitch(while needed: () -> Bool) async {
+        guard !isRetryingSwitch else { return }
+        isRetryingSwitch = true
+        defer { isRetryingSwitch = false }
+        for delay in configRetryDelays {
+            guard configStore.lastReadFailed else { return }
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+            guard needed(), !forgetting else { return }
+            await configStore.refresh()
+            changed()
+            if !configStore.lastReadFailed {
+                // A link's code takes the whole way in: it can be a preview code, or ask for a screen.
+                if let next = pending, next.source == .link { await arrive(next.code, savedAt: next.savedAt) }
+                if isOn { await retryPending() }
+                return
+            }
+        }
     }
 
     func networkCameBack() async {
@@ -554,6 +648,7 @@ final class ReferralStore: ObservableObject {
         }
         guard let code = ReferralRules.code(in: url) else { return }
         await arrive(code, savedAt: now())
+        retrySwitchLater()
     }
 
     /// A code that just came in, by a link or the App Clip.
@@ -578,11 +673,12 @@ final class ReferralStore: ObservableObject {
         await money.awaitSettled()
         guard !isStale(run) else { return }
         // Got before the first purchase (the App Clip, then a plan while offline): the server decides.
-        let bought = await boughtSince(savedAt)
-        guard !isStale(run) else { return }
+        // No answer from StoreKit: the code waits.
+        guard let bought = await boughtSince(savedAt), !isStale(run) else { return }
+        // The last code wins: one that a newer code replaced or set aside during a wait is left alone.
+        guard code == ownCode || pendingCode == code else { return }
         if bought {
-            savePending(code, source: .link, savedAt: savedAt)
-            _ = await claim(code, source: .link, savedAt: savedAt)
+            retryAfterRefusal(await claim(code, source: .link, savedAt: savedAt, retry: true))
             return
         }
         switch ReferralRules.linkAction(code: code, ownCode: ownCode, person: person, trialCode: config.trialCode) {
@@ -590,16 +686,16 @@ final class ReferralStore: ObservableObject {
             clearPending(code)
             route = .share
         case .claim:
-            savePending(code, source: .link, savedAt: savedAt)
             // A server "had a plan" for a person who is locked now: the plan ended, or it was refunded.
-            if await claim(code, source: .link, savedAt: savedAt) == .hadPlan, !isStale(run), person.access == .locked {
+            let result = await claim(code, source: .link, savedAt: savedAt, retry: true)
+            if result == .hadPlan, !isStale(run), person.access == .locked {
                 route = .codeBox(code: code, hadPlan: true)
             }
+            retryAfterRefusal(result)
         case .codeBox:
-            savePending(code, source: .link, savedAt: savedAt)
             route = .codeBox(code: code, hadPlan: false)
         case .keep:
-            if claimStatus == nil { savePending(code, source: .link, savedAt: savedAt) } else { clearPending(code) }
+            if claimStatus != nil { clearPending(code) }
         case .codeBoxHadPlan:
             clearPending(code)
             route = .codeBox(code: code, hadPlan: true)
@@ -611,10 +707,20 @@ final class ReferralStore: ObservableObject {
 
     func routeHandled() { route = nil }
 
+    /// A refused code gave way to the one that waited before it: that one goes out now.
+    private func retryAfterRefusal(_ result: ReferralCodeResult) {
+        guard result == .badCode || result == .ownCode || result == .hadPlan, pendingCode != nil else { return }
+        background = Task { await self.retryPending() }
+    }
+
     /// The person may not add a code now, but bought only after this code came in.
-    private func boughtSince(_ savedAt: Date) async -> Bool {
-        guard !mayAddCode || personType == .freeWeek, let first = await money.firstPurchaseDate() else { return false }
-        return savedAt < first
+    /// Nil when StoreKit does not answer in time.
+    private func boughtSince(_ savedAt: Date) async -> Bool? {
+        guard !mayAddCode || personType == .freeWeek else { return false }
+        let money = money
+        let read = await Self.within(appTransactionLimit) { () -> Date?? in .some(await money.firstPurchaseDate()) }
+        guard let first = read else { return nil }
+        return first.map { savedAt < $0 } ?? false
     }
 
     // MARK: - The claim
@@ -654,7 +760,11 @@ final class ReferralStore: ObservableObject {
             older.append(WaitingCode(code: current.code, source: current.source.rawValue,
                                      savedAt: current.savedAt.timeIntervalSince1970))
         }
-        olderPending = Array(older.suffix(Self.olderPendingCap))
+        // Typed codes never push out the code of a link or the App Clip.
+        while older.count > Self.olderPendingCap {
+            older.remove(at: older.firstIndex { $0.source != ClaimSource.link.rawValue } ?? 0)
+        }
+        olderPending = older
         setPending(code, source: source.rawValue, savedAt: at.timeIntervalSince1970)
     }
 
@@ -717,7 +827,7 @@ final class ReferralStore: ObservableObject {
             // In the free week a code from a link is sent by the person's own tap on "Add". A code that was here
             // before the free week started goes at once.
             if next.source == .link, personType == .freeWeek {
-                guard await boughtSince(next.savedAt), !isStale(run) else { return }
+                guard await boughtSince(next.savedAt) == true, !isStale(run) else { return }
             }
             let result = await claim(next.code, source: next.source, savedAt: next.savedAt, retry: true)
             guard result == .badCode || result == .ownCode || result == .hadPlan else { return }
@@ -741,6 +851,7 @@ final class ReferralStore: ObservableObject {
         case .offline: usage.referralPasteResult(.offline)
         case .noCode, .busy, .kept: break
         }
+        retryAfterRefusal(result)
         return result
     }
 
@@ -767,7 +878,12 @@ final class ReferralStore: ObservableObject {
         }
         await money.awaitSettled()
         guard !isStale(run) else { return .busy }
-        if !ReferralRules.mayAddCode(person, trialCode: config.trialCode), await !boughtSince(savedAt) {
+        var bought = true
+        if !ReferralRules.mayAddCode(person, trialCode: config.trialCode) {
+            guard let answer = await boughtSince(savedAt), !isStale(run) else { return .busy }
+            bought = answer
+        }
+        if !bought {
             if personType == .freeWeek, !config.trialCode, claimStatus == nil { return .kept }
             clearPending(code)
             return .hadPlan
@@ -801,6 +917,8 @@ final class ReferralStore: ObservableObject {
             if before != claimed {
                 defaults.removeObject(forKey: Key.claimPhase)
                 defaults.removeObject(forKey: Key.claimInWeek)
+                defaults.removeObject(forKey: Key.appleTappedAt)
+                defaults.set(now(), forKey: Key.claimedAt)
             }
             defaults.set(source.rawValue, forKey: Key.claimSource)
             markWeek()
@@ -816,6 +934,7 @@ final class ReferralStore: ObservableObject {
             // The sharer is gone: the saved claim of this code is worth nothing.
             if SavedClaim.current(defaults: defaults)?.code == code, ruleClaim == .added {
                 SavedClaim.clear(defaults: defaults)
+                defaults.removeObject(forKey: Key.appleTappedAt)
                 var state = serverState
                 state.claim = nil
                 save(state)
@@ -840,11 +959,7 @@ final class ReferralStore: ObservableObject {
         let run = generation
         guard let code = claimCode else { return .refused(.noCode) }
         // Apple has the offer already: nothing to open, StoreKit is read again.
-        if waitsForApple {
-            RedeemPending.save(source: source, at: now(), defaults: defaults)
-            await pollRedeem()
-            return .opened
-        }
+        if waitsForApple { return await readStoreAgain(source: source) }
         if personType == .freeWeek, !ReferralRules.renews(person) { return .waitsForWeek }
         if redeem == nil {
             isRedeeming = true
@@ -858,18 +973,32 @@ final class ReferralStore: ObservableObject {
             case .added, .savedForLater: break
             default: return .refused(result)
             }
+            // The claim says that Apple has the offer, and this phone did not know: no second page.
+            if appleHasOffer {
+                if defaults.object(forKey: Key.appleTappedAt) == nil { defaults.set(now(), forKey: Key.appleTappedAt) }
+                return await readStoreAgain(source: source)
+            }
         }
         guard let action = redeem else { return .busy }
         markWeek()
         RedeemPending.save(source: source, at: now(), defaults: defaults)
         // Apple's page leaves the app: the button spins until the check after the return ends.
         if case .link = action { isRedeeming = true }
+        let firstTap = defaults.object(forKey: Key.appleTappedAt) == nil
+        if firstTap { defaults.set(now(), forKey: Key.appleTappedAt) }
         guard await openApple(action) else {
+            if firstTap { defaults.removeObject(forKey: Key.appleTappedAt) }
             isRedeeming = false
             RedeemPending.clear(defaults: defaults)
             return .busy
         }
         changed()
+        return .opened
+    }
+
+    private func readStoreAgain(source: Entitlements.PaywallSource?) async -> ReferralStartResult {
+        RedeemPending.save(source: source, at: now(), defaults: defaults)
+        await pollRedeem()
         return .opened
     }
 
@@ -894,13 +1023,10 @@ final class ReferralStore: ObservableObject {
         let poll = Task { @MainActor in
             await self.money.pollRedeem { [weak self] in await self?.answer(question) ?? false }
         }
-        let limit = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(self.redeemLimit))
-            if !Task.isCancelled { poll.cancel() }
-        }
-        let result = await poll.value
-        limit.cancel()
-        return result
+        // A read of StoreKit that hangs does not end with a cancel, so the wait itself has the limit.
+        let result = await Self.within(redeemLimit) { () -> Entitlements.RedeemPoll? in await poll.value }
+        if result == nil { poll.cancel() }
+        return result ?? .nothing
     }
 
     /// One question to the server at a time. It gets `redeemServerWait` seconds in each step of the check.
@@ -996,12 +1122,17 @@ final class ReferralStore: ObservableObject {
 
     /// `/v1/me`. Nil when it worked.
     @discardableResult
-    func sync(make: Bool = false, askApple: Bool = false) async -> ServerFailure? {
+    func sync(make: Bool = false, askApple: Bool = false,
+              onlyIf due: (@MainActor () -> Bool)? = nil) async -> ServerFailure? {
         guard !forgetting else { return .busy }
         let run = generation
         let previous = meChain
         let task = Task { @MainActor () -> ServerFailure? in
             _ = await previous?.value
+            if let due {
+                await self.money.awaitSettled()
+                if !due() { return nil }
+            }
             return await self.syncNow(make: make, askApple: askApple, run: run)
         }
         meChain = task
@@ -1025,6 +1156,7 @@ final class ReferralStore: ObservableObject {
             let state = try await client.me(request)
             push.sent(payload)
             defaults.set(now(), forKey: Key.lastSync)
+            defaults.removeObject(forKey: Key.resync)
             if let kind = request.kind { defaults.set(kind, forKey: Key.sentKind) }
             apply(state)
             return nil
@@ -1036,11 +1168,24 @@ final class ReferralStore: ObservableObject {
     /// Only for a person who shares, or whose claim is not paid yet.
     private func syncIfDue(gap: TimeInterval) async {
         guard isOn, ownCode != nil || claimStatus.map({ $0 < .paid }) == true else { return }
-        if !kindIsNew, let last = defaults.object(forKey: Key.lastSync) as? Date {
-            let age = now().timeIntervalSince(last)
-            if age >= 0, age < gap { return }
+        await sync(onlyIf: { self.isSyncDue(gap: gap) })
+    }
+
+    private func isSyncDue(gap: TimeInterval) -> Bool {
+        var gap = gap
+        if gap == Self.activeSyncGap, ownCode == nil, isOldClaim { gap = Self.oldClaimSyncGap }
+        guard !kindIsNew, let last = defaults.object(forKey: Key.lastSync) as? Date else { return true }
+        let age = now().timeIntervalSince(last)
+        return age < 0 || age >= gap
+    }
+
+    /// A claim that this install has had for `oldClaimAge`. With no saved time the count starts now.
+    private var isOldClaim: Bool {
+        guard let at = defaults.object(forKey: Key.claimedAt) as? Date else {
+            defaults.set(now(), forKey: Key.claimedAt)
+            return false
         }
-        await sync()
+        return now().timeIntervalSince(at) >= Self.oldClaimAge
     }
 
     /// A new phone: one `/v1/me`, so the code and the months that wait come back.
@@ -1055,6 +1200,7 @@ final class ReferralStore: ObservableObject {
 
     private func apply(_ state: ServerState) {
         save(state)
+        if state.code != nil || state.claim != nil { defaults.set(true, forKey: Key.usedServer) }
         push.serverHas(address: state.push)
         if let code = state.code { defaults.set(code, forKey: Key.code) } else { defaults.removeObject(forKey: Key.code) }
         if let remote = state.claim, let saved = SavedClaim.current(defaults: defaults), saved.code == remote.code,
@@ -1173,7 +1319,7 @@ final class ReferralStore: ObservableObject {
     }
 
     /// "Confirm with Apple", and "Start my free month" of screen 15. `purchase` is the view's own purchase call.
-    func confirm(purchase: (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult) async -> ReferralConfirmResult {
+    func confirm(purchase: @escaping (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult) async -> ReferralConfirmResult {
         guard !isConfirming else { return .pending }
         guard !forgetting else { return .busy }
         isConfirming = true
@@ -1196,7 +1342,7 @@ final class ReferralStore: ObservableObject {
             await sync()
             return .notReady
         }
-        switch await money.confirmReward(answer: offer, purchase: purchase) {
+        switch await confirmWithApple(offer, purchase: purchase) {
         case .confirmed:
             guard !isStale(run) else { return .confirmed }
             markFriendsSeen()
@@ -1214,6 +1360,41 @@ final class ReferralStore: ObservableObject {
         case .failed:
             return .failed
         }
+    }
+
+    private final class ConfirmRun {
+        var sheetOpened = false
+        var gaveUp = false
+    }
+
+    /// The money code's confirm, with a limit on what can hang: the product load before Apple's sheet, and the
+    /// read of the plan after it. The sheet itself is the person's, with no limit.
+    private func confirmWithApple(_ offer: RewardOffer,
+                                  purchase: @escaping (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult) async -> Entitlements.RewardOutcome {
+        let run = ConfirmRun()
+        let limit = redeemLimit
+        let money = money
+        let outcome: Entitlements.RewardOutcome? = await withCheckedContinuation { continuation in
+            let first = FirstAnswer(continuation)
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(limit))
+                guard !run.sheetOpened else { return }
+                run.gaveUp = true
+                first.give(.failed)
+            }
+            Task { @MainActor in
+                first.give(await money.confirmReward(answer: offer, purchase: purchase, sheetOpens: {
+                    if !run.gaveUp { run.sheetOpened = true }
+                    return !run.gaveUp
+                }, appleAnswered: { said in
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(limit))
+                        first.give(said)
+                    }
+                }))
+            }
+        }
+        return outcome ?? .failed
     }
 
     // MARK: - Messages
@@ -1274,7 +1455,18 @@ final class ReferralStore: ObservableObject {
         generation += 1
         redeem = nil
         // Before the call, so a code that waits is not written again after the delete (spec 16).
-        _ = inbox.take()
+        let clip = inbox.take()
+        let waiting = [Key.pendingCode, Key.pendingSource, Key.pendingSavedAt, Key.olderPending]
+            .map { ($0, defaults.object(forKey: $0)) }
+        var deleted = false
+        // Nothing was deleted: the codes that waited come back.
+        defer {
+            if !deleted {
+                if let clip { inbox.save(code: clip.code, at: clip.savedAt) }
+                for (key, value) in waiting where value != nil { defaults.set(value, forKey: key) }
+                changed()
+            }
+        }
         dropPending()
         // A call that runs now can write on the server: it ends first (each one has a 10 s limit).
         var waits = 0
@@ -1289,13 +1481,15 @@ final class ReferralStore: ObservableObject {
         } catch {
             return (error as? ServerFailure) == .offline ? .offline : .busy
         }
+        deleted = true
         push.forget()
-        // Kept: the gift and the question were shown, the switch file, and the money code's own records of
-        // plans that this install started (`referral.codeOriginalIDs`, `referral.countedCodeIDs`), which are
-        // never sent.
+        // Kept: the gift and the question were shown, the switch file, and the money code's three lists of Apple
+        // transaction ids (`referral.codeOriginalIDs`, `referral.countedCodeIDs`, `referral.joinedCodeIDs`). They
+        // stay on the phone and are never sent.
         dropPending()
         for key in [Key.preview, Key.code, Key.state, Key.claimSource, Key.claimPhase, Key.claimInWeek, Key.confirmedAt, Key.giftDue, Key.addedDue,
-                    Key.seenPaid, Key.cardFriends, Key.paywallPaid, Key.lastSync, Key.sentKind] {
+                    Key.seenPaid, Key.cardFriends, Key.paywallPaid, Key.lastSync, Key.sentKind, Key.appleTappedAt,
+                    Key.claimedAt, Key.usedServer, Key.resync] {
             defaults.removeObject(forKey: key)
         }
         SavedClaim.clear(defaults: defaults)
@@ -1312,9 +1506,11 @@ final class ReferralStore: ObservableObject {
     private func dropServerValues() {
         for key in [Key.code, Key.state, Key.claimSource, Key.claimPhase, Key.claimInWeek, Key.confirmedAt,
                     Key.addedDue, Key.seenPaid, Key.cardFriends, Key.paywallPaid, Key.lastSync, Key.backSynced,
-                    Key.sentKind] {
+                    Key.sentKind, Key.appleTappedAt, Key.claimedAt, ReferralPush.sentTokenKey] {
             defaults.removeObject(forKey: key)
         }
+        // A person with a code or a claim asks one time, so the code and a ready month of this set come back.
+        if defaults.bool(forKey: Key.usedServer) { defaults.set(true, forKey: Key.resync) }
         SavedClaim.clear(defaults: defaults)
         RedeemPending.clear(defaults: defaults)
         redeem = nil

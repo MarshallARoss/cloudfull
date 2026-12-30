@@ -844,14 +844,14 @@ struct ReferralSharerTests {
         #expect(SavedClaim.current(defaults: h.defaults) == nil)
     }
 
-    @Test("A delete that fails still drops the waiting code")
-    func forgetDropsTheWaitingCode() async {
+    @Test("A delete that fails keeps the waiting code: nothing was deleted")
+    func failedForgetKeepsTheWaitingCode() async {
         let h = ReferralHarness()
         let store = await h.ready()
         h.server.failure = .offline
         _ = await store.submit(text: "K7MWP4XR", source: .typed)
         #expect(await store.forgetMe() == .offline)
-        #expect(store.pendingCode == nil)
+        #expect(store.pendingCode == "K7MWP4XR")
     }
 
     @Test("Delete forgets this person, keeps the gift and question marks, and says when it could not")

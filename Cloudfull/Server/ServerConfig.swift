@@ -88,7 +88,6 @@ final class ServerConfigStore {
 
     /// Reads when due. `force` reads also inside the 12 hours. One read at a time.
     func refresh(force: Bool = false) async {
-        guard !forcedOn else { return }
         if let running {
             await running.value
             if !force { return }
@@ -111,6 +110,12 @@ final class ServerConfigStore {
             // Saved now, so a read that fails does not drop the values of this data set again.
             defaults.set(test, forKey: Self.testKey)
             onDataSetChanged?()
+        }
+        // Forced on: no read, but the kind is saved, so a later App Store copy drops the test values.
+        if forcedOn {
+            lastReadFailed = false
+            defaults.set(test, forKey: Self.testKey)
+            return
         }
         guard isDue(test: test, force: force) else { return }
         guard let data = try? await client.config(test: test), ServerConfig.parse(data) != nil else {

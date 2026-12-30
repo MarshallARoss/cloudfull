@@ -40,8 +40,12 @@ final class ReferralPush: ObservableObject {
     static let onKey = "referral.pushOn"
     /// The server still has to hear "off".
     static let offPendingKey = "referral.pushOffPending"
-    /// The person turned the messages off on this phone.
+    /// When the person turned the messages off on this phone (seconds since 1970).
     static let turnedOffKey = "referral.pushTurnedOff"
+    /// The token that the server took.
+    static let sentTokenKey = "referral.pushSentToken"
+    /// "Off" is repeated only this long after the tap, so it cannot delete the address of another phone for ever.
+    static let offRepeatTime: TimeInterval = 600
 
     #if DEBUG
     static let apns = "development"
@@ -58,11 +62,15 @@ final class ReferralPush: ObservableObject {
     private let system: ReferralPushSystem
     private let defaults: UserDefaults
     private let usage: Usage
+    private let now: () -> Date
     private var token: String?
     /// Set by the store: sends the address (or "off") with `/v1/me`.
     var send: (@MainActor () async -> Void)?
+    /// Set by the store: the same, only when the 15 minute rule says so.
+    var sendWhenDue: (@MainActor () async -> Void)?
 
-    init(system: ReferralPushSystem, defaults: UserDefaults, usage: Usage) {
+    init(system: ReferralPushSystem, defaults: UserDefaults, usage: Usage, now: @escaping () -> Date = Date.init) {
+        self.now = now
         self.system = system
         self.defaults = defaults
         self.usage = usage
@@ -80,9 +88,15 @@ final class ReferralPush: ObservableObject {
     /// "Off" still has to reach the server.
     var isOffPending: Bool { defaults.bool(forKey: Self.offPendingKey) }
 
-    /// The server says that it has an address. After "off" on this phone it must not, so "off" goes again.
+    /// What the server says about an address. Soon after "off" on this phone it must have none, so "off" goes
+    /// again. While on, a server with none gets the token again.
     func serverHas(address: Bool) {
-        if address, !isOn, defaults.bool(forKey: Self.turnedOffKey) { defaults.set(true, forKey: Self.offPendingKey) }
+        if isOn {
+            if !address { defaults.removeObject(forKey: Self.sentTokenKey) }
+        } else if address, let off = defaults.object(forKey: Self.turnedOffKey) as? Double {
+            let age = now().timeIntervalSince1970 - off
+            if age >= 0, age < Self.offRepeatTime { defaults.set(true, forKey: Self.offPendingKey) }
+        }
     }
 
     /// The `push` field of `/v1/me`, or nil.
@@ -95,6 +109,7 @@ final class ReferralPush: ObservableObject {
     /// The server took this payload.
     func sent(_ payload: MeRequest.Push?) {
         if payload?.on == false, !isOn { defaults.removeObject(forKey: Self.offPendingKey) }
+        if payload?.on == true, isOn { defaults.set(payload?.token, forKey: Self.sentTokenKey) }
     }
 
     /// At launch and at each return: reads iOS and, while on, asks for the address again. Never asks the person.
@@ -127,7 +142,8 @@ final class ReferralPush: ObservableObject {
             isOn = false
             defaults.set(false, forKey: Self.onKey)
             defaults.set(true, forKey: Self.offPendingKey)
-            defaults.set(true, forKey: Self.turnedOffKey)
+            defaults.set(now().timeIntervalSince1970, forKey: Self.turnedOffKey)
+            defaults.removeObject(forKey: Self.sentTokenKey)
             system.unregister()
             token = nil
             await send?()
@@ -151,8 +167,13 @@ final class ReferralPush: ObservableObject {
     /// From `didRegisterForRemoteNotificationsWithDeviceToken`.
     func didRegister(_ deviceToken: Data) async {
         guard isOn else { return }
-        token = deviceToken.map { String(format: "%02x", $0) }.joined()
-        await send?()
+        let new = deviceToken.map { String(format: "%02x", $0) }.joined()
+        token = new
+        if defaults.string(forKey: Self.sentTokenKey) != new {
+            await send?()
+        } else {
+            await sendWhenDue?()
+        }
     }
 
     /// "Delete my data": off, with nothing to send. `asked` stays.
@@ -163,5 +184,6 @@ final class ReferralPush: ObservableObject {
         defaults.removeObject(forKey: Self.onKey)
         defaults.removeObject(forKey: Self.offPendingKey)
         defaults.removeObject(forKey: Self.turnedOffKey)
+        defaults.removeObject(forKey: Self.sentTokenKey)
     }
 }

@@ -625,8 +625,16 @@ struct ReferralReviewTests {
         let h = ReferralHarness()
         _ = await (await h.ready()).submit(text: code, source: .typed)
         let store = h.store()
-        h.server.claimAnswer = good(.init(code: code, status: .joined, accepted: true))
+        let joined = ServerState.Claim(code: code, status: .joined, accepted: true)
+        h.server.claimAnswer = good(joined)
+        h.server.state.claim = joined
         #expect(await store.startFreeMonth(source: nil) == .opened)
+        // Apple has the offer: StoreKit is read, and Apple's page does not open again.
+        #expect(h.opened.isEmpty)
+        #expect(h.money.polls == 1)
+        #expect(store.priceState == .codeAdded)
+        h.now += 3601
+        #expect(store.priceState == .normal)
     }
 
     // MARK: G3C-19, lines with no test
@@ -811,5 +819,415 @@ struct ReferralReviewTests {
         h.push.status = .authorized
         await store.activate()
         #expect(h.push.registers == 1)
+    }
+
+    // MARK: Second review, R1: "Apple has it, the phone does not" ends after 1 hour
+
+    private func joinedAtApple(_ h: ReferralHarness) async -> ReferralStore {
+        let store = await h.ready()
+        _ = await store.submit(text: code, source: .typed)
+        _ = await store.startFreeMonth(source: nil)
+        h.server.state.claim = .init(code: code, status: .joined, accepted: true)
+        await store.sync()
+        return store
+    }
+
+    @Test("Joined and accepted with nothing in StoreKit: the normal price screen 1 hour after the first tap")
+    func waitForAppleEnds() async {
+        let h = ReferralHarness()
+        let store = await joinedAtApple(h)
+        #expect(store.priceState == .codeAdded)
+        h.now += 59 * 60
+        #expect(store.priceState == .codeAdded)
+        // A later tap reads again and keeps the first time.
+        #expect(await store.startFreeMonth(source: nil) == .opened)
+        h.now += 2 * 60
+        #expect(store.priceState == .normal)
+        #expect(h.store().priceState == .normal, "also after a new start")
+        h.now += 30 * 86400
+        #expect(store.priceState == .normal)
+        #expect(h.store().priceState == .normal)
+    }
+
+    @Test("Joined and accepted with no tap on this phone: the normal price screen")
+    func noTapNoWait() async {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        _ = await store.submit(text: code, source: .typed)
+        h.server.state.claim = .init(code: code, status: .joined, accepted: true)
+        await store.sync()
+        #expect(store.priceState == .normal)
+    }
+
+    // MARK: R3: StoreKit hangs
+
+    @Test("A read of StoreKit that hangs after Apple's page ends at the limit")
+    func hungPollEnds() async {
+        let h = ReferralHarness()
+        h.redeemLimit = 0.3
+        let store = await h.ready()
+        _ = await store.submit(text: code, source: .typed)
+        _ = await store.startFreeMonth(source: nil)
+        h.money.pollHangs = 4
+        let time = await seconds { await store.activate() }
+        #expect(time < 2)
+        #expect(!store.isRedeeming)
+    }
+
+    @Test("A hanging read of the first purchase ends, and the code stays")
+    func hungFirstPurchase() async {
+        let h = ReferralHarness()
+        h.appTransactionLimit = 0.2
+        h.money.referralPerson = lifetime
+        h.money.firstPurchaseHangs = 4
+        let store = await h.ready()
+        var result: ReferralCodeResult?
+        let time = await seconds { result = await store.submit(text: code, source: .typed) }
+        #expect(time < 2)
+        #expect(result == .busy)
+        #expect(store.pendingCode == code)
+    }
+
+    @Test("Apple said yes and the read after it hangs: the confirm is saved and ends")
+    func hungAfterTheYes() async {
+        let h = ReferralHarness()
+        h.redeemLimit = 0.3
+        let store = await sharer(h, h.sharer(paid: 1, friends: 1, status: .ready, months: 1))
+        h.server.rewardAnswer = .offer(offer)
+        h.money.confirmHangsAfterAnswer = 4
+        var result: ReferralConfirmResult?
+        let time = await seconds { result = await store.confirm(purchase: ReferralHarness.purchase) }
+        #expect(time < 2)
+        #expect(result == .confirmed)
+        #expect(!store.isConfirming)
+        #expect(h.defaults.object(forKey: ReferralStore.Key.confirmedAt) != nil)
+    }
+
+    @Test("A confirm that hangs before Apple's sheet ends, and no sheet opens later")
+    func hungBeforeTheSheet() async {
+        let h = ReferralHarness()
+        h.redeemLimit = 0.3
+        let store = await sharer(h, h.sharer(paid: 1, friends: 1, status: .ready, months: 1))
+        h.server.rewardAnswer = .offer(offer)
+        h.money.confirmHangsBeforeSheet = 1
+        var result: ReferralConfirmResult?
+        let time = await seconds { result = await store.confirm(purchase: ReferralHarness.purchase) }
+        #expect(time < 0.9)
+        #expect(result == .failed)
+        #expect(!store.isConfirming)
+        await until { !h.money.sheetAllowed.isEmpty }
+        #expect(h.money.sheetAllowed == [false])
+    }
+
+    // MARK: R4: after a refused code the good one that waits goes out
+
+    @Test("A typo after a code that waits: the good code is sent")
+    func goodCodeAfterATypo() async {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        h.server.failure = .busy
+        await store.handle(url: h.link(code))
+        h.server.failure = nil
+        h.server.claimAnswers[typo] = .badCode
+        #expect(await store.submit(text: typo, source: .typed) == .badCode)
+        await store.background?.value
+        #expect(h.server.claimCalls.map(\.code) == [code, typo, code])
+        #expect(SavedClaim.current(defaults: h.defaults)?.code == code)
+        #expect(store.priceState == .codeAdded)
+    }
+
+    @Test("A refused link after a code that waits: the waiting code is sent")
+    func goodCodeAfterABadLink() async {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        h.server.failure = .busy
+        _ = await store.submit(text: code, source: .typed)
+        h.server.failure = nil
+        h.server.claimAnswers[typo] = .badCode
+        await store.handle(url: h.link(typo))
+        await store.background?.value
+        #expect(SavedClaim.current(defaults: h.defaults)?.code == code)
+    }
+
+    // MARK: R5: the switch read is tried again
+
+    @Test("A slow first launch with the price screen up: the switches are read again")
+    func priceScreenReadsAgain() async {
+        let h = ReferralHarness()
+        h.configRetryDelays = [0.05, 0.05, 0.05]
+        h.server.configFailure = .busy
+        var reads = 0
+        h.server.beforeConfig = {
+            reads += 1
+            if reads == 3 { h.server.configFailure = nil }
+        }
+        let store = h.store()
+        await store.priceScreenAppeared()
+        #expect(h.server.configReads.count == 3)
+        #expect(store.isOn)
+    }
+
+    @Test("A code waits: the switches are read again, and the code is claimed")
+    func waitingCodeReadsAgain() async {
+        let h = ReferralHarness()
+        h.configRetryDelays = [0.05, 0.05, 0.05]
+        h.server.configFailure = .busy
+        h.server.beforeConfig = { if h.server.configReads.count == 2 { h.server.configFailure = nil } }
+        h.inbox.save(code: code, at: h.now)
+        let store = await h.ready()
+        await until { !h.server.claimCalls.isEmpty }
+        await pause()
+        #expect(h.server.claimCalls.map(\.code) == [code])
+        #expect(store.priceState == .codeAdded)
+    }
+
+    @Test("The reads stop after three tries, and with no code and no price screen none comes")
+    func readsStop() async {
+        let h = ReferralHarness()
+        h.configRetryDelays = [0.02, 0.02, 0.02]
+        h.server.configFailure = .busy
+        h.inbox.save(code: code, at: h.now)
+        _ = await h.ready()
+        await until { h.server.configReads.count >= 4 }
+        await pause()
+        #expect(h.server.configReads.count == 4)
+
+        let quiet = ReferralHarness()
+        quiet.configRetryDelays = [0.02, 0.02, 0.02]
+        quiet.server.configFailure = .busy
+        _ = await quiet.ready()
+        await pause()
+        #expect(quiet.server.configReads.count == 1)
+    }
+
+    // MARK: R6: "off" is repeated for 10 minutes only
+
+    @Test("10 minutes after the tap on off, the address of another phone stays")
+    func offRepeatsForTenMinutes() async {
+        let h = ReferralHarness()
+        messagesOn(h)
+        let store = await sharer(h, h.sharer(paid: 0, friends: 0, status: .none, months: 0))
+        await store.setPush(on: false)
+        h.now += 601
+        h.server.state.push = true
+        await store.sync()
+        await store.sync()
+        #expect(h.server.meCalls.last?.push == nil)
+    }
+
+    // MARK: R7: messages on do not call at each return
+
+    @Test("The same token is not sent again at each return, a new or lost one is")
+    func sameTokenFollowsTheGap() async {
+        let h = ReferralHarness()
+        messagesOn(h)
+        var state = h.sharer(paid: 0, friends: 0, status: .none, months: 0)
+        state.push = true
+        let store = await sharer(h, state)
+        func open(_ token: UInt8) async {
+            await store.activate()
+            store.didRegisterForPush(Data([token]))
+            await store.background?.value
+        }
+        await open(1)
+        let first = h.server.meCalls.count
+        for _ in 0..<10 {
+            h.now += 60
+            await open(1)
+        }
+        #expect(h.server.meCalls.count == first)
+        h.now += 16 * 60
+        await open(1)
+        #expect(h.server.meCalls.count == first + 1)
+        h.now += 60
+        await open(2)
+        #expect(h.server.meCalls.count == first + 2)
+        #expect(h.server.meCalls.last?.push?.token == "02")
+        // The server lost the address.
+        h.server.state.push = false
+        await store.sync()
+        h.server.state.push = true
+        h.now += 60
+        await open(2)
+        #expect(h.server.meCalls.last?.push?.token == "02")
+        #expect(h.server.meCalls.count == first + 4)
+    }
+
+    // MARK: N2: the last code wins
+
+    @Test("A link that waits does not replace a code that was accepted after it")
+    func lastCodeWins() async {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        let gate = Gate()
+        h.money.settleGate = { await gate.wait() }
+        let link = Task { await store.handle(url: h.link(code)) }
+        await gate.reached()
+        let typed = Task { await store.submit(text: typo, source: .typed) }
+        await pause()
+        gate.release()
+        await link.value
+        _ = await typed.value
+        #expect(h.server.claimCalls.map(\.code) == [typo])
+        #expect(SavedClaim.current(defaults: h.defaults)?.code == typo)
+    }
+
+    // MARK: N3: typos never push out the link code
+
+    @Test("Four typos while offline keep the code of the link")
+    func typosKeepTheLink() async {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        h.server.failure = .offline
+        await store.handle(url: h.link(code))
+        for text in ["ABCDEFGH", "ABCDEFGJ", "ABCDEFGK", "ABCDEFGM"] {
+            h.server.claimAnswers[text] = .badCode
+            _ = await store.submit(text: text, source: .typed)
+        }
+        h.server.failure = nil
+        await store.priceScreenAppeared()
+        #expect(SavedClaim.current(defaults: h.defaults)?.code == code)
+    }
+
+    // MARK: N4: a delete that failed removes nothing
+
+    @Test("A delete with no connection keeps the codes that wait")
+    func failedDeleteKeepsTheCode() async {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        h.server.failure = .offline
+        await store.handle(url: h.link(code))
+        _ = await store.submit(text: typo, source: .typed)
+        let time = savedAt(h)
+        h.inbox.save(code: "PQ4R7TWX", at: h.now)
+        #expect(await store.forgetMe() == .offline)
+        #expect(store.pendingCode == typo)
+        #expect(savedAt(h) == time)
+        #expect(h.defaults.data(forKey: ReferralStore.Key.olderPending) != nil)
+        #expect(h.inbox.take()?.code == "PQ4R7TWX")
+    }
+
+    // MARK: N5: a forced DEBUG run saves the kind of store
+
+    @Test("The App Store copy drops the test values of a -cloudfull-referral-on run")
+    func forcedRunSavesTheStoreKind() async {
+        let h = ReferralHarness()
+        h.money.referralPerson = payer
+        let dev = h.store(forcedOn: true)
+        await dev.activate()
+        _ = await dev.shareTapped(from: .settings)
+        #expect(dev.ownCode != nil)
+        h.isTestStore = false
+        h.server.state = ServerState()
+        h.server.failure = .busy
+        let live = h.store()
+        await live.activate()
+        #expect(live.ownCode == nil)
+    }
+
+    // MARK: N6: a sync after the other data set
+
+    @Test("App Store, TestFlight, App Store: the own code comes back")
+    func syncAfterADataChange() async {
+        let h = ReferralHarness()
+        h.isTestStore = false
+        h.money.referralPerson = payer
+        h.defaults.set("KSHARERA", forKey: ReferralStore.Key.code)
+        h.server.state = h.sharer(paid: 1, friends: 0, status: .ready, months: 1)
+        h.server.state.code = "KSHARERA"
+        _ = await h.ready()
+        let live = h.server.state
+        h.isTestStore = true
+        h.server.state = ServerState()
+        h.now += 60
+        await h.store().activate()
+        h.isTestStore = false
+        h.server.state = live
+        h.now += 60
+        let back = h.store()
+        await back.activate()
+        #expect(back.ownCode == "KSHARERA")
+        #expect(back.readyMonths == 1)
+        let calls = h.server.meCalls.count
+        await back.activate()
+        #expect(h.server.meCalls.count == calls)
+    }
+
+    @Test("A person who never used the server sends nothing after a data change")
+    func noSyncForANewPerson() async {
+        let h = ReferralHarness()
+        h.isTestStore = false
+        _ = await h.ready()
+        h.isTestStore = true
+        await h.store().activate()
+        #expect(h.server.meCalls.isEmpty)
+    }
+
+    // MARK: N7: one call at a cold launch
+
+    @Test("The plan is compared after the first read of StoreKit")
+    func oneCallForAFamilyMember() async {
+        let h = ReferralHarness()
+        h.defaults.set("TSHARERA", forKey: ReferralStore.Key.code)
+        h.defaults.set("family", forKey: ReferralStore.Key.sentKind)
+        h.defaults.set(h.now, forKey: ReferralStore.Key.lastSync)
+        h.defaults.set(Data(#"{"referral":true}"#.utf8), forKey: ServerConfigStore.dataKey)
+        h.defaults.set(h.now, forKey: ServerConfigStore.atKey)
+        h.defaults.set(true, forKey: ServerConfigStore.testKey)
+        h.money.referralPerson = payer
+        h.money.settleGate = {
+            try? await Task.sleep(for: .milliseconds(100))
+            h.money.referralPerson = .init(access: FakeReferralMoney.paid, isFamilyPlan: true)
+        }
+        let store = h.store()
+        store.start()
+        h.money.changes.send()
+        await pause()
+        await store.activate()
+        await pause()
+        await pause()
+        #expect(h.server.meCalls.isEmpty)
+    }
+
+    // MARK: N8: a friend who never pays
+
+    @Test("After 40 days a friend who never paid asks at most each 12 hours")
+    func oldClaimAsksLess() async {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        _ = await store.submit(text: code, source: .typed)
+        await store.activate()
+        h.now += 39 * 86400
+        await store.activate()
+        h.now += 16 * 60
+        let before = h.server.meCalls.count
+        await store.activate()
+        #expect(h.server.meCalls.count == before + 1)
+        h.now += 2 * 86400
+        await store.activate()
+        let old = h.server.meCalls.count
+        h.now += 11 * 3600
+        await store.activate()
+        #expect(h.server.meCalls.count == old)
+        h.now += 3600 + 60
+        await store.activate()
+        #expect(h.server.meCalls.count == old + 1)
+    }
+
+    @Test("A tap after the hour on a phone that did not know: StoreKit is read, no second page")
+    func lateTapOpensNoSecondPage() async {
+        let h = ReferralHarness()
+        let first = await h.ready()
+        _ = await first.submit(text: code, source: .typed)
+        _ = await first.startFreeMonth(source: nil)
+        RedeemPending.clear(defaults: h.defaults)
+        h.now += 7200
+        let cold = h.store()
+        let joined = ServerState.Claim(code: code, status: .joined, accepted: true)
+        h.server.claimAnswer = good(joined)
+        h.server.state.claim = joined
+        #expect(await cold.startFreeMonth(source: nil) == .opened)
+        #expect(h.opened.count == 1)
+        #expect(cold.priceState == .normal)
     }
 }
