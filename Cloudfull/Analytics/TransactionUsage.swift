@@ -28,6 +28,9 @@ import StoreKit
 ///   counts in `renewalNoToken.monthly` or `refundNoToken.<product>`: it cannot be tied to one
 ///   install. A report adds the three keys for a total.
 ///
+/// A free renewal (a free month from a code or a promotional offer) is not a renewal payment and
+/// counts nothing.
+///
 /// Analytics only: the call has no `await`, changes nothing the purchase path reads, and runs
 /// before `transaction.finish()` without delaying it.
 struct TransactionUsage {
@@ -73,13 +76,13 @@ struct TransactionUsage {
 
     /// Pure. Nothing unless the buyer owns the transaction (`.purchased`). A revoked unlock
     /// transaction is a refund, whatever its reason. A monthly unlock transaction with the reason
-    /// `.renewal` that is not revoked is a renewal. A purchase, a restore (StoreKit hands back the
+    /// `.renewal` that is not revoked and not free (`isFree`) is a renewal. A purchase, a restore (StoreKit hands back the
     /// original purchase) and a tip are neither. A token that is not this install's moves the count
     /// to the other-install key, and no token to the no-token key.
     @MainActor
     static func kind(productID: String, reason: Transaction.Reason, isRevoked: Bool,
                      ownership: Transaction.OwnershipType = .purchased,
-                     accountToken: UUID? = nil, installToken: UUID? = nil) -> Kind? {
+                     accountToken: UUID? = nil, installToken: UUID? = nil, isFree: Bool = false) -> Kind? {
         guard ownership == .purchased,
               StoreProducts.isUnlockProduct(productID),
               let product = Usage.purchaseProduct(for: productID) else { return nil }
@@ -93,7 +96,7 @@ struct TransactionUsage {
             case .noToken: return .refundNoToken(product: product)
             }
         }
-        if product == .monthly, reason == .renewal {
+        if product == .monthly, reason == .renewal, !isFree {
             switch owner {
             case .thisInstall: return .renewal(tier: tier)
             case .otherInstall: return .renewalOtherInstall
@@ -108,10 +111,10 @@ struct TransactionUsage {
     /// that arrives while its session is sealed, so a stored id never hides a lost count.
     @MainActor
     func note(productID: String, id: UInt64, reason: Transaction.Reason, isRevoked: Bool,
-              ownership: Transaction.OwnershipType = .purchased, accountToken: UUID? = nil) {
+              ownership: Transaction.OwnershipType = .purchased, accountToken: UUID? = nil, isFree: Bool = false) {
         guard let kind = Self.kind(productID: productID, reason: reason, isRevoked: isRevoked,
                                    ownership: ownership, accountToken: accountToken,
-                                   installToken: installToken()) else { return }
+                                   installToken: installToken(), isFree: isFree) else { return }
         let key: String
         switch kind {
         case .renewal, .renewalOtherInstall, .renewalNoToken: key = Self.renewalIDsKey
@@ -130,6 +133,6 @@ struct TransactionUsage {
     func note(_ transaction: Transaction) {
         note(productID: transaction.productID, id: transaction.id, reason: transaction.reason,
              isRevoked: transaction.revocationDate != nil, ownership: transaction.ownershipType,
-             accountToken: transaction.appAccountToken)
+             accountToken: transaction.appAccountToken, isFree: transaction.offerKind.isFree)
     }
 }
