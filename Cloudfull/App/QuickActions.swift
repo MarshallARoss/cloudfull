@@ -179,7 +179,23 @@ final class CloudfullSceneDelegate: NSObject, UIWindowSceneDelegate {
         for activity in connectionOptions.userActivities {
             Self.open(activity)
         }
+        #if DEBUG
+        Self.openArgumentLink()
+        #endif
     }
+
+    #if DEBUG
+    /// DEBUG only: `-cloudfull-open-link=<url>` starts the app as a tap on that link does. A simulator has no
+    /// universal link, so a UI test uses this.
+    private static func openArgumentLink() {
+        let argument = "-cloudfull-open-link="
+        guard let value = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix(argument) }),
+              let url = URL(string: String(value.dropFirst(argument.count))) else { return }
+        let activity = NSUserActivity(activityType: NSUserActivityTypeBrowsingWeb)
+        activity.webpageURL = url
+        open(activity)
+    }
+    #endif
 
     /// A link to get.cloudfull.app while the app is running.
     func scene(_ scene: UIScene, continue userActivity: NSUserActivity) {
