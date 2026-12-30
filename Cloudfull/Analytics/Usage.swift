@@ -398,7 +398,7 @@ final class Usage {
         }
     }
     func notificationPermissionAnswered(granted: Bool) { trailAdd(granted ? "notif.allowed" : "notif.denied"); bump(granted ? "notificationPermission.allowed" : "notificationPermission.denied") }
-    enum NotificationKind: String { case daily, streak }
+    enum NotificationKind: String { case daily, streak, friendJoined, friendPaid }
     /// One flag plus a kind, so a future notification type becomes a new
     /// value, not a new key.
     func notificationTap(_ kind: NotificationKind) {
@@ -703,7 +703,11 @@ final class Usage {
     func adsCount(_ key: String) { countKept(key) }
     /// One count of the first-payment marker (`firstPaid.*`, K25 to K27). StoreKit can call while no
     /// session is open, so it is kept like the renewal counts.
-    func firstPaymentCount(_ key: String) { countKept(key) }
+    func firstPaymentCount(_ key: String) {
+        countKept(key)
+        // A friend's first real monthly charge (referral). The plan that a code started is this install's.
+        if key == "firstPaid.monthly", installFact("referral.joined") == "1" { referralFirstPaid() }
+    }
 
     /// Counts for the keys of renewals, refunds and the ad code only. A count that arrives while no
     /// session is open (the last one ended in the background, the next one has not begun) is kept
@@ -804,6 +808,60 @@ final class Usage {
 
     func streakReminderSwitched(on: Bool) { bump(on ? "streakReminder.on" : "streakReminder.off") }
     func streakReminderSetting(on: Bool) { set("streakReminderOn", on ? "1" : "0") }
+
+    // MARK: Referral, "Give a month, get a month". New keys only. Never a code, an Apple number or a hash of
+    // one, and nothing here is joined with the referral server.
+
+    /// From which screen: the gift screen, or every other share screen (`settings`).
+    enum ReferralPlace: String { case gift, settings }
+    /// Where the code box was opened.
+    enum ReferralCodePlace: String { case paywall, settings }
+    /// How a good code came in.
+    enum ReferralCodeSource: String { case link, paste, typed }
+    /// How a check from the code box ended.
+    enum ReferralPasteResult: String { case good, noCode, badCode, ownCode, offline, hadPlan }
+    enum ReferralPushAnswer: String { case asked, yes, no, off }
+
+    func referralGiftShown() { bump("referral.gift.shown", userEvent: false, poseTwin: false) }
+    func referralSettingsOpened() { bump("referral.settings.opened", poseTwin: false) }
+    func referralShareTap(_ place: ReferralPlace) { bump("referral.share.tap.\(place.rawValue)", poseTwin: false) }
+    /// Where the link went, in the words of `shareTarget.<target>`.
+    func referralShare(_ target: ShareTarget) { bump("referral.share.\(target.rawValue)", poseTwin: false) }
+    func referralSkip(_ place: ReferralPlace) { bump("referral.skip.\(place.rawValue)", poseTwin: false) }
+    func referralPasteTap() { bump("referral.paste.tap", poseTwin: false) }
+    func referralPasteResult(_ result: ReferralPasteResult) {
+        bump("referral.paste.result.\(result.rawValue)", userEvent: false, poseTwin: false)
+    }
+    func referralRewardShown() { bump("referral.reward.shown", userEvent: false, poseTwin: false) }
+    func referralRewardTaken() { bump("referral.reward.taken", poseTwin: false) }
+    func referralRewardClosed() { bump("referral.reward.closed", poseTwin: false) }
+    func referralRewardCancelled() { bump("referral.reward.cancelled", poseTwin: false) }
+    /// The free months of one confirm. Only Apple's offer lengths are written.
+    func referralRewardMonths(_ months: Int) {
+        guard [1, 2, 3, 6, 12].contains(months) else { return }
+        bump("referral.reward.months.\(months)", userEvent: false, poseTwin: false)
+    }
+    func referralRewardWaits() { bump("referral.reward.waits", userEvent: false, poseTwin: false) }
+    func referralCodeOpen(_ place: ReferralCodePlace) { bump("referral.code.open.\(place.rawValue)", poseTwin: false) }
+    func referralCodeSource(_ source: ReferralCodeSource) {
+        bump("referral.code.source.\(source.rawValue)", userEvent: false, poseTwin: false)
+    }
+    func referralPush(_ answer: ReferralPushAnswer) {
+        bump("referral.push.\(answer.rawValue)", userEvent: answer != .asked, poseTwin: false)
+    }
+    func referralHasAppShown() { bump("referral.hasApp.shown", userEvent: false, poseTwin: false) }
+    /// Install fact: this person started, or set, the free month from a friend. `Entitlements` writes the
+    /// same fact when the month starts.
+    func referralJoined() { setInstallFact("referral.joined", "1") }
+    /// Install fact: this friend paid the first real charge.
+    func referralFirstPaid() { setInstallFact("referral.firstPaid", "1") }
+    /// Install facts of a person with a code, after each server answer.
+    func referralSharerFacts(joined: Int, paid: Int, monthsEarned: Int, monthsUsed: Int) {
+        setInstallFact("referral.friendsJoined", String(joined))
+        setInstallFact("referral.friendsPaid", String(paid))
+        setInstallFact("referral.monthsEarned", String(monthsEarned))
+        setInstallFact("referral.monthsUsed", String(monthsUsed))
+    }
 
     // MARK: Onboarding trail (`onboarding.trail`, see `OnboardingTrail`)
 

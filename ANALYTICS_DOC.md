@@ -57,7 +57,7 @@ to the key.
 | `endReason` | Why the session record was closed. | One of `background`, `crashOrKill`, `reopen`. |
 | `startedAt` / `endedAt` | When the session began and ended. | Exact timestamps. |
 | `openedFromNotification` | Whether this session was opened by tapping a notification. | Boolean, `0` or `1`. |
-| `notificationKind` | Which notification type opened the session. | Fixed value, `daily`. |
+| `notificationKind` | Which notification type opened the session. | One of `daily`, `streak`, `friendJoined`, `friendPaid`. |
 | `runsOn` | What kind of hardware the app runs on. | One of `iPhone`, `iPadCompat` (an iPad running the iPhone app in compatibility mode), `mac`, `other`. |
 | `installChannel` | Where this copy of the app came from. | One of `appStore`, `testFlight`, `debug` (a Debug build run from Xcode), `unknown`. `unknown` can be replaced by the known value later in the same session. A session that ends before the app becomes active gets the value at its end when it is known. |
 | `appleAds.attribution` | Whether Apple's AdServices says an Apple Ads tap or view brought this install. Asked once per install, and written into every later session like `installChannel`. Absent until Apple answers. | `true` or `false`. |
@@ -206,7 +206,7 @@ on a change of shape/mode or at the end of a session.
 | `onThisDateEndPage.<mode>.<tap>` | A button tapped on that end page (`tap` = `keepScrolling`, `toPhotos`, `toVideos`). | Exact integer, running total. |
 | `dailyReminderAsk.<at>.<answer>` | The daily reminder opt-in prompt was answered (`at` = `firstDelete` or `endPage`; `answer` = `yes` or `notNow`). Unchanged after 1.1, and never sent after "Enable notifications" on the onboarding screen "Daily clean up", which marks this prompt answered for good. | Exact integer, running total. |
 | `notificationPermission.allowed` / `notificationPermission.denied` | The system notification-permission prompt was answered. Unchanged after 1.1, and now also sent from "Enable notifications" on the onboarding screen "Daily clean up". | Exact integer, running total. |
-| `notificationTap.<kind>` | A notification was tapped, by kind (`kind` = `daily`). | Exact integer, running total. |
+| `notificationTap.<kind>` | A notification was tapped, by kind (`kind` = `daily`, and the kinds in the Streak and Referral tables). | Exact integer, running total. |
 | `openedNearDailyReminder` | The app was opened within an hour of the set daily reminder time. | Exact integer, running total. |
 | `pullRefresh.<mode>` | The feed was pulled to refresh. | Exact integer, running total. |
 | `photoPinchZoom` | A pinch-to-zoom gesture on a photo. | Exact integer, running total. |
@@ -458,6 +458,39 @@ These keys come with the daily streak, the bar to the next iCloud plan and the b
 | `streakReminder.on` / `streakReminder.off` | The Streak reminder switch in Settings was turned on or off. New in: next version (not released). | Exact integer, running total. |
 | `setting.streakReminderTime` | The time of the streak reminder was changed in Settings. It is the existing `setting.<name>` key with a new name. New in: next version (not released). | Exact integer, running total. |
 | `streakReminderOn` | Session fact. Whether the streak reminder is on. New in: next version (not released). | `1` or `0`. |
+
+### Referral ("Give a month, get a month")
+
+These keys come with the referral. They add no new field. None of them holds a friend code, a friend link, an Apple number or a hash of one. The referral server is separate. Its records are never joined with this record.
+
+| Key | Description | Type / format |
+|---|---|---|
+| `referral.gift.shown` | The gift screen showed: once for each install, after an Empty Bin that freed space. Not a user event. New in: next version (not released). | Exact integer, running total. |
+| `referral.settings.opened` | The person tapped the gift row in Settings. New in: next version (not released). | Exact integer, running total. |
+| `referral.share.tap.<gift\|settings>` | A tap on "Share my link". `gift` = the gift screen. `settings` = every other share screen, also one that was opened from the gift row on another screen. Counted before the server call. New in: next version (not released). | Exact integer, running total. |
+| `referral.share.<target>` | Where the link went, in the words of `shareTarget.<target>` (`messages`, `mail`, `copy`, `cancelled` and so on). New in: next version (not released). | Exact integer, running total. |
+| `referral.skip.<gift\|settings>` | A tap on "Skip free money" or "Skip", with the same two places as the share tap. New in: next version (not released). | Exact integer, running total. |
+| `referral.paste.tap` | A tap on Apple's Paste button in the code box. New in: next version (not released). | Exact integer, running total. |
+| `referral.paste.result.<good\|noCode\|badCode\|ownCode\|offline\|hadPlan>` | How one check from the code box ended (pasted or typed). `noCode` = the text holds no code. A code that came by the link is not counted here. A server problem counts nothing in the app. Not a user event. New in: next version (not released). | Exact integer, running total. |
+| `referral.reward.shown` | The "A friend paid!" screen showed, or the price screen showed it for a new payment. Not a user event. New in: next version (not released). | Exact integer, running total. |
+| `referral.reward.taken` | A free month was confirmed with Apple. New in: next version (not released). | Exact integer, running total. |
+| `referral.reward.closed` | The "A friend paid!" screen was closed with no confirm. New in: next version (not released). | Exact integer, running total. |
+| `referral.reward.cancelled` | Apple's confirm sheet was cancelled. New in: next version (not released). | Exact integer, running total. |
+| `referral.reward.months.<1\|2\|3\|6\|12>` | The free months in one confirm, written with `referral.reward.taken`. Not a user event. New in: next version (not released). | Exact integer, running total. |
+| `referral.reward.waits` | The screen for a month that waits showed. Not a user event. New in: next version (not released). | Exact integer, running total. |
+| `referral.code.open.<paywall\|settings>` | A tap on "Enter code" on the price screen, or on "Got a link or code?" in Settings. New in: next version (not released). | Exact integer, running total. |
+| `referral.code.source.<link\|paste\|typed>` | How a good code came in. `link` = a friend link or the App Clip. Not a user event. New in: next version (not released). | Exact integer, running total. |
+| `referral.push.<asked\|yes\|no\|off>` | The question about lock screen messages showed (`asked`, not a user event), its two answers, and the switch in Settings turned off. New in: next version (not released). | Exact integer, running total. |
+| `notificationTap.<friendJoined\|friendPaid>` | A lock screen message about a friend was tapped. It is the existing `notificationTap.<kind>` key with two new kinds. New in: next version (not released). | Exact integer, running total. |
+| `referral.hasApp.shown` | A friend link was opened by a person who has Cloudfull already, and "You already have Cloudfull" showed. Not a user event. New in: next version (not released). | Exact integer, running total. |
+| `referral.joined` | Install fact. This person started the free month from a friend, or set it in the free week. New in: next version (not released). | `1`. |
+| `referral.firstPaid` | Install fact. This friend paid the first real charge. New in: next version (not released). | `1`. |
+| `referral.friendsJoined` | Install fact of a person with a code: friends who joined, as of the newest server answer. New in: next version (not released). | Exact integer, last value wins. |
+| `referral.friendsPaid` | Install fact of a person with a code: friends who paid. New in: next version (not released). | Exact integer, last value wins. |
+| `referral.monthsEarned` | Install fact of a person with a code: free months earned. New in: next version (not released). | Exact integer, last value wins. |
+| `referral.monthsUsed` | Install fact of a person with a code: free months used. New in: next version (not released). | Exact integer, last value wins. |
+
+A free month that an offer code started also writes `purchase.viaOfferCode`, `purchase.monthly.success`, `purchase.monthly.<tier>.success` and `purchaseElsewhere.monthly.<owner>`. It writes no `trialStart`, no `paywall.hard.*` outcome and no paywall source, because no money moved. A free renewal is not counted as a renewal.
 
 ### Install facts
 
