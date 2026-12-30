@@ -33,6 +33,10 @@ struct CodeSheet: View {
     var isPreview = false
     /// A seam for the tests: the box sends its filled-in code as soon as it is up.
     var sendsAtOnce = false
+    /// A seam for the tests: after the free week's good answer, "Add" is tapped one more time.
+    var tapsAddAgain = false
+    /// How long the line N9 stays. A test makes it long, to prove what a tap does.
+    var closeDelay = CodeSheet.closeDelay
     private let request: CodeBoxRequest
     @ObservedObject private var entitlements: Entitlements
 
@@ -61,8 +65,11 @@ struct CodeSheet: View {
     @MainActor
     init(store: ReferralStore = .shared, request: CodeBoxRequest = CodeBoxRequest(),
          paywallSource: Entitlements.PaywallSource? = nil, error: String? = nil, isPreview: Bool = false,
-         entitlements: Entitlements? = nil, sendsAtOnce: Bool = false) {
+         entitlements: Entitlements? = nil, sendsAtOnce: Bool = false, tapsAddAgain: Bool = false,
+         closeDelay: Duration = CodeSheet.closeDelay) {
         self.sendsAtOnce = sendsAtOnce
+        self.tapsAddAgain = tapsAddAgain
+        self.closeDelay = closeDelay
         self.isPreview = isPreview
         self.request = request
         _entitlements = ObservedObject(wrappedValue: entitlements ?? .shared)
@@ -263,9 +270,11 @@ struct CodeSheet: View {
         finished = true
         closing?.cancel()
         closing = Task {
-            try? await Task.sleep(for: Self.closeDelay)
+            try? await Task.sleep(for: closeDelay)
             if !Task.isCancelled { dismiss() }
         }
+        // After this run of "Add" ended, else the box still counts as busy.
+        if tapsAddAgain { Task { add() } }
     }
 
     private func show(_ message: String?) {

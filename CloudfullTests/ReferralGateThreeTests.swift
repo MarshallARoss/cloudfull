@@ -226,13 +226,15 @@ struct ReferralGateThreeTests {
         let store: ReferralStore
         let code: String
         let entitlements: Entitlements
+        var tapsAddAgain = false
+        var closeDelay = CodeSheet.closeDelay
         let closed: () -> Void
         @State private var shown = true
 
         var body: some View {
             Color.clear.sheet(isPresented: $shown, onDismiss: closed) {
                 CodeSheet(store: store, request: CodeBoxRequest(code: code), entitlements: entitlements,
-                          sendsAtOnce: true)
+                          sendsAtOnce: true, tapsAddAgain: tapsAddAgain, closeDelay: closeDelay)
             }
         }
     }
@@ -255,6 +257,26 @@ struct ReferralGateThreeTests {
         let took = try #require(closedAt).timeIntervalSince(start)
         #expect(took >= 2, "the line did not stay: \(took)")
         #expect(h.server.claimCalls.count == 1)
+    }
+
+    @Test("G3O-13: a tap on \"Add\" after the good answer of the free week closes the box and sends nothing")
+    func tapOnAddAfterTheFreeWeekAnswer() async throws {
+        let h = ReferralHarness()
+        h.money.referralPerson = .init(access: FakeReferralMoney.trial(renews: false))
+        let store = await h.ready()
+        let entitlements = Entitlements(source: FakeStoreFactsSource(), defaults: ReferralHarness.throwaway("n9tap"))
+        var closedAt: Date?
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first)
+        let window = UIWindow(windowScene: scene)
+        // The box does not close by itself in this test.
+        window.rootViewController = UIHostingController(
+            rootView: Host(store: store, code: code, entitlements: entitlements, tapsAddAgain: true,
+                           closeDelay: .seconds(120)) { closedAt = Date() })
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        for _ in 0..<80 where closedAt == nil { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(closedAt != nil, "the tap did not close the box")
+        #expect(h.server.claimCalls.count == 1, "the tap sent the code again")
     }
 
     // MARK: G3O-8, the saving band in every language
