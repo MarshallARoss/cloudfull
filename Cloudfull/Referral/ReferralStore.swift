@@ -241,6 +241,8 @@ final class ReferralStore: ObservableObject {
     private var leftDuringCheck = false
     /// A check was asked for after that: the person is back.
     private var cameBack = false
+    /// The code of the link or App Clip that `arrive` works on now.
+    private var arriving: String?
     /// The next reads of the switches after a failed one, while a code waits.
     private var switchRetry: Task<Void, Never>?
     private var isRetryingSwitch = false
@@ -701,6 +703,10 @@ final class ReferralStore: ObservableObject {
     /// A code that just came in, by a link or the App Clip.
     private func arrive(_ code: String, savedAt: Date) async {
         guard !forgetting else { return }
+        // Until the end of this run the code is this run's: the retry of a waiting code leaves it alone, so the
+        // link gets its answer.
+        arriving = code
+        defer { if arriving == code { arriving = nil } }
         let run = generation
         // The same code again keeps the time when the phone first got it.
         let waited = waitingSince(code) != nil
@@ -875,15 +881,16 @@ final class ReferralStore: ObservableObject {
     private func retryPending() async {
         let run = generation
         var tried: Set<String> = []
-        while isOn, let next = pending, tried.insert(next.code).inserted {
+        while isOn, let next = pending, next.code != arriving, tried.insert(next.code).inserted {
             await money.awaitSettled()
-            guard !isStale(run), pendingCode == next.code else { return }
+            guard !isStale(run), pendingCode == next.code, next.code != arriving else { return }
             // In the free week a code from a link is sent by the person's own tap on "Add". A code that was here
             // before the free week started goes at once.
             if next.source == .link, personType == .freeWeek {
                 guard await boughtSince(next.savedAt) == true, !isStale(run) else { return }
             }
-            let result = await claim(next.code, source: next.source, savedAt: next.savedAt, retry: true)
+            let result = await claim(next.code, source: next.source, savedAt: next.savedAt, retry: true,
+                                     waiting: true)
             guard result == .badCode || result == .ownCode || result == .hadPlan else { return }
         }
     }
@@ -910,21 +917,23 @@ final class ReferralStore: ObservableObject {
         return result
     }
 
-    /// One claim at a time. `retry`: a code that waits, so it goes only while it still waits.
+    /// One claim at a time. `retry`: a code that waits, so it goes only while it still waits. `waiting`: sent by
+    /// `retryPending`, which gives way to a link that works on the same code.
     private func claim(_ code: String, source: ClaimSource, savedAt: Date, counts: Bool = true,
-                       retry: Bool = false) async -> ReferralCodeResult {
+                       retry: Bool = false, waiting: Bool = false) async -> ReferralCodeResult {
         let run = generation
         let previous = claimChain
         let task = Task { @MainActor () -> ReferralCodeResult in
             _ = await previous?.value
             if retry, self.pendingCode != code { return .kept }
-            return await self.claimNow(code, source: source, savedAt: savedAt, counts: counts, run: run)
+            return await self.claimNow(code, source: source, savedAt: savedAt, counts: counts, waiting: waiting,
+                                       run: run)
         }
         claimChain = task
         return await task.value
     }
 
-    private func claimNow(_ code: String, source: ClaimSource, savedAt: Date, counts: Bool,
+    private func claimNow(_ code: String, source: ClaimSource, savedAt: Date, counts: Bool, waiting: Bool,
                           run: Int) async -> ReferralCodeResult {
         guard !isStale(run) else { return .busy }
         // A screen that was up when the switch went off sends nothing.
@@ -940,6 +949,8 @@ final class ReferralStore: ObservableObject {
             guard let answer = await boughtSince(savedAt), !isStale(run) else { return .busy }
             bought = answer
         }
+        // A link that came during these waits answers for this code.
+        if waiting, code == arriving { return .kept }
         if !bought {
             if personType == .freeWeek, !config.trialCode, claimStatus == nil { return .kept }
             clearPending(code)

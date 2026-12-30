@@ -318,4 +318,75 @@ struct ReferralGateFourTests {
         #expect(!PaywallView.messageSheetMayShow(shown: normal, live: added))
         #expect(!PaywallView.messageSheetMayShow(shown: added, live: normal))
     }
+
+    // MARK: WI6-5: a link and the activation of one start
+
+    private var paidPerson: ReferralPerson { .init(access: FakeReferralMoney.paid, everPaid: true) }
+    private var endedPerson: ReferralPerson { .init(access: .locked, everPaid: true) }
+
+    /// A store of a person who paid before, and StoreKit that needs a moment for the first purchase.
+    private func payer(_ h: ReferralHarness, _ person: ReferralPerson) async -> ReferralStore {
+        h.money.referralPerson = person
+        h.money.firstPurchase = h.now - 1000
+        let store = await h.ready()
+        h.money.firstPurchaseHangs = 0.2
+        return store
+    }
+
+    /// The link comes, then the activation of the same start. The link's own wait for StoreKit is the longer one,
+    /// so the activation overtakes it (seen on the running app after a cold start).
+    private func linkThenActivation(_ h: ReferralHarness, _ store: ReferralStore) async {
+        var asked = 0
+        h.money.settleGate = {
+            asked += 1
+            if asked == 1 { try? await Task.sleep(for: .milliseconds(400)) }
+        }
+        let link = Task { await store.handle(url: h.link(code)) }
+        try? await Task.sleep(for: .milliseconds(10))
+        let activation = Task { await store.activate() }
+        await link.value
+        await activation.value
+    }
+
+    /// The code waits already (StoreKit gave no answer), the activation sends it, and the link comes in between.
+    private func activationThenLink(_ h: ReferralHarness, _ store: ReferralStore) async {
+        h.money.firstPurchaseHangs = 1
+        await store.handle(url: h.link(code))
+        #expect(store.pendingCode == code)
+        #expect(store.route == nil)
+        h.money.firstPurchaseHangs = 0.2
+        let activation = Task { await store.activate() }
+        try? await Task.sleep(for: .milliseconds(100))
+        await store.handle(url: h.link(code))
+        await activation.value
+    }
+
+    @Test("WI6-5: a person with a plan gets \"You already have Cloudfull\", in both orders", arguments: [true, false])
+    func linkAnswersAPayer(linkFirst: Bool) async {
+        let h = ReferralHarness()
+        h.appTransactionLimit = 0.5
+        let store = await payer(h, paidPerson)
+        if linkFirst { await linkThenActivation(h, store) } else { await activationThenLink(h, store) }
+        #expect(store.route == .alreadyHave)
+        #expect(store.pendingCode == nil)
+    }
+
+    @Test("WI6-5: a person whose plan ended gets the box with \"had a plan\", in both orders", arguments: [true, false])
+    func linkAnswersAnEndedPlan(linkFirst: Bool) async {
+        let h = ReferralHarness()
+        h.appTransactionLimit = 0.5
+        let store = await payer(h, endedPerson)
+        if linkFirst { await linkThenActivation(h, store) } else { await activationThenLink(h, store) }
+        #expect(store.route == .codeBox(code: code, hadPlan: true))
+        #expect(store.pendingCode == nil)
+    }
+
+    @Test("WI6-5: a new person: one claim goes to the server")
+    func linkOfANewPersonClaimsOnce() async {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        await linkThenActivation(h, store)
+        #expect(h.server.claimCalls.count == 1)
+        #expect(store.claimCode == code)
+    }
 }

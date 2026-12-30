@@ -157,8 +157,11 @@ final class ReferralScreensUITests: FeedUITestCase {
         XCTAssertFalse(other.waitForExistence(timeout: 5), "the delete ended with an alert")
 
         start("f/TFAKECDE")
-        XCTAssertTrue(element("referral_already").waitForExistence(timeout: 30), "after Delete the code is still saved")
-        XCTAssertFalse(element("referral_share").exists)
+        if !element("referral_already").waitForExistence(timeout: 30) {
+            XCTAssertFalse(element("referral_share").exists, "the share screen came: the code is still saved")
+            XCTFail("no screen came")
+        }
+        XCTAssertFalse(element("referral_share").exists, "the share screen came: the code is still saved")
     }
 
     /// The whole path with the fake server: the switch is on, a gift is due, and the root layer shows it over the
