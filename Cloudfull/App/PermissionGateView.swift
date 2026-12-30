@@ -44,6 +44,8 @@ struct PermissionGateView: View {
     @ObservedObject private var entitlements = Entitlements.shared
     /// The A/B test. Observed so the gate is read again when path B ends.
     @ObservedObject private var startPath = StartPathStore.shared
+    /// The plan messages. `opened` is a tapped one whose screen did not show yet.
+    @ObservedObject private var plan = PlanReminder.shared
 
     /// True while the onboarding overlay is on screen.
     private var overlayUp: Bool {
@@ -165,7 +167,10 @@ struct PermissionGateView: View {
                 // are gone, but a stale request would re-raise the old
                 // paywall, uncounted, when access returns.
                 if !PhotosAccess(library.authStatus).canReadPhotos { Entitlements.shared.clearPaywall() }
-                Task { await Entitlements.shared.refresh() }
+                Task {
+                    await Entitlements.shared.refresh()
+                    await PlanReminder.shared.refresh()
+                }
             }
             // One session per real foreground. A change from `.inactive`
             // to `.active` — Control Center, a notification banner, a
@@ -256,6 +261,13 @@ struct PermissionGateView: View {
             onboarding.send(.gateChanged(isHard: gate == .hardPaywall))
             enforceHardGate()
         }
+        // A tapped plan message: its price screen now, or within 5 seconds, or only the app.
+        .task(id: plan.opened) {
+            guard plan.opened != nil else { return }
+            enforceHardGate()
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled, entitlements.paywallRequest == nil { plan.openedHandled() }
+        }
         .onChange(of: entitlements.gate) { _, _ in if startPath.isB { enforceHardGate() } }
         .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
         .onChange(of: entitlements.firstReadDone) { _, _ in enforceHardGate() }
@@ -263,7 +275,7 @@ struct PermissionGateView: View {
         // While the gate is HARD, look every second for a sheet that opened (or closed) under the cover.
         .onReceive(HardCoverGuard.ticker) { _ in
             let pathBNeedsPrice = startPath.isB && (startPath.priceIsDue || entitlements.paywallRequest == .eachOpen)
-            if entitlements.gate == .hardPaywall || pathBNeedsPrice { enforceHardGate() }
+            if entitlements.gate == .hardPaywall || pathBNeedsPrice || plan.opened != nil { enforceHardGate() }
         }
         // A payment found while a restarted onboarding is up: it ends at once.
         .onChange(of: entitlements.paymentFoundTick) { _, _ in
@@ -311,6 +323,7 @@ struct PermissionGateView: View {
     /// access (the feed is what it covers) and no onboarding screen up (the flow raises its own
     /// paywall at its end).
     private func enforceHardGate() {
+        if openPlanMessage() { return }
         let canPresent = PhotosAccess(library.authStatus).canReadPhotos && !overlayUp
         // A sheet or cover from a screen below blocks the paywall cover, or a raise was lost: fix it first.
         switch HardCoverGuard.action(gateHard: entitlements.gate == .hardPaywall && canPresent,
@@ -350,6 +363,40 @@ struct PermissionGateView: View {
             if startPath.priceIsDue, !startPath.waitsForStoreRead, !HardCoverGuard.sheetIsOpen() { entitlements.raiseEachOpenPrice(canPresent: canPresent) }
         }
         entitlements.enforceHardGate(canPresent: canPresent)
+    }
+
+    /// The route of a tapped plan message, ahead of the hard paywall rules. True when it took this turn.
+    /// `PaywallView` shows the month sheet and marks the message as handled once a price screen is up.
+    private func openPlanMessage() -> Bool {
+        guard let message = plan.opened else { return false }
+        // The first run stays as it is. With no Photos access there is no price screen. A plan: only the app.
+        let firstRun = overlayUp && !onboarding.state.isReplay && onboarding.state.stage != .done
+        if firstRun || !PhotosAccess(library.authStatus).canReadPhotos || entitlements.planMessageState == .notEligible {
+            plan.openedHandled()
+            return false
+        }
+        // The tap replaces the onboarding that a never-paid person sees again at a cold launch.
+        onboarding.skipHardRestart()
+        if onboarding.state.hardReplay { onboarding.send(.hardReplayVoided) }
+        let source: Entitlements.PaywallSource = message == .trial ? .planTrial : .planMonth
+        if let request = entitlements.paywallRequest {
+            if entitlements.paywallOnScreen { return true }   // `PaywallView` takes it from here
+            // Asked for, but nothing shows it: clear it, and the next turn asks again.
+            if let ago = entitlements.paywallRaisedAgo, ago >= (HardCoverGuard.sheetIsOpen() ? 12 : 3) { entitlements.clearPaywall() }
+            return true
+        }
+        // Path B: not before the store was read after the return.
+        guard !overlayUp, entitlements.firstReadDone, entitlements.plainGate == .hardPaywall,
+              !(startPath.isB && startPath.waitsForStoreRead),
+              UIApplication.shared.applicationState != .background else { return false }
+        if HardCoverGuard.sheetIsOpen() {
+            HardCoverGuard.closeSheets { [self] in
+                entitlements.raisePlanPrice(source, canPresent: PhotosAccess(library.authStatus).canReadPhotos && !overlayUp)
+            }
+        } else {
+            entitlements.raisePlanPrice(source, canPresent: true)
+        }
+        return true
     }
 
     // MARK: - States

@@ -79,6 +79,9 @@ struct OnboardingFlowState: Equatable {
     var photos: PhotosAccess
     /// Nil: the iOS answer has not been read yet.
     var notifications: NotificationAnswer?
+    /// The person answered the free offers line of that screen (or switched it in Settings). False: a replay shows
+    /// the screen once, also when iOS already allows notifications. Sent by the store.
+    var planLineAnswered = true
     /// The person tapped Enable on the Notifications screen with the status `denied`, and the app opened its iOS
     /// notification settings. The next status read that says `allowed` continues the flow. Not persisted.
     var notificationSettingsOpened = false
@@ -553,7 +556,7 @@ private struct Machine {
     /// The Notifications screen in a replay follows the same rule as the first run (1.3.6): allowed skips it, not
     /// decided shows it (the popup), denied shows it (Enable opens the notification settings). Unread shows it.
     mutating func showNotificationsInReplay() {
-        if s.notifications == .allowed {
+        if s.notifications == .allowed, s.planLineAnswered {
             show(.subscribe)
         } else {
             show(.notifications)
@@ -1000,11 +1003,12 @@ private struct Machine {
             guard s.walkthroughCanContinue else { return }
             showNotificationsInReplay()
         case (.enableNotifications, .notifications):
-            if s.notifications == .undecided {
+            if s.notifications == .denied {
+                openNotificationSettings()
+            } else if s.notifications == .undecided || !s.planLineAnswered {
+                // Allowed before, never asked about free offers: no popup comes, and the tap counts.
                 s.busy = .notifications
                 fx.append(.requestNotifications)
-            } else if s.notifications == .denied {
-                openNotificationSettings()
             } else {
                 show(.subscribe)
             }

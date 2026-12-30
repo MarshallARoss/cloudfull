@@ -7,6 +7,8 @@ META_CLIENT_TOKEN =
 TIKTOK_APPLE_APP_ID =
 TIKTOK_APP_ID =
 TIKTOK_ACCESS_TOKEN =
+// The offer code word for the free month (letters and digits only). Empty keeps that message off.
+FREE_MONTH_CODE =
 
 // Optional file. A missing file is not an error.
 #include? "AdKeys.xcconfig"

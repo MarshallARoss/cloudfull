@@ -38,6 +38,8 @@ struct SettingsView: View {
     @AppStorage(AppModeStore.openModeKey) private var openMode = AppMode.videos.rawValue
     /// The daily "On this date" reminder.
     @ObservedObject private var reminder = DailyReminder.shared
+    /// The consent for the plan messages: the "Free offers" switch.
+    @ObservedObject private var plan = PlanReminder.shared
     /// Backs `accessSection` below: the unlock status row, and the
     /// Unlock / Manage Subscription / Buy Lifetime / Restore rows that
     /// depend on it.
@@ -308,7 +310,16 @@ struct SettingsView: View {
                 DatePicker("Time", selection: $reminder.time, displayedComponents: .hourAndMinute)
                     .accessibilityIdentifier("settings_reminder_time")
             }
-            if reminder.isDenied {
+            if showsFreeOffers {
+                Toggle(String(localized: "Free offers"), isOn: Binding(
+                    get: { plan.isOn && !plan.isDenied },
+                    set: { on in
+                        if on { Task { await plan.enableFromSettings() } } else { plan.turnOff() }
+                    }
+                ))
+                .accessibilityIdentifier("settings_free_offers")
+            }
+            if reminder.isDenied || (plan.isOn && plan.isDenied) {
                 Button("Turn on notifications in iOS Settings") {
                     Usage.shared.settingsOpenIOSSettingsTapped()
                     if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -321,6 +332,9 @@ struct SettingsView: View {
             Text("Reminder")
         }
     }
+
+    /// While the person never had a plan, and while it is on, so it can always be turned off.
+    private var showsFreeOffers: Bool { entitlements.neverHadPlan || plan.isOn }
 
     // Default tab and Open unmuted apply at launch. Add keeps and App
     // icon are one-time choices. One section holds all five, with the

@@ -56,6 +56,23 @@ protocol OnboardingReminder {
 
 extension DailyReminder: OnboardingReminder {}
 
+/// The part of `PlanReminder` the flow uses: the answer to the free offers line.
+@MainActor
+protocol OnboardingPlanConsent {
+    var answered: Bool { get }
+    func consent(from source: PlanReminder.ConsentSource)
+    func skipped()
+}
+
+extension PlanReminder: OnboardingPlanConsent {}
+
+/// What a test store gets by default: the line counts as answered and nothing is saved.
+struct SilentPlanConsent: OnboardingPlanConsent {
+    var answered: Bool { true }
+    func consent(from source: PlanReminder.ConsentSource) {}
+    func skipped() {}
+}
+
 /// The reminder a test store gets by default: it never asks iOS for anything.
 struct SilentReminder: OnboardingReminder {
     func markAskAnsweredByOnboarding() {}
@@ -211,6 +228,7 @@ final class OnboardingFlowStore: ObservableObject {
     private let defaults: UserDefaults
     private let analytics: OnboardingAnalyticsSink
     private let reminder: OnboardingReminder
+    private let planConsent: OnboardingPlanConsent
     private let hold: FeedHold
     /// How long the feed stays held after the flow ends: the overlay fades
     /// out over 0.25 s and nothing may play or sound before it is gone.
@@ -305,6 +323,7 @@ final class OnboardingFlowStore: ObservableObject {
          analytics: OnboardingAnalyticsSink? = nil,
          inputs: Inputs? = nil,
          reminder: OnboardingReminder? = nil,
+         planConsent: OnboardingPlanConsent? = nil,
          hold: FeedHold? = nil,
          holdReleaseDelay: Duration = .milliseconds(300),
          slideFallbackDelay: Duration = .milliseconds(800),
@@ -358,6 +377,8 @@ final class OnboardingFlowStore: ObservableObject {
         // A test store (one built with `inputs`) never touches the real notification permission: with no reminder passed
         // it gets one that asks nothing.
         self.reminder = reminder ?? (inputs != nil ? SilentReminder() : DailyReminder.shared)
+        let consent: OnboardingPlanConsent = planConsent ?? (inputs != nil ? SilentPlanConsent() : PlanReminder.shared)
+        self.planConsent = consent
         self.hold = hold ?? FeedHold.shared
         self.holdReleaseDelay = holdReleaseDelay
         self.slideFallbackDelay = slideFallbackDelay
@@ -441,6 +462,7 @@ final class OnboardingFlowStore: ObservableObject {
         if inputs == nil, savedStage != nil, savedStage != .done {
             initial.startPath = StartPathStore.shared.letter ?? .a
         }
+        initial.planLineAnswered = consent.answered
         let effects = OnboardingFlow.reduce(&initial, .launched)
         // A saved never-paid verdict at a cold launch of a finished person with full Photos: the onboarding
         // starts again at once, before the feed shows. This is not a lock (the paywall at its end uses the
@@ -484,6 +506,12 @@ final class OnboardingFlowStore: ObservableObject {
         let oldScreen = state.screen
         let wasTransitioning = state.isTransitioning
         var next = state
+        next.planLineAnswered = planConsent.answered
+        // A Skip that counts on the Notifications screen is the answer "no" to the free offers line.
+        if event == .tapped(.skip, on: .notifications), state.screen == .notifications, state.busy == nil,
+           !state.isTransitioning {
+            planConsent.skipped()
+        }
         let effects = OnboardingFlow.reduce(&next, event)
         if next != state { state = next }
         if next.isUnlocked {
@@ -693,6 +721,8 @@ final class OnboardingFlowStore: ObservableObject {
     /// return from the background. `PermissionGateView` calls it when the gate turns hard. Returns
     /// true when the overlay was started.
     static var hardReplayStartedThisProcess = false
+    /// A tapped plan message opens the price screen instead: no restart in this process.
+    func skipHardRestart() { Self.hardReplayStartedThisProcess = true }
     /// The seconds after launch in which the gate turning hard may still restart the onboarding. Later it is the
     /// cover only: a person who has been using the feed (the gate failed open at launch and settled minutes later)
     /// is never thrown back to the first page mid-use. The saved verdict at the NEXT cold launch replays it.
@@ -955,7 +985,9 @@ final class OnboardingFlowStore: ObservableObject {
                     // Mark the in-app ask answered BEFORE the iOS box: a quit
                     // during the box must still silence the card for good.
                     reminder.markAskAnsweredByOnboarding()
+                    let source: PlanReminder.ConsentSource = state.isReplay ? .replay : .onboarding
                     let granted = await reminder.enable()
+                    if granted { planConsent.consent(from: source) } else { planConsent.skipped() }
                     send(.notificationsKnown(granted ? .allowed : .denied))
                     send(.notificationRequestFinished)
                 }
@@ -964,7 +996,9 @@ final class OnboardingFlowStore: ObservableObject {
             case .persistNotificationSettingsOpened(let on):
                 if on { defaults.set(true, forKey: Self.notificationSettingsKey) } else { defaults.removeObject(forKey: Self.notificationSettingsKey) }
             case .enableReminderAfterSettings:
-                Task { _ = await reminder.enable() }
+                // Notifications were turned on in iOS Settings after the Enable tap: that tap is the consent.
+                let source: PlanReminder.ConsentSource = state.isReplay ? .replay : .onboarding
+                Task { if await reminder.enable() { planConsent.consent(from: source) } }
             case .presentPaywall(let entry):
                 presentPaywall(entry)
             case .presentSavingsPaywall(let entry, let band):

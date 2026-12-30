@@ -398,7 +398,7 @@ final class Usage {
         }
     }
     func notificationPermissionAnswered(granted: Bool) { trailAdd(granted ? "notif.allowed" : "notif.denied"); bump(granted ? "notificationPermission.allowed" : "notificationPermission.denied") }
-    enum NotificationKind: String { case daily }
+    enum NotificationKind: String { case daily, planTrial, planMonth }
     /// One flag plus a kind, so a future notification type becomes a new
     /// value, not a new key.
     func notificationTap(_ kind: NotificationKind) {
@@ -407,6 +407,16 @@ final class Usage {
         notificationTapAt = Date()
     }
     func pullRefresh(mode: Mode) { bump("pullRefresh.\(mode.rawValue)") }
+
+    // The plan messages (`PlanReminder`). `set` and `due` are not user actions, and can happen with no open session.
+    func planReminderConsent(_ source: PlanReminder.ConsentSource) { bump("planReminder.consent.\(source.rawValue)", poseTwin: false) }
+    func planReminderSkipped() { bump("planReminder.skipped", poseTwin: false) }
+    func planReminderOff() { bump("planReminder.off", poseTwin: false) }
+    func planReminderSet(_ message: PlanMessage) { countKept("planReminder.set.\(message.rawValue)") }
+    func planReminderDue(_ message: PlanMessage) { countKept("planReminder.due.\(message.rawValue)") }
+    /// The free month sheet showed, its start button was tapped, or "Not now" closed it.
+    enum PlanMonthSheet: String { case shown, start, closed }
+    func planReminderMonth(_ step: PlanMonthSheet) { bump("planReminder.month.\(step.rawValue)", poseTwin: false) }
     func pinch() { bump("photoPinchZoom") }
     func holdFastForward() { bump("video.fastForwardHold") }
     func scrub() { bump("video.scrub") }

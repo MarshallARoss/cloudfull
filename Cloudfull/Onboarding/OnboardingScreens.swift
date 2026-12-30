@@ -221,6 +221,32 @@ struct DailyCleanUpScreen: View {
                 forcedBreaks: String(localized: "Want a daily notification to sort\nwhat you shot on this date?"))
                 .padding(.bottom, 22)
             NotificationDrawing()
+            FreeOffersLine()
+                .padding(.top, compact ? 12 : 18)
+        }
+    }
+
+    /// The consent line for the plan messages (App Review 4.5.4): one tap on "Enable notifications" covers them.
+    /// Two even lines, so no word stands alone.
+    private struct FreeOffersLine: View {
+        private let text = String(localized: "We also tell you about free offers. You can turn this off in Settings.")
+
+        var body: some View {
+            ViewThatFits(in: .horizontal) {
+                line(MessageMeBody.balanced(text))
+                line(text)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(text)
+            .accessibilityIdentifier("onboarding_free_offers_line")
+        }
+
+        private func line(_ s: String) -> some View {
+            Text(s)
+                .font(.footnote)
+                .foregroundStyle(OnboardingStyle.body)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

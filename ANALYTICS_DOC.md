@@ -52,12 +52,13 @@ to the key.
 | `liveDefaultSetting` | Whether Live Photos autoplay by default. | Boolean, `0` or `1`. |
 | `dailyReminderSetting` | Whether the daily reminder notification is on. | Boolean, `0` or `1`. |
 | `dailyReminderHourSetting` | The hour set for the daily reminder, if it is on. | Exact integer, 0–23. |
+| `planReminderSetting` | Whether the person agreed to hear about free offers (the plan messages) and iOS does not deny notifications. | Boolean, `0` or `1`. |
 | `keepsAlbumSetting` | Whether Keep also adds the item to a "Cloudfull keeps" album. | Boolean, `0` or `1`. |
 | `albumSort` | The album picker's sort order (Recent or Alphabetical). | One of a fixed set of names. |
 | `endReason` | Why the session record was closed. | One of `background`, `crashOrKill`, `reopen`. |
 | `startedAt` / `endedAt` | When the session began and ended. | Exact timestamps. |
 | `openedFromNotification` | Whether this session was opened by tapping a notification. | Boolean, `0` or `1`. |
-| `notificationKind` | Which notification type opened the session. | Fixed value, `daily`. |
+| `notificationKind` | Which notification type opened the session. | `daily`, `planTrial` or `planMonth`. |
 | `runsOn` | What kind of hardware the app runs on. | One of `iPhone`, `iPadCompat` (an iPad running the iPhone app in compatibility mode), `mac`, `other`. |
 | `installChannel` | Where this copy of the app came from. | One of `appStore`, `testFlight`, `debug` (a Debug build run from Xcode), `unknown`. `unknown` can be replaced by the known value later in the same session. A session that ends before the app becomes active gets the value at its end when it is known. |
 | `appleAds.attribution` | Whether Apple's AdServices says an Apple Ads tap or view brought this install. Asked once per install, and written into every later session like `installChannel`. Absent until Apple answers. | `true` or `false`. |
@@ -206,8 +207,14 @@ on a change of shape/mode or at the end of a session.
 | `onThisDateEndPage.<mode>.<tap>` | A button tapped on that end page (`tap` = `keepScrolling`, `toPhotos`, `toVideos`). | Exact integer, running total. |
 | `dailyReminderAsk.<at>.<answer>` | The daily reminder opt-in prompt was answered (`at` = `firstDelete` or `endPage`; `answer` = `yes` or `notNow`). Unchanged after 1.1, and never sent after "Enable notifications" on the onboarding screen "Daily clean up", which marks this prompt answered for good. | Exact integer, running total. |
 | `notificationPermission.allowed` / `notificationPermission.denied` | The system notification-permission prompt was answered. Unchanged after 1.1, and now also sent from "Enable notifications" on the onboarding screen "Daily clean up". | Exact integer, running total. |
-| `notificationTap.<kind>` | A notification was tapped, by kind (`kind` = `daily`). | Exact integer, running total. |
+| `notificationTap.<kind>` | A notification was tapped, by kind (`kind` = `daily`, `planTrial`, `planMonth`). | Exact integer, running total. |
 | `openedNearDailyReminder` | The app was opened within an hour of the set daily reminder time. | Exact integer, running total. |
+| `planReminder.consent.<source>` | The person turned the plan messages on (`source` = `onboarding`, `replay`, `settings`). | Exact integer, running total. |
+| `planReminder.skipped` | The person answered the consent screen with no. | Exact integer, running total. |
+| `planReminder.off` | The person turned the plan messages off. | Exact integer, running total. |
+| `planReminder.set.<message>` | A plan message was scheduled for the first time (`message` = `trial`, `month`). One time per install. Not a user event. | Exact integer, running total. |
+| `planReminder.due.<message>` | The app was opened after a scheduled plan message's fire time, with notification permission, consent and no plan. One time per install. It does not say that the person saw the message. Not a user event. | Exact integer, running total. |
+| `planReminder.month.<step>` | The free month sheet (`step` = `shown`, `start`, `closed`). | Exact integer, running total. |
 | `pullRefresh.<mode>` | The feed was pulled to refresh. | Exact integer, running total. |
 | `photoPinchZoom` | A pinch-to-zoom gesture on a photo. | Exact integer, running total. |
 | `video.fastForwardHold` | A fast-forward hold gesture on a video. | Exact integer, running total. |

@@ -333,7 +333,8 @@ struct SavingsScreenTests {
         #expect(PaywallView.savingBandText(band: nil, source: .onboardingEnd, hasDeadEnd: false) == nil)
         #expect(PaywallView.savingBandText(band: "", source: .onboardingEnd, hasDeadEnd: false) == nil)
         #expect(PaywallView.savingBandText(band: "$24", source: .onboardingEnd, hasDeadEnd: true) == nil)
-        for source in [Entitlements.PaywallSource.keep, .unkeep, .delete, .share, .album, .shrink, .emptyBin, .settings, .onboarding, .hardGate] {
+        for source in [Entitlements.PaywallSource.keep, .unkeep, .delete, .share, .album, .shrink, .emptyBin, .settings, .onboarding, .hardGate,
+                       .eachOpen, .planTrial, .planMonth] {
             #expect(PaywallView.savingBandText(band: "$24", source: source, hasDeadEnd: false) == nil, "\(source)")
         }
     }

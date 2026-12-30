@@ -28,6 +28,16 @@ extension StoreFactsSource {
     func hasEverPaid() async -> Bool { await paymentHistory().hasPayment }
 }
 
+/// Who the plan messages (the two local reminders) are for, from the store facts alone.
+enum PlanMessageState: Equatable {
+    /// Proven never to have had a plan. `trial`: the free trial is read and possible.
+    case eligible(trial: Bool)
+    /// A plan now or before, a purchase that waits for approval, or payments turned off.
+    case notEligible
+    /// Not read or not settled yet (offline too): change nothing.
+    case unknown
+}
+
 /// Everything `Entitlements` needs from StoreKit, behind one protocol so a
 /// test can hand it fixtures instead of talking to the real store.
 /// `LiveStoreFactsSource` below is the only production implementation.
@@ -77,7 +87,12 @@ final class Entitlements: ObservableObject {
         /// The price with the close button that path B of the start test shows each time the app opens, until the first
         /// Empty Bin. New key family: `paywall.shown.eachOpen`, `purchase.<product>.from.eachOpen`.
         case eachOpen
+        /// The price screen that a tapped plan message opens. New key families: `paywall.shown.planTrial`,
+        /// `purchase.<product>.from.planMonth`.
+        case planTrial, planMonth
         var id: String { rawValue }
+        /// Raised by the app on its own: counted when it appears, not when it is asked for.
+        var countsOnAppear: Bool { [.hardGate, .eachOpen, .planTrial, .planMonth].contains(self) }
     }
 
     enum PurchaseOutcome {
@@ -249,6 +264,7 @@ final class Entitlements: ObservableObject {
             // The one close hook for paywall timing. `currentCloseOutcome()` picks restored,
             // purchased (done or in flight), unlockedElsewhere, or lost.
             if oldValue != nil, paywallRequest == nil {
+                tappedPlanSource = nil
                 let close = pendingPaywallClose ?? currentCloseOutcome()
                 // F4: the end of the onboarding paywall visit, the last one wins.
                 if oldValue == .onboardingEnd {
@@ -256,7 +272,7 @@ final class Entitlements: ObservableObject {
                 }
                 // A hard cover (or the path B price at an open) that never appeared was never counted as shown, so it
                 // has no close to count.
-                if !((oldValue == .hardGate || oldValue == .eachOpen) && !hardCoverAppeared) { Usage.shared.paywallClosed(close) }
+                if !(oldValue?.countsOnAppear == true && !hardCoverAppeared) { Usage.shared.paywallClosed(close) }
                 hardCoverAppeared = false
                 deadEndsThisVisit = []
                 pendingPaywallClose = nil
@@ -277,7 +293,7 @@ final class Entitlements: ObservableObject {
     /// once per raise, so a raise that never reached the screen counts nothing.
     func paywallAppeared() {
         paywallOnScreenCount += 1
-        guard let request = paywallRequest, request == .hardGate || request == .eachOpen, !hardCoverAppeared else { return }
+        guard let request = paywallRequest, request.countsOnAppear, !hardCoverAppeared else { return }
         hardCoverAppeared = true
         Usage.shared.paywallShown(request, hardReason: hardReasonNow)
         // The ad event goes once per person: this cover re-raises on its own and at every launch.
@@ -1060,6 +1076,38 @@ final class Entitlements: ObservableObject {
         paywallRequest = .eachOpen
     }
 
+    // MARK: - Plan messages
+
+    /// No plan, trial, payment, Lifetime, legacy or family access was ever seen.
+    var neverHadPlan: Bool {
+        !(access.isUnlocked && access != .unknown) && !hadPlan && !hasEarlierPlan
+            && !lastHistory.hasRefundedPayment && !lastHistory.hasFamilyEnded
+    }
+
+    /// See `PlanMessageState`. It reads the store facts alone (`plainGate`), so path B of the start test counts too.
+    var planMessageState: PlanMessageState {
+        // Proof of a plan needs no fresh read.
+        guard neverHadPlan, !askToBuyPending, canMakePayments else { return .notEligible }
+        // No answer yet about the free trial is "unknown" too: a message that is set must stay.
+        guard factsSettled, access == .locked, trialEligibilityRead else { return .unknown }
+        return .eligible(trial: isEligibleForTrial)
+    }
+
+    /// The source of a tapped plan message that found a price screen up already. No second cover and no second
+    /// visit: only the purchase from that screen carries the tap. Cleared with the cover.
+    private var tappedPlanSource: PaywallSource?
+    func planTapFoundPrice(_ source: PaywallSource) { tappedPlanSource = source }
+
+    /// The price screen of a tapped plan message, for a person with no plan. It has a close button only when
+    /// path B allows one (`paywallCanClose`). Counted when it appears (`paywallAppeared`).
+    func raisePlanPrice(_ source: PaywallSource, canPresent: Bool) {
+        guard canPresent, firstReadDone, plainGate == .hardPaywall, paywallRequest == nil else { return }
+        purchasedThisVisit = false
+        purchaseInFlight = false
+        deadEndsThisVisit = []
+        paywallRequest = source
+    }
+
     /// The reason to record when the paywall raised now is a hard one (also the onboarding-end
     /// paywall), else `nil`.
     var hardReasonNow: String? {
@@ -1199,7 +1247,7 @@ final class Entitlements: ObservableObject {
     func purchaseStarted(_ product: Product, fromMessageSheet: Bool = false) {
         guard let kind = Usage.purchaseProduct(for: product.id) else { return }
         purchaseFromMessageSheet = fromMessageSheet && kind == .monthly
-        purchaseSource = paywallRequest
+        purchaseSource = paywallRequest.map { tappedPlanSource ?? $0 }
         Usage.shared.purchaseStarted(kind, from: purchaseSource)
         Usage.shared.purchase(kind, .started, tier: StoreProducts.tier(of: product.id))
         AdEvents.shared.checkoutStarted(kind, price: Self.checkoutPrice(product: product, trialEligible: trialLooksPossible), currencyCode: product.priceFormatStyle.currencyCode)

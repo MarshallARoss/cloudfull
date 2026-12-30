@@ -13,4 +13,7 @@ TIKTOK_APP_ID =
 // TikTok: access token, from TikTok Events Manager > the app > Settings (Access Token).
 TIKTOK_ACCESS_TOKEN =
 
+// Free month: the offer code word from App Store Connect (letters and digits only). Empty = no free month message.
+FREE_MONTH_CODE =
+
 // Firebase needs no variable here. Put GoogleService-Info.plist (git-ignored) in Cloudfull/.
