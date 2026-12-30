@@ -73,7 +73,13 @@ final class StartPathUITests: XCTestCase {
             tapContinue()
         }
         let allow = springboard.buttons["Allow Full Access"]
-        if allow.waitForExistence(timeout: 90) { allow.tap() } else { XCTFail("no Photos question from iOS") }
+        guard allow.waitForExistence(timeout: 90) else { return XCTFail("no Photos question from iOS") }
+        // A tap on Apple's question can be lost on a slow computer: tap again while it is still up.
+        for _ in 0..<4 {
+            if allow.exists { allow.tap() }
+            if allow.waitForNonExistence(timeout: 10) { return }
+        }
+        XCTFail("the Photos question stayed up after 4 taps")
     }
 
     /// Notifications (Skip), "Keep the best", the numbers screen if it comes, then the price.
