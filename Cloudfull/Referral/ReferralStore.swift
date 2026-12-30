@@ -241,6 +241,8 @@ final class ReferralStore: ObservableObject {
     private var leftDuringCheck = false
     /// A check was asked for after that: the person is back.
     private var cameBack = false
+    /// The app is in the background since the last activation.
+    private var away = false
     /// The code of the link or App Clip that `arrive` works on now.
     private var arriving: String?
     /// The retry of the waiting code stood back for the code of `arrive`, so that run sends it again if it fails.
@@ -532,6 +534,7 @@ final class ReferralStore: ObservableObject {
         // A return or a call that came before this leave starts no check in the background.
         cameBack = false
         askedAgain = false
+        away = true
         offerAgain()
     }
 
@@ -585,6 +588,7 @@ final class ReferralStore: ObservableObject {
 
     /// The work of `appBecameActive`, one run after the other.
     func activate() async {
+        away = false
         start()
         let previous = activation
         let task = Task { @MainActor in
@@ -618,7 +622,8 @@ final class ReferralStore: ObservableObject {
         }
         await push.refresh()
         if entry == nil { await retryPending() }
-        await pollRedeem()
+        // A run that waited for its turn can come here after a leave: the next return checks.
+        if !away { await pollRedeem() }
         if defaults.bool(forKey: Key.resync) { await sync() }
         await syncIfDue(gap: Self.activeSyncGap)
         await syncNewPhone()

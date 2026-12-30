@@ -444,4 +444,31 @@ struct ReferralGateFourTests {
         #expect(h.server.claimCalls.count == 2)
         #expect(store.pendingCode == nil)
     }
+
+    @Test("S2: an activation that waited for its turn starts no check after a leave")
+    func noCheckForALeftApp() async {
+        let h = ReferralHarness()
+        let store = await tapped(h)
+        await store.pollRedeem()
+        store.priceVisitEnded()
+        h.money.pollSleeps = 0.3
+        let first = Task { await store.activate() }
+        for _ in 0..<100 where h.money.polls == 1 { try? await Task.sleep(for: .milliseconds(5)) }
+        #expect(h.money.polls == 2)
+        h.now += 60
+        #expect(await store.startFreeMonth(source: nil) == .opened)
+        let second = Task { await store.activate() }
+        try? await Task.sleep(for: .milliseconds(20))
+        store.priceVisitEnded()
+        await first.value
+        await second.value
+        #expect(h.money.polls == 2, "the app is in the background")
+        #expect(checkedTap(h) != h.now)
+        #expect(!store.offerFellBack)
+        // The next return checks the tap.
+        await store.activate()
+        #expect(h.money.polls == 3)
+        #expect(checkedTap(h) == h.now)
+        #expect(!store.isRedeeming)
+    }
 }
