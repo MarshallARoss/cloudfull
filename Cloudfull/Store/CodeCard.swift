@@ -74,12 +74,14 @@ struct PaywallCodeCards: View {
 }
 
 /// The rule for side by side or stacked, pure for the layout tests. The cards stack at the accessibility text
-/// sizes, and when a line or a row would not fit half the column at 90 percent of its size.
+/// sizes, and when a line or a row would not fit half the column at 88 percent of its size.
 enum CodeCardsFit {
     static let spacing: CGFloat = 10
-    static let leading: CGFloat = 15
-    static let trailing: CGFloat = 6
-    static let minimumScale: CGFloat = 0.9
+    /// The same room left and right of the words.
+    static let leading: CGFloat = 12
+    static let trailing: CGFloat = 12
+    /// With 88 percent the two cards stay side by side at 375 points in every language that did before.
+    static let minimumScale: CGFloat = 0.88
     /// The icon of a row and the gap after it, at the default text size. The icon does not shrink.
     static let iconAndGap: CGFloat = 30
     /// The room that stays free: SwiftUI's own width of a text can be a little over UIKit's.
@@ -100,7 +102,7 @@ enum CodeCardsFit {
         return needed(texts, typeSize: typeSize) > textWidth(column: column)
     }
 
-    /// The width that the longest line or row needs at 90 percent of its text size.
+    /// The width that the longest line or row needs at 88 percent of its text size.
     static func needed(_ texts: Texts, typeSize: DynamicTypeSize) -> CGFloat {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
         let question = UIFont.preferredFont(forTextStyle: .subheadline, compatibleWith: traits)
@@ -171,17 +173,12 @@ struct PaywallSmallCard<Row: View>: View {
                 if typeSize.isAccessibilitySize {
                     BalancedText(text: PaywallCardText.joined(question), alignment: .leading)
                 } else {
-                    // Line by line: each shrinks a little on its own, so a long one is never cut.
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(question.components(separatedBy: "\n"), id: \.self) { line in
-                            Text(line)
-                                .lineLimit(1)
-                                .minimumScaleFactor(CodeCardsFit.minimumScale)
-                        }
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityAddTraits(.isStaticText)
-                    .accessibilityLabel(PaywallCardText.joined(question))
+                    // One text with the forced lines: when one line is long, both get smaller together.
+                    Text(question)
+                        .lineSpacing(2)
+                        .lineLimit(question.components(separatedBy: "\n").count)
+                        .minimumScaleFactor(CodeCardsFit.minimumScale)
+                        .accessibilityLabel(PaywallCardText.joined(question))
                 }
             }
             .font(.subheadline)
@@ -202,11 +199,19 @@ struct PaywallCardRow: View {
     let title: String
 
     @Environment(\.dynamicTypeSize) private var typeSize
+    /// The check mark is 20 pt in the pictures.
+    @ScaledMetric(relativeTo: .callout) private var checkSize: CGFloat = 20
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: symbol)
-                .accessibilityHidden(true)
+            Group {
+                if symbol == "checkmark.circle.fill" {
+                    Image(systemName: symbol).resizable().scaledToFit().frame(width: checkSize, height: checkSize)
+                } else {
+                    Image(systemName: symbol)
+                }
+            }
+            .accessibilityHidden(true)
             Group {
                 if typeSize.isAccessibilitySize {
                     Text(title).fixedSize(horizontal: false, vertical: true)

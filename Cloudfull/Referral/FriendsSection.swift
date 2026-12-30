@@ -87,6 +87,13 @@ struct FriendsSection: View {
     }
 }
 
+private extension View {
+    /// In the pictures the line between two rows starts where the row's content starts, not after its icon.
+    func friendsSeparator() -> some View {
+        alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
+    }
+}
+
 /// The rows, with fixed data and no store.
 struct FriendsSectionContent: View {
     let rows: FriendsRows
@@ -95,12 +102,16 @@ struct FriendsSectionContent: View {
     var onCode: () -> Void = {}
     var onPush: (Bool) -> Void = { _ in }
 
+    /// The check mark is 22 pt in the pictures.
+    @ScaledMetric(relativeTo: .body) private var checkSize: CGFloat = 22
+
     var body: some View {
         Section {
             if let months = rows.ready, let card = rows.card {
                 Button { onReady(card) } label: { readyRow(months: months) }
                     .foregroundStyle(.primary)
                     .accessibilityIdentifier("referral_friends_ready")
+                .friendsSeparator()
             }
             if rows.gift {
                 Button(action: onGift) {
@@ -108,6 +119,7 @@ struct FriendsSectionContent: View {
                 }
                 .foregroundStyle(.primary)
                 .accessibilityIdentifier("referral_settings_gift")
+                .friendsSeparator()
             }
             if rows.code {
                 Button(action: onCode) {
@@ -115,12 +127,14 @@ struct FriendsSectionContent: View {
                 }
                 .foregroundStyle(.primary)
                 .accessibilityIdentifier("referral_settings_code")
+                .friendsSeparator()
             }
             if let push = rows.push {
                 Toggle(isOn: Binding(get: { push.on }, set: onPush)) {
                     oneLine(ReferralCopy.Friends.tellMe)
                 }
                 .accessibilityIdentifier("referral_settings_push")
+                .friendsSeparator()
                 if push.denied {
                     Button(ReferralCopy.Friends.notificationsOff) {
                         Usage.shared.settingsOpenIOSSettingsTapped()
@@ -158,7 +172,9 @@ struct FriendsSectionContent: View {
     private func readyRow(months: Int) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "checkmark.circle.fill")
-                .font(.title3)
+                .resizable()
+                .scaledToFit()
+                .frame(width: checkSize, height: checkSize)
                 .symbolRenderingMode(.palette)
                 .foregroundStyle(OnboardingStyle.navy, OnboardingStyle.sky)
                 .frame(width: 24)

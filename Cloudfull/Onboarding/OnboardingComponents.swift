@@ -20,7 +20,8 @@ extension EnvironmentValues {
 
 /// Title style: SF Pro Black, tracking about -0.8, tight lines, centred, navy.
 struct SkyTitle: View {
-    enum Size { case large, medium }
+    /// `gift`: only the headline of the gift and share screens of "Give a month, get a month".
+    enum Size { case gift, large, medium }
 
     let text: String
     var size: Size = .medium
@@ -32,6 +33,8 @@ struct SkyTitle: View {
 
     private var base: CGFloat {
         switch (size, compact) {
+        case (.gift, false): 42
+        case (.gift, true): 35
         case (.large, false): 38
         case (.large, true): 32
         case (.medium, false): 30
@@ -44,7 +47,7 @@ struct SkyTitle: View {
             .font(.system(size: base * scale, weight: .black))
             .tracking(-0.8)
             // The mock-up uses a small negative line spacing. SwiftUI may ignore it.
-            .lineSpacing(size == .large ? -0.8 : -0.6)
+            .lineSpacing(size == .medium ? -0.6 : -0.8)
             .foregroundStyle(OnboardingStyle.navy)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)

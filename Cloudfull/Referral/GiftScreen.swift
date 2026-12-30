@@ -23,7 +23,7 @@ struct GiftScreenView: View {
             ReferralScreenScaffold(identifier: "referral_gift") {
                 GiftBox(width: compact ? 200 : 260)
                     .padding(.bottom, compact ? 12 : 22)
-                ReferralTitle(text: ReferralCopy.Share.title)
+                ReferralTitle(text: ReferralCopy.Share.title, gift: true)
                 ReferralBody(text: ReferralCopy.Share.body)
             } buttons: {
                 ReferralSecondButton(title: ReferralCopy.Share.skipFreeMoney, disabled: busy,

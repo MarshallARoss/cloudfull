@@ -135,7 +135,7 @@ struct ReferralScreenScaffold<Content: View, Buttons: View>: View {
     var body: some View {
         ZStack {
             SkyBackground(step: 0, drifts: false)
-            OnboardingScaffold(layout: .top, solidButtonArea: true) {
+            OnboardingScaffold(layout: .top, solidButtonArea: true, softButtonEdge: true) {
                 VStack(spacing: 0) { content }
                     .frame(maxWidth: .infinity)
                     .padding(.bottom, 20)
@@ -170,14 +170,19 @@ struct ReferralCloud: View {
 }
 
 /// A title with the line breaks of the picture. A line never breaks a second time: the whole title gets smaller
-/// instead, so no line holds one or two words alone.
+/// instead, so no line holds one or two words alone. `gift`: the larger headline of the gift and share screens.
 struct ReferralTitle: View {
     let text: String
+    var gift = false
+    /// The line distance of the pictures, as a part of the font's size.
+    static let lineHeight: CGFloat = 1.05
 
     private var lines: Int { text.components(separatedBy: "\n").count }
 
     var body: some View {
-        SkyTitle(text: text, size: .large, identifier: "referral_title")
+        SkyTitle(text: text, size: gift ? .gift : .large, identifier: "referral_title")
+            // SwiftUI ignores a negative line spacing, so the line height is set. It shrinks with the text.
+            .lineHeight(.multiple(factor: Self.lineHeight))
             .lineLimit(lines)
             .minimumScaleFactor(0.5)
             .padding(.bottom, 20)
@@ -190,7 +195,7 @@ struct ReferralBody: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 4) {
             ForEach(Array(text.components(separatedBy: "\n").enumerated()), id: \.offset) { _, line in
                 if line.contains(" ") || typeSize.isAccessibilitySize {
                     BalancedText(text: line)
@@ -201,6 +206,7 @@ struct ReferralBody: View {
             }
         }
         .font(.body)
+        .lineSpacing(2)
         .foregroundStyle(OnboardingStyle.body)
         .multilineTextAlignment(.center)
         // In the pictures the lines are wider than the buttons.

@@ -26,6 +26,9 @@ struct OnboardingScaffold<Content: View, Buttons: View>: View {
     /// Only for the next plan and streak screens: at an accessibility text size the button area gets a solid sky
     /// background, so no text shows between or behind the buttons. Off by default: other screens never change.
     var solidButtonArea: Bool = false
+    /// Only for the referral screens: a short fade above the solid button area, so a half line reads as more text
+    /// to scroll to. Off by default.
+    var softButtonEdge: Bool = false
     @ViewBuilder let content: Content
     @ViewBuilder let buttons: Buttons
 
@@ -60,6 +63,15 @@ struct OnboardingScaffold<Content: View, Buttons: View>: View {
                     if solidButtonArea && dynamicTypeSize.isAccessibilitySize {
                         OnboardingStyle.sky.ignoresSafeArea(edges: .bottom)
                             .accessibilityIdentifier("button_area_solid")
+                            .overlay(alignment: .top) {
+                                if softButtonEdge {
+                                    LinearGradient(colors: [OnboardingStyle.sky.opacity(0), OnboardingStyle.sky],
+                                                   startPoint: .top, endPoint: .bottom)
+                                        .frame(height: 32)
+                                        .offset(y: -32)
+                                        .allowsHitTesting(false)
+                                }
+                            }
                     }
                 }
         }

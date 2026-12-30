@@ -37,7 +37,7 @@ struct ReferralPriceTests {
         }
     }
 
-    @Test("A word that does not fit at 90 percent stacks the cards")
+    @Test("A word that does not fit at 88 percent stacks the cards")
     func cardsStackWhenTooLong() {
         let fits = CodeCardsFit.Texts(lines: ["Short"], rows: ["Short"])
         let long = CodeCardsFit.Texts(lines: [String(repeating: "Lange ", count: 8)], rows: ["Short"])
