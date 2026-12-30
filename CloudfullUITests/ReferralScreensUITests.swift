@@ -115,6 +115,52 @@ final class ReferralScreensUITests: FeedUITestCase {
         try shot("3-settings-again")
     }
 
+    /// The delete link, from a cold start, with the fake server: Cancel keeps the link of this phone, Delete removes
+    /// it with no error. Settings shows no code, so the phone's own link tells which of the two it is: it opens the
+    /// share screen while the code is saved, and "You already have Cloudfull" after.
+    func testDeleteLink() throws {
+        continueAfterFailure = false
+        let base = ["-cloudfull-access=monthly", "-cloudfull-referral-on", "-cloudfull-server=fake"]
+        func start(_ link: String) {
+            app.terminate()
+            launch(resettingState: false,
+                   extraArguments: base + ["-cloudfull-open-link=https://get.cloudfull.app/\(link)"])
+        }
+        // The fake server's code, made by a tap on "Share my link".
+        launch(resettingState: true, extraArguments: base + ["-cloudfull-referral-reset"])
+        XCTAssertTrue(element("chin_nav_button").waitForExistence(timeout: 90))
+        element("chin_nav_button").tap()
+        XCTAssertTrue(element("chin_nav_settings").waitForExistence(timeout: 5))
+        element("chin_nav_settings").tap()
+        XCTAssertTrue(element("referral_settings_gift").waitForExistence(timeout: 10))
+        element("referral_settings_gift").tap()
+        XCTAssertTrue(element("referral_share_link").waitForExistence(timeout: 10))
+        element("referral_share_link").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        // The share sheet shows: the code is saved by then. The next start closes it.
+        XCTAssertTrue(app.otherElements["ActivityListView"].firstMatch.waitForExistence(timeout: 45), "no share sheet")
+
+        let alert = app.alerts["Delete your link?"]
+        start("delete")
+        XCTAssertTrue(alert.waitForExistence(timeout: 30), "no delete alert")
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5), "Cancel did not close the alert")
+
+        start("f/TFAKECDE")
+        XCTAssertTrue(element("referral_share").waitForExistence(timeout: 30), "after Cancel the link is gone")
+
+        start("delete")
+        XCTAssertTrue(alert.waitForExistence(timeout: 30), "no delete alert the second time")
+        alert.buttons["Delete"].tap()
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5), "Delete did not close the alert")
+        // Our own full screens count as alerts too: they are left out.
+        let other = app.alerts.matching(NSPredicate(format: "NOT (identifier BEGINSWITH 'referral_')")).firstMatch
+        XCTAssertFalse(other.waitForExistence(timeout: 5), "the delete ended with an alert")
+
+        start("f/TFAKECDE")
+        XCTAssertTrue(element("referral_already").waitForExistence(timeout: 30), "after Delete the code is still saved")
+        XCTAssertFalse(element("referral_share").exists)
+    }
+
     /// The whole path with the fake server: the switch is on, a gift is due, and the root layer shows it over the
     /// feed. "Skip free money" closes it.
     func testGiftDueComesUpOverTheFeed() throws {
