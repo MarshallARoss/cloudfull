@@ -258,6 +258,22 @@ final class StreakScreensUITests: XCTestCase {
         }
     }
 
+    /// A return from the background must not close the message gate for good (start path A and older installs).
+    func testScreenComesAfterAReturnFromTheBackground() {
+        launch(["-cloudfull-streak=7", "-cloudfull-streak-best=7", "-cloudfull-streak-cleared=40",
+                "-cloudfull-streak-after-return"])
+        see("chin_nav_button")
+        XCTAssertFalse(element("streak_screen").waitForExistence(timeout: 6), "the screen did not wait for the return")
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 3)
+        app.activate()
+        see("streak_screen", 30)
+        picture("13-screen-after-return")
+        // The middle of the round button, as a finger does.
+        element("streak_close").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(element("streak_screen").waitForNonExistence(timeout: 10), "the close button did not close the screen")
+    }
+
     func testSettingsTop48GB12Days() {
         settingsTop(["-cloudfull-streak=12", "-cloudfull-streak-best=30", "-cloudfull-saved-gb=48"], name: "01-settings-48gb-12")
         XCTAssertTrue(element("settings_streak_best").label.contains("18"), "the bar does not say 18 days to go")
