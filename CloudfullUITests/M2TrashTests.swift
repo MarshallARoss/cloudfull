@@ -115,21 +115,19 @@ final class M2TrashTests: FeedUITestCase {
             "A second system dialog appeared — batch delete should show exactly one confirmation"
         )
 
-        // The bin does not auto-dismiss after Empty. It stays open,
-        // showing the freed message and the reclaimed pill, until Done or
-        // a swipe closes it (`TrashView.performEmpty`). Wait for the grid
-        // to report empty inside the still-open sheet. Then dismiss it
-        // explicitly, the same way `M5Tests` does after a restore. Do
-        // this before reading anything that lives behind the sheet.
+        // The bin does not auto-dismiss at once after Empty. The screen of
+        // what was cleared ("You did it!" or the plan) lies over the whole
+        // sheet (`TrashView.performEmpty`). Wait for the grid to report
+        // empty inside the still-open sheet. Then close that screen with
+        // "Keep going": with nothing left in the bin, the sheet closes too.
+        // Do this before reading anything that lives behind the sheet.
         XCTAssertTrue(
             app.descendants(matching: .any)["trash_empty_state"].waitForExistence(timeout: 25),
             "trash_empty_state did not appear in the bin sheet after emptying"
         )
-        if app.buttons["Done"].exists {
-            app.buttons["Done"].tap()
-        } else {
-            app.swipeDown()
-        }
+        let keepGoing = app.buttons["start_cleared_continue"]
+        XCTAssertTrue(keepGoing.waitForExistence(timeout: 10), "no screen with Keep going after emptying")
+        keepGoing.tap()
         // Neither `trash_empty` nor `trash_empty_state` is a sound "sheet
         // dismissed" signal here: this sheet started non-empty and ends
         // empty, so either identifier's disappearance could mean "still
@@ -138,7 +136,7 @@ final class M2TrashTests: FeedUITestCase {
         // signal that means the same thing in both states.
         XCTAssertTrue(
             waitFor(timeout: 10) { !self.app.navigationBars["Bin"].exists },
-            "Bin sheet did not dismiss after Done"
+            "Bin sheet did not dismiss after Keep going"
         )
 
         // Bin count reaches 0: the space chip (gated on the same count)
