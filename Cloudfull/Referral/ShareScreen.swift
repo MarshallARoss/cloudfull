@@ -88,7 +88,7 @@ struct ShareScreenView: View {
         ReferralScreenScaffold(identifier: identifier) {
             // With three rows the card is tall: a short screen gets a smaller cloud.
             ReferralCloud(width: compact && counts != nil && !mayGiveOnly ? 130 : 170)
-            ReferralTitle(text: ReferralCopy.Share.title(for: variant))
+            ReferralTitle(text: ReferralCopy.Share.title(for: variant), gift: true)
             ReferralBody(text: ReferralCopy.Share.body(for: variant))
             if let counts {
                 CountsCard(joined: counts.joined,
@@ -104,6 +104,20 @@ struct ShareScreenView: View {
             ReferralMainButton(title: ReferralCopy.Share.shareMyLink, busy: busy,
                                identifier: "referral_share_link", action: onShare)
         }
+    }
+}
+
+/// What the share screen does when the share sheet closed.
+enum ShareScreenNext: Equatable {
+    /// The share was cancelled.
+    case stay
+    case close
+    /// Close, then the question about messages (43).
+    case closeAndAsk
+
+    static func after(shared: Bool, askDue: Bool) -> ShareScreenNext {
+        guard shared else { return .stay }
+        return askDue ? .closeAndAsk : .close
     }
 }
 
@@ -132,11 +146,12 @@ struct ShareScreen: View {
                             onClose()
                         },
                         onShare: {
-                            sharing.share(store: store, from: .settings) { _ in
-                                // The question about messages comes right after the first share sheet.
-                                guard store.pushAskDue else { return }
+                            sharing.share(store: store, from: .settings) { shared in
+                                // A cancel leaves the screen. A question that is due then waits in the queue.
+                                let next = ShareScreenNext.after(shared: shared, askDue: store.pushAskDue)
+                                guard next != .stay else { return }
                                 onClose()
-                                ReferralCover.shared.present(.pushAsk)
+                                if next == .closeAndAsk { ReferralCover.shared.present(.pushAsk) }
                             }
                         })
             .referralSharing(sharing)

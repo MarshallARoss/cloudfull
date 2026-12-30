@@ -203,8 +203,9 @@ struct PaywallView: View {
 
     /// A link asked for the code box while the price screen is up: it opens over it. Other routes are not ours.
     private func takeRoute() {
-        guard preview == nil, case let .codeBox(code, hadPlan)? = referral.route, codeBox != nil || !otherModalUp else { return }
-        codeBox = CodeBoxRequest(code: code, hadPlan: hadPlan)
+        guard preview == nil, case let .codeBox(code, hadPlan, filledBy)? = referral.route, codeBox != nil || !otherModalUp
+        else { return }
+        codeBox = CodeBoxRequest(code: code, hadPlan: hadPlan, filledBy: filledBy)
         referral.routeHandled()
     }
 
@@ -244,14 +245,11 @@ struct PaywallView: View {
         }
     }
 
-    /// The plan whose price the card names. A friend who paid gives the month on the person's own plan, which
-    /// can be an earlier price.
-    private var cardProductID: String {
-        if case .friendPaid = shownReferral.state,
-           case .verified(let transaction)? = entitlements.subscriptionStatus?.transaction,
-           StoreProducts.isMonthly(transaction.productID) {
-            return transaction.productID
-        }
+    /// The plan whose price the card names.
+    var cardProductID: String {
+        // A person on screen 15 has no plan now, so the server signs the offer for the $1 plan
+        // (`renewsNext` in the server), also when their old plan had another price.
+        if case .friendPaid = shownReferral.state { return StoreProducts.monthly }
         return entitlements.offeredMonthlyID
     }
 
@@ -292,6 +290,12 @@ struct PaywallView: View {
             // Back from Apple's page: the check ends, and the button works again.
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active, referral.isRedeeming { Task { await referral.pollRedeem() } }
+                // The app left the screen, so this visit ended: a free month that failed is offered again.
+                if phase == .background, preview == nil { referral.priceVisitEnded() }
+            }
+            // With the switch off the code box goes too.
+            .onChange(of: shownReferral.on) { _, on in
+                if !on { codeBox = nil }
             }
             .sheet(item: $codeBox) { request in
                 CodeSheet(store: referral, request: request, paywallSource: entitlements.paywallRequest ?? source)
@@ -659,6 +663,11 @@ struct PaywallView: View {
                             .frame(maxWidth: Self.maxColumnWidth)
                             .frame(maxWidth: .infinity)
                             .padding(.bottom, PaywallMetrics.primaryBottomInset)
+                            // Two stacked cards can be too high for a short phone (Japanese at 375 x 667). They
+                            // then scroll under the pinned controls, which need a solid area of their own.
+                            .background {
+                                if shownReferral.on { OnboardingStyle.sky.ignoresSafeArea(edges: .bottom) }
+                            }
                             .reveal(revealed, order: 3, reduceMotion: reduceMotion)
                     }
                 }
@@ -1144,10 +1153,20 @@ struct PaywallSavingBand: View {
     @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 22
 
     /// The localized sentence with the markdown bold part (`**%@ a year**`) set in heavy (800).
-    static func sentence(_ amount: String, font: Font = .headline) -> AttributedString {
-        var text = AttributedString(localized: "Cloudfull can save you **\(amount) a year**")
-        for run in text.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
-            text[run.range].font = font.weight(.heavy)
+    static func sentence(_ amount: String, font: Font = .headline, bundle: Bundle = .main,
+                         locale: Locale = .current) -> AttributedString {
+        // The marks are read here, not by Markdown: it makes no bold run when a price that starts with a sign
+        // ("$24") follows a Japanese letter, and the person then sees the marks.
+        let parts = String(localized: "Cloudfull can save you **\(amount) a year**", bundle: bundle, locale: locale)
+            .components(separatedBy: "**")
+        var text = AttributedString()
+        for (index, part) in parts.enumerated() {
+            var run = AttributedString(part)
+            if index % 2 == 1 {
+                run.inlinePresentationIntent = .stronglyEmphasized
+                run.font = font.weight(.heavy)
+            }
+            text += run
         }
         return text
     }

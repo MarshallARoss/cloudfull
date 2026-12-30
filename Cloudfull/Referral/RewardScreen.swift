@@ -21,8 +21,16 @@ struct RewardScreenView: View {
     let onKeepGoing: () -> Void
     let onSwipeClose: () -> Void
 
-    /// Content that scrolls keeps its own swipe.
+    /// Content that scrolls keeps its own swipe, except a pull down that starts at its top.
     @State var scrolls = false
+    @State private var atTop = true
+    /// Where the content was when the drag began.
+    @State private var startedAtTop: Bool?
+
+    private struct Scroll: Equatable {
+        let scrolls: Bool
+        let atTop: Bool
+    }
 
     private var isReady: Bool {
         if case .ready = card { return true }
@@ -47,15 +55,25 @@ struct RewardScreenView: View {
                                    action: onKeepGoing)
             }
         }
-        .onScrollGeometryChange(for: Bool.self) { geometry in
-            geometry.contentSize.height
-                > geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom + 1
+        .onScrollGeometryChange(for: Scroll.self) { geometry in
+            Scroll(scrolls: geometry.contentSize.height
+                    > geometry.containerSize.height - geometry.contentInsets.top - geometry.contentInsets.bottom + 1,
+                   atTop: geometry.contentOffset.y + geometry.contentInsets.top <= 1)
         } action: { _, value in
-            scrolls = value
+            scrolls = value.scrolls
+            atTop = value.atTop
         }
-        .simultaneousGesture(DragGesture(minimumDistance: 30).onEnded { drag in
-            if RewardSwipe.closes(drag.translation, scrolls: scrolls, busy: busy) { onSwipeClose() }
-        })
+        .simultaneousGesture(DragGesture(minimumDistance: 30)
+            .onChanged { _ in
+                if startedAtTop == nil { startedAtTop = atTop }
+            }
+            .onEnded { drag in
+                let fromTop = startedAtTop ?? atTop
+                startedAtTop = nil
+                if RewardSwipe.closes(drag.translation, scrolls: scrolls, startedAtTop: fromTop, busy: busy) {
+                    onSwipeClose()
+                }
+            })
         .accessibilityAction(.escape) { if !busy { onSwipeClose() } }
     }
 }
@@ -64,8 +82,9 @@ struct RewardScreenView: View {
 enum RewardSwipe {
     static let distance: CGFloat = 120
 
-    static func closes(_ translation: CGSize, scrolls: Bool, busy: Bool) -> Bool {
-        !scrolls && !busy && translation.height > distance && translation.height > abs(translation.width)
+    static func closes(_ translation: CGSize, scrolls: Bool, startedAtTop: Bool = false, busy: Bool) -> Bool {
+        (!scrolls || startedAtTop) && !busy && translation.height > distance
+            && translation.height > abs(translation.width)
     }
 }
 

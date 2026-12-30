@@ -15,6 +15,8 @@ struct CodeBoxRequest: Identifiable, Equatable {
     var code = ""
     /// The words of screen 26 show at once.
     var hadPlan = false
+    /// How the filled-in code came in: by a link, else what it was before the box closed.
+    var filledBy: ClaimSource = .link
 
     var id: String { "\(hadPlan ? "had" : "new")-\(code)" }
 }
@@ -29,6 +31,10 @@ struct CodeSheet: View {
     var paywallSource: Entitlements.PaywallSource?
     /// The DEBUG screens: the buttons do nothing, so no server and no count.
     var isPreview = false
+    /// A seam for the tests: the box sends its filled-in code as soon as it is up.
+    var sendsAtOnce = false
+    private let request: CodeBoxRequest
+    @ObservedObject private var entitlements: Entitlements
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -37,6 +43,10 @@ struct CodeSheet: View {
     @State private var pasted: String?
     @State private var error: String?
     @State private var busy = false
+    /// The free week's good answer (N9) is up: the box closes by itself, or at a tap on "Add".
+    @State private var finished = false
+    @State private var closing: Task<Void, Never>?
+    @FocusState private var fieldFocused: Bool
     @State private var contentHeight: CGFloat = 250
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 26
     @ScaledMetric(relativeTo: .body) private var fieldSize: CGFloat = 18
@@ -44,12 +54,18 @@ struct CodeSheet: View {
     @ScaledMetric(relativeTo: .body) private var fieldHeight: CGFloat = 60
 
     static let sideInset: CGFloat = 24
+    /// How long the line N9 stays before the box closes.
+    static let closeDelay: Duration = .seconds(2)
 
     /// `error` is a seam for the pictures.
     @MainActor
     init(store: ReferralStore = .shared, request: CodeBoxRequest = CodeBoxRequest(),
-         paywallSource: Entitlements.PaywallSource? = nil, error: String? = nil, isPreview: Bool = false) {
+         paywallSource: Entitlements.PaywallSource? = nil, error: String? = nil, isPreview: Bool = false,
+         entitlements: Entitlements? = nil, sendsAtOnce: Bool = false) {
+        self.sendsAtOnce = sendsAtOnce
         self.isPreview = isPreview
+        self.request = request
+        _entitlements = ObservedObject(wrappedValue: entitlements ?? .shared)
         self.store = store
         self.paywallSource = paywallSource
         _text = State(initialValue: request.code)
@@ -71,6 +87,27 @@ struct CodeSheet: View {
         .presentationDragIndicator(.visible)
         .presentationBackground(Color.white)
         .presentationCornerRadius(38)
+        // With the switch off the box goes.
+        .onChange(of: store.isOn) { old, on in
+            if old, !on, !isPreview { dismiss() }
+        }
+        // The price is due and this box is not the price screen's own: it gives way, or the price cannot come up.
+        .onChange(of: entitlements.paywallRequest != nil, initial: true) { _, due in
+            if due, paywallSource == nil, !isPreview { giveWayToPrice() }
+        }
+        .onAppear { if sendsAtOnce { add() } }
+        .onDisappear { closing?.cancel() }
+    }
+
+    private func giveWayToPrice() {
+        store.keepCodeBox(text: text, source: Self.source(of: text, request: request, pasted: pasted))
+        dismiss()
+    }
+
+    /// How the text in the box came in: unchanged from the link, by the Paste button, or typed.
+    static func source(of text: String, request: CodeBoxRequest, pasted: String?) -> ClaimSource {
+        if !request.code.isEmpty, text == request.code { return request.filledBy }
+        return text == pasted ? .paste : .typed
     }
 
     private var content: some View {
@@ -105,8 +142,9 @@ struct CodeSheet: View {
                     if busy { ProgressView().tint(.white) }
                 }
             }
+            // Always navy, as in the picture. With an empty field a tap puts the cursor in it.
             .buttonStyle(SkyPrimaryButtonStyle())
-            .disabled(text.isEmpty || busy)
+            .allowsHitTesting(!busy)
             .accessibilityLabel(ReferralCopy.CodeBox.add)
             .accessibilityIdentifier("referral_code_add")
             .padding(.top, 14)
@@ -134,11 +172,16 @@ struct CodeSheet: View {
                 .autocorrectionDisabled()
                 .keyboardType(.asciiCapable)
                 .onSubmit(add)
+                .focused($fieldFocused)
                 .onChange(of: text) { old, new in
                     let upper = Self.upperCased(new)
                     if upper != new { text = upper }
                     // A new text makes the old line wrong.
-                    if Self.upperCased(old) != upper { error = nil }
+                    if Self.upperCased(old) != upper {
+                        error = nil
+                        finished = false
+                        closing?.cancel()
+                    }
                 }
                 .accessibilityIdentifier("referral_code_field")
 
@@ -177,9 +220,15 @@ struct CodeSheet: View {
     }
 
     private func add() {
-        guard !isPreview, !text.isEmpty, !busy else { return }
+        guard !isPreview, !busy else { return }
+        // The answer is in already: nothing is sent again.
+        if finished { return dismiss() }
+        guard !text.isEmpty else {
+            fieldFocused = true
+            return
+        }
         busy = true
-        let source: ClaimSource = text == pasted ? .paste : .typed
+        let source = Self.source(of: text, request: request, pasted: pasted)
         let entered = text
         Task { @MainActor in
             defer { busy = false }
@@ -189,6 +238,8 @@ struct CodeSheet: View {
                 await openApple()
             case .added, .kept:
                 dismiss()
+            case .savedForLater:
+                finish()
             default:
                 show(ReferralCopy.CodeBox.message(for: result))
             }
@@ -199,10 +250,21 @@ struct CodeSheet: View {
     private func openApple() async {
         switch await store.startFreeMonth(source: paywallSource) {
         case .opened: dismiss()
-        case .waitsForWeek: show(ReferralCopy.CodeBox.readyAfterFreeWeek)
+        case .waitsForWeek: finish()
         case .offline: show(ReferralCopy.CodeBox.offline)
         case .busy: show(ReferralCopy.CodeBox.serverProblem)
         case .refused(let why): show(ReferralCopy.CodeBox.message(for: why))
+        }
+    }
+
+    /// The good answer of the free week: the line N9, then the box closes.
+    private func finish() {
+        show(ReferralCopy.CodeBox.readyAfterFreeWeek)
+        finished = true
+        closing?.cancel()
+        closing = Task {
+            try? await Task.sleep(for: Self.closeDelay)
+            if !Task.isCancelled { dismiss() }
         }
     }
 

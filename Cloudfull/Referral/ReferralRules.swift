@@ -61,7 +61,8 @@ enum ReferralLinkAction: Equatable {
 enum ReferralRoute: Equatable {
     case share
     case alreadyHave
-    case codeBox(code: String, hadPlan: Bool)
+    /// `source`: how the code that fills the box came in.
+    case codeBox(code: String, hadPlan: Bool, source: ClaimSource = .link)
     /// The "Delete your link?" alert.
     case delete
 }

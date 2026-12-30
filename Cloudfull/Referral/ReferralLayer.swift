@@ -107,7 +107,7 @@ enum ReferralQueue {
 
 extension ReferralStore {
     /// A screen of the queue waits for its turn. Only then does the layer look each second.
-    var hasScreenDue: Bool { isAddedDue || isGiftDue || pushAskDue || rewardCard != nil }
+    var hasScreenDue: Bool { isOn && (isAddedDue || isGiftDue || pushAskDue || rewardCard != nil) }
 }
 
 /// All referral full screens, in one root layer. `RootView` draws it above the streak screen's layer. The price
@@ -132,6 +132,10 @@ struct ReferralLayer: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: cover.screen)
+        // With the switch off no screen of ours stays up.
+        .onChange(of: store.isOn) { _, on in
+            if !on { cover.dismiss() }
+        }
         .task(id: Waiting(due: store.hasScreenDue, active: scenePhase == .active)) {
             guard store.hasScreenDue, scenePhase == .active else { return }
             while !Task.isCancelled {
@@ -273,8 +277,8 @@ struct ReferralRouteHost: ViewModifier {
                 ReferralCover.shared.openShare(store: store)
             case .alreadyHave:
                 ReferralCover.shared.present(.alreadyHave)
-            case .codeBox(let code, let hadPlan):
-                codeBox = CodeBoxRequest(code: code, hadPlan: hadPlan)
+            case .codeBox(let code, let hadPlan, let source):
+                codeBox = CodeBoxRequest(code: code, hadPlan: hadPlan, filledBy: source)
             }
             store.routeHandled()
             return true

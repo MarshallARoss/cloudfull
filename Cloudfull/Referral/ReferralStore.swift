@@ -224,6 +224,9 @@ final class ReferralStore: ObservableObject {
     @Published private(set) var isConfirming = false
     /// Screen 43 waits.
     @Published private(set) var pushAskDue = false
+    /// The free month did not go through at this visit, so the price screen shows its normal offers: the person
+    /// can always buy. The code or the month stays saved, and the next visit offers it again.
+    @Published private(set) var offerFellBack = false
     /// Apple's address for the free month. Memory only: a new claim gives it again.
     private var redeem: RedeemAction?
     private var started = false
@@ -465,6 +468,7 @@ final class ReferralStore: ObservableObject {
     var priceState: ReferralPriceState {
         // The offers of the normal screen do not come back between Apple's answer and StoreKit's.
         if isOn, waitsForApple { return .codeAdded }
+        if offerFellBack { return .normal }
         let state = serverState
         let new = state.paid - (seenPaid ?? state.paid)
         // The saved claim, not `friendState`: a check in the middle of a tap must not change the price screen.
@@ -474,8 +478,9 @@ final class ReferralStore: ObservableObject {
                                         confirmedAt: confirmedAt, now: now())
     }
 
-    var isGiftDue: Bool { defaults.bool(forKey: Key.giftDue) && !defaults.bool(forKey: Key.giftShown) }
-    var isAddedDue: Bool { defaults.bool(forKey: Key.addedDue) }
+    /// With the switch off nothing of ours is due, so Empty Bin asks its rating question as before.
+    var isGiftDue: Bool { isOn && defaults.bool(forKey: Key.giftDue) && !defaults.bool(forKey: Key.giftShown) }
+    var isAddedDue: Bool { isOn && defaults.bool(forKey: Key.addedDue) }
     private var isRewardDue: Bool { rewardCard != nil && personType != .lapsed }
     /// The rating question waits while one of our screens is due.
     var holdsRating: Bool { isOn && (isGiftDue || isAddedDue || isRewardDue || pushAskDue) }
@@ -490,6 +495,11 @@ final class ReferralStore: ObservableObject {
     }
 
     private func changed() { objectWillChange.send() }
+
+    /// The visit of the price screen ended: the free month is offered again.
+    func priceVisitEnded() {
+        if offerFellBack { offerFellBack = false }
+    }
 
     // MARK: - Life of the app
 
@@ -578,6 +588,7 @@ final class ReferralStore: ObservableObject {
 
     /// The price screen is on the screen. It never waits for this.
     func priceScreenAppeared() async {
+        priceVisitEnded()
         await configStore.refresh()
         changed()
         // The screen's task is cancelled when it goes away, so the reads stop with it.
@@ -616,6 +627,7 @@ final class ReferralStore: ObservableObject {
     }
 
     func networkCameBack() async {
+        priceVisitEnded()
         await configStore.refresh()
         changed()
         guard isOn else { return }
@@ -706,6 +718,13 @@ final class ReferralStore: ObservableObject {
     }
 
     func routeHandled() { route = nil }
+
+    /// The price became due while the code box was open: the box closed, and it opens again over the price
+    /// screen with the same code.
+    func keepCodeBox(text: String, source: ClaimSource) {
+        guard isOn, !text.isEmpty else { return }
+        route = .codeBox(code: text, hadPlan: false, source: source)
+    }
 
     /// A refused code gave way to the one that waited before it: that one goes out now.
     private func retryAfterRefusal(_ result: ReferralCodeResult) {
@@ -843,7 +862,8 @@ final class ReferralStore: ObservableObject {
         let savedAt = waitingSince(code) ?? now()
         savePending(code, source: source, savedAt: savedAt)
         let result = await claim(code, source: source, savedAt: savedAt)
-        switch result {
+        // A code that came by a link has no paste result: its source and the server show it.
+        switch source == .link ? .kept : result {
         case .added, .savedForLater: usage.referralPasteResult(.good)
         case .badCode: usage.referralPasteResult(.badCode)
         case .ownCode: usage.referralPasteResult(.ownCode)
@@ -872,6 +892,8 @@ final class ReferralStore: ObservableObject {
     private func claimNow(_ code: String, source: ClaimSource, savedAt: Date, counts: Bool,
                           run: Int) async -> ReferralCodeResult {
         guard !isStale(run) else { return .busy }
+        // A screen that was up when the switch went off sends nothing.
+        guard isOn else { return .kept }
         if code == ownCode {
             clearPending(code)
             return .ownCode
@@ -914,6 +936,7 @@ final class ReferralStore: ObservableObject {
             }
             // Saved first: the money code reads it when the free month arrives, also after a kill.
             SavedClaim.save(code: claimed, status: (state.claim?.status ?? .added).rawValue, defaults: defaults)
+            priceVisitEnded()
             if before != claimed {
                 defaults.removeObject(forKey: Key.claimPhase)
                 defaults.removeObject(forKey: Key.claimInWeek)
@@ -932,30 +955,46 @@ final class ReferralStore: ObservableObject {
         case .badCode:
             clearPending(code)
             // The sharer is gone: the saved claim of this code is worth nothing.
-            if SavedClaim.current(defaults: defaults)?.code == code, ruleClaim == .added {
-                SavedClaim.clear(defaults: defaults)
-                defaults.removeObject(forKey: Key.appleTappedAt)
-                var state = serverState
-                state.claim = nil
-                save(state)
-                redeem = nil
-                changed()
-            }
+            dropSavedClaim(code)
             return .badCode
         case .ownCode:
             clearPending(code)
             return .ownCode
         case .hadPlan:
             clearPending(code)
+            // The server will never count this claim, so a locked person gets the normal offers again.
+            if money.referralPerson.access == .locked { dropSavedClaim(code) }
             return .hadPlan
         }
+    }
+
+    /// The saved claim of this code, while no free month came of it.
+    private func dropSavedClaim(_ code: String) {
+        guard SavedClaim.current(defaults: defaults)?.code == code, ruleClaim == .added else { return }
+        SavedClaim.clear(defaults: defaults)
+        defaults.removeObject(forKey: Key.appleTappedAt)
+        var state = serverState
+        state.claim = nil
+        save(state)
+        redeem = nil
+        changed()
     }
 
     // MARK: - Apple's page and the way back
 
     /// "Start my free month" (screen 19), and the free week after "Add".
     func startFreeMonth(source: Entitlements.PaywallSource?) async -> ReferralStartResult {
+        let result = await openFreeMonth(source: source)
+        switch result {
+        case .offline, .busy, .refused: offerFellBack = true
+        case .opened, .waitsForWeek: break
+        }
+        return result
+    }
+
+    private func openFreeMonth(source: Entitlements.PaywallSource?) async -> ReferralStartResult {
         guard !forgetting else { return .busy }
+        guard isOn else { return .refused(.kept) }
         let run = generation
         guard let code = claimCode else { return .refused(.noCode) }
         // Apple has the offer already: nothing to open, StoreKit is read again.
@@ -1320,13 +1359,23 @@ final class ReferralStore: ObservableObject {
 
     /// "Confirm with Apple", and "Start my free month" of screen 15. `purchase` is the view's own purchase call.
     func confirm(purchase: @escaping (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult) async -> ReferralConfirmResult {
+        let result = await confirmMonth(purchase: purchase)
+        switch result {
+        case .offline, .busy, .failed, .notReady: offerFellBack = true
+        case .confirmed, .cancelled, .pending: break
+        }
+        return result
+    }
+
+    private func confirmMonth(purchase: @escaping (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult) async -> ReferralConfirmResult {
         guard !isConfirming else { return .pending }
         guard !forgetting else { return .busy }
         isConfirming = true
         defer { isConfirming = false }
         let run = generation
         await money.awaitSettled()
-        guard ReferralRules.earns(person) else { return .notReady }
+        // A screen that was up when the switch went off sends nothing.
+        guard isOn, ReferralRules.earns(person) else { return .notReady }
         // The server signs by the kind that it has.
         if kindIsNew, let failure = await sync() { return failure == .offline ? .offline : .busy }
         guard let appTx = await readAppTransaction(), !isStale(run) else { return .busy }
