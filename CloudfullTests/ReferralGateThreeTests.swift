@@ -157,6 +157,37 @@ struct ReferralGateThreeTests {
         #expect(sharerHarness.money.confirmed.isEmpty)
     }
 
+    @Test("WI-4: a code box and a full screen that are up close when the switch goes off")
+    func switchOffClosesWhatIsUp() async throws {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        let entitlements = Entitlements(source: FakeStoreFactsSource(), defaults: ReferralHarness.throwaway("off"))
+        let cover = ReferralCover()
+        var boxClosed = false
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first)
+        let box = UIWindow(windowScene: scene)
+        box.rootViewController = UIHostingController(
+            rootView: Host(store: store, code: "", entitlements: entitlements, sendsAtOnce: false) { boxClosed = true })
+        let layer = UIWindow(windowScene: scene)
+        layer.rootViewController = UIHostingController(rootView: ReferralLayer(store: store, cover: cover))
+        layer.isHidden = false
+        box.makeKeyAndVisible()
+        defer {
+            box.isHidden = true
+            layer.isHidden = true
+        }
+        cover.present(.alreadyHave)
+        try await Task.sleep(for: .seconds(1))
+        #expect(cover.isUp && !boxClosed, "both must be up before the switch goes off")
+        h.server.configData = Data(#"{"referral":false,"trialCode":false}"#.utf8)
+        h.now += 13 * 3600
+        await store.networkCameBack()
+        #expect(!store.isOn)
+        for _ in 0..<50 where cover.isUp || !boxClosed { try await Task.sleep(for: .milliseconds(100)) }
+        #expect(!cover.isUp, "the full screen stayed")
+        #expect(boxClosed, "the code box stayed")
+    }
+
     // MARK: WI-3, WI-5, G3O-7: the rules of the screens
 
     @Test("WI-3: the box knows how its text came in")
@@ -226,6 +257,7 @@ struct ReferralGateThreeTests {
         let store: ReferralStore
         let code: String
         let entitlements: Entitlements
+        var sendsAtOnce = true
         var tapsAddAgain = false
         var closeDelay = CodeSheet.closeDelay
         let closed: () -> Void
@@ -234,7 +266,7 @@ struct ReferralGateThreeTests {
         var body: some View {
             Color.clear.sheet(isPresented: $shown, onDismiss: closed) {
                 CodeSheet(store: store, request: CodeBoxRequest(code: code), entitlements: entitlements,
-                          sendsAtOnce: true, tapsAddAgain: tapsAddAgain, closeDelay: closeDelay)
+                          sendsAtOnce: sendsAtOnce, tapsAddAgain: tapsAddAgain, closeDelay: closeDelay)
             }
         }
     }

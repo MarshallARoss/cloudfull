@@ -113,14 +113,21 @@ extension ReferralStore {
 /// All referral full screens, in one root layer. `RootView` draws it above the streak screen's layer. The price
 /// screen is a system cover, so it is always above this.
 struct ReferralLayer: View {
-    @ObservedObject private var store = ReferralStore.shared
-    @ObservedObject private var cover = ReferralCover.shared
+    @ObservedObject private var store: ReferralStore
+    @ObservedObject private var cover: ReferralCover
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Waiting: Equatable {
         let due: Bool
         let active: Bool
+    }
+
+    /// A test gives its own store and cover. The app takes the shared ones.
+    @MainActor
+    init(store: ReferralStore = .shared, cover: ReferralCover = .shared) {
+        _store = ObservedObject(wrappedValue: store)
+        _cover = ObservedObject(wrappedValue: cover)
     }
 
     var body: some View {
