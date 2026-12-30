@@ -427,6 +427,22 @@ def hard_paywall_lines(C):
             f"  fail-open (gate due, no verified fact, stayed FULL)={failOpen}   onboarding shown again at a cold launch={replay}",
             ""]
 
+def hard_paywall_block(S):
+    """Pure. hard_paywall_lines() for the sessions S, without the installs with a free month by code: they are in no 7-day
+    trial rate (code_month_install). One line says how many of them saw this block, only when there is at least one."""
+    by = collections.defaultdict(list)
+    for r in S: by[r["install"]].append(r)
+    C, leftOut = collections.Counter(), 0
+    for rs in by.values():
+        one = collections.Counter()
+        for r in rs: one.update(r["counts"])
+        if not code_month_install(rs): C.update(one)
+        elif hard_paywall_lines(one): leftOut += 1
+    lines = hard_paywall_lines(C)
+    if not leftOut: return lines
+    note = f"  left out: {leftOut} install(s) with a free month by code (not a 7-day trial)"
+    return (lines[:-1] if lines else ["Hard paywall (1.3.3)"]) + [note, ""]
+
 KNOWN_CHANNELS = ("appStore", "testFlight", "debug")
 
 def resolve_channels(sessions):
@@ -2184,7 +2200,7 @@ def main():
     print()
 
     print_onboarding_funnel(S, C)
-    for line in hard_paywall_lines(C): print(line)
+    for line in hard_paywall_block(S): print(line)
     for line in numbers_screen_lines(S, a.by): print(line)
     for line in streak_lines(S): print(line)
     month_end = datetime.date(int(a.month[:4]) + (a.month[5:7] == "12"), int(a.month[5:7]) % 12 + 1, 1) - datetime.timedelta(days=1)

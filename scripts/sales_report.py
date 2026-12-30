@@ -199,11 +199,19 @@ def _dec(s):
         return Decimal(0)
 
 
+FRIEND_OFFER = "friend-month"              # the reference name of the friend's offer code in App Store Connect
+APPLE_PROMO_VALUES = {"CR-RW", "GP"}       # Apple's own "Promo Code" values: developer code, gift
+
+
 def _offer_code(row):
-    """The offer or promo code of a row: the value of a column whose name holds "promo code" or "offer code", else ""."""
-    for name, value in row.items():
-        if ("promo code" in name.lower() or "offer code" in name.lower()) and value.strip():
-            return value.strip()
+    """The free month by code of a row, else "". First test: "Order Type" holds the offer code's reference name (Apple's
+    Summary Sales Report page). Second test: a code in a "promo code" or "offer code" column that is not one of Apple's
+    own values. Not confirmed with a real row yet."""
+    columns = {name.strip().lower(): value.strip() for name, value in row.items() if name and value}
+    if columns.get("order type", "").lower() == FRIEND_OFFER: return FRIEND_OFFER
+    for name, value in columns.items():
+        if ("promo code" in name or "offer code" in name) and value and value.upper() not in APPLE_PROMO_VALUES:
+            return value
     return ""
 
 

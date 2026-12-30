@@ -19,6 +19,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import usage_report as U  # noqa: E402
 import sales_report as SR  # noqa: E402
+# usage_dashboard reads its arguments when it is imported.
+with mock.patch.object(sys, "argv", ["usage_dashboard.py", "--out", os.devnull, "--from-json", os.devnull]):
+    import usage_dashboard as D  # noqa: E402
 from test_usage_onboarding import sess  # noqa: E402
 
 APP, DAY = "1.4 (1)", "2027-01-04"
@@ -195,6 +198,36 @@ class Server(unittest.TestCase):
         self.assertEqual(U.referral_started(S, "2027-01-01", "2027-01-31"), 1)
 
 
+class HardPaywallBlock(unittest.TestCase):
+    OLD = [sess("a%d" % i, app=APP, counts={"paywall.hard.shown": 1, "paywall.hard.trialStarted": 1}) for i in range(3)]
+
+    def test_code_month_installs_are_out_of_the_trial_rate(self):
+        base = U.hard_paywall_block(self.OLD)
+        out = U.hard_paywall_block(self.OLD + [friend("f", {"paywall.hard.shown": 1}), friend("g", {"paywall.hard.shown": 1})])
+        self.assertIn("trial started=3 (100%)", "\n".join(out))
+        self.assertEqual([l for l in out if "left out" not in l], base)
+        self.assertIn("  left out: 2 install(s) with a free month by code (not a 7-day trial)", out)
+
+    def test_old_output_is_equal(self):
+        C = {"paywall.hard.shown": 3, "paywall.hard.trialStarted": 3}
+        self.assertEqual(U.hard_paywall_block(self.OLD), U.hard_paywall_lines(C))
+        self.assertEqual(U.hard_paywall_block(self.OLD + [friend()]), U.hard_paywall_lines(C))   # it never saw the block
+
+    def test_only_code_months(self):
+        self.assertEqual(U.hard_paywall_block([friend("f", {"paywall.hard.shown": 1})]),
+                         ["Hard paywall (1.3.3)", "  left out: 1 install(s) with a free month by code (not a 7-day trial)", ""])
+
+
+class DashboardFunnel(unittest.TestCase):
+    def page(self, S): return D.build_first_paywall_funnel(S, datetime.date(2027, 1, 5))
+
+    def test_code_month_row_only_when_there_is_one(self):
+        out = self.page([friend("f"), friend("g")])
+        self.assertIn("<tr><td>Free month by code</td>", out)
+        self.assertIn("<td>2 (100%)</td>", out)
+        self.assertNotIn("Free month by code", self.page([sess("a", app=APP, day=DAY, facts={"onboardingFlowVersion": "2"})]))
+
+
 def day_stats(header, *rows):
     tsv = "\n".join(["\t".join(header)] + ["\t".join(r) for r in rows]).encode()
     return SR._day_stats(SR._parse_tsv(tsv))
@@ -214,6 +247,13 @@ class Sales(unittest.TestCase):
             st = day_stats(BASE + [column], [MONTHLY, "IAY", "3", "0", "New", " "], [MONTHLY, "IAY", "2", "0", "New", "friend-month"],
                            [MONTHLY, "IAY", "1", "0.99", "New", "friend-month"])
             self.assertEqual((st["trial_starts"], st["free_months_by_code"], st["monthly_new"]), (3, 2, 6), column)
+
+    def test_order_type_names_the_offer(self):
+        header = BASE + ["Promo Code", "Order Type"]
+        for promo, order, trial, code in (("", "friend-month", 0, 1), ("", "Friend-Month ", 0, 1), ("WORD123456", "", 0, 1),
+                                          ("CR-RW", "", 1, 0), ("GP", "", 1, 0), ("", "Pre-Order", 1, 0), ("", "", 1, 0)):
+            st = day_stats(header, [MONTHLY, "IAY", "1", "0", "New", promo, order])
+            self.assertEqual((st["trial_starts"], st["free_months_by_code"]), (trial, code), (promo, order))
 
     def test_output_only_when_there_is_one(self):
         day = datetime.date(2027, 1, 4)

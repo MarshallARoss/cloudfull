@@ -997,9 +997,12 @@ def build_first_paywall_funnel(OS, asof=None, closed=False):
         return f"{n} ({lo.isoformat() if lo == hi else lo.isoformat() + '..' + hi.isoformat()})"
     heads = "".join(f"<th>{esc(lab(n))}</th>" for n in F["windows"])
     rows = []
-    for key, label in usage_report.FUNNEL_ROWS:
+    table = usage_report.FUNNEL_ROWS
+    if any(W["rows"].get(usage_report.CODE_MONTH_ROW[0]) for W in F["windows"].values()):   # as funnel_lines() does
+        table = table[:6] + (usage_report.CODE_MONTH_ROW,) + table[6:]
+    for key, label in table:
         cells = "".join(
-            f"<td>{W['rows'][key]} ({esc(usage_report.pct(W['rows'][key], W['n']))})</td>" if W["n"] else "<td>no installs yet</td>"
+            f"<td>{W['rows'].get(key, 0)} ({esc(usage_report.pct(W['rows'].get(key, 0), W['n']))})</td>" if W["n"] else "<td>no installs yet</td>"
             for W in F["windows"].values())
         rows.append(f"<tr><td>{esc(label)}</td>{cells}</tr>")
     totals = "".join(f"<td><b>{W['n']}</b></td>" for W in F["windows"].values())
