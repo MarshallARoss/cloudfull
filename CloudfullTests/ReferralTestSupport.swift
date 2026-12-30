@@ -33,6 +33,8 @@ final class FakeReferralMoney: ReferralMoney {
     var pollSteps = 0
     /// A poll of this many seconds with no server question. A cancel ends it.
     var pollSleeps: TimeInterval = 0
+    /// Holds a poll after it is counted, until the test lets it go.
+    var pollGate: (() async -> Void)?
     private(set) var steps = 0
     /// A poll that hangs for this many seconds. A cancel does not end it.
     var pollHangs: TimeInterval = 0
@@ -40,12 +42,18 @@ final class FakeReferralMoney: ReferralMoney {
     var firstPurchaseHangs: TimeInterval = 0
 
     func awaitSettled() async { await settleGate?() }
+    /// Holds a read of the first purchase, until the test lets it go.
+    var firstPurchaseGate: (() async -> Void)?
+    private(set) var firstPurchaseReads = 0
     func firstPurchaseDate() async -> Date? {
+        firstPurchaseReads += 1
+        await firstPurchaseGate?()
         await Self.hang(firstPurchaseHangs)
         return firstPurchase
     }
     func pollRedeem(serverSaysSet: @escaping @MainActor () async -> Bool) async -> Entitlements.RedeemPoll {
         polls += 1
+        await pollGate?()
         await Self.hang(pollHangs)
         if pollSleeps > 0 { try? await Task.sleep(for: .seconds(pollSleeps)) }
         for _ in 0..<pollSteps {
