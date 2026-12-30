@@ -18,7 +18,7 @@ struct GiftBox: View {
     var width: CGFloat = GiftBoxState.designSize.width
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var start: Date?
+    @State private var clock = GiftBoxClock()
     @State private var done = false
 
     var body: some View {
@@ -27,9 +27,9 @@ struct GiftBox: View {
                 GiftBoxPicture(state: .at(GiftBoxState.duration), width: width)
             } else {
                 TimelineView(.animation) { timeline in
-                    GiftBoxPicture(state: .at(GiftBoxState.time(elapsed: start.map { timeline.date.timeIntervalSince($0) },
+                    GiftBoxPicture(state: .at(GiftBoxState.time(elapsed: clock.elapsed(at: timeline.date),
                                                                 reduceMotion: false)),
-                                   width: width)
+                                   width: width, onDraw: clock.pictureDrawn)
                 }
             }
         }
@@ -44,15 +44,31 @@ struct GiftBox: View {
             done = true
             return
         }
-        let began = start ?? Date()
-        start = began
-        let left = GiftBoxState.duration - Date().timeIntervalSince(began)
         do {
+            while clock.start == nil { try await Task.sleep(for: .milliseconds(50)) }
+            let left = GiftBoxState.duration - Date().timeIntervalSince(clock.start ?? Date())
             try await Task.sleep(for: .seconds(max(0, left)))
         } catch {
             return
         }
         done = true
+    }
+}
+
+/// The clock of the animation. The first drawing can take some seconds to prepare, so the clock starts at the first
+/// frame after a picture was drawn, not when the view appears: else the fall is cut.
+final class GiftBoxClock {
+    private(set) var start: Date?
+    private var drawn = false
+
+    func pictureDrawn() { drawn = true }
+
+    /// The seconds since the start at the frame of `date`. Nil while no picture was drawn.
+    func elapsed(at date: Date) -> Double? {
+        guard drawn else { return nil }
+        let began = start ?? date
+        start = began
+        return date.timeIntervalSince(began)
     }
 }
 
@@ -263,6 +279,8 @@ struct GiftBoxState: Equatable {
 struct GiftBoxPicture: View {
     let state: GiftBoxState
     var width: CGFloat = GiftBoxState.designSize.width
+    /// Runs each time the drawing was made.
+    var onDraw: (() -> Void)?
 
     private var unit: CGFloat { width / GiftBoxState.designSize.width }
 
@@ -275,6 +293,7 @@ struct GiftBoxPicture: View {
                     context.scaleBy(x: unit, y: unit)
                     context.translateBy(x: -stage.minX, y: -stage.minY)
                     draw(context)
+                    onDraw?()
                 }
                 .frame(width: stage.width * unit, height: stage.height * unit)
                 .offset(x: stage.minX * unit, y: (stage.minY - GiftBoxState.designTop) * unit)

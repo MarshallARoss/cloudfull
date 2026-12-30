@@ -91,6 +91,25 @@ struct ReferralGiftBoxTests {
         #expect(GiftBoxState.time(elapsed: 100, reduceMotion: false) == GiftBoxState.duration)
     }
 
+    @Test("The clock starts at the first frame after the first drawn picture, so a slow first drawing cuts no fall")
+    func clockStartsAtTheFirstPicture() throws {
+        let clock = GiftBoxClock()
+        let appeared = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(clock.elapsed(at: appeared) == nil)
+        #expect(clock.elapsed(at: appeared + 2) == nil)
+        #expect(clock.start == nil)
+        clock.pictureDrawn()
+        #expect(clock.elapsed(at: appeared + 2.1) == 0)
+        clock.pictureDrawn()
+        let later = try #require(clock.elapsed(at: appeared + 2.6))
+        #expect(abs(later - 0.5) < 0.001)
+
+        var drawings = 0
+        let renderer = ImageRenderer(content: GiftBoxPicture(state: .at(0), onDraw: { drawings += 1 }))
+        _ = renderer.cgImage
+        #expect(drawings > 0, "the drawing does not say that it was made")
+    }
+
     @Test("The drawing: white ribbon, light sky box, the app's cloud in front")
     func drawing() async throws {
         let mascot = try #require(UIImage(named: "OnboardingMascot"))
