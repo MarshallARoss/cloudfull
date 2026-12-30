@@ -1191,7 +1191,7 @@ final class Entitlements: ObservableObject {
         if StoreProducts.isUnlockProduct(transaction.productID) {
             let offerKind = transaction.offerKind
             // A plan that this install started or extended with a code: its charges count as bought here.
-            let local = CodePlans.contains(transaction.originalID, defaults: defaults)
+            let local = CodePlans.isLocal(transaction.originalID, token: transaction.appAccountToken, defaults: defaults)
             // A free month of the monthly plan from an offer code has its own counts (`noteCodeMonth`).
             let isCodeMonth = offerKind == .codeFree && Usage.purchaseProduct(for: transaction.productID) == .monthly
             if transaction.offer?.type == .code, !isCodeMonth {
@@ -1217,16 +1217,7 @@ final class Entitlements: ObservableObject {
                     isFamilyShared: transaction.ownershipType != .purchased,
                     token: transaction.appAccountToken,
                     installToken: AdEvents.installAccountToken()))
-                // The first-payment marker is set before the ad call, so the ad facade can compare it.
-                firstPayment.note(transaction, kind: kind, tier: StoreProducts.tier(of: transaction.productID),
-                                  source: paywallRequest, localPurchase: local,
-                                  installToken: AdEvents.installAccountToken())
-                // Another device of the same buyer gets this transaction too; only the install
-                // whose token is on it counts the sale, so one sale is not counted twice.
-                // The app's two calls stay written out: a source check counts the planned ad call sites.
-                var sale = AdPurchaseFact(transaction, kind: kind, localPurchase: local, installToken: AdEvents.installAccountToken())
-                sale.isCodePlanCharge = local
-                if let testAdEvents { testAdEvents.purchased(sale) } else { AdEvents.shared.purchased(sale) }
+                noteSale(transaction, kind: kind, source: paywallRequest, local: local)
             } else if transaction.reason == .renewal, transaction.revocationDate == nil,
                       transaction.offer?.paymentMode != .freeTrial,
                       Usage.purchaseProduct(for: transaction.productID) == .monthly {
@@ -1275,7 +1266,28 @@ final class Entitlements: ObservableObject {
         transactionUsage.note(transaction)
         // Also a free month from a code: a finished transaction does not come back.
         if transaction.offerKind == .codeFree { noteCodeMonth(transaction) }
+        // A charge of a code plan that was bought in the app and cut short by a kill. The entitlement read
+        // leaves a purchase with a token to this path and to the listener, so it is counted before `finish()`.
+        if transaction.reason == .purchase, transaction.offerKind == .paid, transaction.revocationDate == nil,
+           Usage.purchaseProduct(for: transaction.productID) == .monthly,
+           CodePlans.isLocal(transaction.originalID, token: transaction.appAccountToken, defaults: defaults) {
+            noteSale(transaction, kind: .monthly, source: nil, local: true)
+        }
         await transaction.finish()
+    }
+
+    /// A sale seen outside `handlePurchase`: the first-payment marker, then the ad facade.
+    private func noteSale(_ transaction: Transaction, kind: Usage.PurchaseProduct, source: PaywallSource?, local: Bool) {
+        // The first-payment marker is set before the ad call, so the ad facade can compare it.
+        firstPayment.note(transaction, kind: kind, tier: StoreProducts.tier(of: transaction.productID),
+                          source: source, localPurchase: local,
+                          installToken: AdEvents.installAccountToken())
+        // Another device of the same buyer gets this transaction too; only the install
+        // whose token is on it counts the sale, so one sale is not counted twice.
+        // The app's two calls stay written out: a source check counts the planned ad call sites.
+        var sale = AdPurchaseFact(transaction, kind: kind, localPurchase: local, installToken: AdEvents.installAccountToken())
+        sale.isCodePlanCharge = local
+        if let testAdEvents { testAdEvents.purchased(sale) } else { AdEvents.shared.purchased(sale) }
     }
 
     // MARK: - Free month from a code
@@ -1318,6 +1330,7 @@ final class Entitlements: ObservableObject {
             var fact = AdPurchaseFact(transaction, kind: .monthly, localPurchase: true)
             fact.isPurchaseReason = true
             fact.isRenewalReason = false
+            fact.isCodeMonth = true   // kept over a kill while the ad launch decision is not made
             // StartTrial belongs to the start of a plan. A month that follows an earlier period (the free week of
             // an install before this one) is no new trial: it is only remembered, for the first payment.
             if transaction.id == transaction.originalID,
@@ -1331,7 +1344,10 @@ final class Entitlements: ObservableObject {
         #if DEBUG
         overrideEndedByPurchase = true   // as after a purchase: a fixed test value would hide the new plan
         #endif
-        usage.setInstallFact("referral.joined", "1")
+        // A free week that started here can also take another code: that is not a friend's month.
+        if SavedClaim.current(defaults: defaults) != nil || transaction.offer?.id == OfferKind.friendOfferName {
+            usage.setInstallFact("referral.joined", "1")
+        }
         codeMonthTick += 1
         onCodeMonthStarted?()
     }
@@ -1408,7 +1424,8 @@ final class Entitlements: ObservableObject {
                 return .nothing
             }
             let serverSet = await serverSaysSet()
-            if serverSet || renewsWithFriendOffer {
+            // A locked person is not "set": nothing opened yet, so the wait goes on to its end.
+            if access.isUnlocked, access != .unknown, serverSet || renewsWithFriendOffer {
                 RedeemPending.clear(defaults: defaults)
                 return .set
             }
@@ -1468,7 +1485,9 @@ final class Entitlements: ObservableObject {
                 apply(proven)
             }
             await refresh()
-            return .confirmed
+            // "Success" can be an earlier transaction that ended: then nothing opened.
+            let ended = transaction.revocationDate != nil || transaction.expirationDate.map { $0 <= now() } == true
+            return ended && access == .locked ? .failed : .confirmed
         case .userCancelled:
             return .cancelled
         case .pending:
@@ -1892,8 +1911,11 @@ struct LiveStoreFactsSource: StoreFactsSource {
             // closed). The facade checks it against its own trial list and ignores every other
             // transaction without a count.
             // A plan of a code also counts when Apple writes its charge as a purchase (turned on again).
-            let local = CodePlans.contains(transaction.originalID, defaults: defaults)
-            if transaction.reason == .renewal || (transaction.reason == .purchase && local),
+            // A purchase with a token was made in an app: `handlePurchase`, the listener or the unfinished list
+            // counts it, with its paywall source. Counted here first, `Paid` could be lost.
+            let local = await CodePlans.isLocal(transaction.originalID, token: transaction.appAccountToken, defaults: defaults)
+            if transaction.reason == .renewal
+                || (transaction.reason == .purchase && local && transaction.appAccountToken == nil),
                transaction.revocationDate == nil,
                transaction.offer?.paymentMode != .freeTrial,
                transaction.productID.hasPrefix(StoreProducts.monthlyPrefix) {

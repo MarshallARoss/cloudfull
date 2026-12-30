@@ -340,6 +340,8 @@ struct AdPurchaseFact: Equatable, Sendable {
     /// A charge of a plan that this install started or extended with a friend's code. Apple can write the
     /// first one as a purchase (the plan turned on again), and it is still the payment after the free month.
     var isCodePlanCharge: Bool = false
+    /// The free month from a code that starts a plan here. It is saved while it waits for the launch decision.
+    var isCodeMonth: Bool = false
     var storeKitTransaction: Transaction?
 
     /// `localPurchase`: the call comes from `handlePurchase`, where this process ran the purchase.
@@ -370,6 +372,7 @@ struct AdPurchaseFact: Equatable, Sendable {
             && a.isFreeTrial == b.isFreeTrial && a.originalID == b.originalID && a.expirationDate == b.expirationDate && a.isRevoked == b.isRevoked
             && a.isFamilyShared == b.isFamilyShared && a.isUpgraded == b.isUpgraded
             && a.isFromThisInstall == b.isFromThisInstall && a.isCodePlanCharge == b.isCodePlanCharge
+            && a.isCodeMonth == b.isCodeMonth
     }
 }
 
@@ -503,8 +506,6 @@ final class AdEvents {
     private var gateClosedAtLaunch = false
     /// True from the launch decision until the storefront is known. Purchases are held meanwhile.
     private(set) var waitingForRegion = false
-    /// Late code months seen before the launch decision. `apply` remembers or drops them.
-    private var pendingLateTrials: [AdPurchaseFact] = []
     private let makeSinks: @MainActor (AdKeys) -> [any AdSink]
     private var sinks: [any AdSink] = []
     private var launchTask: Task<Void, Never>?
@@ -616,6 +617,7 @@ final class AdEvents {
         input.hasAnyKeys = keys.hasAny
         guard AdGate.passesStaticChecks(input) else {
             gateClosedAtLaunch = true
+            forgetCodeMonths()
             // Count only: purchases held before this point get their final outcome. What the
             // facade does with them is unchanged.
             for fact in pendingFacts { usage.purchase(.off); noteMissed(fact, "off") }
@@ -711,9 +713,9 @@ final class AdEvents {
         self.waitingForRegion = waitingForRegion
         recordGateUsage(result, keys: keys, waiting: waitingForRegion)
         // Before the held purchases: a held charge needs the trial that it follows.
-        let lateTrials = pendingLateTrials
-        pendingLateTrials = []
-        for fact in lateTrials { rememberLateTrial(fact) }
+        if isActive || waitingForRegion { replayCodeMonths() }
+        // While the storefront is unknown they stay saved, for a kill before it is known.
+        if !waitingForRegion { forgetCodeMonths() }
         let held = pendingFacts
         let heldEvents = pendingEvents
         if waitingForRegion {
@@ -756,6 +758,7 @@ final class AdEvents {
         appIsWriter = conversion != nil && AdConversionWriter.appIsWriter(result, keys: keys)
         if appIsWriter && !wasWriter { conversion?.register() }
         recordGateUsage(result, keys: keys, waiting: false)
+        forgetCodeMonths()
         let held = pendingFacts
         pendingFacts = []
         let heldEvents = pendingEvents
@@ -914,8 +917,9 @@ final class AdEvents {
             return
         }
         guard isActive else {
-            // Before the launch decision: keep the fact in memory only. After it: drop it.
+            // Before the launch decision: keep the fact in memory (a code month also saved). After it: drop it.
             if !launchDecided {
+                if fact.isCodeMonth, !gateClosedAtLaunch { holdCodeMonth(fact) }
                 if pendingFacts.contains(where: { $0.transactionID == fact.transactionID }) { return }
                 let held = pendingFacts.count < Self.pendingCap
                 if held { pendingFacts.append(fact) }
@@ -1080,8 +1084,69 @@ final class AdEvents {
               fact.isFromThisInstall else { return }
         if isActive || waitingForRegion {
             noteTrialStart(fact, counted: false)
-        } else if !launchDecided, !gateClosedAtLaunch, pendingLateTrials.count < Self.pendingCap {
-            pendingLateTrials.append(fact)
+        } else if !launchDecided, !gateClosedAtLaunch {
+            holdCodeMonth(fact)
+        }
+    }
+
+    // MARK: Code months that wait for the launch decision
+
+    /// UserDefaults [[String: String]]: the free months from a code seen before the launch decision. They are
+    /// saved, because a code month is recorded once: a kill would lose it, and with it the later `Subscribe`
+    /// and `Paid`. At most `pendingCap`. Removed at the decision. Nothing of it goes to the usage record.
+    static let heldCodeMonthsKey = "ads.heldCodeMonths"
+
+    /// A saved code month, read back.
+    private struct HeldCodeMonth: AdTransactionFacts {
+        var id: UInt64
+        var originalID: UInt64
+        var purchaseDate: Date
+        var expirationDate: Date?
+        var currencyIdentifier: String?
+        var offerIsFreeTrial: Bool { true }
+        var price: Decimal? { 0 }
+        var reason: Transaction.Reason { .purchase }
+        var revocationDate: Date? { nil }
+        var ownershipType: Transaction.OwnershipType { .purchased }
+        var isUpgraded: Bool { false }
+        var appAccountToken: UUID? { nil }
+        var storeKitTransaction: Transaction? { nil }
+    }
+
+    private var savedCodeMonths: [[String: String]] {
+        (defaults.array(forKey: Self.heldCodeMonthsKey) as? [[String: String]]) ?? []
+    }
+
+    private func holdCodeMonth(_ fact: AdPurchaseFact) {
+        var saved = savedCodeMonths
+        let id = String(fact.transactionID)
+        guard saved.count < Self.pendingCap, !saved.contains(where: { $0["id"] == id }) else { return }
+        var entry = ["id": id, "originalID": String(fact.originalID),
+                     "start": String(fact.purchaseDate.timeIntervalSince1970)]
+        if let end = fact.expirationDate { entry["end"] = String(end.timeIntervalSince1970) }
+        if let currency = fact.currencyCode { entry["currency"] = currency }
+        saved.append(entry)
+        defaults.set(saved, forKey: Self.heldCodeMonthsKey)
+    }
+
+    private func forgetCodeMonths() { defaults.removeObject(forKey: Self.heldCodeMonthsKey) }
+
+    /// A month that still starts a fresh plan goes the normal way (`StartTrial`); any other is only remembered.
+    private func replayCodeMonths() {
+        for entry in savedCodeMonths {
+            guard let id = entry["id"].flatMap(UInt64.init), let originalID = entry["originalID"].flatMap(UInt64.init),
+                  let start = entry["start"].flatMap(Double.init),
+                  !pendingFacts.contains(where: { $0.transactionID == id }) else { continue }
+            let month = HeldCodeMonth(id: id, originalID: originalID, purchaseDate: Date(timeIntervalSince1970: start),
+                                      expirationDate: entry["end"].flatMap(Double.init).map { Date(timeIntervalSince1970: $0) },
+                                      currencyIdentifier: entry["currency"])
+            var fact = AdPurchaseFact(month, kind: .monthly, localPurchase: true)
+            fact.isCodeMonth = true
+            if id == originalID, now().timeIntervalSince(month.purchaseDate) < Self.freshness {
+                purchased(fact)
+            } else {
+                rememberLateTrial(fact)
+            }
         }
     }
 
@@ -1142,7 +1207,7 @@ final class AdEvents {
     func considerFirstPaid(_ fact: AdPurchaseFact, countOthers: Bool = false) {
         // The trial of this charge still waits for the launch decision: the charge waits with it.
         if !launchDecided, !gateClosedAtLaunch, !fact.isFreeTrial,
-           pendingLateTrials.contains(where: { $0.originalID == fact.originalID }) {
+           savedCodeMonths.contains(where: { $0["originalID"] == String(fact.originalID) }) {
             purchased(fact)
             return
         }

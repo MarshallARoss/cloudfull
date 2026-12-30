@@ -72,6 +72,13 @@ enum CodePlans {
         (defaults.stringArray(forKey: key) ?? []).contains(String(originalID))
     }
 
+    /// A charge of such a plan counts as bought here only with no token (a purchase in the App Store) or with
+    /// this install's. Another device's token means another device counts it.
+    @MainActor static func isLocal(_ originalID: UInt64, token: UUID?, defaults: UserDefaults = .standard) -> Bool {
+        contains(originalID, defaults: defaults)
+            && (token == nil || token == AdEvents.installAccountToken(defaults: defaults))
+    }
+
     static func add(_ originalID: UInt64, defaults: UserDefaults = .standard) {
         var ids = defaults.stringArray(forKey: key) ?? []
         guard !ids.contains(String(originalID)) else { return }

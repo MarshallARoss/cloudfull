@@ -190,6 +190,29 @@ struct ReferralMoneyTests {
         #expect(!log.counts.contains("trial.started"))
     }
 
+    @Test("A late code month in the region wait is saved at once, and its first charge goes out after the region")
+    func lateTrialInTheRegionWait() {
+        let defaults = suite()
+        let sink = FakeAdSink()
+        let events = facade(defaults, sink, AdUsageLog())
+        events.apply(AdGateResult(sdksMayStart: false, appleAdsMayRun: true), keys: metaKeys, waitingForRegion: true)
+        events.rememberLateTrial(AdPurchaseFact(StandIn(), kind: .monthly, localPurchase: true))
+        #expect(defaults.stringArray(forKey: AdEvents.trialOriginalIDsKey) == ["100"])
+    }
+
+    @Test("Code months held before the launch decision are saved, 8 at most, and a closed gate removes them")
+    func heldCodeMonths() {
+        let held = { (defaults: UserDefaults) in defaults.array(forKey: "ads.heldCodeMonths")?.count }
+        let defaults = suite()
+        let events = facade(defaults, FakeAdSink(), AdUsageLog())
+        for id in 1...10 {
+            events.rememberLateTrial(AdPurchaseFact(StandIn(id: UInt64(id), originalID: UInt64(id)), kind: .monthly, localPurchase: true))
+        }
+        #expect(held(defaults) == 8)
+        events.apply(closedGate, keys: metaKeys)
+        #expect(held(defaults) == nil)
+    }
+
     /// The source check of `AdEventsTests` counts only `AdEvents.shared.`; the code month calls the facade
     /// through a local name.
     @Test("Source check: the money code has three ad calls through the local name, and the confirm has none")
