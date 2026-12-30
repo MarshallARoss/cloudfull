@@ -475,7 +475,7 @@ WT_SHARE_TARGETS = ("messages", "mail", "save", "airDrop", "copy", "album", "can
                     "notes", "files", "print", "reminders", "shortcuts", "markup", "other")
 # Every paywall source (Ent `PaywallSource`). Equal to SOURCES in main() and to
 # usage_dashboard.PAYWALL_SOURCES (a test checks both).
-ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd", "hardGate", "hardReplay")
+ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd", "hardGate", "hardReplay", "planTrial", "planMonth")
 # US list price of each plan (N10): Lifetime one time; Monthly one time plus each renewal.
 # US price of each unlock product by plan and price tier (the last part of the product id). Since 1.3.3 the paywall
 # offers monthly.100 and lifetime.1000; monthly.299 and lifetime.999 stay for the people who bought them.
@@ -507,6 +507,8 @@ SAVINGS_SKIPS = ("underFifty", "overMax", "noFullAccess", "notReady")   # the nu
 SAVINGS_YEARS = ("1", "5", "10")
 NUMBERS_SCREEN_ERA = (1, 3, 12)   # first version with the numbers screen
 START_TIPS = ("swipe", "keep", "share", "shrink", "delete", "filter", "bin", "emptyBin")   # path B tips of the start test
+PLAN_MESSAGES = ("trial", "month")   # `PlanMessage`: the two plan messages
+PLAN_CONSENTS = ("onboarding", "replay", "settings")   # `PlanReminder.ConsentSource`
 
 def _alt(xs): return "(?:" + "|".join(re.escape(x) for x in xs) + ")"
 
@@ -565,6 +567,11 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"paywall\.messageSheet\.shown(?:\.from\." + _SRC + r")?",
     r"paywall\.messageSheet\." + _alt(("message", "trial", "closed")),
     r"purchase\.monthly\." + _alt(("trialStart", "cancelled")) + r"\.fromMessageSheet",
+    # Plan messages, read by plan_message_lines()
+    r"planReminder\.consent\." + _alt(PLAN_CONSENTS),
+    r"planReminder\." + _alt(("skipped", "off")),
+    r"planReminder\." + _alt(("set", "due")) + r"\." + _alt(PLAN_MESSAGES),
+    r"planReminder\.month\." + _alt(("shown", "start", "closed")),
     # The exact families (EXACT_FAMILIES below): every screen, button, source, network, close and
     # link the app can write. main() reads these families by exact name only.
     r"onboarding\.screen\." + _SCR + r"\." + _alt(("shown", "seconds", "timed", "leftApp", "returnedTo", "leftAppSeconds", "secondsAfterReturn", "timedAfterReturn")),
@@ -582,7 +589,7 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
 # Paid and Complete Tutorial ad events, paywall time and leaves). The older check read them by a
 # wildcard or a prefix, so a wrong spelling passed as read and its numbers were silently lost.
 EXACT_FAMILIES = re.compile(r"onboarding\.screen\.|paywall\.shown\.|paywall\.seconds\.|paywall\.timedClose\.|paywall\.leftApp"
-                            r"|purchase\.[^.]+\.from\.|ads\.sent\..*\.(?:paid|tutorialCompleted)\Z")
+                            r"|planReminder\.|purchase\.[^.]+\.from\.|ads\.sent\..*\.(?:paid|tutorialCompleted)\Z")
 
 def is_onboarding_key(k):
     """Pure. True when `k` is an exact key of a new onboarding family or of an exact family."""
@@ -1487,6 +1494,63 @@ def numbers_screen_lines(sessions, by="week"):
     lines.append("")
     return lines
 
+def plan_message_lines(sessions):
+    """Pure. The "Plan messages" lines: installs, not events. The caller picks the channel (--channel appStore);
+    legacy/fork/debug installs are left out, as in the numbers screen block. Empty when no install has a plan message key."""
+    groups = collections.defaultdict(list)
+    for r in sessions: groups[r["install"]].append(r)
+    all_groups = [_by_start(rs) for rs in groups.values() if not _is_excluded(rs)]
+    G = [rs for rs in all_groups
+         if any(k.startswith("planReminder.") or k in ("notificationTap.planTrial", "notificationTap.planMonth") for r in rs for k in r["counts"])]
+    if not G: return []
+    def n(*keys): return sum(1 for rs in G if any(has_in(rs, k) for k in keys))
+    consents = ["planReminder.consent." + s for s in PLAN_CONSENTS]
+    skipped = sum(1 for rs in G if has_in(rs, "planReminder.skipped") and not any(has_in(rs, k) for k in consents))
+    def started(r): return r["counts"].get("purchase.monthly.trialStart", 0) > 0
+    def when(r):
+        try: return datetime.datetime.fromisoformat(r["startedAt"].replace("Z", "+00:00"))
+        except (AttributeError, KeyError, ValueError): return None
+    def after_due_no_tap(rs, message, tap):
+        """A trial start in the 24 h from the session that counted `due`, with no tap on that message up to then."""
+        due = next((when(r) for r in rs if r["counts"].get("planReminder.due." + message, 0) > 0), None)
+        if due is None: return False
+        tapped = False
+        for r in rs:
+            tapped = tapped or r["counts"].get(tap, 0) > 0
+            t = when(r)
+            if not tapped and started(r) and t is not None and datetime.timedelta() <= t - due <= datetime.timedelta(hours=24):
+                return True
+        return False
+    lines = ["Plan messages (installs, not events)",
+             f"  asked={n('planReminder.skipped', *consents)}   consent yes={n(*consents)} ("
+             + "  ".join(f"{s}={n('planReminder.consent.' + s)}" for s in PLAN_CONSENTS)
+             + f")  skipped={skipped}  turned off={n('planReminder.off')}"]
+    on = [install_fact(rs, "planReminderSetting") for rs in all_groups]
+    lines.append(f"  switch on in the latest session: {on.count('1')}/{on.count('1') + on.count('0')}")
+    for message, source in (("trial", "planTrial"), ("month", "planMonth")):
+        tap = "notificationTap." + source
+        opened = sum(1 for rs in G if any(r["facts"].get("notificationKind") == source for r in rs))
+        from_tap = sum(1 for rs in G if has_in(rs, tap) and has_in(rs, "purchase.monthly.from." + source)
+                       and has_in(rs, "purchase.monthly.trialStart"))
+        line = (f"  {message}: set={n('planReminder.set.' + message)}  due={n('planReminder.due.' + message)}  "
+                f"tapped={n(tap)}  opened by it={opened}")
+        if message == "trial":
+            line += (f"  trial starts from the tap={from_tap}  "
+                     f"trial starts within 24 h after due, no tap={sum(1 for rs in G if after_due_no_tap(rs, message, tap))}")
+        lines.append(line)
+    # A free month is started when the offer-code purchase comes in the same or a later session than the sheet button.
+    months = 0
+    for rs in G:
+        pressed = False
+        for r in rs:
+            pressed = pressed or r["counts"].get("planReminder.month.start", 0) > 0
+            if pressed and r["counts"].get("purchase.viaOfferCode", 0) > 0:
+                months += 1
+                break
+    lines.append(f"  free month sheet: shown={n('planReminder.month.shown')}  button={n('planReminder.month.start')}  "
+                 f"closed={n('planReminder.month.closed')}   free months started={months}")
+    return lines
+
 # ---------------------------------------------------------------------------
 # Start test: path A next to path B (ANALYTICS_DOC.md, "Compare the start paths A and B").
 # Definitions are the ones the report already uses: channel and tester rule = onboarding_scope("appStore");
@@ -1926,6 +1990,7 @@ def main():
     print_onboarding_funnel(S, C)
     for line in hard_paywall_lines(C): print(line)
     for line in numbers_screen_lines(S, a.by): print(line)
+    for line in plan_message_lines(S): print(line)
 
 
     print("Waiting")
@@ -2116,7 +2181,7 @@ def main():
     else:
         byInstall = collections.defaultdict(list)
         for r in SENT: byInstall[r["install"]].append(r)
-        PRODUCTS, SOURCES = ("monthly", "lifetime"), ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding", "onboardingEnd", "hardGate", "hardReplay")
+        PRODUCTS, SOURCES = ("monthly", "lifetime"), ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding", "onboardingEnd", "hardGate", "hardReplay", "planTrial", "planMonth")
         def hasCount(rs, key): return any(r["counts"].get(key, 0) > 0 for r in rs)
         def hasPrefix(rs, prefix): return any(k.startswith(prefix) and v > 0 for r in rs for k, v in r["counts"].items())
         def hasPurchaseSuccess(rs): return any(k.startswith("purchase.") and k.endswith(".success") and v > 0 for r in rs for k, v in r["counts"].items())

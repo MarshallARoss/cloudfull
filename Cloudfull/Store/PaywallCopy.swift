@@ -182,6 +182,13 @@ enum PaywallCopy {
     static let messageSheetTitle = String(localized: "Message me")
     static let messageSheetBody = String(localized: "Ask about pricing and other options to get Cloudfull.")
 
+    // MARK: - The free month sheet (the month plan message)
+
+    static let freeMonthTitle = String(localized: "Your first month is free")
+    static func freeMonthBody(price: String) -> String { String(localized: "Then \(price) a month. Cancel anytime.") }
+    static let freeMonthStart = String(localized: "Start my free month")
+    static let freeMonthNotNow = String(localized: "Not now")
+
     // MARK: - Per-source action line
 
 }

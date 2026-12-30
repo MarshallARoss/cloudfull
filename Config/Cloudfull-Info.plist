@@ -34,5 +34,8 @@
 	<string>$(TIKTOK_APP_ID)</string>
 	<key>CloudfullTikTokAccessToken</key>
 	<string>$(TIKTOK_ACCESS_TOKEN)</string>
+	<!-- The offer code word for the free month message. Empty = no message. -->
+	<key>CloudfullFreeMonthCode</key>
+	<string>$(FREE_MONTH_CODE)</string>
 </dict>
 </plist>

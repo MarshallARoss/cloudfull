@@ -83,6 +83,10 @@ struct PaywallView: View {
     /// A button of the sheet was tapped, so a later swipe-down is not "closed without action".
     @State private var messageSheetActed = false
     @State private var alertAfterSheet: AlertAfterSheet?
+    /// The plan messages: a tapped one is taken here, by the price screen that is up.
+    @ObservedObject private var plan = PlanReminder.shared
+    /// The small sheet of the month message.
+    @State private var showFreeMonth = false
     #if DEBUG
     @State private var debugMessageSheetHandled = false
     #endif
@@ -136,6 +140,30 @@ struct PaywallView: View {
                     onOutcome: { product, outcome in handleOutcome(product, outcome, fromMessageSheet: true) }
                 ))
         }
+        .sheet(isPresented: $showFreeMonth) {
+            if let url = plan.monthRedeemURL {
+                FreeMonthSheet(entitlements: entitlements, redeemURL: url)
+            }
+        }
+        // A short wait: a sheet cannot open while the cover is still coming in.
+        .task(id: plan.opened) {
+            guard plan.opened != nil, source != .onboardingEnd else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            if !Task.isCancelled { takePlanMessage() }
+        }
+    }
+
+    /// The price screen is up, so the tapped message has its screen. A screen that was up before the tap is not
+    /// raised or counted again: only a purchase from it carries the tap. The month message adds its sheet.
+    private func takePlanMessage() {
+        guard let message = plan.opened, entitlements.plainGate == .hardPaywall else { return }
+        let tapped: Entitlements.PaywallSource = message == .trial ? .planTrial : .planMonth
+        if source != tapped { entitlements.planTapFoundPrice(tapped) }
+        if message == .month, plan.monthRedeemURL != nil {
+            showMessageSheet = false
+            showFreeMonth = true
+        }
+        plan.openedHandled()
     }
 
     private var screen: some View {
@@ -327,7 +355,7 @@ struct PaywallView: View {
 
     private var otherModalUp: Bool {
         showCancelTrialAlert || showPurchaseFailedAlert || showAskToBuyPendingDeadEnd || showManageSubscriptions
-            || showRestoreAlert || showMessageSheet
+            || showRestoreAlert || showMessageSheet || showFreeMonth
     }
 
     /// Shows the sheet when the rule says so. The flag is written first, then the keys count, then the sheet shows.

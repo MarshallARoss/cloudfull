@@ -82,6 +82,8 @@ final class CloudfullAppDelegate: NSObject, UIApplicationDelegate {
         // cold-starts the app is delivered to nobody.
         UNUserNotificationCenter.current().delegate = self
         Task { @MainActor in await DailyReminder.shared.refreshAuthorization() }
+        // Also builds the store, which then watches the plan for the whole run.
+        Task { @MainActor in await PlanReminder.shared.refresh() }
         AdEvents.shared.scheduleLaunch()
         return true
     }
@@ -120,23 +122,30 @@ final class CloudfullAppDelegate: NSObject, UIApplicationDelegate {
     }
 }
 
-/// The daily reminder's banner and tap.
+/// The banner and tap of the daily reminder and the plan messages.
 extension CloudfullAppDelegate: UNUserNotificationCenterDelegate {
     /// Shown even while the app is in the foreground. A reminder that
     /// arrives while the user is already in Cloudfull is still worth a
-    /// banner.
+    /// banner. A plan message is not: it shows no banner over the app.
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .sound])
+        completionHandler(Self.presentation(for: notification.request.identifier))
+    }
+
+    nonisolated static func presentation(for identifier: String) -> UNNotificationPresentationOptions {
+        PlanMessage(identifier: identifier) == nil ? [.banner, .sound] : []
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let userInfo = response.notification.request.content.userInfo
-        if userInfo[DailyReminder.actionKey] as? String == DailyReminder.actionOnThisDate {
+        let action = userInfo[DailyReminder.actionKey] as? String
+        if action == DailyReminder.actionOnThisDate {
             Task { @MainActor in DailyReminder.shared.handleNotificationTap() }
+        } else if let message = action.flatMap(PlanMessage.init(action:)) {
+            Task { @MainActor in PlanReminder.shared.handleNotificationTap(message) }
         }
         completionHandler()
     }
@@ -218,6 +227,7 @@ final class CloudfullSceneDelegate: NSObject, UIWindowSceneDelegate {
 
     func sceneDidBecomeActive(_ scene: UIScene) {
         QuickActions.install()
+        Task { @MainActor in await PlanReminder.shared.refresh() }
     }
 
     func windowScene(_ windowScene: UIWindowScene,
