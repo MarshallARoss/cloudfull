@@ -512,10 +512,15 @@ struct PaywallView: View {
             || showRestoreAlert || showMessageSheet || codeBox != nil || referralAlert != nil
     }
 
+    /// Never over a friend's free month: the screen offers no trial then.
+    /// The live state counts too: the screen takes it one update later, after a purchase that was running.
+    static func messageSheetMayShow(shown: PaywallReferral, live: PaywallReferral) -> Bool {
+        shown.state == .normal && live.state == .normal
+    }
+
     /// Shows the sheet when the rule says so. The flag is written first, then the keys count, then the sheet shows.
     private func showMessageSheetIfDue(isMonthly: Bool) {
-        // Never over a friend's free month: the screen offers no trial then.
-        guard shownReferral.state == .normal else { return }
+        guard Self.messageSheetMayShow(shown: shownReferral, live: liveReferral) else { return }
         let monthly = entitlements.products.first(where: { $0.id == entitlements.offeredMonthlyID })
         let trialOffered = monthly?.subscription?.introductoryOffer?.paymentMode == .freeTrial
         guard Self.messageSheetDue(

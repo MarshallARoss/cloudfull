@@ -309,4 +309,13 @@ struct ReferralGateFourTests {
         #expect(checkedTap(h) == h.now)
         #expect(store.priceState == .normal)
     }
+
+    @Test("R4: the \"Message me\" sheet does not open while the live state is a free month")
+    func messageSheetLooksAtTheLiveState() {
+        let normal = PaywallReferral(on: true, state: .normal)
+        let added = PaywallReferral(on: true, state: .codeAdded)
+        #expect(PaywallView.messageSheetMayShow(shown: normal, live: normal))
+        #expect(!PaywallView.messageSheetMayShow(shown: normal, live: added))
+        #expect(!PaywallView.messageSheetMayShow(shown: added, live: normal))
+    }
 }
