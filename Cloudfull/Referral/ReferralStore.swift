@@ -1,0 +1,1036 @@
+//
+//  ReferralStore.swift
+//  Cloudfull
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import Foundation
+import Combine
+import Network
+import StoreKit
+import SwiftUI
+import UIKit
+
+/// What the referral needs from the money code. The app uses `Entitlements`. A test passes a fake.
+@MainActor
+protocol ReferralMoney: AnyObject {
+    /// The person, without the claim.
+    var referralPerson: ReferralPerson { get }
+    /// Waits for the first read of StoreKit (a few seconds at most). Only background work waits on it.
+    func awaitSettled() async
+    /// The person's first purchase of Cloudfull, or nil.
+    func firstPurchaseDate() async -> Date?
+    func pollRedeem(serverSaysSet: @escaping @MainActor () async -> Bool) async -> Entitlements.RedeemPoll
+    func confirmReward(answer: RewardOffer,
+                       purchase: (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult) async -> Entitlements.RewardOutcome
+    var onCodeMonthStarted: (@MainActor () -> Void)? { get set }
+}
+
+extension Entitlements: ReferralMoney {
+    var referralPerson: ReferralPerson {
+        ReferralPerson(access: access, everPaid: everPaid, isFamilyPlan: isFamilyPlan, trialExpiredUnpaid: trialExpiredUnpaid)
+    }
+
+    func awaitSettled() async {
+        var waits = 0
+        while !firstReadDone, waits < 60, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+            waits += 1
+        }
+    }
+
+    func firstPurchaseDate() async -> Date? {
+        if case .legacy = access { return .distantPast }
+        var first: Date?
+        for await result in Transaction.all {
+            guard case .verified(let transaction) = result, StoreProducts.isUnlockProduct(transaction.productID),
+                  transaction.ownershipType == .purchased else { continue }
+            first = min(first ?? transaction.purchaseDate, transaction.purchaseDate)
+        }
+        return first
+    }
+
+    func pollRedeem(serverSaysSet: @escaping @MainActor () async -> Bool) async -> RedeemPoll {
+        await pollAfterRedeem(serverSaysSet: serverSaysSet)
+    }
+}
+
+/// The friend's side, spec 4.4.
+enum ReferralFriendState: Equatable {
+    case none
+    case checking
+    /// A code is kept and the server did not answer yet.
+    case waiting
+    case added
+    case redeeming
+    /// The free month runs.
+    case started
+    /// Free week: Apple has the offer, the month starts after the week.
+    case set
+    case paid
+}
+
+/// How a code check ended.
+enum ReferralCodeResult: Equatable {
+    /// `openAppleNow`: the free week, so the sheet closes and Apple's page opens at once.
+    case added(openAppleNow: Bool)
+    /// Free week with auto-renew off (line N9).
+    case savedForLater
+    case badCode, ownCode, hadPlan
+    /// The text holds no code.
+    case noCode
+    /// No connection (words of screen 27). The code stays.
+    case offline
+    /// Our server has a problem (line N8). The code stays.
+    case busy
+    /// The code is kept and nothing is sent now.
+    case kept
+}
+
+enum ReferralStartResult: Equatable {
+    case opened
+    /// Free week with auto-renew off (line N9).
+    case waitsForWeek
+    case offline, busy
+    case refused(ReferralCodeResult)
+}
+
+enum ReferralShareResult: Equatable {
+    case ready(URL)
+    case offline, busy
+}
+
+enum ReferralConfirmResult: Equatable {
+    case confirmed, cancelled, pending, failed, offline, busy
+    /// The server says there is nothing to confirm now.
+    case notReady
+}
+
+enum ReferralForgetResult: Equatable {
+    case done, offline, busy
+}
+
+/// The state of "Give a month, get a month" on this phone. It is saved in `UserDefaults` with the prefix
+/// `referral.`. No launch step and no price screen waits for it, and with the server down every screen of the
+/// app works as before. With the switch off it sends only the switch read.
+@MainActor
+final class ReferralStore: ObservableObject {
+    static let shared = ReferralStore.live()
+
+    enum Key {
+        static let preview = "referral.preview"
+        static let code = "referral.code"
+        static let state = "referral.state"
+        static let pendingCode = "referral.pendingCode"
+        static let pendingSource = "referral.pendingSource"
+        static let pendingSavedAt = "referral.pendingSavedAt"
+        static let claimSource = "referral.claimSource"
+        /// `set` or `started`.
+        static let claimPhase = "referral.claimPhase"
+        /// The claim was made, or Apple's page opened, in the free week.
+        static let claimInWeek = "referral.claimInWeek"
+        static let confirmedAt = "referral.confirmedAt"
+        static let giftDue = "referral.giftDue"
+        static let giftShown = "referral.giftShown"
+        static let addedDue = "referral.addedDue"
+        static let seenPaid = "referral.seenPaid"
+        /// The friends of the last reward screen, for the row and the price screen.
+        static let cardFriends = "referral.cardFriends"
+        /// The paid count at the last count of price screen 15.
+        static let paywallPaid = "referral.paywallPaid"
+        static let lastSync = "referral.lastSync"
+        static let backSynced = "referral.backSynced"
+    }
+
+    static let activeSyncGap: TimeInterval = 15 * 60
+    static let screenSyncGap: TimeInterval = 60
+
+    private let client: ServerClient
+    private let money: ReferralMoney
+    private let defaults: UserDefaults
+    private let inbox: ReferralInbox
+    private let usage: Usage
+    private let now: () -> Date
+    private let appTransaction: () async -> String?
+    private let openApple: (RedeemAction) async -> Bool
+    private let isOfficialBuild: Bool
+    private let configStore: ServerConfigStore
+    let push: ReferralPush
+
+    /// A screen that a link or a message asked for. The layer shows it and calls `routeHandled()`.
+    @Published private(set) var route: ReferralRoute?
+    @Published private(set) var isChecking = false
+    @Published private(set) var isRedeeming = false
+    @Published private(set) var isConfirming = false
+    /// Screen 43 waits.
+    @Published private(set) var pushAskDue = false
+    /// Apple's address for the free month. Memory only: a new claim gives it again.
+    private var redeem: RedeemAction?
+    private var started = false
+    private var polling = false
+    private var claimChain: Task<ReferralCodeResult, Never>?
+    private var activation: Task<Void, Never>?
+    /// "Delete my data" runs: nothing new goes to the server.
+    private var forgetting = false
+    /// The `me`, `claim` and `reward` calls that run now.
+    private var serverCalls = 0
+    private var monitor: NWPathMonitor?
+    private var wasOffline = false
+    /// The call that a tap or an event started on the side. Tests await it.
+    private(set) var background: Task<Void, Never>?
+
+    init(client: ServerClient,
+         money: ReferralMoney,
+         defaults: UserDefaults = .standard,
+         inbox: ReferralInbox = .shared,
+         usage: Usage? = nil,
+         pushSystem: ReferralPushSystem? = nil,
+         now: @escaping () -> Date = Date.init,
+         appTransaction: @escaping () async -> String? = ReferralStore.liveAppTransaction,
+         isTestStore: @escaping () async -> Bool = ReferralStore.liveIsTestStore,
+         openApple: @escaping (RedeemAction) async -> Bool = ReferralStore.liveOpenApple,
+         isOfficialBuild: Bool = StoreProducts.isOfficialBuild,
+         forcedOn: Bool = false) {
+        self.client = client
+        self.money = money
+        self.defaults = defaults
+        self.inbox = inbox
+        let usage = usage ?? .shared
+        self.usage = usage
+        self.now = now
+        self.appTransaction = appTransaction
+        self.openApple = openApple
+        self.isOfficialBuild = isOfficialBuild
+        configStore = ServerConfigStore(client: client, defaults: defaults, now: now, forcedOn: forcedOn, isTest: isTestStore)
+        push = ReferralPush(system: pushSystem ?? SystemReferralPush(), defaults: defaults, usage: usage)
+        push.send = { [weak self] in _ = await self?.sync() }
+    }
+
+    private static func live() -> ReferralStore {
+        var client: ServerClient = LiveServerClient()
+        var forcedOn = false
+        // A fork has no business with our host, and a unit test run never calls it.
+        if !StoreProducts.isOfficialBuild || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+            client = NoServerClient()
+        }
+        #if DEBUG
+        for argument in ProcessInfo.processInfo.arguments {
+            if argument == "-cloudfull-referral-on" { forcedOn = true }
+            if argument.hasPrefix("-cloudfull-server=") {
+                let value = String(argument.dropFirst("-cloudfull-server=".count))
+                if value == "fake" {
+                    client = FakeServerClient()
+                } else if let base = URL(string: value) {
+                    client = LiveServerClient(base: base)
+                }
+            }
+        }
+        #endif
+        return ReferralStore(client: client, money: Entitlements.shared, forcedOn: forcedOn)
+    }
+
+    static func liveAppTransaction() async -> String? {
+        // `shared` never shows a sign-in sheet. `refresh()` can, so it is never called here.
+        guard let result = try? await AppTransaction.shared else { return nil }
+        return result.jwsRepresentation
+    }
+
+    static func liveIsTestStore() async -> Bool {
+        guard let result = try? await AppTransaction.shared else { return false }
+        let environment = LiveStoreFactsSource.facts(from: result).environment
+        return environment == .sandbox || environment == .xcode
+    }
+
+    /// Opens Apple's page, or (sandbox) copies our one-time code and opens Apple's sheet.
+    static func liveOpenApple(_ action: RedeemAction) async -> Bool {
+        switch action {
+        case .link(let url):
+            return await UIApplication.shared.open(url)
+        case .sheet(let code):
+            UIPasteboard.general.string = code
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first
+            else { return false }
+            return (try? await AppStore.presentOfferCodeRedeemSheet(in: scene)) != nil
+        }
+    }
+
+    // MARK: - What the screens read
+
+    var config: ServerConfig { configStore.current }
+    /// The feature is on for this install: the switch, or a preview code.
+    var isOn: Bool { isOfficialBuild && (config.referral || defaults.bool(forKey: Key.preview)) }
+
+    var person: ReferralPerson {
+        var person = money.referralPerson
+        person.claim = claimStatus
+        return person
+    }
+    var personType: ReferralPersonType { ReferralRules.type(person) }
+    var shareVariant: ReferralShareVariant { ReferralRules.shareVariant(person) }
+
+    /// The person's own code and link.
+    var ownCode: String? { defaults.string(forKey: Key.code) }
+    var ownLink: URL? { ownCode.flatMap(ReferralCode.link(for:)) }
+
+    /// The last server answer. The counts card shows 0, 0, 0 without one.
+    var serverState: ServerState {
+        defaults.data(forKey: Key.state).flatMap { try? JSONDecoder().decode(ServerState.self, from: $0) } ?? ServerState()
+    }
+
+    var pendingCode: String? { defaults.string(forKey: Key.pendingCode) }
+    /// The claim that this install saved, else the one that the server knows for this Apple Account.
+    var claimCode: String? { SavedClaim.current(defaults: defaults)?.code ?? serverState.claim?.code }
+    var claimStatus: ReferralClaimStatus? {
+        let saved = SavedClaim.current(defaults: defaults).flatMap { ReferralClaimStatus(rawValue: $0.status) }
+        guard let remote = serverState.claim?.status else { return saved }
+        return saved.map { max($0, remote) } ?? remote
+    }
+
+    var friendState: ReferralFriendState {
+        if isChecking { return .checking }
+        if let status = claimStatus {
+            if status >= .paid { return .paid }
+            switch defaults.string(forKey: Key.claimPhase) {
+            case "started": return .started
+            case "set": return .set
+            default: break
+            }
+            if status == .joined { return .started }
+            return isRedeeming ? .redeeming : .added
+        }
+        return pendingCode == nil ? .none : .waiting
+    }
+
+    var mayAddCode: Bool { ReferralRules.mayAddCode(person, trialCode: config.trialCode) }
+    /// "Got a link or code?" in Settings.
+    var showsCodeRow: Bool { isOn && mayAddCode }
+    /// The gift row in Settings.
+    var showsGiftRow: Bool { isOn && ReferralRules.canShare(person) }
+    var showsPushSwitch: Bool { isOn && push.asked }
+
+    private var seenPaid: Int? { defaults.object(forKey: Key.seenPaid) as? Int }
+    private var confirmedAt: Date? { defaults.object(forKey: Key.confirmedAt) as? Date }
+    private var cardFriends: Int? { defaults.object(forKey: Key.cardFriends) as? Int }
+
+    /// The months of the row "Your free month is ready", or nil.
+    var readyMonths: Int? {
+        guard isOn else { return nil }
+        return ReferralRules.readyMonths(serverState.reward, confirmedAt: confirmedAt, now: now())
+    }
+
+    /// The screen for friends who paid since the last one, or nil.
+    var rewardCard: ReferralRewardCard? {
+        guard isOn else { return nil }
+        let state = serverState
+        return ReferralRules.rewardCard(state.reward, paid: state.paid, seenPaid: seenPaid ?? state.paid,
+                                        confirmedAt: confirmedAt, now: now())
+    }
+
+    /// The card that the Settings row opens again.
+    var rowCard: ReferralRewardCard? {
+        guard let months = readyMonths else { return nil }
+        return .ready(friends: cardFriends ?? months, months: months)
+    }
+
+    var priceState: ReferralPriceState {
+        let state = serverState
+        let new = state.paid - (seenPaid ?? state.paid)
+        // The saved claim, not `friendState`: a check in the middle of a tap must not change the price screen.
+        let claimAdded = claimStatus == .added && defaults.string(forKey: Key.claimPhase) == nil
+        return ReferralRules.priceState(featureOn: isOn, person: person, claimAdded: claimAdded,
+                                        reward: state.reward, friends: new > 0 ? new : (cardFriends ?? 1),
+                                        confirmedAt: confirmedAt, now: now())
+    }
+
+    var isGiftDue: Bool { defaults.bool(forKey: Key.giftDue) && !defaults.bool(forKey: Key.giftShown) }
+    var isAddedDue: Bool { defaults.bool(forKey: Key.addedDue) }
+    private var isRewardDue: Bool { rewardCard != nil && personType != .lapsed }
+    /// The rating question waits while one of our screens is due.
+    var holdsRating: Bool { isOn && (isGiftDue || isAddedDue || isRewardDue || pushAskDue) }
+
+    /// The next full screen of the root layer, or nil. `screenUp`: one of ours is up.
+    func nextCover(gateClear: Bool, streakCoverUp: Bool, streakPillUp: Bool, streakMessageDue: Bool,
+                   screenUp: Bool) -> ReferralCoverKind? {
+        ReferralRules.nextCover(ReferralCoverInputs(
+            featureOn: isOn, gateClear: gateClear, streakCoverUp: streakCoverUp, streakPillUp: streakPillUp,
+            streakMessageDue: streakMessageDue, screenUp: screenUp, addedDue: isAddedDue, rewardDue: isRewardDue,
+            giftDue: isGiftDue && ReferralRules.canShare(person), pushAskDue: pushAskDue))
+    }
+
+    private func changed() { objectWillChange.send() }
+
+    // MARK: - Life of the app
+
+    /// Call at launch, from `didFinishLaunching`. No wait, no network.
+    func start() {
+        guard !started else { return }
+        started = true
+        money.onCodeMonthStarted = { [weak self] in self?.codeMonthStarted() }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let online = path.status == .satisfied
+            Task { @MainActor in self?.pathChanged(online: online) }
+        }
+        monitor.start(queue: DispatchQueue(label: "cloudfull.referral.path"))
+        self.monitor = monitor
+    }
+
+    private func pathChanged(online: Bool) {
+        if online, wasOffline { background = Task { await self.networkCameBack() } }
+        wasOffline = !online
+    }
+
+    /// Call at each `.active`.
+    func appBecameActive() {
+        background = Task { await self.activate() }
+    }
+
+    /// The work of `appBecameActive`, one run after the other.
+    func activate() async {
+        start()
+        let previous = activation
+        let task = Task { @MainActor in
+            await previous?.value
+            await self.runActivation()
+        }
+        activation = task
+        await task.value
+    }
+
+    private func runActivation() async {
+        expireConfirmed()
+        let entry = inbox.take()
+        // Saved before any wait, so a code survives a kill.
+        if let entry { savePending(entry.code, source: .link, savedAt: entry.savedAt) }
+        if let entry {
+            await arrive(entry.code, savedAt: entry.savedAt)
+        } else {
+            await configStore.refresh()
+            changed()
+        }
+        await push.refresh()
+        guard isOn else { return }
+        if entry == nil { await retryPending() }
+        await pollRedeem()
+        await syncIfDue(gap: Self.activeSyncGap)
+        await syncNewPhone()
+    }
+
+    /// The price screen is on the screen. It never waits for this.
+    func priceScreenAppeared() async {
+        await configStore.refresh()
+        changed()
+        guard isOn else { return }
+        await retryPending()
+    }
+
+    func networkCameBack() async {
+        await configStore.refresh()
+        changed()
+        guard isOn else { return }
+        await retryPending()
+        await syncIfDue(gap: Self.activeSyncGap)
+    }
+
+    private func expireConfirmed() {
+        guard let confirmedAt, !ReferralRules.isConfirmed(at: confirmedAt, now: now()) else { return }
+        defaults.removeObject(forKey: Key.confirmedAt)
+        changed()
+    }
+
+    // MARK: - Links
+
+    /// A universal link. True when the address is ours, so the caller stops.
+    @discardableResult
+    func open(url: URL) -> Bool {
+        guard ReferralRules.isDeleteLink(url) || ReferralRules.code(in: url) != nil else { return false }
+        background = Task { await self.handle(url: url) }
+        return true
+    }
+
+    func handle(url: URL) async {
+        start()
+        // Delete works in every state of the switch, for everybody.
+        if ReferralRules.isDeleteLink(url) {
+            route = .delete
+            return
+        }
+        guard let code = ReferralRules.code(in: url) else { return }
+        await arrive(code, savedAt: now())
+    }
+
+    /// A code that just came in, by a link or the App Clip.
+    private func arrive(_ code: String, savedAt: Date) async {
+        await configStore.refresh(force: !isOn)
+        // A preview code turns the feature on for this install.
+        if isOfficialBuild, config.isPreview(code) { defaults.set(true, forKey: Key.preview) }
+        changed()
+        guard isOn else {
+            // No good answer yet: keep the code. A switch that says off: a link does nothing.
+            if configStore.lastReadFailed { savePending(code, source: .link, savedAt: savedAt) }
+            return
+        }
+        await money.awaitSettled()
+        // Got before the first purchase (the App Clip, then a plan while offline): the server decides.
+        if await boughtSince(savedAt) {
+            savePending(code, source: .link, savedAt: savedAt)
+            _ = await claim(code, source: .link, savedAt: savedAt)
+            return
+        }
+        switch ReferralRules.linkAction(code: code, ownCode: ownCode, person: person, trialCode: config.trialCode) {
+        case .share:
+            clearPending(code)
+            route = .share
+        case .claim:
+            savePending(code, source: .link, savedAt: savedAt)
+            // A server "had a plan" for a person who is locked now (for example after a refund).
+            if await claim(code, source: .link, savedAt: savedAt) == .hadPlan, personType == .lapsed {
+                route = .codeBox(code: code, hadPlan: true)
+            }
+        case .codeBox:
+            savePending(code, source: .link, savedAt: savedAt)
+            route = .codeBox(code: code, hadPlan: false)
+        case .keep:
+            if claimStatus == nil { savePending(code, source: .link, savedAt: savedAt) } else { clearPending(code) }
+        case .codeBoxHadPlan:
+            clearPending(code)
+            route = .codeBox(code: code, hadPlan: true)
+        case .alreadyHave:
+            clearPending(code)
+            route = .alreadyHave
+        }
+    }
+
+    func routeHandled() { route = nil }
+
+    /// The person may not add a code now, but bought only after this code came in.
+    private func boughtSince(_ savedAt: Date) async -> Bool {
+        guard !mayAddCode || personType == .freeWeek, let first = await money.firstPurchaseDate() else { return false }
+        return savedAt < first
+    }
+
+    // MARK: - The claim
+
+    private func savePending(_ code: String, source: ClaimSource, savedAt: Date) {
+        guard !forgetting else { return }
+        // The same code again never moves its time.
+        if pendingCode != code { defaults.set(savedAt.timeIntervalSince1970, forKey: Key.pendingSavedAt) }
+        defaults.set(code, forKey: Key.pendingCode)
+        defaults.set(source.rawValue, forKey: Key.pendingSource)
+        changed()
+    }
+
+    private func clearPending(_ code: String) {
+        guard pendingCode == code else { return }
+        dropPending()
+    }
+
+    private func dropPending() {
+        for key in [Key.pendingCode, Key.pendingSource, Key.pendingSavedAt] { defaults.removeObject(forKey: key) }
+        changed()
+    }
+
+    private var pending: (code: String, source: ClaimSource, savedAt: Date)? {
+        guard let code = pendingCode else { return nil }
+        let source = defaults.string(forKey: Key.pendingSource).flatMap(ClaimSource.init(rawValue:)) ?? .link
+        let at = defaults.object(forKey: Key.pendingSavedAt) as? Double
+        return (code, source, at.map(Date.init(timeIntervalSince1970:)) ?? now())
+    }
+
+    /// The code that waits for the server.
+    private func retryPending() async {
+        guard isOn, let pending else { return }
+        await money.awaitSettled()
+        // In the free week a code from a link is sent by the person's own tap on "Add". A code that was here
+        // before the free week started goes at once.
+        if pending.source == .link, personType == .freeWeek {
+            guard await boughtSince(pending.savedAt) else { return }
+        }
+        _ = await claim(pending.code, source: pending.source, savedAt: pending.savedAt)
+    }
+
+    /// The code box (screen 21): what the person pasted or typed.
+    func submit(text: String, source: ClaimSource) async -> ReferralCodeResult {
+        guard let code = ReferralCode.parse(text) else {
+            usage.referralPasteResult(.noCode)
+            return .noCode
+        }
+        let savedAt = now()
+        savePending(code, source: source, savedAt: savedAt)
+        let result = await claim(code, source: source, savedAt: savedAt)
+        switch result {
+        case .added, .savedForLater: usage.referralPasteResult(.good)
+        case .badCode: usage.referralPasteResult(.badCode)
+        case .ownCode: usage.referralPasteResult(.ownCode)
+        case .hadPlan: usage.referralPasteResult(.hadPlan)
+        case .offline: usage.referralPasteResult(.offline)
+        case .noCode, .busy, .kept: break
+        }
+        return result
+    }
+
+    /// One claim at a time.
+    private func claim(_ code: String, source: ClaimSource, savedAt: Date, counts: Bool = true) async -> ReferralCodeResult {
+        let previous = claimChain
+        let task = Task { @MainActor () -> ReferralCodeResult in
+            _ = await previous?.value
+            return await self.claimNow(code, source: source, savedAt: savedAt, counts: counts)
+        }
+        claimChain = task
+        return await task.value
+    }
+
+    private func claimNow(_ code: String, source: ClaimSource, savedAt: Date, counts: Bool) async -> ReferralCodeResult {
+        guard !forgetting else { return .busy }
+        if code == ownCode {
+            clearPending(code)
+            return .ownCode
+        }
+        serverCalls += 1
+        defer { serverCalls -= 1 }
+        await money.awaitSettled()
+        if !ReferralRules.mayAddCode(person, trialCode: config.trialCode), await !boughtSince(savedAt) {
+            if personType == .freeWeek, !config.trialCode, claimStatus == nil { return .kept }
+            clearPending(code)
+            return .hadPlan
+        }
+        let inWeek = personType == .freeWeek
+        let renews = ReferralRules.renews(person)
+        isChecking = true
+        defer { isChecking = false }
+        guard let appTx = await appTransaction() else { return .busy }
+        let answer: ClaimAnswer
+        do {
+            answer = try await client.claim(ClaimRequest(appTx: appTx, code: code, source: source,
+                                                         savedAt: Int(savedAt.timeIntervalSince1970)))
+        } catch {
+            return (error as? ServerFailure) == .offline ? .offline : .busy
+        }
+        switch answer {
+        case .good(let action, let state):
+            let claimed = state.claim?.code ?? code
+            let before = SavedClaim.current(defaults: defaults)?.code
+            // Saved first: the money code reads it when the free month arrives, also after a kill.
+            SavedClaim.save(code: claimed, status: (state.claim?.status ?? .added).rawValue, defaults: defaults)
+            if before != claimed {
+                defaults.removeObject(forKey: Key.claimPhase)
+                defaults.removeObject(forKey: Key.claimInWeek)
+            }
+            defaults.set(source.rawValue, forKey: Key.claimSource)
+            if inWeek { defaults.set(true, forKey: Key.claimInWeek) }
+            redeem = action
+            clearPending(code)
+            if counts { usage.referralCodeSource(.init(source)) }
+            apply(state)
+            if inWeek { return renews ? .added(openAppleNow: true) : .savedForLater }
+            return .added(openAppleNow: false)
+        case .badCode:
+            clearPending(code)
+            // The sharer is gone: the saved claim of this code is worth nothing.
+            if SavedClaim.current(defaults: defaults)?.code == code, claimStatus == .added {
+                SavedClaim.clear(defaults: defaults)
+                var state = serverState
+                state.claim = nil
+                save(state)
+                redeem = nil
+                changed()
+            }
+            return .badCode
+        case .ownCode:
+            clearPending(code)
+            return .ownCode
+        case .hadPlan:
+            clearPending(code)
+            return .hadPlan
+        }
+    }
+
+    // MARK: - Apple's page and the way back
+
+    /// "Start my free month" (screen 19), and the free week after "Add".
+    func startFreeMonth(source: Entitlements.PaywallSource?) async -> ReferralStartResult {
+        guard let code = claimCode else { return .refused(.noCode) }
+        let inWeek = personType == .freeWeek
+        if inWeek, !ReferralRules.renews(person) { return .waitsForWeek }
+        if redeem == nil {
+            isRedeeming = true
+            let how = defaults.string(forKey: Key.claimSource).flatMap(ClaimSource.init(rawValue:)) ?? .link
+            let result = await claim(code, source: how, savedAt: now(), counts: false)
+            isRedeeming = false
+            switch result {
+            case .offline: return .offline
+            case .busy: return .busy
+            case .added, .savedForLater: break
+            default: return .refused(result)
+            }
+        }
+        guard let action = redeem else { return .busy }
+        if inWeek { defaults.set(true, forKey: Key.claimInWeek) }
+        RedeemPending.save(source: source, at: now(), defaults: defaults)
+        // Apple's page leaves the app: the button spins until the check after the return ends.
+        if case .link = action { isRedeeming = true }
+        guard await openApple(action) else {
+            isRedeeming = false
+            RedeemPending.clear(defaults: defaults)
+            return .busy
+        }
+        changed()
+        return .opened
+    }
+
+    /// After the return: StoreKit and the server, for 15 seconds.
+    func pollRedeem() async {
+        guard !polling, let pending = RedeemPending.current(defaults: defaults),
+              now().timeIntervalSince(pending.at) < Entitlements.redeemPendingLifetime else {
+            if !polling { isRedeeming = false }
+            return
+        }
+        polling = true
+        isRedeeming = true
+        let result = await money.pollRedeem { [weak self] in await self?.serverSaysSet() ?? false }
+        polling = false
+        isRedeeming = false
+        switch result {
+        case .started:
+            markStarted()
+        case .set:
+            if defaults.bool(forKey: Key.claimInWeek) {
+                markSet()
+            } else if money.referralPerson.access.isUnlocked, money.referralPerson.access != .unknown {
+                markStarted()
+            }
+        case .nothing:
+            break
+        }
+        changed()
+    }
+
+    /// The server read Apple: is the free month set for the free week?
+    private func serverSaysSet() async -> Bool {
+        guard await sync(askApple: true) == nil, defaults.bool(forKey: Key.claimInWeek),
+              let claim = serverState.claim else { return false }
+        return claim.accepted || claim.status >= .joined
+    }
+
+    /// `Entitlements.onCodeMonthStarted`: a free month from a code started or extended a plan here.
+    private func codeMonthStarted() {
+        markStarted()
+        guard isOn else { return }
+        background = Task { _ = await self.sync(askApple: true) }
+    }
+
+    private func markStarted() {
+        if let saved = SavedClaim.current(defaults: defaults), saved.status == ReferralClaimStatus.added.rawValue {
+            SavedClaim.save(code: saved.code, status: ReferralClaimStatus.joined.rawValue, defaults: defaults)
+        }
+        defaults.set("started", forKey: Key.claimPhase)
+        defaults.removeObject(forKey: Key.addedDue)
+        RedeemPending.clear(defaults: defaults)
+        redeem = nil
+        isRedeeming = false
+        changed()
+    }
+
+    private func markSet() {
+        RedeemPending.clear(defaults: defaults)
+        isRedeeming = false
+        guard defaults.string(forKey: Key.claimPhase) == nil else { return }
+        defaults.set("set", forKey: Key.claimPhase)
+        // Screen 39, one time.
+        defaults.set(true, forKey: Key.addedDue)
+        usage.referralJoined()
+        changed()
+    }
+
+    /// Screen 39 is up.
+    func addedShown() {
+        defaults.removeObject(forKey: Key.addedDue)
+        changed()
+    }
+
+    // MARK: - Sync
+
+    /// `/v1/me`. Nil when it worked.
+    @discardableResult
+    func sync(make: Bool = false, askApple: Bool = false) async -> ServerFailure? {
+        guard !forgetting else { return .busy }
+        serverCalls += 1
+        defer { serverCalls -= 1 }
+        guard let appTx = await appTransaction() else { return .busy }
+        let payload = push.payload
+        let seen = seenPaid.map { MeRequest.Seen(joined: serverState.joined, paid: $0) }
+        let request = MeRequest(appTx: appTx, kind: ReferralRules.wireKind(money.referralPerson), make: make,
+                                askApple: askApple, seen: seen, push: payload)
+        do {
+            let state = try await client.me(request)
+            push.sent(payload)
+            defaults.set(now(), forKey: Key.lastSync)
+            apply(state)
+            return nil
+        } catch {
+            return (error as? ServerFailure) ?? .busy
+        }
+    }
+
+    /// Only for a person who shares, or whose claim is not paid yet.
+    private func syncIfDue(gap: TimeInterval) async {
+        guard isOn, ownCode != nil || claimStatus.map({ $0 < .paid }) == true else { return }
+        if let last = defaults.object(forKey: Key.lastSync) as? Date {
+            let age = now().timeIntervalSince(last)
+            if age >= 0, age < gap { return }
+        }
+        await sync()
+    }
+
+    /// A new phone: one `/v1/me`, so the code and the months that wait come back.
+    private func syncNewPhone() async {
+        guard isOn, !defaults.bool(forKey: Key.backSynced), usage.installFact(InstallKind.key) == "back" else { return }
+        if await sync() == nil { defaults.set(true, forKey: Key.backSynced) }
+    }
+
+    private func save(_ state: ServerState) {
+        if let data = try? JSONEncoder().encode(state) { defaults.set(data, forKey: Key.state) }
+    }
+
+    private func apply(_ state: ServerState) {
+        save(state)
+        if let code = state.code { defaults.set(code, forKey: Key.code) } else { defaults.removeObject(forKey: Key.code) }
+        if let remote = state.claim, let saved = SavedClaim.current(defaults: defaults), saved.code == remote.code,
+           ReferralClaimStatus(rawValue: saved.status).map({ remote.status > $0 }) ?? true {
+            SavedClaim.save(code: saved.code, status: remote.status.rawValue, defaults: defaults)
+        }
+        if state.code != nil {
+            // A new phone starts from the server's count, so old friends give no new screen.
+            let seen = seenPaid ?? max(0, state.paid - state.reward.friends)
+            defaults.set(min(seen, state.paid), forKey: Key.seenPaid)
+            usage.referralSharerFacts(joined: state.joined, paid: state.paid, monthsEarned: state.monthsEarned,
+                                      monthsUsed: state.monthsUsed)
+        }
+        if state.reward.status != .ready { defaults.removeObject(forKey: Key.confirmedAt) }
+        if let claim = state.claim {
+            if claim.status == .paid,
+               SavedClaim.current(defaults: defaults) != nil || usage.installFact("referral.joined") != nil {
+                usage.referralFirstPaid()
+            }
+            if claim.accepted, defaults.bool(forKey: Key.claimInWeek), personType == .freeWeek || personType == .friendMonth {
+                markSet()
+            }
+        }
+        changed()
+    }
+
+    // MARK: - Share
+
+    /// "Share my link". Makes the code at the first tap. With a saved code it works offline.
+    func shareTapped(from place: Usage.ReferralPlace) async -> ReferralShareResult {
+        usage.referralShareTap(place)
+        if let link = ownLink { return .ready(link) }
+        guard isOn else { return .busy }
+        if let failure = await sync(make: true) { return failure == .offline ? .offline : .busy }
+        return ownLink.map { .ready($0) } ?? .busy
+    }
+
+    /// The share sheet closed. `activity` is Apple's activity type, nil for a cancel.
+    func shareFinished(activity: String?) {
+        usage.referralShare(Usage.shareTarget(for: activity, albumType: ""))
+        // The question about messages, one time, after the first share sheet.
+        if isOn, !push.asked { pushAskDue = true }
+    }
+
+    func skipTapped(from place: Usage.ReferralPlace) { usage.referralSkip(place) }
+
+    /// The Friends section or a share screen opened.
+    func friendsSectionAppeared() async {
+        await push.refresh()
+        changed()
+        await syncIfDue(gap: Self.screenSyncGap)
+    }
+
+    func giftRowTapped() { usage.referralSettingsOpened() }
+    /// "Enter code" or "Got a link or code?".
+    func codeBoxOpened(from place: Usage.ReferralCodePlace) { usage.referralCodeOpen(place) }
+    func pasteTapped() { usage.referralPasteTap() }
+    /// Screen 23 is up.
+    func alreadyHaveShown() { usage.referralHasAppShown() }
+
+    // MARK: - The gift screen
+
+    /// From Empty Bin. The gift screen comes once, after the first one that frees space.
+    func binWasEmptied(freedBytes: Int64) {
+        guard ReferralRules.giftDue(giftShown: defaults.bool(forKey: Key.giftShown), featureOn: isOn,
+                                    freedBytes: freedBytes) else { return }
+        defaults.set(true, forKey: Key.giftDue)
+        changed()
+    }
+
+    /// The gift screen was 0.5 s on the screen.
+    func giftScreenShown() {
+        guard !defaults.bool(forKey: Key.giftShown) else { return }
+        defaults.set(true, forKey: Key.giftShown)
+        defaults.removeObject(forKey: Key.giftDue)
+        usage.referralGiftShown()
+        changed()
+    }
+
+    // MARK: - The reward
+
+    /// A reward screen was 0.5 s on the screen. The screen keeps its own copy of the card.
+    func rewardShown(_ card: ReferralRewardCard) {
+        switch card {
+        case .ready(let friends, _):
+            usage.referralRewardShown()
+            defaults.set(friends, forKey: Key.cardFriends)
+        case .waitsFree(let friends, _), .waitsFirstPayment(let friends, _):
+            usage.referralRewardWaits()
+            defaults.set(friends, forKey: Key.cardFriends)
+        }
+        defaults.set(serverState.paid, forKey: Key.seenPaid)
+        changed()
+    }
+
+    /// Screen 29, 35 or 40 closed without a confirm.
+    func rewardClosed() { usage.referralRewardClosed() }
+
+    /// Price screen 15 is up. Counts once for each new payment.
+    func priceFriendPaidShown() {
+        let paid = serverState.paid
+        guard defaults.object(forKey: Key.paywallPaid) as? Int != paid else { return }
+        defaults.set(paid, forKey: Key.paywallPaid)
+        usage.referralRewardShown()
+    }
+
+    /// "Confirm with Apple", and "Start my free month" of screen 15. `purchase` is the view's own purchase call.
+    func confirm(purchase: (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult) async -> ReferralConfirmResult {
+        guard !isConfirming else { return .pending }
+        guard !forgetting else { return .busy }
+        isConfirming = true
+        defer { isConfirming = false }
+        guard let appTx = await appTransaction() else { return .busy }
+        let answer: RewardAnswer
+        do {
+            serverCalls += 1
+            defer { serverCalls -= 1 }
+            answer = try await client.reward(appTx: appTx)
+        } catch {
+            return (error as? ServerFailure) == .offline ? .offline : .busy
+        }
+        guard case .offer(let offer) = answer else {
+            await sync()
+            return .notReady
+        }
+        switch await money.confirmReward(answer: offer, purchase: purchase) {
+        case .confirmed:
+            defaults.set(now(), forKey: Key.confirmedAt)
+            usage.referralRewardTaken()
+            usage.referralRewardMonths(offer.months)
+            changed()
+            background = Task { _ = await self.sync(askApple: true) }
+            return .confirmed
+        case .cancelled:
+            usage.referralRewardCancelled()
+            return .cancelled
+        case .pending:
+            return .pending
+        case .failed:
+            return .failed
+        }
+    }
+
+    // MARK: - Messages
+
+    var pushCanAsk: Bool { isOn && !push.asked }
+
+    /// Screen 43 is up.
+    func pushQuestionShown() {
+        pushAskDue = false
+        push.questionShown()
+        changed()
+    }
+
+    func answerPushQuestion(yes: Bool) async {
+        pushAskDue = false
+        await push.answer(yes: yes)
+        changed()
+    }
+
+    func setPush(on: Bool) async {
+        await push.set(on: on)
+        changed()
+    }
+
+    /// From the app delegate.
+    func didRegisterForPush(_ deviceToken: Data) {
+        background = Task { await self.push.didRegister(deviceToken) }
+    }
+
+    /// A tap on a lock screen message (`cloudfull.action`). False for every other kind.
+    @discardableResult
+    func notificationTapped(action: String) -> Bool {
+        switch action {
+        case "friendPaid":
+            usage.notificationTap(.friendPaid)
+        case "friendJoined":
+            usage.notificationTap(.friendJoined)
+            route = .share
+        default:
+            return false
+        }
+        background = Task {
+            await self.configStore.refresh()
+            guard self.isOn else { return }
+            await self.sync()
+        }
+        return true
+    }
+
+    // MARK: - Delete my data
+
+    /// The "Delete" button of the alert N11.
+    func forgetMe() async -> ReferralForgetResult {
+        guard !forgetting else { return .busy }
+        forgetting = true
+        defer { forgetting = false }
+        // Before the call, so a code that waits is not written again after the delete (spec 16).
+        _ = inbox.take()
+        dropPending()
+        // A call that runs now can write on the server: it ends first (each one has a 10 s limit).
+        while serverCalls > 0 {
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return .busy }
+        }
+        guard let appTx = await appTransaction() else { return .busy }
+        do {
+            try await client.forget(appTx: appTx)
+        } catch {
+            return (error as? ServerFailure) == .offline ? .offline : .busy
+        }
+        push.forget()
+        // Kept: the gift and the question were shown, the switch file, and the money code's own records of
+        // plans that this install started (`referral.codeOriginalIDs`, `referral.countedCodeIDs`), which are
+        // never sent.
+        dropPending()
+        for key in [Key.preview, Key.code, Key.state, Key.claimSource, Key.claimPhase, Key.claimInWeek, Key.confirmedAt, Key.giftDue, Key.addedDue,
+                    Key.seenPaid, Key.cardFriends, Key.paywallPaid, Key.lastSync] {
+            defaults.removeObject(forKey: key)
+        }
+        SavedClaim.clear(defaults: defaults)
+        RedeemPending.clear(defaults: defaults)
+        defaults.set(true, forKey: Key.backSynced)
+        redeem = nil
+        pushAskDue = false
+        changed()
+        return .done
+    }
+}
+
+extension Usage.ReferralCodeSource {
+    init(_ source: ClaimSource) {
+        switch source {
+        case .link: self = .link
+        case .paste: self = .paste
+        case .typed: self = .typed
+        }
+    }
+}

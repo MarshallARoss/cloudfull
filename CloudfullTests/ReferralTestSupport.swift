@@ -1,0 +1,133 @@
+//
+//  ReferralTestSupport.swift
+//  CloudfullTests
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import Foundation
+import StoreKit
+import UserNotifications
+@testable import Cloudfull
+
+/// The money code, as the referral sees it.
+@MainActor
+final class FakeReferralMoney: ReferralMoney {
+    var referralPerson = ReferralPerson(access: .locked)
+    var firstPurchase: Date?
+    var pollResult: Entitlements.RedeemPoll = .nothing
+    /// Asks the server check of the poll first; true there gives `.set`, as `Entitlements` does.
+    var pollAsksServer = false
+    private(set) var polls = 0
+    var confirmOutcome: Entitlements.RewardOutcome = .confirmed
+    private(set) var confirmed: [RewardOffer] = []
+    var onCodeMonthStarted: (@MainActor () -> Void)?
+
+    func awaitSettled() async {}
+    func firstPurchaseDate() async -> Date? { firstPurchase }
+    func pollRedeem(serverSaysSet: @escaping @MainActor () async -> Bool) async -> Entitlements.RedeemPoll {
+        polls += 1
+        if pollAsksServer, await serverSaysSet() { return .set }
+        return pollResult
+    }
+    func confirmReward(answer: RewardOffer,
+                       purchase: (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult) async -> Entitlements.RewardOutcome {
+        confirmed.append(answer)
+        return confirmOutcome
+    }
+
+    static func trial(renews: Bool = true) -> Access {
+        .monthly(expiresAt: nil, isTrial: true, willAutoRenew: renews, inGracePeriod: false)
+    }
+    static let paid = Access.monthly(expiresAt: nil, isTrial: false, willAutoRenew: true, inGracePeriod: false)
+}
+
+@MainActor
+final class FakeReferralPush: ReferralPushSystem {
+    var status: UNAuthorizationStatus = .notDetermined
+    var grant = true
+    private(set) var asks = 0
+    private(set) var registers = 0
+    private(set) var unregisters = 0
+    func authorizationStatus() async -> UNAuthorizationStatus { status }
+    func requestAuthorization() async -> Bool {
+        asks += 1
+        status = grant ? .authorized : .denied
+        return grant
+    }
+    func register() { registers += 1 }
+    func unregister() { unregisters += 1 }
+}
+
+/// Everything a `ReferralStore` needs, in memory. `store()` gives a new store over the same saved values,
+/// as after a new start of the app.
+@MainActor
+final class ReferralHarness {
+    let defaults: UserDefaults
+    let inboxDefaults: UserDefaults
+    let server = FakeServerClient()
+    let money = FakeReferralMoney()
+    let push = FakeReferralPush()
+    let usage: Usage
+    var now = Date(timeIntervalSince1970: 1_800_000_000)
+    var appTx: String? = "app-transaction"
+    private(set) var opened: [RedeemAction] = []
+    var opens = true
+
+    init() {
+        defaults = Self.throwaway("main")
+        inboxDefaults = Self.throwaway("inbox")
+        usage = Usage(defaults: Self.throwaway("usage"))
+        usage.beginSession(cold: false)
+    }
+
+    static func throwaway(_ kind: String) -> UserDefaults {
+        let name = "ReferralHarness.\(kind).\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        return defaults
+    }
+
+    var inbox: ReferralInbox { ReferralInbox(defaults: inboxDefaults) }
+
+    func store(forcedOn: Bool = false) -> ReferralStore {
+        ReferralStore(client: server, money: money, defaults: defaults, inbox: inbox, usage: usage, pushSystem: push,
+                      now: { self.now },
+                      appTransaction: { self.appTx },
+                      isTestStore: { true },
+                      openApple: { action in self.open(action) },
+                      isOfficialBuild: true, forcedOn: forcedOn)
+    }
+
+    private func open(_ action: RedeemAction) -> Bool {
+        opened.append(action)
+        return opens
+    }
+
+    /// A store that has read the switch file.
+    func ready() async -> ReferralStore {
+        let store = store()
+        await store.activate()
+        return store
+    }
+
+    func link(_ code: String) -> URL { URL(string: "https://get.cloudfull.app/f/\(code)")! }
+
+    func count(_ key: String) -> Int { usage.current.counts[key] ?? 0 }
+    func fact(_ key: String) -> String? { usage.installFact(key) }
+    var referralCounts: [String: Int] {
+        usage.current.counts.filter { $0.key.hasPrefix("referral.") || $0.key.hasPrefix("notificationTap.friend") }
+    }
+
+    /// A server state of a sharer.
+    func sharer(paid: Int, friends: Int, status: ReferralRewardStatus, months: Int, waiting: Int? = nil) -> ServerState {
+        ServerState(code: "TSHARERA", url: "https://get.cloudfull.app/f/TSHARERA", joined: paid + 1, paid: paid,
+                    monthsEarned: paid, monthsUsed: 0,
+                    reward: .init(status: status, months: months, friends: friends, waiting: waiting))
+    }
+
+    static let purchase: (Product, Set<Product.PurchaseOption>) async throws -> Product.PurchaseResult = { _, _ in
+        throw CancellationError()
+    }
+}
