@@ -203,13 +203,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "朋友送了你\n一个月免费"
+            "value" : "朋友送了你\n一个免费月"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "朋友送了你\n一個月免費"
+            "value" : "朋友送了你\n一個免費月"
           }
         }
       }
