@@ -247,6 +247,21 @@ struct ReferralGateFourTests {
 
     // MARK: WI6: the review of the repairs
 
+    @Test("R1: a new code during a check: a later check for the old tap is quiet and brings no offers over it")
+    func oldTapIsQuietAfterANewCode() async {
+        let h = ReferralHarness()
+        let store = await tapped(h)
+        let check = await running(h, store)
+        h.server.state = ServerState()
+        _ = await store.submit(text: otherCode, source: .typed)
+        await check.value
+        let later = await running(h, store, seconds: 0.2)
+        #expect(!store.isRedeeming, "the button of the new code stays free")
+        await later.value
+        #expect(store.priceState == .codeAdded)
+        #expect(RedeemPending.current(defaults: h.defaults) != nil, "a late month of the old code still counts")
+    }
+
     @Test("R2: a network that comes back during a check is no leave: one check, and the offers come back")
     func networkDuringTheCheck() async {
         let h = ReferralHarness()

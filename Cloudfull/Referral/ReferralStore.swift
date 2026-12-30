@@ -968,8 +968,10 @@ final class ReferralStore: ObservableObject {
             }
             // Saved first: the money code reads it when the free month arrives, also after a kill.
             SavedClaim.save(code: claimed, status: (state.claim?.status ?? .added).rawValue, defaults: defaults)
-            // A check that runs now is about the code before this one.
+            // A check that runs now is about the code before this one, and so is a tap that waits for its check:
+            // no later check of it brings the offers back over this code.
             visit += 1
+            if let old = RedeemPending.current(defaults: defaults) { defaults.set(old.at, forKey: Key.checkedTap) }
             offerAgain()
             if before != claimed {
                 defaults.removeObject(forKey: Key.claimPhase)
