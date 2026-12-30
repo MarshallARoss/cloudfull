@@ -14,18 +14,17 @@ final class ReferralPriceUITests: FeedUITestCase {
 
     private static let featureOn = ["-cloudfull-referral-on", "-cloudfull-server=fake"]
 
-    /// Needs a simulator with no saved friend code: the app keeps a code across launches, and no launch
-    /// argument removes it. After one good run this test skips until the app is deleted from the simulator.
+    /// The app keeps a friend's code across launches, so the run starts with `-cloudfull-referral-reset`.
     func testPriceScreenCardsAndCodeBox() throws {
-        launch(resettingState: true, extraArguments: ["-cloudfull-access=none"] + Self.featureOn)
+        launch(resettingState: true,
+               extraArguments: ["-cloudfull-access=none", "-cloudfull-referral-reset"] + Self.featureOn)
         XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 20), "the price screen did not rise")
         XCTAssertTrue(element("paywall_support").waitForExistence(timeout: 5), "no \"Message me\" card")
         for id in ["paywall_monthly", "paywall_lifetime", "paywall_restore"] {
             XCTAssertTrue(element(id).waitForExistence(timeout: 5), "\(id) does not exist")
         }
         keepShot("referral_price")
-        try XCTSkipIf(element("paywall_code_added").waitForExistence(timeout: 3),
-                      "a friend code of an earlier run is saved on this simulator: delete the app and run again")
+        XCTAssertFalse(element("paywall_code_added").exists, "the reset left a friend code")
 
         let enter = element("paywall_enter_code")
         XCTAssertTrue(enter.waitForExistence(timeout: 5), "no \"Enter code\" card")
@@ -34,10 +33,14 @@ final class ReferralPriceUITests: FeedUITestCase {
         let field = element("referral_code_field")
         XCTAssertTrue(field.waitForExistence(timeout: 5), "the code box did not open")
         let add = element("referral_code_add")
-        XCTAssertFalse(add.isEnabled, "\"Add\" is on while the field is empty")
         XCTAssertTrue(element("referral_code_paste").exists, "no Paste button")
 
-        field.tap()
+        // "Add" is always navy. With an empty field it sends nothing and puts the cursor in the field.
+        add.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "the cursor did not go to the field")
+        XCTAssertFalse(element("referral_code_error").exists)
+        keepShot("referral_code_empty_tap")
+
         field.typeText("k7mwp4xr")
         XCTAssertEqual(field.value as? String, "K7MWP4XR", "the field did not turn the text to upper case")
         XCTAssertTrue(add.isEnabled)

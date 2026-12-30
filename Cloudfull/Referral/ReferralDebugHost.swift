@@ -9,17 +9,38 @@
 #if DEBUG
 import SwiftUI
 
+/// The reward screen of the DEBUG host. Its swipe works, so a UI test can try it. The buttons do nothing.
+private struct DebugRewardScreen: View {
+    let card: ReferralRewardCard
+    @State private var closed = false
+
+    var body: some View {
+        if !closed {
+            RewardScreenView(card: card, onConfirm: {}, onGiftRow: {}, onKeepGoing: {}, onSwipeClose: { closed = true })
+        }
+    }
+}
+
 /// DEBUG only: `-cloudfull-referral=<screen number>` shows one screen of the design over the app, with fixed data:
 /// no server, no store, no analytics. The numbers of the Settings and price screens are drawn by
 /// `ReferralDebugPrice`. The buttons do nothing.
 struct ReferralDebugHost: View {
     static let launchArgument = "-cloudfull-referral="
     static let giftDueArgument = "-cloudfull-referral-gift-due"
+    static let resetArgument = "-cloudfull-referral-reset"
 
+    /// `-cloudfull-referral-reset`: every saved value of the friend feature goes, and a code of the App Clip, so a
+    /// UI test starts clean.
     /// `-cloudfull-referral-gift-due`: at this start the gift screen is due and was not seen. For a run of the real
     /// queue. Called before the store starts.
     static func seed(defaults: UserDefaults = .standard,
                      arguments: [String] = ProcessInfo.processInfo.arguments) {
+        if arguments.contains(resetArgument) {
+            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("referral.") {
+                defaults.removeObject(forKey: key)
+            }
+            _ = ReferralInbox.shared.take()
+        }
         guard arguments.contains(giftDueArgument) else { return }
         defaults.removeObject(forKey: ReferralStore.Key.giftShown)
         defaults.set(true, forKey: ReferralStore.Key.giftDue)
@@ -54,7 +75,7 @@ struct ReferralDebugHost: View {
             AnyView(ShareScreenView(variant: variant, counts: .init(joined: 2), onSkip: {}, onShare: {}))
         }
         func reward(_ card: ReferralRewardCard) -> AnyView {
-            AnyView(RewardScreenView(card: card, onConfirm: {}, onGiftRow: {}, onKeepGoing: {}, onSwipeClose: {}))
+            AnyView(DebugRewardScreen(card: card))
         }
         switch screen {
         case "3", "7": return AnyView(GiftScreenView(variant: .monthly, onSkip: {}, onShare: {}))
@@ -71,6 +92,7 @@ struct ReferralDebugHost: View {
         case "41b", "N1": return reward(.waitsFirstPayment(friends: 1, months: 1))
         case "42": return share(3, 3, 3)
         case "43": return AnyView(PushAskScreenView(onNo: {}, onYes: {}))
+        case "43L": return AnyView(PushAskScreenView(earns: false, onNo: {}, onYes: {}))
         case "N2": return reward(.waitsFirstPayment(friends: 3, months: 3))
         case "N3": return reward(.waitsFree(friends: 3, months: 3))
         default: return Int(screen).flatMap { ReferralDebugPrice.view(for: $0) }
