@@ -1,0 +1,213 @@
+//
+//  CodeSheet.swift
+//  Cloudfull
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import SwiftUI
+import UIKit
+
+/// What opens the code box. Use it with `.sheet(item:)`.
+struct CodeBoxRequest: Identifiable, Equatable {
+    /// Filled in when a link brought the code.
+    var code = ""
+    /// The words of screen 26 show at once.
+    var hadPlan = false
+
+    var id: String { "\(hadPlan ? "had" : "new")-\(code)" }
+}
+
+/// The code box (screens 21, 24 to 27, N8, N9): a text field, Apple's Paste button and "Add". A small white sheet.
+/// It closes only after a good answer. After an error the text stays.
+///
+/// The counts "Enter code" and "Got a link or code?" are the caller's: `ReferralStore.codeBoxOpened(from:)`.
+struct CodeSheet: View {
+    @ObservedObject var store: ReferralStore
+    /// The price screen's source, for the mark of Apple's page. Nil in Settings.
+    var paywallSource: Entitlements.PaywallSource?
+    /// The DEBUG screens: the buttons do nothing, so no server and no count.
+    var isPreview = false
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var text: String
+    /// The text that the Paste button put in. Unchanged at "Add", the source is "paste".
+    @State private var pasted: String?
+    @State private var error: String?
+    @State private var busy = false
+    @State private var contentHeight: CGFloat = 250
+    @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 26
+    @ScaledMetric(relativeTo: .body) private var fieldSize: CGFloat = 18
+    @ScaledMetric(relativeTo: .subheadline) private var errorSize: CGFloat = 15.5
+    @ScaledMetric(relativeTo: .body) private var fieldHeight: CGFloat = 60
+
+    static let sideInset: CGFloat = 24
+
+    /// `error` is a seam for the pictures.
+    @MainActor
+    init(store: ReferralStore = .shared, request: CodeBoxRequest = CodeBoxRequest(),
+         paywallSource: Entitlements.PaywallSource? = nil, error: String? = nil, isPreview: Bool = false) {
+        self.isPreview = isPreview
+        self.store = store
+        self.paywallSource = paywallSource
+        _text = State(initialValue: request.code)
+        _error = State(initialValue: error ?? (request.hadPlan ? ReferralCopy.CodeBox.newPeopleOnly : nil))
+    }
+
+    /// At the accessibility sizes the content can be taller than a small sheet: then the sheet is large and scrolls.
+    private var fitsSmallDetent: Bool { !typeSize.isAccessibilitySize }
+
+    var body: some View {
+        ScrollView {
+            content
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Color.white)
+        .preferredColorScheme(.light)
+        .presentationDetents(fitsSmallDetent ? [.height(contentHeight)] : [.large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Color.white)
+        .presentationCornerRadius(38)
+    }
+
+    private var content: some View {
+        VStack(spacing: 0) {
+            BalancedText(text: ReferralCopy.CodeBox.title)
+                .font(.system(size: titleSize, weight: .heavy))
+                .tracking(-0.4)
+                .foregroundStyle(OnboardingStyle.navy)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("referral_code_title")
+                .padding(.top, 39)
+
+            field
+                .padding(.top, 18)
+
+            // The line keeps its place with no error, so "Add" never moves.
+            ZStack {
+                Text(verbatim: " ").accessibilityHidden(true)
+                if let error {
+                    BalancedText(text: error)
+                        .accessibilityIdentifier("referral_code_error")
+                }
+            }
+            .font(.system(size: errorSize, weight: .semibold))
+            .foregroundStyle(OnboardingStyle.navy)
+            .frame(minHeight: 22)
+            .padding(.top, 10)
+
+            Button(action: add) {
+                ZStack {
+                    Text(ReferralCopy.CodeBox.add).opacity(busy ? 0 : 1)
+                    if busy { ProgressView().tint(.white) }
+                }
+            }
+            .buttonStyle(SkyPrimaryButtonStyle())
+            .disabled(text.isEmpty || busy)
+            .accessibilityLabel(ReferralCopy.CodeBox.add)
+            .accessibilityIdentifier("referral_code_add")
+            .padding(.top, 14)
+        }
+        .padding(.horizontal, Self.sideInset)
+        .padding(.bottom, 12)
+        .frame(maxWidth: OnboardingStyle.maxColumnWidth)
+        .frame(maxWidth: .infinity)
+    }
+
+    private var field: some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            TextField(text: $text, prompt: Text(ReferralCopy.CodeBox.placeholder)
+                .fontWeight(.regular)
+                .foregroundStyle(Color.black.opacity(0.5))) {
+                    Text(ReferralCopy.CodeBox.placeholder)
+                }
+                .font(.system(size: fieldSize, weight: .semibold))
+                .foregroundStyle(OnboardingStyle.navy)
+                .tint(OnboardingStyle.navy)
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .keyboardType(.asciiCapable)
+                .onSubmit(add)
+                .onChange(of: text) { old, new in
+                    let upper = Self.upperCased(new)
+                    if upper != new { text = upper }
+                    // A new text makes the old line wrong.
+                    if Self.upperCased(old) != upper { error = nil }
+                }
+                .accessibilityIdentifier("referral_code_field")
+
+            PasteButton(payloadType: String.self) { strings in
+                Task { @MainActor in paste(strings.first) }
+            }
+            .labelStyle(.titleAndIcon)
+            .buttonBorderShape(.capsule)
+            .tint(OnboardingStyle.navy)
+            .accessibilityIdentifier("referral_code_paste")
+        }
+        .padding(.leading, 18)
+        .padding(.trailing, 11)
+        .padding(.vertical, 8)
+        .frame(minHeight: fieldHeight)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(OnboardingStyle.skyLight.opacity(0.18)))
+    }
+
+    /// Upper case for the letters of a code and a link only.
+    static func upperCased(_ text: String) -> String {
+        String(text.map { $0.isASCII ? Character($0.uppercased()) : $0 })
+    }
+
+    /// What a pasted text puts in the box: the code of a link or of a message, else the text itself.
+    static func boxText(forPasted pasted: String) -> String {
+        ReferralCode.parse(pasted) ?? upperCased(pasted.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    private func paste(_ string: String?) {
+        if !isPreview { store.pasteTapped() }
+        guard let string else { return }
+        let value = Self.boxText(forPasted: string)
+        pasted = value
+        text = value
+        error = nil
+    }
+
+    private func add() {
+        guard !isPreview, !text.isEmpty, !busy else { return }
+        busy = true
+        let source: ClaimSource = text == pasted ? .paste : .typed
+        let entered = text
+        Task { @MainActor in
+            defer { busy = false }
+            let result = await store.submit(text: entered, source: source)
+            switch result {
+            case .added(openAppleNow: true):
+                await openApple()
+            case .added, .kept:
+                dismiss()
+            default:
+                show(ReferralCopy.CodeBox.message(for: result))
+            }
+        }
+    }
+
+    /// The free week: Apple's page opens at once. The sheet goes only when it opened.
+    private func openApple() async {
+        switch await store.startFreeMonth(source: paywallSource) {
+        case .opened: dismiss()
+        case .waitsForWeek: show(ReferralCopy.CodeBox.readyAfterFreeWeek)
+        case .offline: show(ReferralCopy.CodeBox.offline)
+        case .busy: show(ReferralCopy.CodeBox.serverProblem)
+        case .refused(let why): show(ReferralCopy.CodeBox.message(for: why))
+        }
+    }
+
+    private func show(_ message: String?) {
+        error = message
+        if let message { AccessibilityNotification.Announcement(message).post() }
+    }
+}

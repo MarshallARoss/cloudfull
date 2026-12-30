@@ -117,10 +117,6 @@ enum PaywallCopy {
     static let deadEndAskToBuyPending = String(localized: "Waiting for approval.")
     static let tryAgain = String(localized: "Try again")
 
-    // MARK: - Support
-
-    static let support = String(localized: "Questions about Cloudfull or pricing? Message me.")
-
     // MARK: - Restore outcomes
 
     static let restoreRestored = String(localized: "Welcome back. You are unlocked.")
@@ -172,6 +168,8 @@ enum PaywallCopy {
     /// one- or two-word link texts next to it.
     static let termsLinkLabel = String(localized: "Terms")
     static let privacyLinkLabel = String(localized: "Privacy")
+    /// The button of the small sheet after a cancelled trial. The price screen's card says "Message me"
+    /// (`ReferralCopy.Price.messageMe`).
     static let supportLinkLabel = String(localized: "Message Marshall")
     /// The website support page, in the footer link row.
     static let supportPageLinkLabel = String(localized: "Support")

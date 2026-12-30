@@ -44,7 +44,7 @@ struct PaywallLayoutTests {
 
     @Test("Message sentence fits on one line inside the card padding")
     func messageOneLine() {
-        let s = size(Text(PaywallCopy.support).font(PaywallMetrics.messageFont).fixedSize(), width: nil)
+        let s = size(Text(PaywallSupportText.sentence).font(PaywallMetrics.messageFont).fixedSize(), width: nil)
         #expect(s.width <= column - 2 * PaywallMetrics.cardPadding)
     }
 
@@ -71,21 +71,15 @@ struct PaywallLayoutTests {
     func brokenTextsEqualCopy() {
         #expect(PaywallMetrics.bodyBreaks.replacingOccurrences(of: "\n", with: " ") == PaywallCopy.body)
         #expect(PaywallMetrics.bodyNarrowBreaks.replacingOccurrences(of: "\n", with: " ") == PaywallCopy.body)
-        #expect(PaywallMetrics.supportBreaks.replacingOccurrences(of: "\n", with: " ") == PaywallCopy.support)
+        #expect(PaywallSupportText.sentence == "Questions about Cloudfull or pricing?")
     }
 
-    @Test("375 pt: the support sentence is not cut and takes two lines")
-    func supportTwoLinesNarrow() {
+    @Test("375 pt: the support sentence is not cut and stays on one line")
+    func supportOneLineNarrow() {
         let width = narrowColumn - 2 * PaywallMetrics.cardPadding
         let s = size(PaywallSupportText().frame(width: width), width: width)
-        let one = lineHeight(PaywallMetrics.messageFont)
-        #expect(s.height > one * 1.5)
-        #expect(s.height < one * 2.5)
-        for line in PaywallMetrics.supportBreaks.components(separatedBy: "\n") {
-            #expect(line.split(separator: " ").count > 2)
-            let w = size(Text(line).font(PaywallMetrics.messageFont).fixedSize(), width: nil).width
-            #expect(w <= width)
-        }
+        #expect(s.height < lineHeight(PaywallMetrics.messageFont) * 1.5)
+        #expect(size(Text(PaywallSupportText.sentence).font(PaywallMetrics.messageFont).fixedSize(), width: nil).width <= width)
     }
 
     @Test("402 pt: the support sentence stays on one line")

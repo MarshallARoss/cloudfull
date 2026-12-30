@@ -31,8 +31,6 @@ enum PaywallMetrics {
     static let bodyBreaks = String(localized: "Subscribe or buy to delete, keep, share, organize,\nshrink videos, and more.")
     /// Three lines for a narrow screen (375 pt): none holds 1 or 2 words.
     static let bodyNarrowBreaks = String(localized: "Subscribe or buy to delete,\nkeep, share, organize,\nshrink videos, and more.")
-    /// The support sentence in two lines, for a narrow screen.
-    static let supportBreaks = String(localized: "Questions about Cloudfull\nor pricing? Message me.")
     /// The monthly card's caption in two even lines (402 pt), and in three for a narrow screen (375 pt).
     static let captionBreaks = String(localized: "Cancel or purchase anytime. Your subscription funds updates\nand new features. Thanks for supporting a small business.")
     static let captionNarrowBreaks = String(localized: "Cancel or purchase anytime. Your subscription\nfunds updates and new features. Thanks for\nsupporting a small business.")
@@ -50,6 +48,11 @@ enum PaywallMetrics {
 /// away. Path B of the A/B test also has a close button until the first Empty Bin. Above whichever screen is up,
 /// on any Duo pose.
 ///
+/// With "Give a month, get a month" on (`ReferralStore.isOn`) the note card becomes two small cards
+/// (`PaywallCodeCards`), and two states change the monthly plan: a friend's code is added (19), and a person whose
+/// plan ended has a friend who paid (15). The screen never waits for the server: it changes with a short fade when
+/// the answer comes, and not while a purchase runs.
+///
 /// The look is the onboarding's own: the blue sky with cloud silhouettes,
 /// the mascot, white cards with navy capsule buttons.
 /// The two unlock products are sold through Apple's `ProductView`, in a
@@ -64,10 +67,26 @@ struct PaywallView: View {
     let source: Entitlements.PaywallSource
 
     @ObservedObject private var entitlements: Entitlements
+    /// The friend feature. With it off the screen is as before, except the words of the note card.
+    @ObservedObject private var referral: ReferralStore
     /// The hard paywall (1.3.3) and the "Try & Buy" title. The close button of path B is read live from
     /// `Entitlements.paywallCanClose`, so it goes as soon as the test no longer holds the price back.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.purchase) private var purchase
+
+    /// What the screen draws of the friend feature. It follows the store, see `applyReferral`.
+    @State private var shownReferral: PaywallReferral
+    /// True for a moment after a late change, so a tap aimed at the old button does nothing.
+    @State private var settling = false
+    @State private var settleTask: Task<Void, Never>?
+    /// Apple's sheet of a plan button is up, or its result is not handled yet.
+    @State private var planPurchaseRunning = false
+    /// "Start my free month" was tapped and the store has not answered.
+    @State private var freeMonthTapped = false
+    @State private var codeBox: CodeBoxRequest?
+    @State private var referralAlert: String?
 
     @State private var showCancelTrialAlert = false
     @State private var showManageSubscriptions = false
@@ -104,10 +123,23 @@ struct PaywallView: View {
     /// One size for the title and the card prices, scaled with Dynamic
     /// Type so the price stays as big as the title at every text size.
     @ScaledMetric(relativeTo: .largeTitle) private var headlineSize: CGFloat = 32
-    /// `entitlements` and `askToBuyPending` are seams for the picture tests; production keeps the defaults.
-    init(source: Entitlements.PaywallSource, entitlements: Entitlements = .shared, askToBuyPending: Bool = false) {
+    /// A fixed state of the friend feature, for the DEBUG screens and pictures: the screen then asks the store
+    /// nothing and counts nothing of it.
+    private let preview: PaywallReferral?
+    /// The saving band of a DEBUG screen ("$24"): there the numbers screen never ran.
+    private let previewBand: String?
+
+    /// `entitlements`, `referral`, `askToBuyPending` and `preview` are seams for the pictures and tests;
+    /// production keeps the defaults.
+    @MainActor
+    init(source: Entitlements.PaywallSource, entitlements: Entitlements = .shared, askToBuyPending: Bool = false,
+         referral: ReferralStore = .shared, preview: PaywallReferral? = nil, previewBand: String? = nil) {
+        self.preview = preview
+        self.previewBand = previewBand
         self.source = source
         _entitlements = ObservedObject(wrappedValue: entitlements)
+        _referral = ObservedObject(wrappedValue: referral)
+        _shownReferral = State(initialValue: preview ?? PaywallReferral(referral))
         _showAskToBuyPendingDeadEnd = State(initialValue: askToBuyPending)
     }
 
@@ -120,6 +152,10 @@ struct PaywallView: View {
     private static let supportPageURL = URL(string: "https://cloudfull.app/support/")!
 
     var body: some View {
+        referralHandlers(screenWithSheets)
+    }
+
+    private var screenWithSheets: some View {
         screen.modifier(ManageSubscriptionsSheetModifier(
             isPresented: $showManageSubscriptions,
             subscriptionGroupID: entitlements.subscriptionGroupID
@@ -130,12 +166,141 @@ struct PaywallView: View {
                     entitlements: entitlements,
                     fromMessageSheet: true,
                     onStart: { _ in
+                        planPurchaseRunning = true
                         messageSheetActed = true
                         Usage.shared.messageSheetTrial()
                     },
-                    onOutcome: { product, outcome in handleOutcome(product, outcome, fromMessageSheet: true) }
+                    onOutcome: { product, outcome in
+                        planPurchaseRunning = false
+                        handleOutcome(product, outcome, fromMessageSheet: true)
+                    }
                 ))
         }
+    }
+
+    // MARK: - "Give a month, get a month"
+
+    /// The store's answer for this screen now.
+    private var liveReferral: PaywallReferral { preview ?? PaywallReferral(referral) }
+
+    private var purchaseRunning: Bool {
+        planPurchaseRunning || freeMonthTapped || entitlements.isBuyingLifetime || entitlements.isRestoring
+            || referral.isRedeeming || referral.isConfirming
+    }
+
+    /// Takes the store's answer with a short fade, never while a purchase runs.
+    private func applyReferral() {
+        guard let next = PaywallReferral.change(shown: shownReferral, live: liveReferral,
+                                                purchaseRunning: purchaseRunning) else { return }
+        settling = true
+        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { shownReferral = next }
+        settleTask?.cancel()
+        settleTask = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            if !Task.isCancelled { settling = false }
+        }
+    }
+
+    /// A link asked for the code box while the price screen is up: it opens over it. Other routes are not ours.
+    private func takeRoute() {
+        guard preview == nil, case let .codeBox(code, hadPlan)? = referral.route, codeBox != nil || !otherModalUp else { return }
+        codeBox = CodeBoxRequest(code: code, hadPlan: hadPlan)
+        referral.routeHandled()
+    }
+
+    private func enterCode() {
+        guard preview == nil else { return }
+        referral.codeBoxOpened(from: .paywall)
+        codeBox = CodeBoxRequest()
+    }
+
+    /// "Start my free month": Apple's page for a friend's code, Apple's sheet for a friend who paid.
+    private func startFreeMonth() {
+        guard preview == nil, !freeMonthTapped else { return }
+        freeMonthTapped = true
+        let state = shownReferral.state
+        Task { @MainActor in
+            defer { freeMonthTapped = false }
+            switch state {
+            case .normal:
+                return
+            case .codeAdded:
+                switch await referral.startFreeMonth(source: entitlements.paywallRequest ?? source) {
+                case .opened: break
+                case .waitsForWeek: referralAlert = ReferralCopy.CodeBox.readyAfterFreeWeek
+                case .offline: referralAlert = ReferralCopy.CodeBox.offline
+                case .busy: referralAlert = ReferralCopy.CodeBox.serverProblem
+                case .refused(let why): referralAlert = ReferralCopy.CodeBox.message(for: why)
+                }
+            case .friendPaid:
+                switch await referral.confirm(purchase: { try await purchase($0, options: $1) }) {
+                case .confirmed, .cancelled, .notReady: break
+                case .pending: presentAlert(.askToBuyPending)
+                case .failed: presentAlert(.purchaseFailed)
+                case .offline: referralAlert = ReferralCopy.CodeBox.offline
+                case .busy: referralAlert = ReferralCopy.CodeBox.serverProblem
+                }
+            }
+        }
+    }
+
+    /// The plan whose price the card names. A friend who paid gives the month on the person's own plan, which
+    /// can be an earlier price.
+    private var cardProductID: String {
+        if case .friendPaid = shownReferral.state,
+           case .verified(let transaction)? = entitlements.subscriptionStatus?.transaction,
+           StoreProducts.isMonthly(transaction.productID) {
+            return transaction.productID
+        }
+        return entitlements.offeredMonthlyID
+    }
+
+    /// The card's trial words: the offered trial, or the free month of a friend.
+    private var cardTrial: PaywallTrialLine? {
+        let months: Int
+        switch shownReferral.state {
+        case .normal: return trialLine
+        case .codeAdded: months = 1
+        case let .friendPaid(_, waiting): months = waiting
+        }
+        let price = entitlements.products.first { $0.id == cardProductID }?.priceText ?? "—"
+        return Self.trialLine(value: months, unit: .month, price: price)
+    }
+
+    /// The saving band of the card. A person whose plan ended gets none (picture 15).
+    private var cardBand: String? {
+        if case .friendPaid = shownReferral.state { return nil }
+        return savingBandText
+    }
+
+    /// Everything of the friend feature that hangs on the screen: the code box, the alert and the changes.
+    private func referralHandlers(_ content: some View) -> some View {
+        content
+            // It never holds the screen back: the screen is up with what the phone knows.
+            .task { if preview == nil { await referral.priceScreenAppeared() } }
+            .onChange(of: liveReferral) { _, _ in applyReferral() }
+            .onChange(of: purchaseRunning) { _, running in
+                if !running { applyReferral() }
+            }
+            .onChange(of: shownReferral.state, initial: true) { _, state in
+                if case .friendPaid = state, preview == nil { referral.priceFriendPaidShown() }
+            }
+            .onChange(of: referral.route, initial: true) { _, _ in takeRoute() }
+            .onChange(of: otherModalUp) { _, up in
+                if !up { takeRoute() }
+            }
+            // Back from Apple's page: the check ends, and the button works again.
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active, referral.isRedeeming { Task { await referral.pollRedeem() } }
+            }
+            .sheet(item: $codeBox) { request in
+                CodeSheet(store: referral, request: request, paywallSource: entitlements.paywallRequest ?? source)
+            }
+            .alert("", isPresented: Binding(get: { referralAlert != nil }, set: { if !$0 { referralAlert = nil } })) {
+                Button(PaywallCopy.alertOK, role: .cancel) {}
+            } message: {
+                Text(referralAlert ?? "")
+            }
     }
 
     private var screen: some View {
@@ -148,9 +313,9 @@ struct PaywallView: View {
             // the same fixed layout without the band is next, so the trial button never moves. Only the scrolling
             // layout of the largest text sizes keeps the band and scrolls.
             ViewThatFits(in: .vertical) {
-                fixedLayout(band: savingBandText)
-                if savingBandText != nil { fixedLayout(band: nil) }
-                scrollLayout(band: savingBandText)
+                fixedLayout(band: cardBand)
+                if cardBand != nil { fixedLayout(band: nil) }
+                scrollLayout(band: cardBand)
             }
             if linksBelow {
                 // The link row sits under the primary button, in the bottom safe-area zone, so the
@@ -179,7 +344,7 @@ struct PaywallView: View {
             entitlements.paywallAppeared()
             revealed = true
             // K22: the plans are not loaded yet, so the cards use the slower fallback (not when a dead end shows instead).
-            if entitlements.products.isEmpty, deadEnd == nil { Usage.shared.paywallCardsNotReady() }
+            if entitlements.products.isEmpty, deadEnd == nil, preview == nil { Usage.shared.paywallCardsNotReady() }
         }
         .onDisappear { entitlements.paywallDisappeared() }
         #if DEBUG
@@ -212,7 +377,11 @@ struct PaywallView: View {
         .modifier(PaywallPurchaseHandlers(
             entitlements: entitlements,
             fromMessageSheet: false,
-            onOutcome: { product, outcome in handleOutcome(product, outcome, fromMessageSheet: false) }
+            onStart: { _ in planPurchaseRunning = true },
+            onOutcome: { product, outcome in
+                planPurchaseRunning = false
+                handleOutcome(product, outcome, fromMessageSheet: false)
+            }
         ))
         .alert("", isPresented: $showCancelTrialAlert) {
             Button(PaywallCopy.cancelTrialButton) {
@@ -327,11 +496,13 @@ struct PaywallView: View {
 
     private var otherModalUp: Bool {
         showCancelTrialAlert || showPurchaseFailedAlert || showAskToBuyPendingDeadEnd || showManageSubscriptions
-            || showRestoreAlert || showMessageSheet
+            || showRestoreAlert || showMessageSheet || codeBox != nil || referralAlert != nil
     }
 
     /// Shows the sheet when the rule says so. The flag is written first, then the keys count, then the sheet shows.
     private func showMessageSheetIfDue(isMonthly: Bool) {
+        // Never over a friend's free month: the screen offers no trial then.
+        guard shownReferral.state == .normal else { return }
         let monthly = entitlements.products.first(where: { $0.id == entitlements.offeredMonthlyID })
         let trialOffered = monthly?.subscription?.introductoryOffer?.paymentMode == .freeTrial
         guard Self.messageSheetDue(
@@ -603,10 +774,10 @@ struct PaywallView: View {
         } else {
             // The monthly card shows only the wording (no button inside). The trial button and the
             // lifetime line are `ProductView`s of their own in `bottomBlock`.
-            productCard(id: entitlements.offeredMonthlyID, style: PaywallMonthlyCardStyle(
+            productCard(id: cardProductID, style: PaywallMonthlyCardStyle(
                 eyebrow: PaywallCopy.monthlyEyebrow,
                 priceSize: headlineSize,
-                trial: trialLine,
+                trial: cardTrial,
                 savingBand: band,
                 onUnavailable: reportUnavailable,
                 retry: { Task { await entitlements.refresh() } }
@@ -620,7 +791,8 @@ struct PaywallView: View {
     /// The yearly saving ("$24") for the band under the Monthly card, or nil. It shows only for the paywall that the
     /// numbers screen's "Start saving" raises (`Entitlements.savingBand`) and only for the two onboarding sources.
     private var savingBandText: String? {
-        Self.savingBandText(band: entitlements.savingBand, source: entitlements.paywallRequest ?? source,
+        if preview != nil, let previewBand { return deadEnd == nil ? previewBand : nil }
+        return Self.savingBandText(band: entitlements.savingBand, source: entitlements.paywallRequest ?? source,
                             hasDeadEnd: deadEnd != nil)
     }
 
@@ -633,7 +805,7 @@ struct PaywallView: View {
     /// The layout that was drawn tells the truth: with the band it counts `paywall.savingsBand.shown` once per visit,
     /// without it (the band was due but the fixed layout could not hold it) `paywall.savingsBand.droppedCompact`.
     private func reportSavingBand(shown: Bool) {
-        guard savingBandText != nil else { return }
+        guard preview == nil, cardBand != nil else { return }
         if shown {
             guard !savingBandShownReported else { return }
             savingBandShownReported = true
@@ -677,13 +849,33 @@ struct PaywallView: View {
             if deadEnd == nil {
                 productCard(id: entitlements.offeredLifetimeID, style: PaywallLifetimeLineStyle(onUnavailable: reportUnavailable))
                     .padding(.bottom, 2)
-                productCard(id: entitlements.offeredMonthlyID, style: PaywallMonthlyButtonStyle(title: monthlyButton))
+                mainButton
+                    .allowsHitTesting(!settling)
                     .padding(.horizontal, OnboardingStyle.columnInset - PaywallMetrics.sideInset)
                     .padding(.bottom, pinsBottom ? 0 : 14)
             }
             if !pinsBottom { linkRow }
         }
         .padding(.horizontal, pinsBottom ? PaywallMetrics.sideInset : 0)
+    }
+
+    /// The primary button: the monthly plan, or the friend's free month.
+    @ViewBuilder private var mainButton: some View {
+        if shownReferral.state == .normal {
+            productCard(id: entitlements.offeredMonthlyID, style: PaywallMonthlyButtonStyle(title: monthlyButton))
+        } else {
+            let busy = freeMonthTapped || referral.isRedeeming || referral.isConfirming
+            Button(action: startFreeMonth) {
+                ZStack {
+                    Text(ReferralCopy.Price.startFreeMonth).opacity(busy ? 0 : 1)
+                    if busy { ProgressView().tint(.white) }
+                }
+            }
+            .buttonStyle(PaywallPlanButtonStyle())
+            .disabled(busy)
+            .accessibilityLabel(ReferralCopy.Price.startFreeMonth)
+            .accessibilityIdentifier("paywall_free_month_button")
+        }
     }
 
     /// K21: one plan card is unavailable. Counted once per plan and visit.
@@ -805,14 +997,25 @@ struct PaywallView: View {
     // MARK: - Message card and link row
 
     /// The owner's own note, as a quiet card: one person, one address,
-    /// no sales voice.
+    /// no sales voice. With the friend feature on, two small cards.
     private var messageCard: some View {
+        Group {
+            if shownReferral.on {
+                PaywallCodeCards(state: shownReferral.state, onEnterCode: enterCode)
+            } else {
+                oneMessageCard
+            }
+        }
+        .allowsHitTesting(!settling)
+    }
+
+    private var oneMessageCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             PaywallSupportText()
             Link(destination: Self.supportURL) {
                 HStack(spacing: 6) {
                     Image(systemName: "envelope.fill")
-                    Text(PaywallCopy.supportLinkLabel)
+                    Text(ReferralCopy.Price.messageMe)
                 }
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(OnboardingStyle.navy)
@@ -881,31 +1084,52 @@ struct PaywallView: View {
     }
 }
 
-/// The support sentence. One line when it fits; at the default type sizes on
-/// a narrow screen two lines with a forced break, so no line holds only 1 or
-/// 2 words. Above `.large` type it wraps naturally. Internal for the layout tests.
+/// The sentence of the one note card. One line when it fits; at the default type sizes on a narrow column the
+/// two forced lines of the small card. Above `.large` type it wraps naturally. Internal for the layout tests.
 struct PaywallSupportText: View {
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    static var sentence: String { PaywallCardText.joined(ReferralCopy.Price.questionsCard) }
 
     var body: some View {
         if typeSize <= .large {
             ViewThatFits(in: .horizontal) {
-                line(PaywallCopy.support)
-                line(PaywallMetrics.supportBreaks)
-                line(PaywallCopy.support)
+                line(Self.sentence)
+                line(ReferralCopy.Price.questionsCard)
+                line(Self.sentence)
             }
         } else {
-            line(PaywallCopy.support)
+            line(Self.sentence)
         }
     }
 
     private func line(_ s: String) -> some View {
         Text(s)
-            .accessibilityLabel(PaywallCopy.support)
+            .accessibilityLabel(Self.sentence)
             .font(PaywallMetrics.messageFont)
             .foregroundStyle(OnboardingStyle.body)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// What the price screen takes from the friend feature, so a late answer is applied at a good moment.
+struct PaywallReferral: Equatable {
+    /// The feature is on: two small cards.
+    var on = false
+    var state: ReferralPriceState = .normal
+
+    /// The screen's next value, or nil to leave it: nothing is new, or a purchase runs.
+    static func change(shown: PaywallReferral, live: PaywallReferral, purchaseRunning: Bool) -> PaywallReferral? {
+        live == shown || purchaseRunning ? nil : live
+    }
+}
+
+extension PaywallReferral {
+    @MainActor
+    init(_ store: ReferralStore) {
+        on = store.isOn
+        state = on ? store.priceState : .normal
     }
 }
 
