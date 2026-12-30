@@ -471,4 +471,27 @@ struct ReferralGateFourTests {
         #expect(checkedTap(h) == h.now)
         #expect(!store.isRedeeming)
     }
+
+    @Test("S3: the same link two times: the run that ends first leaves the code to the other one")
+    func twoTapsOnOneLink() async {
+        let h = ReferralHarness()
+        h.appTransactionLimit = 0.5
+        let store = await payer(h, paidPerson)
+        var asked = 0
+        h.money.settleGate = {
+            asked += 1
+            if asked == 2 { try? await Task.sleep(for: .milliseconds(900)) }
+        }
+        // StoreKit gives the first one no answer, so it ends early.
+        h.money.firstPurchaseHangs = 1
+        let first = Task { await store.handle(url: h.link(code)) }
+        try? await Task.sleep(for: .milliseconds(100))
+        h.money.firstPurchaseHangs = 0.2
+        let second = Task { await store.handle(url: h.link(code)) }
+        await first.value
+        await store.activate()
+        await second.value
+        #expect(store.route == .alreadyHave)
+        #expect(store.pendingCode == nil)
+    }
 }

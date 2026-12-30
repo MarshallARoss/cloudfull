@@ -244,7 +244,7 @@ final class ReferralStore: ObservableObject {
     /// The app is in the background since the last activation.
     private var away = false
     /// The code of the link or App Clip that `arrive` works on now.
-    private var arriving: String?
+    private var arriving: [String] = []
     /// The retry of the waiting code stood back for the code of `arrive`, so that run sends it again if it fails.
     private var retrySkipped = false
     /// The next reads of the switches after a failed one, while a code waits.
@@ -712,9 +712,10 @@ final class ReferralStore: ObservableObject {
         guard !forgetting else { return }
         // Until the end of this run the code is this run's: the retry of a waiting code leaves it alone, so the
         // link gets its answer.
-        arriving = code
+        arriving.append(code)
         retrySkipped = false
-        defer { if arriving == code { arriving = nil } }
+        // One entry only: the same link can be here two times.
+        defer { if let index = arriving.firstIndex(of: code) { arriving.remove(at: index) } }
         let run = generation
         // The same code again keeps the time when the phone first got it.
         let waited = waitingSince(code) != nil
@@ -895,7 +896,7 @@ final class ReferralStore: ObservableObject {
 
     /// `arrive` works on this code, so the retry of the waiting code leaves it alone.
     private func leftToArrive(_ code: String) -> Bool {
-        guard code == arriving else { return false }
+        guard arriving.contains(code) else { return false }
         retrySkipped = true
         return true
     }
