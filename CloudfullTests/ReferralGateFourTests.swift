@@ -191,4 +191,27 @@ struct ReferralGateFourTests {
         #expect(store.priceState == .codeAdded)
         #expect(h.money.polls == 1)
     }
+
+    @Test("WI5-2: a tap during a quiet check shows the spinner at once, until the check of that tap ends")
+    func tapDuringAQuietCheck() async {
+        let h = ReferralHarness()
+        let store = await h.ready()
+        _ = await store.submit(text: code, source: .typed)
+        // Apple's page is confirmed: the server says so at the check, StoreKit does not show it.
+        h.server.state = ServerState(claim: .init(code: code, status: .joined, accepted: true))
+        h.money.pollAsksServer = true
+        _ = await store.startFreeMonth(source: nil)
+        await store.pollRedeem()
+        #expect(store.priceState == .codeAdded, "Apple has the offer, StoreKit does not show it")
+        #expect(h.money.polls == 1)
+        #expect(!store.isRedeeming)
+        let quiet = await running(h, store)
+        #expect(!store.isRedeeming, "the check is a quiet one")
+        h.now += 60
+        #expect(await store.startFreeMonth(source: nil) == .opened)
+        #expect(store.isRedeeming, "the tap shows something at once")
+        await quiet.value
+        #expect(h.money.polls == 3)
+        #expect(!store.isRedeeming)
+    }
 }

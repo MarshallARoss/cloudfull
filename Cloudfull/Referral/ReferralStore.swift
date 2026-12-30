@@ -1129,6 +1129,8 @@ final class ReferralStore: ObservableObject {
         guard !polling else {
             askedAgain = true
             if leftDuringCheck { cameBack = true }
+            // A tap that has no check yet shows something at once.
+            if defaults.object(forKey: Key.checkedTap) as? Date != pending.at { isRedeeming = true }
             return
         }
         polling = true
