@@ -21,6 +21,8 @@ final class FakeServerClient: ServerClient {
     /// The code that `make` gives.
     var ownCode = "TFAKECDE"
     var claimAnswer: ClaimAnswer?
+    /// An answer for one code. It wins over `claimAnswer`.
+    var claimAnswers: [String: ClaimAnswer] = [:]
     var rewardAnswer: RewardAnswer = .refused(.none)
 
     private(set) var configReads: [Bool] = []
@@ -30,9 +32,16 @@ final class FakeServerClient: ServerClient {
     private(set) var forgetCalls: [String] = []
     /// Runs before an answer goes out, to change things in the middle of a call.
     var beforeAnswer: (() async -> Void)?
+    var beforeConfig: (() async -> Void)?
+    var beforeForget: (() async -> Void)?
+    /// The `me` calls in the order that the server handled them.
+    private(set) var handled: [MeRequest] = []
+    /// The `kind` of the last `me` call at each `reward` call.
+    private(set) var kindAtReward: [String?] = []
 
     func config(test: Bool) async throws -> Data {
         configReads.append(test)
+        await beforeConfig?()
         if let failure = configFailure ?? failure { throw failure }
         return configData
     }
@@ -41,6 +50,7 @@ final class FakeServerClient: ServerClient {
         meCalls.append(request)
         await beforeAnswer?()
         if let failure { throw failure }
+        handled.append(request)
         if request.make, state.code == nil {
             state.code = ownCode
             state.url = ReferralCode.link(for: ownCode)?.absoluteString
@@ -52,19 +62,21 @@ final class FakeServerClient: ServerClient {
         claimCalls.append(request)
         await beforeAnswer?()
         if let failure { throw failure }
-        if let claimAnswer { return claimAnswer }
+        if let answer = claimAnswers[request.code] ?? claimAnswer { return answer }
         state.claim = .init(code: request.code, status: .added)
         return .good(.link(URL(string: "https://apps.apple.com/redeem?ctx=offercodes&code=FAKE")!), state)
     }
 
     func reward(appTx: String) async throws -> RewardAnswer {
         rewardCalls.append(appTx)
+        kindAtReward.append(meCalls.last?.kind)
         if let failure { throw failure }
         return rewardAnswer
     }
 
     func forget(appTx: String) async throws {
         forgetCalls.append(appTx)
+        await beforeForget?()
         if let failure { throw failure }
         state = ServerState()
     }

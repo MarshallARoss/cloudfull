@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import Combine
 import StoreKit
 import UserNotifications
 @testable import Cloudfull
@@ -24,10 +25,27 @@ final class FakeReferralMoney: ReferralMoney {
     private(set) var confirmed: [RewardOffer] = []
     var onCodeMonthStarted: (@MainActor () -> Void)?
 
-    func awaitSettled() async {}
+    /// Holds `awaitSettled`, to change things while the first read of StoreKit runs.
+    var settleGate: (() async -> Void)?
+    let changes = PassthroughSubject<Void, Never>()
+    var personChanges: AnyPublisher<Void, Never> { changes.eraseToAnyPublisher() }
+    /// Above 0: the poll asks the server this many times, as the steps of `Entitlements` do.
+    var pollSteps = 0
+    /// A poll of this many seconds with no server question. A cancel ends it.
+    var pollSleeps: TimeInterval = 0
+    private(set) var steps = 0
+
+    func awaitSettled() async { await settleGate?() }
     func firstPurchaseDate() async -> Date? { firstPurchase }
     func pollRedeem(serverSaysSet: @escaping @MainActor () async -> Bool) async -> Entitlements.RedeemPoll {
         polls += 1
+        if pollSleeps > 0 { try? await Task.sleep(for: .seconds(pollSleeps)) }
+        for _ in 0..<pollSteps {
+            if Task.isCancelled { break }
+            steps += 1
+            if await serverSaysSet() { return .set }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
         if pollAsksServer, await serverSaysSet() { return .set }
         return pollResult
     }
@@ -72,6 +90,14 @@ final class ReferralHarness {
     let usage: Usage
     var now = Date(timeIntervalSince1970: 1_800_000_000)
     var appTx: String? = "app-transaction"
+    /// Seconds that StoreKit takes for the `AppTransaction`.
+    var appTxDelay: TimeInterval = 0
+    var isTestStore = true
+    var isTestDelay: TimeInterval = 0
+    var isOfficialBuild = true
+    var appTransactionLimit: TimeInterval = 5
+    var redeemLimit: TimeInterval = 16
+    var redeemServerWait: TimeInterval = 1
     private(set) var opened: [RedeemAction] = []
     var opens = true
 
@@ -94,10 +120,18 @@ final class ReferralHarness {
     func store(forcedOn: Bool = false) -> ReferralStore {
         ReferralStore(client: server, money: money, defaults: defaults, inbox: inbox, usage: usage, pushSystem: push,
                       now: { self.now },
-                      appTransaction: { self.appTx },
-                      isTestStore: { true },
+                      appTransaction: {
+                          if self.appTxDelay > 0 { try? await Task.sleep(for: .seconds(self.appTxDelay)) }
+                          return self.appTx
+                      },
+                      isTestStore: {
+                          if self.isTestDelay > 0 { try? await Task.sleep(for: .seconds(self.isTestDelay)) }
+                          return self.isTestStore
+                      },
                       openApple: { action in self.open(action) },
-                      isOfficialBuild: true, forcedOn: forcedOn)
+                      isOfficialBuild: isOfficialBuild, forcedOn: forcedOn,
+                      appTransactionLimit: appTransactionLimit, redeemLimit: redeemLimit,
+                      redeemServerWait: redeemServerWait)
     }
 
     private func open(_ action: RedeemAction) -> Bool {

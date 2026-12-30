@@ -51,15 +51,17 @@ final class ServerConfigStore {
     private let client: ServerClient
     private let defaults: UserDefaults
     private let now: () -> Date
-    /// True in the sandbox, TestFlight and Xcode: they read `v1-test.json`.
-    private let isTest: () async -> Bool
+    /// True in the sandbox, TestFlight and Xcode: they read `v1-test.json`. Nil when StoreKit does not say.
+    private let isTest: () async -> Bool?
+    /// This copy reads the other data set than before (TestFlight, then the App Store copy).
+    var onDataSetChanged: (() -> Void)?
     /// DEBUG `-cloudfull-referral-on`: both switches on, no read.
     private let forcedOn: Bool
     private(set) var lastReadFailed = false
     private var running: Task<Void, Never>?
 
     init(client: ServerClient, defaults: UserDefaults, now: @escaping () -> Date, forcedOn: Bool = false,
-         isTest: @escaping () async -> Bool) {
+         isTest: @escaping () async -> Bool?) {
         self.client = client
         self.defaults = defaults
         self.now = now
@@ -98,11 +100,17 @@ final class ServerConfigStore {
     }
 
     private func read(force: Bool) async {
-        let test = await isTest()
+        guard let test = await isTest() else {
+            lastReadFailed = true
+            return
+        }
         // A switch file of the other kind (TestFlight, then the App Store copy) does not count.
         if defaults.object(forKey: Self.testKey) != nil, defaults.bool(forKey: Self.testKey) != test {
             defaults.removeObject(forKey: Self.dataKey)
             defaults.removeObject(forKey: Self.atKey)
+            // Saved now, so a read that fails does not drop the values of this data set again.
+            defaults.set(test, forKey: Self.testKey)
+            onDataSetChanged?()
         }
         guard isDue(test: test, force: force) else { return }
         guard let data = try? await client.config(test: test), ServerConfig.parse(data) != nil else {
