@@ -133,11 +133,17 @@ enum ReferralRules {
             if p.isFamilyPlan { return .family }
             if !isTrial { return .pays }
             return p.claim.map { $0 >= .joined } == true ? .friendMonth : .freeWeek
-        case .locked, .unknown, .fork, .debugUnlocked:
-            if p.everPaid { return .lapsed }
-            if p.claim.map({ $0 >= .joined }) == true { return .friendMonthEnded }
-            return p.trialExpiredUnpaid ? .freeWeekEnded : .new
+        case .locked, .unknown, .fork: return typeWithNoPlan(p)
+        #if DEBUG
+        case .debugUnlocked: return typeWithNoPlan(p)
+        #endif
         }
+    }
+
+    private static func typeWithNoPlan(_ p: ReferralPerson) -> ReferralPersonType {
+        if p.everPaid { return .lapsed }
+        if p.claim.map({ $0 >= .joined }) == true { return .friendMonthEnded }
+        return p.trialExpiredUnpaid ? .freeWeekEnded : .new
     }
 
     /// The person has a plan, so the gift row and the share screen are theirs. A person with no plan is
@@ -189,7 +195,10 @@ enum ReferralRules {
         case .legacy: return "early"
         case .lifetime: return p.isFamilyPlan ? "family" : "lifetime"
         case .monthly(_, let isTrial, _, _): return p.isFamilyPlan ? "family" : (isTrial ? "trial" : "monthly")
-        case .locked, .fork, .debugUnlocked: return "none"
+        case .locked, .fork: return "none"
+        #if DEBUG
+        case .debugUnlocked: return "none"
+        #endif
         }
     }
 
