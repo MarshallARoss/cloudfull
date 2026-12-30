@@ -240,8 +240,7 @@ final class StreakScreensUITests: XCTestCase {
     /// Opens Settings with a saved total and a streak, closes the streak message first, and takes a picture of the top.
     private func settingsTop(_ args: [String], name: String, ax5: Bool = false, bar: Bool = true) {
         launch(args, ax5: ax5)
-        if element("streak_screen").waitForExistence(timeout: 20) { element("streak_close").tap() }
-        else { _ = element("streak_pill").waitForExistence(timeout: 90) }
+        if waitForBigDayScreenOrPill(90) { element("streak_close").tap() }
         Thread.sleep(forTimeInterval: 2)
         closeDailyCard()
         openSettings()
@@ -256,6 +255,20 @@ final class StreakScreensUITests: XCTestCase {
             app.swipeUp(velocity: .slow)
             picture(name + "-rest", after: 1.5)
         }
+    }
+
+    /// Waits for the day's message, a full screen on a big day and else a pill. True for the screen. The pill goes away
+    /// after some seconds, so the two are looked for together and never one after the other.
+    private func waitForBigDayScreenOrPill(_ timeout: TimeInterval) -> Bool {
+        let screen = element("streak_screen")
+        let pill = element("streak_pill")
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if screen.exists { return true }
+            if pill.exists { return false }
+            Thread.sleep(forTimeInterval: 0.3)
+        }
+        return false
     }
 
     func testSettingsTop48GB12Days() {
