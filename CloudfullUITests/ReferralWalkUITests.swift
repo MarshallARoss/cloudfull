@@ -681,7 +681,9 @@ final class ReferralWalkUITests: FeedUITestCase {
         }
         let deadline = Date().addingTimeInterval(5)
         while !target.isHittable, Date() < deadline { pause(0.25) }
-        target.tap()
+        // The middle, as a finger does. `target.tap()` can pick a corner outside the round button: XCUITest looks for
+        // a free point and sees the Settings rows behind our full screen.
+        target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
     }
 
     private func pause(_ seconds: TimeInterval) {

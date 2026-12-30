@@ -109,7 +109,8 @@ final class ReferralScreensUITests: FeedUITestCase {
         element("referral_settings_gift").tap()
         XCTAssertTrue(element("referral_share").waitForExistence(timeout: 10))
         try shot("2-share")
-        element("referral_skip").tap()
+        // The middle, as a finger does: over Settings `tap()` can pick a corner outside the round button.
+        element("referral_skip").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(element("referral_share").waitForNonExistence(timeout: 10))
         try shot("3-settings-again")
     }
