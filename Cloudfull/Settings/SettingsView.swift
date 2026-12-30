@@ -48,6 +48,10 @@ struct SettingsView: View {
     /// Unlock / Manage Subscription / Buy Lifetime / Restore rows that
     /// depend on it.
     @ObservedObject private var entitlements = Entitlements.shared
+    /// "Give a month, get a month": the Friends section. A test passes its own.
+    @ObservedObject var referral: ReferralStore = .shared
+    /// "Got a link or code?" of the Friends section.
+    @State private var showCodeBox = false
     #if DEBUG
     /// Backs the DEBUG-only "Access override" picker in
     /// `diagnosticsSection`.
@@ -152,6 +156,7 @@ struct SettingsView: View {
                     // list this way keeps each piece small for the compiler.
                     List {
                         topCardSection
+                        FriendsSection(store: referral, open: openFriendsScreen)
                         reminderSection
                         preferencesSection(duoLayout: duoLayout)
                         storageSection
@@ -186,6 +191,7 @@ struct SettingsView: View {
                     // last rows (Version, Diagnostics) sit under it and
                     // cannot be tapped.
                     .contentMargins(.bottom, 96, for: .scrollContent)
+                    .sheet(isPresented: $showCodeBox) { CodeSheet(store: referral) }
                 }
                 // `railAlignedCenter` was `DuoLayout.railAlignedChinCenter`
                 // (review follow-up) — `nil` on a regular iPhone, same as
@@ -282,6 +288,15 @@ struct SettingsView: View {
                 isPresented: $showManageSubscriptions,
                 subscriptionGroupID: entitlements.subscriptionGroupID
             ))
+        }
+    }
+
+    /// The share and reward screens are full screens of the root layer (`ReferralLayer`).
+    private func openFriendsScreen(_ destination: FriendsDestination) {
+        switch destination {
+        case .share: ReferralCover.shared.openShare(store: referral)
+        case .reward(let card): ReferralCover.shared.present(.reward(card))
+        case .code: showCodeBox = true
         }
     }
 
