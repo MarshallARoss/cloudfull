@@ -643,6 +643,33 @@ extension EntitlementsStoreKitTests {
         #expect(asks == 0)
     }
 
+    @Test("Referral: a read of StoreKit that hangs ends the check, so a later check is not refused")
+    func pollEndsWhenTheReadHangs() async {
+        defer { tearDown() }
+        let rig = MoneyRig()
+        RedeemPending.save(source: nil, defaults: rig.defaults)
+        let entitlements = rig.make()
+        await moneyRefresh(entitlements) { entitlements.access == .locked }
+        rig.source.holdFirstAppTransaction = true
+        var first: Entitlements.RedeemPoll?
+        let poll = Task { first = await entitlements.pollAfterRedeem(times: [0], readLimit: 0.3) }
+        for _ in 0..<60 where first == nil { try? await Task.sleep(for: .milliseconds(100)) }
+        #expect(rig.source.isHolding, "the read did not hang, so this run proves nothing")
+        #expect(first == .nothing, "the check did not end")
+        // The read still hangs. The next check waits for it again: it is not refused at once.
+        if first != nil {
+            let start = Date()
+            let second = await entitlements.pollAfterRedeem(times: [0], readLimit: 0.3)
+            #expect(second == .nothing)
+            #expect(Date().timeIntervalSince(start) >= 0.3, "the first check still holds the flag")
+        }
+        rig.source.releaseHeld()
+        await poll.value
+        var asks = 0
+        _ = await entitlements.pollAfterRedeem(times: [0]) { asks += 1; return false }
+        #expect(asks == 1)
+    }
+
     @Test("Referral: the poll stops as soon as the free month is there")
     func pollSeesTheMonth() async throws {
         defer { tearDown() }

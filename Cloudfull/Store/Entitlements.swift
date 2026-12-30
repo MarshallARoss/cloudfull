@@ -1394,11 +1394,15 @@ final class Entitlements: ObservableObject {
     nonisolated static let redeemPollTimes: [TimeInterval] = [0, 1, 2, 4, 8, 15]
     /// A tap older than this is not polled for.
     static let redeemPendingLifetime: TimeInterval = 3600
+    /// The longest wait of `pollAfterRedeem` for one read of StoreKit.
+    nonisolated static let redeemReadLimit: TimeInterval = 16
 
     /// After the return from Apple's code page: reads StoreKit and asks the server until something changes,
     /// for 15 seconds. `serverSaysSet` is the `/v1/me` call with `askApple`: true when the claim is accepted.
-    /// One poll at a time: a second call while one runs returns `.nothing` at once.
+    /// One poll at a time: a second call while one runs returns `.nothing` at once. A read of StoreKit that takes
+    /// longer than `readLimit` ends the poll, so a hang cannot refuse each later poll until a restart.
     func pollAfterRedeem(times: [TimeInterval] = Entitlements.redeemPollTimes,
+                         readLimit: TimeInterval = Entitlements.redeemReadLimit,
                          serverSaysSet: @MainActor () async -> Bool = { false }) async -> RedeemPoll {
         guard !redeemPollRunning, let pending = RedeemPending.current(defaults: defaults),
               now().timeIntervalSince(pending.at) < Self.redeemPendingLifetime else { return .nothing }
@@ -1413,7 +1417,12 @@ final class Entitlements: ObservableObject {
                 waited = time
             }
             if Task.isCancelled { break }
-            await refresh()
+            let read = await ReferralStore.within(readLimit) { [weak self] () -> Bool? in
+                await self?.refresh()
+                return true
+            }
+            // The read hangs: the poll ends. The read itself goes on, and is applied when it answers.
+            if read == nil { break }
             if codeMonthTick != tick {
                 RedeemPending.clear(defaults: defaults)
                 return .started
