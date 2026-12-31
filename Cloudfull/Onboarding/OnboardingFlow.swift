@@ -111,6 +111,13 @@ struct OnboardingFlowState: Equatable {
     var videosFound: Int?
     /// The letter of the A/B test of the first minutes. On `.b` the first run has no walk-through. Replays ignore it.
     var startPath: StartPath = .a
+    /// New B (`StartPathStore.isNewB`): three screens, then the feed; the other screens come after the first Empty Bin.
+    var isNewB = false
+    /// New B: the bin was emptied and the screens after it did not start yet. Not persisted here
+    /// (`StartPathStore.tailIsOwed` is the saved truth).
+    var tailIsOwed = false
+    /// New B: the screens after the first Empty Bin are the ones up.
+    var inTail: Bool { isNewB && (stage == .notifications || stage == .subscribe) }
     /// The walk-through step the view reached last. Not persisted.
     var walkthroughStep: WalkthroughStep?
     /// True once the walk-through ended and shows its Continue.
@@ -241,6 +248,10 @@ enum OnboardingEvent: Equatable {
     case savingsDecided(SavingsDecision)
     /// The person tapped a year on the numbers screen (1, 5 or 10).
     case savingsYearsChanged(Int)
+    /// New B: the first Empty Bin deleted something ("You cleared" comes now).
+    case firstBinEmptied
+    /// New B: "You cleared" was closed (or its sheet went away): the screens after it start.
+    case tailDue
 }
 
 /// The steps of the tail: the screens new B shows after the first Empty Bin, in their order. The raw values are
@@ -350,6 +361,14 @@ enum OnboardingEffect: Equatable {
     case startSavingsEstimate
     /// The paywall after "Start saving": the same paywall as `presentPaywall`, with the yearly saving as the band text.
     case presentSavingsPaywall(entry: OnboardingPaywallEntry, band: String)
+    /// New B: ask the store for the facts now, with no wait and no spinner.
+    case settleFactsQuietly
+    /// New B: a price that is still up must not cover the screens of the tail.
+    case clearPrice
+    /// New B: the first part is done and the feed opens.
+    case firstPartDone
+    /// New B: the screens after the first Empty Bin are done.
+    case tailFinished
 }
 
 enum OnboardingFlow {
@@ -386,8 +405,10 @@ private struct Machine {
 
     /// First-run screen analytics count. Not in a replay, and not for a
     /// person who finished onboarding (stage `done`: a privacy reset shows
-    /// Allow access only).
-    var countsFirstRun: Bool { !s.isReplay && s.stage != .done }
+    /// Allow access only). The same for new B at the feed or in the tail.
+    var countsFirstRun: Bool {
+        !s.isReplay && s.stage != .done && s.stage != .feed && !(s.inTail && s.photos == .notDetermined)
+    }
 
     mutating func clearScreen() {
         s.screen = nil
@@ -402,6 +423,7 @@ private struct Machine {
         if s.stage != x {
             s.stage = x
             fx.append(.persist(x))
+            if x == .subscribe, s.isNewB { track(.laterStage(.subscribe)) }
         }
         // The stage `notifications` is reached on every route (Continue, Skip, auto-skip), so this is one of the
         // moments that starts the library estimate for the numbers screen.
@@ -413,9 +435,12 @@ private struct Machine {
     /// (`hardGateRestart`); later calls are fallbacks. Not
     /// under the UI-test shortcut, not in a Settings replay, and not for a settled unlock. Full access starts the estimate.
     /// Limited access decides `noFullAccess` at once and reads nothing.
+    ///
+    /// New B never starts it in the first part: the library is measured after the first Empty Bin, when it is smaller.
     mutating func startSavingsEstimate() {
         guard !s.savingsEstimateStarted, !s.testShortcut, !s.isUnlocked else { return }
         guard !s.isReplay || s.hardReplay else { return }
+        guard !s.isNewB || s.tailIsOwed || s.inTail else { return }
         switch s.photos {
         case .full:
             s.savingsEstimateStarted = true
@@ -454,6 +479,7 @@ private struct Machine {
         if case .show(let offer)? = s.savingsDecision {
             s.busy = nil
             track(.savingsDue(.shown(offer), replay: s.isReplay))
+            if s.inTail { track(.laterStage(.savings)) }
             show(.savings)
         } else {
             let reason: SavingsSkipReason
@@ -503,6 +529,11 @@ private struct Machine {
                 return
             }
             track(.walkthroughVideosFound(VideosFound(count: count)))
+            if s.isNewB {
+                if count < 3 { track(.autoSkipped(.walkthrough)) }
+                endFirstPart()
+                return
+            }
             if count >= 3, s.startPath == .a {
                 if s.screen != .walkthrough { resetWalkthrough() }
                 show(.walkthrough)
@@ -545,11 +576,40 @@ private struct Machine {
     }
 
     mutating func finish() {
+        let tail = s.inTail   // read BEFORE `setStage`
         setStage(.done)
         clearScreen()
         s.busy = nil
-        track(.completed)
-        fx.append(.finished(replay: false))
+        if tail {
+            track(.laterDone)
+            fx.append(.tailFinished)
+        } else {
+            track(.completed)
+            fx.append(.finished(replay: false))
+        }
+    }
+
+    /// New B: the end of the first part, after "Allow access": the feed opens with no screen over it.
+    mutating func endFirstPart() {
+        setStage(.feed)
+        clearScreen()
+        s.busy = nil
+        track(.completed)          // the ONLY time for new B
+        fx.append(.firstPartDone)
+        startTailIfOwed()          // normally does nothing
+    }
+
+    /// New B: the screens after the first Empty Bin, when they are owed and can show.
+    mutating func startTailIfOwed() {
+        guard s.isNewB, s.tailIsOwed, s.stage == .feed, !s.isReplay, !s.testShortcut, s.photos.canReadPhotos else { return }
+        s.busy = nil
+        fx.append(.clearPrice)         // a price that is still up must not cover the Notifications screen
+        track(.laterStarted)
+        setStage(.notifications)       // persists; starts the estimate if it does not run yet
+        s.tailIsOwed = false
+        track(.laterStage(.notifications))
+        routePostPhotos()              // Notifications, or Keep the best when they are on, or done for a payer
+        s.isTransitioning = false      // a new overlay has no slide: the buttons work at once
     }
 
     /// The screen after Allow access in a replay: the walk-through when the
@@ -557,6 +617,10 @@ private struct Machine {
     /// An unknown count waits on the sky, as the first run does; the count
     /// (`videosCounted`) then decides.
     mutating func showAfterAccessInReplay() {
+        if s.isNewB {
+            showNotificationsInReplay()   // new B has no walk-through, so it needs no count
+            return
+        }
         guard let count = s.videosFound else {
             clearScreen()
             return
@@ -598,6 +662,7 @@ private struct Machine {
         // A restart for the hard paywall is not a Settings replay: it never counts `onboardingReplay.finished`.
         if completed, !wasHard { track(.replayFinished) }
         fx.append(.finished(replay: true))
+        startTailIfOwed()
     }
 
     // MARK: Events
@@ -722,6 +787,13 @@ private struct Machine {
             guard [1, 5, 10].contains(years), years != s.savingsYears else { return }
             s.savingsYears = years
             if s.screen == .savings { track(.savingsYears(years)) }
+        case .firstBinEmptied:
+            guard s.isNewB, s.stage == .feed else { return }
+            s.tailIsOwed = true
+            startSavingsEstimate()   // it has the time on "You cleared" and on the next two screens
+        case .tailDue:
+            if s.stage == .feed { s.tailIsOwed = true }
+            startTailIfOwed()
         }
     }
 
@@ -860,8 +932,12 @@ private struct Machine {
             return
         }
         switch (s.photos, s.stage) {
-        case (.notDetermined, .done?):
+        case (.notDetermined, .done?), (.notDetermined, .feed?):
             // A finished person after a privacy reset: Allow access only.
+            s.screen = .allowAccess
+        case (.notDetermined, .notifications?) where s.isNewB, (.notDetermined, .subscribe?) where s.isNewB:
+            // New B after a privacy reset (or a restored backup) in the tail: Allow access only, the stage stays. The
+            // first part must not start again.
             s.screen = .allowAccess
         case (.notDetermined, _):
             setStage(.photos)
@@ -875,13 +951,21 @@ private struct Machine {
             routePostPhotos()
         case (.full, .walkthrough?), (.full, .notifications?), (.full, .subscribe?),
              (.limited, .walkthrough?), (.limited, .notifications?), (.limited, .subscribe?):
-            track(.resumed)
-            if let stage = s.stage { track(.resumedAt(stage)) }
+            if s.inTail, let stage = s.stage {
+                track(.laterResumed(stage))
+            } else {
+                track(.resumed)
+                if let stage = s.stage { track(.resumedAt(stage)) }
+            }
             startSavingsEstimate()
             routePostPhotos()
+        case (.full, .feed?), (.limited, .feed?):
+            startTailIfOwed()
         default:
             s.screen = nil
         }
+        // New B: the facts are asked for early, so the price of a later open is on time.
+        if s.isNewB, s.photos.canReadPhotos, s.stage != nil { fx.append(.settleFactsQuietly) }
         // No slide runs on the first frame: no view exists yet.
         s.isTransitioning = false
     }
@@ -910,8 +994,8 @@ private struct Machine {
             // A privacy reset while the app runs. A request still pending
             // (a notification ask, a paywall) no longer applies.
             s.busy = nil
-            if s.stage == .done {
-                // Finished before: Allow access only, then the feed.
+            if s.stage == .done || s.stage == .feed || s.inTail {
+                // Finished before (or new B past its first part): Allow access only, the stage stays.
                 show(.allowAccess)
             } else {
                 setStage(.photos)
@@ -931,7 +1015,10 @@ private struct Machine {
                 routePostPhotos()
             case .walkthrough?, .notifications?, .subscribe?:
                 routePostPhotos()
-            case .feed?, .done?, nil:
+            case .feed?:
+                startTailIfOwed()
+                if s.stage == .feed { clearScreen() }
+            case .done?, nil:
                 clearScreen()
             }
         case .denied:
@@ -947,7 +1034,12 @@ private struct Machine {
         case (.continue, .welcome), (.continue, .whatItDoes), (.continue, .howItWorks):
             guard let next = on.next else { return }
             leave(on, b)
-            show(next)
+            if s.isNewB, on == .whatItDoes {
+                show(.allowAccess)   // new B has no "How it works"
+            } else {
+                show(next)
+            }
+            if s.isNewB, on == .welcome { fx.append(.settleFactsQuietly) }
         case (.continue, .allowAccess):
             leave(on, b)
             s.busy = .photos
@@ -1005,6 +1097,8 @@ private struct Machine {
             if s.hardReplay, on == .howItWorks, s.photos.canReadPhotos {
                 startSavingsEstimate()      // a fallback: the restart started it
                 showAfterAccessInReplay()   // Photos is already allowed: no Allow access screen
+            } else if s.isNewB, on == .whatItDoes {
+                show(.allowAccess)
             } else if let next = on.next {
                 show(next)
             }

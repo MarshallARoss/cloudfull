@@ -348,4 +348,353 @@ struct NewBTests {
         let kept = StartPathStore(defaults: defaults, takesPart: true, adFirstItem: {}, adFirstEmpty: {}, usage: nil)
         #expect(kept.letter == .b && kept.isNewB)
     }
+
+    // MARK: P2, the flow reducer
+
+    /// A flow state plus a log of every effect the reducer returned.
+    private struct Sim {
+        var s: OnboardingFlowState
+        var all: [OnboardingEffect] = []
+        var last: [OnboardingEffect] = []
+
+        init(stage: OnboardingStage?, photos: PhotosAccess = .full, notifications: NotificationAnswer? = .undecided,
+             unlock: UnlockKnowledge = .locked, gateHard: Bool = true, videos: Int? = 40,
+             newB: Bool = true, path: StartPath = .b, owed: Bool = false, launch: Bool = true) {
+            s = OnboardingFlowState(stage: stage, photos: photos, notifications: notifications, unlock: unlock,
+                                    testShortcut: false, videosFound: videos)
+            s.gateHard = gateHard
+            s.startPath = path
+            s.isNewB = newB
+            s.tailIsOwed = owed
+            if launch { send(.launched) }
+        }
+
+        @discardableResult
+        mutating func send(_ e: OnboardingEvent) -> [OnboardingEffect] {
+            last = OnboardingFlow.reduce(&s, e)
+            all += last
+            return last
+        }
+
+        mutating func tap(_ b: OnboardingButton) {
+            guard let screen = s.screen else { Issue.record("tap \(b) with no screen"); return }
+            send(.tapped(b, on: screen))
+            send(.slideFinished(s.screen))
+        }
+
+        var tracks: [OnboardingAnalyticsEvent] {
+            all.compactMap { if case .track(let t) = $0 { return t } else { return nil } }
+        }
+        var lastTracks: [OnboardingAnalyticsEvent] {
+            last.compactMap { if case .track(let t) = $0 { return t } else { return nil } }
+        }
+        var persists: [OnboardingStage] {
+            all.compactMap { if case .persist(let p) = $0 { return p } else { return nil } }
+        }
+        var shown: [OnboardingScreen] {
+            tracks.compactMap { if case .screenShown(let x) = $0 { return x } else { return nil } }
+        }
+        func count(_ effect: OnboardingEffect) -> Int { all.filter { $0 == effect }.count }
+        func count(_ event: OnboardingAnalyticsEvent) -> Int { tracks.filter { $0 == event }.count }
+        var presentedPaywalls: Int {
+            all.filter {
+                switch $0 {
+                case .presentPaywall, .presentSavingsPaywall: return true
+                default: return false
+                }
+            }.count
+        }
+    }
+
+    private static let offer = SavingsOffer(
+        libraryGB: 85, photos: 44_801, videos: 3_412, fits: .gb200, smaller: .gb50, deleteGB: 40,
+        currency: "USD", digits: 0, pricesKey: "USA", yearlyCost: 36, yearlySaving: 24)
+
+    /// A new B person at the feed, whose first Empty Bin and "You cleared" just ended.
+    private func tail(notifications: NotificationAnswer? = .undecided, unlock: UnlockKnowledge = .locked,
+                      photos: PhotosAccess = .full, gateHard: Bool = true) -> Sim {
+        var sim = Sim(stage: .feed, photos: photos, notifications: notifications, unlock: unlock, gateHard: gateHard)
+        sim.send(.firstBinEmptied)
+        sim.send(.tailDue)
+        sim.send(.slideFinished(sim.s.screen))
+        return sim
+    }
+
+    /// Part 1 from the first open: Welcome, What it does, Allow access, the grant, the count.
+    private func partOne(newB: Bool = true, path: StartPath = .b) -> Sim {
+        var sim = Sim(stage: nil, photos: .notDetermined, videos: nil, newB: newB, path: path)
+        sim.send(.slideFinished(sim.s.screen))
+        sim.tap(.continue)
+        sim.tap(.continue)
+        return sim
+    }
+
+    @Test("Part 1 of new B: Welcome, What it does, Allow access, then the feed; nothing of the other screens")
+    func newBFirstRun() {
+        var sim = partOne()
+        #expect(sim.s.screen == .allowAccess, "no How it works")
+        sim.tap(.continue)
+        sim.send(.photosChanged(.full))
+        sim.send(.photoRequestFinished)
+        #expect(sim.s.stage == .walkthrough && sim.s.screen == nil)
+        sim.send(.videosCounted(40))
+        #expect(sim.s.stage == .feed && sim.s.screen == nil && sim.s.busy == nil)
+        #expect(!sim.s.isPresented(photos: .full) && sim.s.feedMayStart && !sim.s.holdsFeed && sim.s.albumsMayPrewarm)
+        #expect(sim.shown == [.welcome, .whatItDoes, .allowAccess])
+        #expect(sim.count(OnboardingAnalyticsEvent.completed) == 1)
+        #expect(sim.count(.firstPartDone) == 1)
+        #expect(sim.count(.settleFactsQuietly) == 1)
+        #expect(sim.presentedPaywalls == 0 && sim.count(.startSavingsEstimate) == 0)
+        #expect(!sim.s.savingsEstimateStarted && sim.s.savingsDecision == nil)
+        #expect(sim.count(OnboardingAnalyticsEvent.autoSkipped(.walkthrough)) == 0)
+
+        // Fewer than 3 videos: the same end, and the skip is counted as before.
+        var few = partOne()
+        few.tap(.continue)
+        few.send(.photosChanged(.limited))
+        few.send(.videosCounted(2))
+        #expect(few.s.stage == .feed && few.count(OnboardingAnalyticsEvent.autoSkipped(.walkthrough)) == 1)
+        #expect(few.s.savingsDecision == nil)
+    }
+
+    @Test("Path A and old B keep their first run, and never ask for the facts early", arguments: [StartPath.a, .b])
+    func oldPathsUnchanged(path: StartPath) {
+        var sim = partOne(newB: false, path: path)
+        #expect(sim.s.screen == .howItWorks)
+        sim.tap(.continue)
+        sim.tap(.continue)
+        sim.send(.photosChanged(.full))
+        sim.send(.videosCounted(40))
+        #expect(sim.s.stage == (path == .a ? .walkthrough : .notifications))
+        #expect(sim.count(.settleFactsQuietly) == 0 && sim.count(.firstPartDone) == 0)
+        #expect(sim.count(.startSavingsEstimate) == 1)
+    }
+
+    @Test("Every stage and every Photos answer: a screen, or no overlay. Never an overlay with no way on")
+    func eachStageLaunches() {
+        let stages: [OnboardingStage?] = [nil, .photos, .walkthrough, .feed, .notifications, .subscribe, .done]
+        for newB in [true, false] {
+            for stage in stages {
+                for photos in [PhotosAccess.notDetermined, .full, .limited, .denied] {
+                    for owed in [false, true] {
+                        let sim = Sim(stage: stage, photos: photos, videos: 40, newB: newB, owed: owed)
+                        let presented = sim.s.isPresented(photos: photos)
+                        #expect(!presented || sim.s.screen != nil,
+                                "newB \(newB) stage \(String(describing: stage)) photos \(photos) owed \(owed)")
+                    }
+                }
+            }
+        }
+        for stage in [OnboardingStage.feed, .notifications, .subscribe] {
+            let sim = Sim(stage: stage, photos: .notDetermined)
+            #expect(sim.s.screen == .allowAccess && sim.s.stage == stage, "stage \(stage)")
+            #expect(sim.persists.isEmpty && sim.shown.isEmpty)
+        }
+    }
+
+    @Test("The first Empty Bin starts one estimate, and Keep going starts no second one")
+    func estimateStartsAtEmptyBin() {
+        var sim = Sim(stage: .feed)
+        #expect(sim.count(.startSavingsEstimate) == 0)
+        sim.send(.firstBinEmptied)
+        #expect(sim.count(.startSavingsEstimate) == 1 && sim.s.tailIsOwed && sim.s.screen == nil)
+        // The answer comes while "You cleared" is up.
+        sim.send(.savingsDecided(.show(Self.offer)))
+        sim.send(.tailDue)
+        #expect(sim.count(.startSavingsEstimate) == 1)
+        sim.send(.slideFinished(sim.s.screen))
+        sim.tap(.skip)
+        #expect(sim.s.screen == .subscribe && sim.s.savingsDecision == .show(Self.offer))
+        sim.tap(.continue)
+        #expect(sim.s.screen == .savings)
+        #expect(sim.count(OnboardingAnalyticsEvent.laterStage(.savings)) == 1)
+
+        // A tail that starts at a launch starts its own.
+        let resumed = Sim(stage: .feed, owed: true)
+        #expect(resumed.s.stage == .notifications && resumed.count(.startSavingsEstimate) == 1)
+
+        // Old B and a person with no first part: the event does nothing.
+        var old = Sim(stage: .done, newB: false)
+        old.send(.firstBinEmptied)
+        #expect(old.count(.startSavingsEstimate) == 0 && !old.s.tailIsOwed)
+    }
+
+    @Test("Keep going: the price request is cleared, then Notifications, and its buttons work at once")
+    func keepGoingStartsTheTail() {
+        var sim = Sim(stage: .feed)
+        sim.send(.firstBinEmptied)
+        sim.send(.tailDue)
+        #expect(sim.s.stage == .notifications && sim.s.screen == .notifications)
+        #expect(!sim.s.isTransitioning && !sim.s.tailIsOwed && sim.s.holdsFeed && sim.s.feedMayStart)
+        let clear = sim.last.firstIndex(of: .clearPrice)!
+        let shown = sim.last.firstIndex(of: .track(.screenShown(.notifications)))!
+        #expect(clear < shown)
+        #expect(sim.persists == [.notifications])
+        #expect(sim.count(OnboardingAnalyticsEvent.laterStarted) == 1)
+        #expect(sim.count(OnboardingAnalyticsEvent.laterStage(.notifications)) == 1)
+        sim.send(.tailDue)   // the sheet's own close: nothing more
+        #expect(sim.count(OnboardingAnalyticsEvent.laterStarted) == 1)
+    }
+
+    @Test("The sheet went away before the flow heard of the Empty Bin: the tail starts all the same")
+    func sheetGoneStartsTheTail() {
+        var sim = Sim(stage: .feed)
+        sim.send(.tailDue)
+        #expect(sim.s.stage == .notifications && sim.s.screen == .notifications)
+        #expect(sim.count(.startSavingsEstimate) == 1)
+
+        var old = Sim(stage: .done, newB: false)
+        old.send(.tailDue)
+        #expect(old.s.stage == .done && old.s.screen == nil && old.all.allSatisfy { $0 != .clearPrice })
+    }
+
+    @Test("The tail: Notifications, Keep the best, Savings, the price, then done once")
+    func wholeTail() {
+        var sim = tail()
+        sim.send(.savingsDecided(.show(Self.offer)))
+        sim.tap(.skip)
+        sim.tap(.continue)
+        sim.tap(.startSaving)
+        #expect(sim.presentedPaywalls == 1 && sim.s.busy == .paywall && sim.s.stage == .subscribe)
+        #expect(sim.count(OnboardingAnalyticsEvent.laterStage(.subscribe)) == 1)
+        sim.send(.accessKnown(.unlocked))
+        #expect(sim.s.stage == .done && sim.s.screen == nil)
+        #expect(sim.count(OnboardingAnalyticsEvent.laterDone) == 1 && sim.count(.tailFinished) == 1)
+        #expect(sim.count(OnboardingAnalyticsEvent.completed) == 0)
+        #expect(sim.all.allSatisfy { $0 != .finished(replay: false) })
+    }
+
+    @Test("A payer sees Notifications and goes in; with notifications on, no screen at all")
+    func tailForAPayer() {
+        var sim = tail(unlock: .unlocked, gateHard: false)
+        #expect(sim.s.screen == .notifications && sim.count(.startSavingsEstimate) == 0)
+        sim.tap(.skip)
+        #expect(sim.s.stage == .done && sim.s.screen == nil && sim.presentedPaywalls == 0)
+        #expect(sim.count(OnboardingAnalyticsEvent.autoSkipped(.subscribe)) == 1 && sim.count(.tailFinished) == 1)
+
+        let on = tail(notifications: .allowed, unlock: .unlocked, gateHard: false)
+        #expect(on.s.stage == .done && on.shown.isEmpty && on.presentedPaywalls == 0)
+        #expect(on.count(OnboardingAnalyticsEvent.laterDone) == 1)
+    }
+
+    @Test("Limited access: Savings is skipped as noFullAccess")
+    func tailLimited() {
+        var sim = tail(photos: .limited)
+        #expect(sim.s.savingsDecision == .skip(.noFullAccess) && sim.count(.startSavingsEstimate) == 0)
+        sim.tap(.skip)
+        sim.tap(.continue)
+        #expect(sim.count(OnboardingAnalyticsEvent.savingsDue(.skipped(.noFullAccess), replay: false)) == 1)
+        #expect(sim.all.contains(.presentPaywall(.onboardingEnd)))
+    }
+
+    @Test("A kill in the tail resumes on the same screen, counted as a resume of the tail")
+    func resumeTail() {
+        let five = Sim(stage: .notifications)
+        #expect(five.s.screen == .notifications)
+        #expect(five.count(OnboardingAnalyticsEvent.laterResumed(.notifications)) == 1)
+        #expect(five.count(OnboardingAnalyticsEvent.resumed) == 0)
+        let six = Sim(stage: .subscribe)
+        #expect(six.s.screen == .subscribe && six.count(.startSavingsEstimate) == 1)
+        #expect(six.count(OnboardingAnalyticsEvent.laterResumed(.subscribe)) == 1)
+        #expect(six.count(OnboardingAnalyticsEvent.laterStage(.subscribe)) == 0, "a resume does not set the step back")
+        // Old B at 5 or 6 keeps the old resume.
+        let old = Sim(stage: .subscribe, newB: false)
+        #expect(old.count(OnboardingAnalyticsEvent.resumed) == 1)
+        #expect(old.count(OnboardingAnalyticsEvent.resumedAt(.subscribe)) == 1)
+    }
+
+    @Test("A Photos reset in the tail asks for access only and counts nothing; the tail then goes on")
+    func photosResetInTail() {
+        var sim = tail()
+        sim.tap(.skip)
+        let shownBefore = sim.shown
+        sim.send(.photosChanged(.notDetermined))
+        sim.send(.slideFinished(sim.s.screen))
+        #expect(sim.s.screen == .allowAccess && sim.s.stage == .subscribe)
+        sim.tap(.continue)
+        #expect(sim.shown == shownBefore, "no first-run screen keys for this Allow access")
+        sim.send(.photosChanged(.full))
+        sim.send(.photoRequestFinished)
+        #expect(sim.s.screen == .subscribe && sim.s.busy == nil)
+        #expect(sim.count(OnboardingAnalyticsEvent.completed) == 0)
+
+        var atFeed = Sim(stage: .feed)
+        atFeed.send(.photosChanged(.notDetermined))
+        #expect(atFeed.s.screen == .allowAccess && atFeed.s.stage == .feed)
+        atFeed.send(.slideFinished(.allowAccess))
+        atFeed.tap(.continue)
+        atFeed.send(.photosChanged(.full))
+        atFeed.send(.photoRequestFinished)
+        #expect(atFeed.s.screen == nil && atFeed.s.stage == .feed && atFeed.s.busy == nil)
+        #expect(atFeed.tracks.allSatisfy { if case .screenShown = $0 { return false } else { return true } })
+    }
+
+    @Test("Photos denied, then allowed: the rest of part 1, then the feed, with no price")
+    func deniedThenAllowed() {
+        var sim = partOne()
+        sim.tap(.continue)
+        sim.send(.photosChanged(.denied))
+        sim.send(.photoRequestFinished)
+        #expect(sim.s.screen == nil && sim.s.stage == .photos && !sim.s.isPresented(photos: .denied))
+        sim.send(.photosChanged(.full))
+        sim.send(.videosCounted(40))
+        #expect(sim.s.stage == .feed && sim.count(.firstPartDone) == 1 && sim.presentedPaywalls == 0)
+
+        // iOS restarts the app after the change in Settings.
+        var next = Sim(stage: .photos, videos: nil)
+        #expect(next.s.stage == .walkthrough)
+        next.send(.videosCounted(40))
+        #expect(next.s.stage == .feed && next.count(.firstPartDone) == 1 && next.presentedPaywalls == 0)
+    }
+
+    @Test("The Settings replay of new B: 1, 2, 4, 5, 6 and back; no How it works, no tutorial, no count, no price")
+    func replayOfNewB() {
+        for notifications in [NotificationAnswer.undecided, .allowed] {
+            var sim = Sim(stage: .feed, notifications: notifications, videos: nil)
+            sim.send(.replayRequested)
+            var screens = [sim.s.screen]
+            for _ in 0..<6 where sim.s.isReplay {
+                sim.tap(sim.s.screen == .notifications ? .skip : .continue)
+                if sim.s.isReplay { screens.append(sim.s.screen) }
+            }
+            let five: [OnboardingScreen?] = notifications == .allowed ? [] : [.notifications]
+            #expect(screens == [.welcome, .whatItDoes, .allowAccess] + five + [.subscribe])
+            #expect(sim.presentedPaywalls == 0 && sim.count(.startSavingsEstimate) == 0)
+            #expect(sim.count(.finished(replay: true)) == 1 && sim.s.stage == .feed)
+        }
+    }
+
+    @Test("onboarding.completed is once, and later.done at most once, over the whole path with kills and resets")
+    func completedOnce() {
+        var all: [OnboardingAnalyticsEvent] = []
+        var one = partOne()
+        one.tap(.continue)
+        one.send(.photosChanged(.full))
+        one.send(.videosCounted(40))
+        all += one.tracks
+        var stage = one.s.stage
+        for (reset, kill) in [(true, false), (false, true)] {
+            var sim = Sim(stage: stage, owed: stage == .feed)
+            sim.send(.slideFinished(sim.s.screen))
+            if reset {
+                sim.send(.photosChanged(.notDetermined))
+                sim.send(.photosChanged(.full))
+                sim.send(.slideFinished(sim.s.screen))
+            }
+            if kill { sim.tap(.skip) }
+            all += sim.tracks
+            stage = sim.s.stage
+        }
+        var last = Sim(stage: stage)
+        last.send(.slideFinished(last.s.screen))
+        last.tap(.continue)
+        last.send(.paywallClosed)
+        all += last.tracks
+        var after = Sim(stage: last.s.stage)
+        after.send(.photosChanged(.notDetermined))
+        all += after.tracks
+        #expect(all.filter { $0 == .completed }.count == 1)
+        #expect(all.filter { $0 == .laterDone }.count == 1)
+        #expect(all.filter { $0 == .laterStarted }.count == 1)
+    }
 }

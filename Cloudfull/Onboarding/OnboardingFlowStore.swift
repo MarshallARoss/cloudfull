@@ -971,6 +971,8 @@ final class OnboardingFlowStore: ObservableObject {
                 presentSavingsPaywall(entry, band)
             case .startSavingsEstimate:
                 startSavingsEstimate()
+            case .settleFactsQuietly, .clearPrice, .firstPartDone, .tailFinished:
+                break
             case .waitForFacts:
                 let settle = settleFacts
                 Task { await settle() }
