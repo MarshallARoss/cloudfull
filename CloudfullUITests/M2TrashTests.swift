@@ -86,7 +86,7 @@ final class M2TrashTests: FeedUITestCase {
         for assetID in toRestore {
             let restoreButton = app.buttons["trash_restore_\(assetID)"]
             XCTAssertTrue(restoreButton.waitForExistence(timeout: 5), "Missing trash_restore_ cell for \(assetID)")
-            restoreButton.tap()
+            tapRestore(restoreButton)
             XCTAssertTrue(
                 waitFor(timeout: 5) { !restoreButton.exists },
                 "\(assetID) still shows a restore cell after restoring it"

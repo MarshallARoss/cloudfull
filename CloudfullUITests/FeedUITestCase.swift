@@ -154,9 +154,26 @@ class FeedUITestCase: XCTestCase {
     /// Taps Restore on a cell of the bin, on the round arrow in its top
     /// right corner. iOS reports the frame of the whole cell for this
     /// button, so `tap()` hits the middle of the cell. That opens the
-    /// preview. A person taps the arrow they see.
+    /// preview. A person taps the arrow they see. A tap on a coordinate
+    /// does not scroll, so this first drags the list until the arrow is
+    /// between the title bar and the Empty Bin button.
     func tapRestore(_ restore: XCUIElement) {
-        restore.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: 0.11)).tap()
+        let arrow = restore.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: 0.11))
+        let top = app.navigationBars["Bin"].frame.maxY + 20
+        let bottom = app.buttons["trash_empty"].frame.minY - 30
+        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+        let high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        for _ in 0..<12 {
+            let y = arrow.screenPoint.y
+            if y > bottom {
+                low.press(forDuration: 0.05, thenDragTo: high, withVelocity: .default, thenHoldForDuration: 0.2)
+            } else if y < top {
+                high.press(forDuration: 0.05, thenDragTo: low, withVelocity: .default, thenHoldForDuration: 0.2)
+            } else {
+                break
+            }
+        }
+        arrow.tap()
     }
 
     /// Polls `condition` until it is true or `timeout` elapses. A
