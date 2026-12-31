@@ -46,12 +46,13 @@ enum StreakCopy {
     static var share: String { String(localized: "Share") }
     static var savedAllTime: String { String(localized: "saved all time", comment: "Settings top card: small line under the total storage the person saved. The size is a separate big number.") }
     /// The leading text of the best streak bar in the Settings top card, for example "Best streak: 30 days".
-    static func bestLine(_ days: Int) -> String { "\(bestStreakRow): \(daysLabel(days))" }
+    static func bestLine(_ days: Int) -> String {
+        String(localized: "Best streak: \(daysLabel(days))", comment: "Settings top card: the longest streak. The value is like '30 days'.")
+    }
     static var bestYet: String { String(localized: "Your best streak yet!", comment: "Settings top card: text under the bar when the streak now is the best one so far.") }
     static func daysToGo(_ days: Int) -> String {
         String(localized: "\(days) days to go", comment: "Settings top card: text under the bar, days left to reach the best streak, for example '18 days to go'. Plural by number.")
     }
-    static var bestStreakRow: String { String(localized: "Best streak", comment: "Settings row: the longest streak.") }
     static var streakReminder: String { String(localized: "Streak reminder", comment: "Settings switch for the streak reminder notification.") }
     static func iCleared(_ size: String) -> String {
         String(localized: "I cleared \(size.withNoBreakSpaces)!", comment: "Text on the picture that people share after Empty Bin. The size is for example '12 GB'.")
@@ -425,7 +426,6 @@ struct StreakHost: View {
     @State private var pillToken = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
-    @State private var lastUsable: Bool?
 
     /// The seconds a message must be on screen, with the app in front, before it counts as shown.
     static let seenSeconds = SeenRule.seconds
@@ -459,14 +459,17 @@ struct StreakHost: View {
                 evaluate()
             }
         }
-        // What the reminder needs (can the person use the app?) changes with these. They tell us when.
+        // What the reminder needs (can the person use the app?) changes with these. They tell us when. The end of the
+        // onboarding or of a store read may send none of them: the 1 s tick of `RootView` catches those.
         .onReceive(Entitlements.shared.objectWillChange) { _ in later() }
         .onReceive(StartPathStore.shared.objectWillChange) { _ in later() }
         .onReceive(PhotoLibraryService.shared.objectWillChange) { _ in later() }
         // A new local day while the app is in front: the day counts, the full screen of the old day closes.
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged).receive(on: DispatchQueue.main)) { _ in dayChanged() }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification).receive(on: DispatchQueue.main)) { _ in dayChanged() }
-        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange).receive(on: DispatchQueue.main)) { _ in dayChanged() }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange).receive(on: DispatchQueue.main)) { _ in
+            timeZoneChanged()
+        }
         .onAppear { evaluate() }
     }
 
@@ -487,6 +490,14 @@ struct StreakHost: View {
         evaluate()
     }
 
+    private func timeZoneChanged() {
+        if ForegroundRule.mayRunNow {
+            StreakReminder.shared.timeZoneChanged()
+            DailyReminder.shared.timeZoneChanged()
+        }
+        dayChanged()
+    }
+
     /// The full screen of an earlier day closes. The message of the new day follows the normal rules.
     private func closeStaleFull() { cover.dismissIfNotOf(day: streak.todayKey) }
 
@@ -496,7 +507,8 @@ struct StreakHost: View {
         guard ForegroundRule.mayRunNow else { return }
         closeStaleFull()
         guard let message = StreakEvaluation.step(appState: UIApplication.shared.applicationState, gate: MessageGate.live(),
-                                                  streak: streak, reminder: StreakReminder.shared, lastUsable: &lastUsable),
+                                                  streak: streak, reminder: StreakReminder.shared,
+                                                  lastUsable: &StreakEvaluation.lastUsable),
               pill == nil, cover.message == nil else { return }
         switch message {
         case .pill(let day):
@@ -536,14 +548,30 @@ struct StreakHost: View {
 /// whether the person can use the app, a stale message is dropped, and the message of today comes back when the gate is clear.
 @MainActor
 enum StreakEvaluation {
+    /// What the reminder last learned. One value for the host and for the tick of `RootView`.
+    static var lastUsable: Bool?
+
+    /// Tells the reminder only when the answer changed, so a call each second costs nothing and draws nothing.
+    static func syncReminder(appState: UIApplication.State, gate: MessageGate, reminder: StreakReminder,
+                             lastUsable: inout Bool?) {
+        guard ForegroundRule.mayRun(appState) else { return }
+        let usable = gate.personCanUseApp
+        guard lastUsable != usable else { return }
+        lastUsable = usable
+        reminder.setUsable(usable)
+    }
+
+    /// The 1 s tick while the scene is active. A removed reminder comes back when the price or the onboarding ends.
+    static func tick() {
+        guard ForegroundRule.mayRunNow else { return }
+        syncReminder(appState: UIApplication.shared.applicationState, gate: MessageGate.liveUsability(),
+                     reminder: StreakReminder.shared, lastUsable: &lastUsable)
+    }
+
     static func step(appState: UIApplication.State, gate: MessageGate, streak: StreakStore, reminder: StreakReminder,
                      lastUsable: inout Bool?) -> StreakMessage? {
         guard ForegroundRule.mayRun(appState) else { return nil }
-        let usable = gate.personCanUseApp
-        if lastUsable != usable {
-            lastUsable = usable
-            reminder.setUsable(usable)
-        }
+        syncReminder(appState: appState, gate: gate, reminder: reminder, lastUsable: &lastUsable)
         streak.dropIfStale()
         guard let message = streak.messageForToday, gate.isClear(forMessage: message) else { return nil }
         return message

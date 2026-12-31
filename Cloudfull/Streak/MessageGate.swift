@@ -109,19 +109,28 @@ extension MessageGate {
         firstReadDone && !(startPath.isB && startPath.waitsForStoreRead) && !returnReadPending
     }
 
-    /// The gate as the app is now.
+    /// Only the facts of `personCanUseApp`, as they are now.
     @MainActor
-    static func live() -> MessageGate {
+    static func liveUsability() -> MessageGate {
         let entitlements = Entitlements.shared
         let startPath = StartPathStore.shared
         let library = PhotoLibraryService.shared
         var gate = MessageGate()
         gate.photosReadable = PhotosAccess(library.authStatus).canReadPhotos
-        gate.feedUp = !FeedHold.shared.isHeld
         gate.onboardingUp = OnboardingFlowStore.shared.state.isPresented(photos: PhotosAccess(library.authStatus))
         gate.paywallUp = entitlements.paywallRequest != nil
         let locked = entitlements.plainGate == .hardPaywall
         gate.priceWaits = locked && (entitlements.gate == .hardPaywall || (startPath.isB && (startPath.priceIsDue || startPath.waitsForStoreRead)))
+        return gate
+    }
+
+    /// The gate as the app is now.
+    @MainActor
+    static func live() -> MessageGate {
+        let entitlements = Entitlements.shared
+        let startPath = StartPathStore.shared
+        var gate = liveUsability()
+        gate.feedUp = !FeedHold.shared.isHeld
         gate.accessReadSettled = accessReadSettled(firstReadDone: entitlements.firstReadDone, startPath: startPath,
                                                    returnReadPending: ForegroundAccessRead.shared.isPending)
         gate.sheetOpen = HardCoverGuard.sheetIsOpen()
