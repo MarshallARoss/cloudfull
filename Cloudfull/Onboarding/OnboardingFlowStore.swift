@@ -252,6 +252,8 @@ final class OnboardingFlowStore: ObservableObject {
     private let firstOpenFilter: () async -> Void
     /// New B: the first feed opens (`StartPathStore.firstFeedOpened`).
     private let firstFeedOpened: () -> Void
+    /// New B: the tail ended (`StartPathStore.priceCameUp`).
+    private let tailEnded: () -> Void
     /// New B: asks the store for the facts with no wait on screen.
     private let quietSettle: () async -> Void
     private var quietSettleRuns = false
@@ -349,6 +351,7 @@ final class OnboardingFlowStore: ObservableObject {
          isNewB: Bool = false,
          tailIsOwed: Bool = false,
          firstFeedOpened: (() -> Void)? = nil,
+         tailEnded: (() -> Void)? = nil,
          quietSettle: (() async -> Void)? = nil,
          clearPrice: (() -> Void)? = nil,
          isInBackground: (() -> Bool)? = nil) {
@@ -359,6 +362,7 @@ final class OnboardingFlowStore: ObservableObject {
             await FirstOpenFilter.apply(mayApply: { !(StartPathStore.shared.isNewB && gate.isOpen) })
         })
         self.firstFeedOpened = firstFeedOpened ?? (inputs != nil ? {} : { StartPathStore.shared.firstFeedOpened() })
+        self.tailEnded = tailEnded ?? (inputs != nil ? {} : { StartPathStore.shared.priceCameUp() })
         self.quietSettle = quietSettle ?? (inputs != nil ? {} : {
             // A saved verdict or a settled unlock: there is nothing to ask.
             guard !Entitlements.shared.verdictSaved, !Entitlements.shared.access.isUnlockedForOnboarding else { return }
@@ -543,7 +547,8 @@ final class OnboardingFlowStore: ObservableObject {
 
     /// The price at the end of the tail (new B). It is never raised in the background, where the raise can be lost and
     /// nothing would repair it under the overlay. The saved stage is `done` from here ON DISK ONLY: a kill on the price
-    /// gives the price with no close button at the next open, and a purchase still ends the flow through `finish()`.
+    /// gives the price at the next open, with a close button for 48 hours, and a purchase still ends the flow through
+    /// `finish()`.
     private func raiseTailPrice(_ raise: @escaping () -> Void) {
         let now: () -> Void = { [weak self] in
             raise()
@@ -1087,6 +1092,8 @@ final class OnboardingFlowStore: ObservableObject {
                     Usage.shared.onboardingFeedRevealed(mode: reading.mode, ready: reading.ready)
                 }
             case .tailFinished:
+                // A tail that ended offline had no price: it comes at the next open, not in the middle of this one.
+                tailEnded()
                 stopSavingsEstimate()
                 albumPrewarm()
             case .waitForFacts:

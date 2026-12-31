@@ -273,8 +273,6 @@ struct PermissionGateView: View {
         .onChange(of: entitlements.gate) { _, _ in if startPath.isB { enforceHardGate() } }
         // New B: the screens after the first Empty Bin need the notification answer of now, not of the launch.
         .onChange(of: startPath.binEmptied) { _, _ in onboarding.refreshNotificationStatus() }
-        // New B: a price with a close button that is still up after the 48 hours loses the button.
-        .onChange(of: startPath.freeTimeOver) { _, over in if over { entitlements.openPriceTurnedHard() } }
         .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
         .onChange(of: entitlements.firstReadDone) { _, _ in enforceHardGate() }
         .onChange(of: entitlements.fullSettledTick) { _, _ in onboarding.send(.factsSettledFull) }
@@ -352,8 +350,9 @@ struct PermissionGateView: View {
         // A path B person never gets the onboarding again: the plain hard cover comes instead.
         if canPresent, entitlements.firstReadDone, entitlements.gate == .hardPaywall, entitlements.paywallRequest == nil,
            !startPath.isB, onboarding.restartForHardGate() { return }
-        // Path B before the first Empty Bin (owner, 2026-12-27): a person who has not paid sees the price each time they
-        // open the app, and can close it. Once per open, never over a sheet or an onboarding screen. It also comes when
+        // The price that can close (`StartPathStore.priceIsDue`). Old B before the first Empty Bin (owner, 2026-12-27): a
+        // person who has not paid sees it each time they open the app. New B: only after the screens behind the bin. Once
+        // per open, never over a sheet or an onboarding screen. It also comes when
         // "The money part" found no store facts (offline) and the flow ended with no price.
         // Only while the app is in front: the ticker still runs for a moment after the person left.
         if startPath.isB, UIApplication.shared.applicationState == .active {

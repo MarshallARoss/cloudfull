@@ -11,8 +11,8 @@ import Foundation
 import SwiftData
 @testable import Cloudfull
 
-/// New B (1.3.15): no price on the first feed, a price with a close button for 48 hours, then none, and the screens
-/// after the first Empty Bin. Fresh defaults, a fake clock, no network.
+/// New B (1.3.15): no price until the first Empty Bin, then the screens after it and a price with a close button for 48
+/// hours; a price with none 48 hours after the first feed when the bin was never emptied. Fresh defaults, a fake clock, no network.
 @Suite("NewBTests", .serialized)
 @MainActor
 struct NewBTests {
@@ -125,15 +125,16 @@ struct NewBTests {
 
     // MARK: P1, the first feed and the 48 hours
 
-    @Test("After the first part no price is due; after a background it is")
-    func noPriceOnFirstFeed() {
+    @Test("Before the bin no price is due: not after the first part, not after a background, not at a cold start")
+    func noPriceBeforeTheBin() {
         let defaults = freshDefaults(), clock = Clock()
         let paths = atFeed(defaults, clock: clock)
         #expect(!paths.priceIsDue)
         #expect(paths.holdsHardPrice)
         #expect(defaults.object(forKey: StartPathStore.firstFeedKey) as? Date == clock.now)
         paths.appWentToBackground()
-        #expect(paths.priceIsDue)
+        #expect(!paths.priceIsDue)
+        #expect(!store(defaults, clock: clock).priceIsDue)
         // A second end of part 1 does not move the date.
         clock.advance(hours: 1)
         paths.firstFeedOpened()
@@ -300,7 +301,8 @@ struct NewBTests {
         paths.clearedClosed()
         #expect(tails == 1)
         saveStage(.notifications, defaults)
-        #expect(!paths.holdsHardPrice && !paths.tailIsOwed && !paths.tipsAreUp)
+        #expect(paths.holdsHardPrice, "the price behind the bin has a close button")
+        #expect(!paths.tailIsOwed && !paths.tipsAreUp && !paths.priceIsDue)
     }
 
     @Test("Old B stays as before: a price it can close at hour 1,000, a hard one after the first Empty Bin, no ad event")
@@ -717,6 +719,7 @@ struct NewBTests {
     private func launch(_ defaults: UserDefaults, _ log: Log, sink: Sink? = nil, owed: Bool = false,
                         photos: PhotosAccess = .full, unlock: UnlockKnowledge = .locked,
                         factsWait: Duration = .seconds(30),
+                        tailEnded: @escaping () -> Void = {},
                         price: @escaping @MainActor () -> Void = {}) -> OnboardingFlowStore {
         OnboardingFlowStore(
             defaults: defaults, analytics: sink ?? Sink(),
@@ -726,7 +729,7 @@ struct NewBTests {
             factsWait: factsWait,
             presentSavingsPaywall: { _, _ in log.prices += 1; price() },
             startPath: { .b }, isNewB: true, tailIsOwed: owed,
-            firstFeedOpened: { log.feeds += 1 }, quietSettle: { log.settles += 1 }, clearPrice: { log.clears += 1 },
+            firstFeedOpened: { log.feeds += 1 }, tailEnded: tailEnded, quietSettle: { log.settles += 1 }, clearPrice: { log.clears += 1 },
             isInBackground: { log.inBackground })
     }
 
@@ -745,7 +748,7 @@ struct NewBTests {
         for _ in 0..<600 where !done() { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
-    @Test("A kill at each step of the tail resumes on the right screen; a kill on the price gives the price with no X")
+    @Test("A kill at each step of the tail resumes on the right screen; a kill on the price gives the price with an X")
     func killAtEachStep() async {
         let defaults = freshDefaults(), clock = Clock(), log = Log()
         let paths = atFeed(defaults, clock: clock)
@@ -758,7 +761,7 @@ struct NewBTests {
         #expect(flow.state.screen == .notifications && log.prices == 0)
 
         next = store(defaults, clock: clock)
-        #expect(!next.tailIsOwed && !next.holdsHardPrice)
+        #expect(!next.tailIsOwed && next.holdsHardPrice && !next.priceIsDue)
         flow = launch(defaults, log)   // killed on Notifications
         flow.send(.notificationsKnown(.undecided))
         #expect(flow.state.screen == .notifications)
@@ -784,20 +787,24 @@ struct NewBTests {
         flow = launch(defaults, log)   // killed on the price
         #expect(flow.state.stage == .done && flow.state.screen == nil)
         #expect(!flow.state.isPresented(photos: .full))
-        #expect(!store(defaults, clock: clock).holdsHardPrice)
+        next = store(defaults, clock: clock)
+        #expect(next.holdsHardPrice && next.priceIsDue)
     }
 
     @Test("Offline in the tail: the facts never settle, so the person goes in after the wait, with no price")
     func tailOffline() async {
         let defaults = freshDefaults(), log = Log(), sink = Sink()
         saveStage(.subscribe, defaults)
-        let flow = launch(defaults, log, sink: sink, unlock: .unknown, factsWait: .milliseconds(50))
+        var ends = 0
+        let flow = launch(defaults, log, sink: sink, unlock: .unknown, factsWait: .milliseconds(50),
+                          tailEnded: { ends += 1 })
         tap(flow, .continue)
         #expect(flow.state.busy == .facts)
         await wait { flow.state.stage == .done }
         #expect(flow.state.stage == .done && flow.state.screen == nil && log.prices == 0)
         #expect(sink.events.filter { $0 == .laterDone }.count == 1)
         #expect(sink.events.allSatisfy { $0 != .completed })
+        #expect(ends == 1, "no price in this open: it comes at the next one")
     }
 
     @Test("A price that comes due in the background waits for the front; only then is the stage saved as done")
@@ -829,7 +836,7 @@ struct NewBTests {
         usage.beginSession(cold: true)
         let defaults = freshDefaults(), log = Log()
         saveStage(.subscribe, defaults)
-        let flow = launch(defaults, log, price: { usage.paywallShown(.onboardingEnd, hardReason: "neverPaid") })
+        let flow = launch(defaults, log, price: { usage.paywallShown(.onboardingEnd) })
         tap(flow, .continue)   // waits for the facts
         log.inBackground = true
         usage.endSession(by: "background")
@@ -841,7 +848,7 @@ struct NewBTests {
         usage.beginSession(cold: false)
         flow.appCameToFront()
         #expect(usage.current.counts["paywall.shown.onboardingEnd"] == 1)
-        #expect(usage.current.counts["paywall.hard.shown"] == 1)
+        #expect(usage.current.counts["paywall.hard.shown"] == nil, "this price can close")
         #expect(usage.current.counts["paywall.shownInSession"] == 1)
     }
 
@@ -941,23 +948,35 @@ struct NewBTests {
 
     // MARK: P5, the price screens, the ad event, the deck
 
-    @Test("At the second open the price has a close button; the price after the screens of the tail has none")
+    @Test("Before the bin a return raises nothing; the price behind the bin and a later open can close; then none can")
     func closeButtonByMoment() async {
         let defaults = freshDefaults(), clock = Clock()
         let paths = atFeed(defaults, clock: clock)
-        let later = await entitlements(freshDefaults(), holds: { paths.holdsHardPrice })
-        later.enforceHardGate(canPresent: true)
-        #expect(later.paywallRequest == nil, "never a price with no X in the first 48 hours")
+        let e = await priced(paths)
         reopen(paths)
-        later.raiseEachOpenPrice(canPresent: true)
-        #expect(later.paywallRequest == .eachOpen && later.paywallCanClose)
+        #expect(!paths.priceIsDue)
+        e.enforceHardGate(canPresent: true)
+        #expect(e.paywallRequest == nil, "no price before the bin")
 
-        paths.binWasEmptied(bytes: 10, isEstimated: false)
-        paths.clearedClosed()
-        saveStage(.notifications, defaults)
-        let eight = await entitlements(freshDefaults(), holds: { paths.holdsHardPrice })
-        eight.presentOnboardingPaywall()
-        #expect(eight.paywallRequest == .onboardingEnd && !eight.paywallCanClose)
+        emptyBinAndTail(paths, defaults)
+        e.presentOnboardingPaywall()
+        e.paywallAppeared()
+        #expect(e.paywallRequest == .onboardingEnd && e.paywallCanClose)
+        e.closePaywallByPerson()
+        e.paywallDisappeared()
+
+        reopen(paths)
+        #expect(paths.priceIsDue)
+        e.raiseEachOpenPrice(canPresent: true)
+        #expect(e.paywallRequest == .eachOpen && e.paywallCanClose)
+        e.paywallAppeared()
+        e.closePaywallByPerson()
+        e.paywallDisappeared()
+
+        clock.advance(hours: 49)
+        reopen(paths)
+        e.enforceHardGate(canPresent: true)
+        #expect(e.paywallRequest == .hardGate && !e.paywallCanClose)
     }
 
     @Test("A person who had a plan before gets the price with no X at the first feed")
@@ -970,41 +989,254 @@ struct NewBTests {
         #expect(e.paywallRequest == .hardGate && !e.paywallCanClose)
     }
 
-    @Test("A price that is up loses its X when the 48 hours end: counted once, no new raise")
+    @Test("The price behind the bin, still up after 49 hours, loses its X at the return, and the end is counted once")
     func openPriceTurnsHard() async {
         let name = "NewBTests.usage.\(UUID().uuidString)"
         let usageDefaults = UserDefaults(suiteName: name)!
         usageDefaults.removePersistentDomain(forName: name)
         let usage = Usage(defaults: usageDefaults)
         usage.beginSession(cold: true)
-        let clock = Clock()
-        let paths = atFeed(freshDefaults(), clock: clock, usage: usage)
-        let e = Entitlements(source: FakeStoreFactsSource(), defaults: freshDefaults(), isOnline: { true },
-                             launchArguments: ["-cloudfull-access=none"], startPathHolds: { paths.holdsHardPrice },
-                             hardPriceAppeared: { paths.hardPriceAppeared() })
-        await e.refresh()
-        reopen(paths)
-        e.raiseEachOpenPrice(canPresent: true)
+        let clock = Clock(), defaults = freshDefaults()
+        let paths = atFeed(defaults, clock: clock, usage: usage)
+        emptyBinAndTail(paths, defaults)
+        let e = await priced(paths)
+        e.presentOnboardingPaywall()
         e.paywallAppeared()
-        e.openPriceTurnedHard()   // still under 48 hours
-        #expect(e.paywallCanClose && usage.current.counts["start.noBin.hardPrice.shown"] == nil)
+        #expect(e.paywallCanClose)
 
         clock.advance(hours: 49)
         reopen(paths)
-        e.openPriceTurnedHard()
-        #expect(e.paywallRequest == .eachOpen && !e.paywallCanClose)
-        #expect(usage.current.counts["start.noBin.hardPrice.shown"] == 1)
+        #expect(e.paywallRequest == .onboardingEnd && !e.paywallCanClose)
+        #expect(usage.current.counts["start.afterBin.over"] == 1)
         e.closePaywallByPerson()
-        #expect(e.paywallRequest == .eachOpen)
+        #expect(e.paywallRequest == .onboardingEnd)
+        #expect(usage.current.counts["start.noBin.hardPrice.shown"] == nil)
 
-        // The plain price with no X counts it too.
-        let next = Entitlements(source: FakeStoreFactsSource(), defaults: freshDefaults(), isOnline: { true },
-                                launchArguments: ["-cloudfull-access=none"], startPathHolds: { paths.holdsHardPrice },
-                                hardPriceAppeared: { paths.hardPriceAppeared() })
-        await next.refresh()
+        // The price with no X of an install that never emptied the bin counts its own key.
+        let noBin = atFeed(freshDefaults(), clock: clock, usage: usage)
+        clock.advance(hours: 49)
+        reopen(noBin)
+        let next = await priced(noBin)
         next.enforceHardGate(canPresent: true)
         next.paywallAppeared()
-        #expect(usage.current.counts["start.noBin.hardPrice.shown"] == 2)
+        #expect(usage.current.counts["start.noBin.hardPrice.shown"] == 1)
+    }
+
+    // MARK: The price after the bin
+
+    /// A never-paid person whose price screens start the clocks of `paths`.
+    private func priced(_ paths: StartPathStore, defaults: UserDefaults? = nil) async -> Entitlements {
+        let e = Entitlements(source: FakeStoreFactsSource(), defaults: defaults ?? freshDefaults(), isOnline: { true },
+                             launchArguments: ["-cloudfull-access=none"], startPathHolds: { paths.holdsHardPrice },
+                             hardPriceAppeared: { paths.hardPriceAppeared() }, priceAppeared: { paths.priceAppeared() })
+        await e.refresh()
+        return e
+    }
+
+    /// The first Empty Bin, "You cleared" and the screens after it, up to the price.
+    private func emptyBinAndTail(_ paths: StartPathStore, _ defaults: UserDefaults) {
+        paths.binWasEmptied(bytes: 10, isEstimated: false)
+        paths.clearedClosed()
+        saveStage(.done, defaults)
+        paths.priceCameUp()
+    }
+
+    private func binPriceDate(_ defaults: UserDefaults) -> Date? {
+        defaults.object(forKey: StartPathStore.binPriceKey) as? Date
+    }
+
+    @Test("The clock behind the bin starts when its price is on screen, once; old B has no such clock")
+    func clockStartsAtPrice8() async {
+        let defaults = freshDefaults(), clock = Clock()
+        let paths = atFeed(defaults, clock: clock)
+        let e = await priced(paths)
+        paths.binWasEmptied(bytes: 10, isEstimated: false)
+        #expect(binPriceDate(defaults) == nil)
+        clock.advance(hours: 100)
+        _ = store(defaults, clock: clock)
+        #expect(binPriceDate(defaults) == nil, "a kill in the tail")
+        paths.clearedClosed()
+        saveStage(.done, defaults)
+        e.presentOnboardingPaywall()
+        #expect(binPriceDate(defaults) == nil, "a raise is not yet on screen")
+        e.paywallAppeared()
+        #expect(binPriceDate(defaults) == clock.now)
+        let first = clock.now
+        clock.advance(hours: 1)
+        e.paywallAppeared()
+        paths.priceAppeared()
+        #expect(binPriceDate(defaults) == first)
+
+        let old = freshDefaults()
+        old.set("B", forKey: StartPathStore.letterKey)
+        let oldB = store(old, clock: clock)
+        oldB.binWasEmptied(bytes: 10, isEstimated: false)
+        oldB.priceAppeared()
+        #expect(binPriceDate(old) == nil)
+    }
+
+    @Test("48 hours after the price behind the bin the next open has no X; 47:59 still has it")
+    func fortyEightHoursAfterPrice8() {
+        let defaults = freshDefaults(), clock = Clock()
+        let paths = atFeed(defaults, clock: clock)
+        clock.advance(hours: 40)
+        emptyBinAndTail(paths, defaults)
+        paths.priceAppeared()
+        clock.advance(hours: 48 - 1.0 / 60)
+        reopen(paths)
+        #expect(!paths.freeTimeOver && paths.holdsHardPrice, "the first feed, long ago, does not count here")
+        clock.advance(hours: 1.0 / 60)
+        #expect(!paths.freeTimeOver, "not in the middle of the use")
+        #expect(store(freshCopy(defaults), clock: clock).freeTimeOver, "a cold start has the latch at once")
+        reopen(paths)
+        #expect(paths.freeTimeOver && !paths.holdsHardPrice)
+    }
+
+    /// The same saved values in a store of its own, so a look from a cold start does not set the latch of the first.
+    private func freshCopy(_ defaults: UserDefaults) -> UserDefaults {
+        let copy = freshDefaults()
+        for key in [StartPathStore.letterKey, StartPathStore.newBKey, StartPathStore.emptiedKey,
+                    StartPathStore.binPriceKey, StartPathStore.firstFeedKey, OnboardingFlowStore.stageKey] {
+            copy.set(defaults.object(forKey: key), forKey: key)
+        }
+        return copy
+    }
+
+    @Test("Closing the price behind the bin opens the feed; no second price until the next open, which can close")
+    func closedPrice8OpensTheFeed() async {
+        let defaults = freshDefaults(), clock = Clock(), log = Log(), sink = Sink()
+        let paths = atFeed(defaults, clock: clock)
+        paths.binWasEmptied(bytes: 10, isEstimated: false)
+        paths.clearedClosed()
+        saveStage(.subscribe, defaults)
+        let e = await priced(paths)
+        let flow = launch(defaults, log, sink: sink, tailEnded: { paths.priceCameUp() },
+                          price: { e.presentOnboardingPaywall() })
+        tap(flow, .continue)
+        flow.send(.gateChanged(isHard: true))
+        e.paywallAppeared()
+        #expect(e.paywallCanClose)
+        e.closePaywallByPerson()
+        e.paywallDisappeared()
+        flow.send(.paywallClosed)
+        #expect(flow.state.stage == .done && flow.state.screen == nil)
+        #expect(sink.events.filter { $0 == .laterDone }.count == 1)
+        #expect(!paths.priceIsDue)
+        reopen(paths)
+        e.raiseEachOpenPrice(canPresent: true)
+        #expect(e.paywallRequest == .eachOpen && e.paywallCanClose)
+    }
+
+    @Test("A kill on the price behind the bin gives a price with an X, before and after it was on screen",
+          arguments: [false, true])
+    func killOnPrice8GivesX(appeared: Bool) async {
+        let defaults = freshDefaults(), clock = Clock()
+        let paths = atFeed(defaults, clock: clock)
+        emptyBinAndTail(paths, defaults)
+        if appeared { paths.priceAppeared() }
+        let next = store(defaults, clock: clock)
+        #expect(next.priceIsDue)
+        let e = await priced(next)
+        e.raiseEachOpenPrice(canPresent: true)
+        #expect(e.paywallRequest == .eachOpen && e.paywallCanClose)
+    }
+
+    @Test("A tail that ended offline had no price: the next open raises it, and the clock starts there")
+    func offlineTailStartsTheClockLater() async {
+        let defaults = freshDefaults(), clock = Clock()
+        let paths = atFeed(defaults, clock: clock)
+        emptyBinAndTail(paths, defaults)
+        #expect(!paths.priceIsDue && binPriceDate(defaults) == nil)
+        clock.advance(hours: 100)
+        reopen(paths)
+        #expect(!paths.freeTimeOver && paths.priceIsDue)
+        let e = await priced(paths)
+        e.raiseEachOpenPrice(canPresent: true)
+        e.paywallAppeared()
+        #expect(e.paywallRequest == .eachOpen && e.paywallCanClose && binPriceDate(defaults) == clock.now)
+    }
+
+    @Test("The clock set back after the price behind the bin starts its 48 hours again; after the latch it stays")
+    func clockSetBackAfterPrice8() {
+        let defaults = freshDefaults(), clock = Clock()
+        let paths = atFeed(defaults, clock: clock)
+        emptyBinAndTail(paths, defaults)
+        paths.priceAppeared()
+        clock.advance(hours: -100)
+        reopen(paths)
+        #expect(!paths.freeTimeOver && binPriceDate(defaults) == clock.now)
+        clock.advance(hours: 49)
+        reopen(paths)
+        clock.advance(hours: -100)
+        reopen(paths)
+        #expect(paths.freeTimeOver && !paths.holdsHardPrice)
+    }
+
+    @Test("No latch behind the bin while the bin is being emptied; the next open latches")
+    func laterEmptyBinHoldsTheLatch() {
+        let defaults = freshDefaults(), clock = Clock()
+        let paths = atFeed(defaults, clock: clock)
+        emptyBinAndTail(paths, defaults)
+        paths.priceAppeared()
+        clock.advance(hours: 49)
+        paths.binIsEmptying = true
+        reopen(paths)
+        #expect(!paths.freeTimeOver && paths.holdsHardPrice)
+        paths.binIsEmptying = false
+        reopen(paths)
+        #expect(paths.freeTimeOver)
+    }
+
+    @Test("A person who had a plan before has no X behind the bin")
+    func pastPayerPrice8HasNoX() async {
+        let defaults = freshDefaults(), clock = Clock()
+        let paths = atFeed(defaults, clock: clock)
+        emptyBinAndTail(paths, defaults)
+        let payer = freshDefaults()
+        payer.set(true, forKey: Entitlements.hadPlanKey)
+        let e = await priced(paths, defaults: payer)
+        e.presentOnboardingPaywall()
+        #expect(e.paywallRequest == .onboardingEnd && !e.paywallCanClose)
+        e.clearPaywall()
+        e.enforceHardGate(canPresent: true)
+        #expect(e.paywallRequest == .hardGate && !e.paywallCanClose)
+    }
+
+    @Test("The end of the 48 hours behind the bin is counted once, in the new session of a return or of a cold start")
+    func afterBinOverIsCounted() {
+        func usage() -> Usage {
+            let name = "NewBTests.usage.\(UUID().uuidString)"
+            let d = UserDefaults(suiteName: name)!
+            d.removePersistentDomain(forName: name)
+            return Usage(defaults: d)
+        }
+        let clock = Clock()
+        let warm = usage()
+        warm.beginSession(cold: true)
+        let defaults = freshDefaults()
+        let paths = atFeed(defaults, clock: clock, usage: warm)
+        emptyBinAndTail(paths, defaults)
+        paths.priceAppeared()
+        clock.advance(hours: 49)
+        paths.appWentToBackground()
+        warm.endSession(by: "background")
+        warm.beginSession(cold: false)
+        paths.storeWasRead(after: paths.departures)
+        #expect(warm.current.counts["start.afterBin.over"] == 1)
+        reopen(paths)
+        #expect(warm.current.counts["start.afterBin.over"] == 1)
+        #expect(warm.current.counts["start.freeTime.over"] == nil)
+
+        let other = freshDefaults()
+        let early = atFeed(other, clock: clock)
+        emptyBinAndTail(early, other)
+        early.priceAppeared()
+        clock.advance(hours: 49)
+        let cold = usage()
+        _ = store(other, clock: clock, usage: cold)
+        cold.beginSession(cold: true)
+        #expect(cold.current.counts["start.afterBin.over"] == 1)
+        #expect(cold.current.counts["start.freeTime.over"] == nil)
     }
 
     @Test("The ad price event is not used up for new B before a price showed; an old finished install is seeded")

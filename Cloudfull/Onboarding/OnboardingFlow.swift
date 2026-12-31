@@ -336,7 +336,8 @@ enum OnboardingAnalyticsEvent: Equatable {
     case laterStage(LaterStage)
     /// New B: a launch continued an unfinished tail, at this stage.
     case laterResumed(OnboardingStage)
-    /// New B: the tail ended in the app (bought, already has a plan, or the store never answered).
+    /// New B: the tail ended in the app (the price at its end was closed or bought, the person already has a plan, or
+    /// the store never answered).
     case laterDone
 }
 

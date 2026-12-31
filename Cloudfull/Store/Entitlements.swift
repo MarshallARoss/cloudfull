@@ -225,7 +225,10 @@ final class Entitlements: ObservableObject {
     /// New B: the price with no close button is on screen (`StartPathStore.hardPriceAppeared`, which counts it when the
     /// 48 hours are the reason).
     private let hardPriceAppeared: @MainActor () -> Void
-    /// True when the price screen that is up has a close button: path B, before the first Empty Bin.
+    /// New B: a price is on screen (`StartPathStore.priceAppeared`, which starts the clock behind the bin).
+    private let priceAppeared: @MainActor () -> Void
+    /// True when the price screen that is up has a close button: old B before the first Empty Bin; new B for 48 hours
+    /// after the price behind the bin.
     var paywallCanClose: Bool { paywallRequest != nil && plainGate == .hardPaywall && gate == .full }
     /// What the last payment-history read said (read only for a person who looks locked). For the hard reason.
     private var lastHistory = PaymentHistory.empty
@@ -280,18 +283,14 @@ final class Entitlements: ObservableObject {
     /// once per raise, so a raise that never reached the screen counts nothing.
     func paywallAppeared() {
         paywallOnScreenCount += 1
+        // Before the guard, which leaves for `onboardingEnd`. Here the price is on screen; at the raise it is not sure.
+        if paywallRequest != nil { priceAppeared() }
         guard let request = paywallRequest, request == .hardGate || request == .eachOpen, !hardCoverAppeared else { return }
         hardCoverAppeared = true
         Usage.shared.paywallShown(request, hardReason: hardReasonNow)
         // The ad event goes once per person: this cover re-raises on its own and at every launch.
         sendAdPaywallShownOnce()
         if request == .hardGate, hardReason == "neverPaid" { hardPriceAppeared() }
-    }
-    /// New B: the 48 hours ended while the price with a close button was still up, so it has no button now. No new raise:
-    /// that would count a close the person never made. The visit keeps the source `eachOpen`.
-    func openPriceTurnedHard() {
-        guard paywallRequest == .eachOpen, hardCoverAppeared, gate == .hardPaywall else { return }
-        hardPriceAppeared()
     }
     func paywallDisappeared() { paywallOnScreenCount = max(0, paywallOnScreenCount - 1) }
     /// When the request was last raised. The cover can take several seconds to appear while the app starts
@@ -482,9 +481,11 @@ final class Entitlements: ObservableObject {
          launchArguments: [String] = ProcessInfo.processInfo.arguments, firstReadCap: TimeInterval = 5,
          startPathHolds: @escaping @MainActor () -> Bool = { StartPathStore.shared.holdsHardPrice },
          hardPriceAppeared: @escaping @MainActor () -> Void = { StartPathStore.shared.hardPriceAppeared() },
+         priceAppeared: @escaping @MainActor () -> Void = { StartPathStore.shared.priceAppeared() },
          installKindNote: @escaping @MainActor (AppTransactionFacts) -> Void = { InstallKind.note($0) }) {
         self.startPathHolds = startPathHolds
         self.hardPriceAppeared = hardPriceAppeared
+        self.priceAppeared = priceAppeared
         self.installKindNote = installKindNote
         self.firstReadCap = firstReadCap
         #if DEBUG

@@ -16,9 +16,10 @@ import Foundation
 /// tool until the person used it, then at the filter, then at the bin. After the first Empty Bin the person sees what was
 /// cleared, and then the price with no close button.
 ///
-/// New B is B with another order: no price on the first feed; a price with a close button at later opens for 48 hours,
-/// then a price with none; and after the first Empty Bin the screens Notifications, Keep the best, Savings and the price
-/// (the "tail"). A B install from 1.3.14 stays as it was ("old B").
+/// New B is B with another order: no price until the first Empty Bin. After it come the screens Notifications, Keep the
+/// best, Savings and the price with a close button (the "tail"); that button stays for 48 hours after that price. A
+/// person who never empties the bin gets the price with no close button 48 hours after the first feed. A B install from
+/// 1.3.14 stays as it was ("old B").
 ///
 /// An install that is older than 1.3.14 gets no letter: it sees path A.
 enum StartPath: String {
@@ -108,11 +109,14 @@ final class StartPathStore: ObservableObject {
     nonisolated static let emptiedKey = "start.binEmptied.v1"
     /// New B. A mark of its own, never "the letter is B": old B people have the letter too.
     nonisolated static let newBKey = "start.newB.v1"
-    /// New B: when the first feed opened. The 48 hours start here.
+    /// New B: when the first feed opened. With the bin never emptied, the 48 hours start here.
     nonisolated static let firstFeedKey = "start.firstFeedAt.v1"
-    /// New B: the 48 hours ended with the bin never emptied. Only ever goes from false to true.
+    /// New B: the 48 hours ended, on the clock of the first feed or of the price behind the bin. Only ever goes from
+    /// false to true.
     nonisolated static let freeTimeOverKey = "start.freeTimeOver.v1"
-    /// New B: how long after the first feed the price still has a close button.
+    /// New B: when the first price after the first Empty Bin was on screen. The 48 hours of its close button start here.
+    nonisolated static let binPriceKey = "start.binPriceAt.v1"
+    /// New B: how long each of the two clocks runs.
     nonisolated static let freeTime: TimeInterval = 48 * 3600
     /// DEBUG only: the word `newBKeep`, saved so a start from the icon stays new B.
     nonisolated static let debugPathKey = "debug.startPath.v1"
@@ -130,7 +134,8 @@ final class StartPathStore: ObservableObject {
     @Published private(set) var done: Set<StartTip> = []
     @Published private(set) var binEmptied = false
     @Published private(set) var cleared: Cleared?
-    /// New B: the price has no close button any more, because 48 hours passed with the bin never emptied.
+    /// New B: a price has no close button any more: 48 hours after the price behind the bin, or 48 hours after the first
+    /// feed with the bin never emptied.
     @Published private(set) var freeTimeOver = false
     /// New B. `begin` sets it together with the letter, so it is there before the first frame.
     private(set) var isNewB = false
@@ -231,16 +236,20 @@ final class StartPathStore: ObservableObject {
 
     var isB: Bool { letter == .b }
 
-    /// Path B while `holdsHardPrice`: the price that can close comes each time the person opens the app. True from a
-    /// start or a return from the background until a price screen came up.
-    private(set) var priceIsDue = true
+    /// True from a start or a return from the background until a price screen came up.
+    private var openHadNoPrice = true
+    /// The price that can close comes once per open. Old B: at every open. New B: only after the screens behind the
+    /// first Empty Bin (owner, 2026-12-30), so before that no open has a price.
+    var priceIsDue: Bool {
+        openHadNoPrice && (!isNewB || (binEmptied && savedStage() == OnboardingStage.done.rawValue))
+    }
     /// From the moment the app leaves until the store was read after the return. A plan that came in the meantime (an
     /// approved Ask to Buy, an offer code, another device) must not meet the price, not even for a moment.
     private(set) var waitsForStoreRead = false
     /// Counts the times the app left, so a late answer from an earlier return opens nothing.
     private(set) var departures = 0
     func appWentToBackground() {
-        priceIsDue = true
+        openHadNoPrice = true
         waitsForStoreRead = true
         departures += 1
     }
@@ -251,25 +260,27 @@ final class StartPathStore: ObservableObject {
         waitsForStoreRead = false
         decideFreeTime()
     }
-    func priceIsDueAgain() { priceIsDue = true }
-    func priceCameUp() { priceIsDue = false }
+    func priceIsDueAgain() { openHadNoPrice = true }
+    func priceCameUp() { openHadNoPrice = false }
 
     /// New B: ends the 48 hours. Runs once per open: at the end of `init` (a cold start) and at the store read of a
     /// return, so a plan that came while the app was away is known first. Never from `gate`, never from a ticker: the
     /// close button must not go away in the middle of the use.
     private func decideFreeTime() {
-        guard isNewB, !binEmptied, !freeTimeOver, !binIsEmptying else { return }
-        guard let start = defaults.object(forKey: Self.firstFeedKey) as? Date else {
-            // Repairs a missing date: the feed opened, so the 48 hours start now.
-            if savedStage() == OnboardingStage.feed.rawValue { defaults.set(now(), forKey: Self.firstFeedKey) }
+        guard isNewB, !freeTimeOver, !binIsEmptying else { return }
+        // The clock that runs: after the first Empty Bin the one of its price, before it the one of the first feed.
+        let key = binEmptied ? Self.binPriceKey : Self.firstFeedKey
+        guard let start = defaults.object(forKey: key) as? Date else {
+            // No price behind the bin showed yet: that clock did not start. Before the bin, repairs a missing date.
+            if !binEmptied, savedStage() == OnboardingStage.feed.rawValue { defaults.set(now(), forKey: key) }
             return
         }
         // The clock was ahead that day: the 48 hours start again now.
-        guard start <= now() else { defaults.set(now(), forKey: Self.firstFeedKey); return }
+        guard start <= now() else { defaults.set(now(), forKey: key); return }
         guard now().timeIntervalSince(start) >= Self.freeTime else { return }
         freeTimeOver = true
         defaults.set(true, forKey: Self.freeTimeOverKey)
-        usage?.startFreeTimeOver()
+        if binEmptied { usage?.startAfterBinOver() } else { usage?.startFreeTimeOver() }
     }
 
     /// New B, the end of the first part: the feed opens. The 48 hours start, and this open does not show a price.
@@ -287,13 +298,13 @@ final class StartPathStore: ObservableObject {
     var tailIsOwed: Bool { isNewB && binEmptied && savedStage() == OnboardingStage.feed.rawValue }
 
     /// True while a person who never had a plan can close the price screen and use every tool. `Entitlements.gate`
-    /// reads it. Old B: before the first Empty Bin, and while the "You cleared" screen is up. New B: the 48 hours with
-    /// the bin not emptied, then the "You cleared" screen until the tail starts.
+    /// reads it. Old B: before the first Empty Bin, and while the "You cleared" screen is up. New B: the 48 hours of the
+    /// clock that runs, and always from the first Empty Bin until the tail started, so no price can come before it.
     var holdsHardPrice: Bool {
         guard isB else { return false }
         if cleared != nil { return true }
         guard isNewB else { return !binEmptied }
-        return binEmptied ? tailIsOwed : !freeTimeOver
+        return tailIsOwed || !freeTimeOver
     }
 
     /// For the in-app reminder card only. Not the same question as the hold: after 48 hours the hold ends, but a
@@ -325,7 +336,7 @@ final class StartPathStore: ObservableObject {
     }
 
     /// The first Empty Bin on path B. Returns true when the "You cleared" screen must show. The end is saved at once,
-    /// so a person who closes the app on that screen meets the price at the next launch.
+    /// so an old B person who closes the app on that screen meets the price at the next launch.
     @discardableResult
     func binWasEmptied(bytes: Int64, isEstimated: Bool) -> Bool {
         guard isB, !binEmptied else { return false }
@@ -344,6 +355,12 @@ final class StartPathStore: ObservableObject {
     /// New B: an item was put in the bin.
     func itemWasQueued() {
         if isNewB { adFirstItem() }
+    }
+
+    /// New B: a price is on screen. The first one after the first Empty Bin starts the 48 hours of its close button.
+    func priceAppeared() {
+        guard isNewB, binEmptied, defaults.object(forKey: Self.binPriceKey) == nil else { return }
+        defaults.set(now(), forKey: Self.binPriceKey)
     }
 
     /// New B: the price with no close button is on screen because the 48 hours ended.
