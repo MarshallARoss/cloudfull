@@ -102,12 +102,12 @@ final class StartPathUITests: XCTestCase {
         next("keep-the-best")
         element("onboarding_subscribe_continue").tap()
         let deadline = Date().addingTimeInterval(45)
-        while Date() < deadline, !element("paywall_root").exists, !element("onboarding_savings_start").exists {
+        while Date() < deadline, !element("paywall_root").exists, !element("onboarding_savingsPay_button").exists {
             Thread.sleep(forTimeInterval: 0.5)
         }
-        if element("onboarding_savings_start").exists {
-            next("numbers")
-            element("onboarding_savings_start").tap()
+        if element("onboarding_savingsPay_button").exists {
+            next("savings-path")
+            walkSavingsPath()
         }
         see("paywall_root", 45)
         picture(String(format: "%@-%02d-price", p, n), after: 3)
@@ -332,7 +332,7 @@ final class StartPathUITests: XCTestCase {
         picture("K-06-again")
         noPrice(3, "a price over screen 6 after a kill")
         tap("onboarding_subscribe_continue")
-        see("onboarding_savings_start", 45)
+        see("onboarding_savingsPay_button", 45)
 
         relaunchNewB()
         see("onboarding_title_subscribe", 60)
@@ -635,14 +635,23 @@ final class StartPathUITests: XCTestCase {
         XCTFail("screen 5 did not come to rest")
     }
 
-    /// From "Keep the best": the numbers screen, then the price.
+    /// Taps through the savings path. Its two variants have three or four screens, one button each.
+    private func walkSavingsPath() {
+        let button = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'onboarding_savings'")).firstMatch
+        for _ in 0..<8 where button.waitForExistence(timeout: 3) {
+            button.tap()
+            Thread.sleep(forTimeInterval: 1)   // the app ignores a tap while a screen slides in
+        }
+    }
+
+    /// From "Keep the best": the savings path, then the price.
     private func walkTailToPrice(_ name: String) {
         see("onboarding_subscribe_continue")
         picture("\(name)-keep-the-best")
         element("onboarding_subscribe_continue").tap()
-        see("onboarding_savings_start", 45)
-        picture("\(name)-numbers")
-        element("onboarding_savings_start").tap()
+        see("onboarding_savingsPay_button", 45)
+        picture("\(name)-savings-path")
+        walkSavingsPath()
         see("paywall_root", 45)
         picture("\(name)-price", after: 3)
     }

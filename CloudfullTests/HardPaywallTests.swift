@@ -214,40 +214,18 @@ struct AccessGateTests {
     }
 }
 
-@Suite("Paywall 1.3.3 copy")
-struct PaywallTrialCopyTests {
-    @Test("A 7-day trial reads from the offer period and the product price")
-    func trialLineFromPeriod() {
-        let line = PaywallView.trialLine(value: 1, unit: .week, price: "$2.99")
-        #expect(line.primary == "7 days free")
-        #expect(line.safeLine == "7 days free, then $2.99 a month.")
-        #expect(line.adjective == "7-day")
-        #expect(PaywallView.monthlyButtonTitle(line) == "Start 7-day free trial")
-    }
-
-    @Test("A 3-day trial is not hard-coded as 7")
-    func threeDays() {
-        let line = PaywallView.trialLine(value: 3, unit: .day, price: "$3.99")
-        #expect(line.primary == "3 days free")
-        #expect(PaywallView.monthlyButtonTitle(line) == "Start 3-day free trial")
-    }
-
-    @Test("Not eligible: the button is Subscribe")
-    func notEligible() {
-        #expect(PaywallView.monthlyButtonTitle(nil) == "Subscribe")
-    }
-
+@Suite("Paywall one-time copy")
+struct PaywallOneTimeCopyTests {
     @Test("Owner words")
     func ownerWords() {
-        #expect(PaywallCopy.hardTitle == "Try & Buy Cloudfull")
-        #expect(PaywallCopy.body == "Subscribe or buy to delete, keep, share, organize, shrink videos, and more.")
-        #expect(PaywallCopy.lifetimeBuyNow == "Buy now")
-        #expect(String(format: PaywallCopy.lifetimeLine, "$9.99") == "Lifetime: $9.99 one payment. ")
-        #expect(PaywallCopy.monthlyCaption == "Cancel or purchase anytime. Your subscription funds updates and new features. Thanks for supporting a small business.")
+        #expect(PaywallCopy.hardTitle == "Buy Cloudfull")
+        #expect(PaywallCopy.body == "Buy once to delete, keep, share, organize, shrink videos, and more.")
+        #expect(PaywallCopy.oneTimeEyebrow.uppercased() == "ONE TIME")
+        #expect(PaywallCopy.priceOnce("$9.99") == "$9.99 once")
+        #expect(PaywallCopy.payOnce("$9.99") == "Pay $9.99 once")
+        #expect(PaywallCopy.onceCaption == "One payment. No subscription. Thanks for supporting a small business.")
+        #expect(PaywallCopy.settingsStatusNone == "Buy once to keep, delete, share, shrink, and more.")
     }
-
-    @Test("The trial-primary switch defaults to on (owner approved 2026-12-18); the Apple-safe variant is one constant away")
-    func switchDefault() { #expect(PaywallMetrics.trialIsPrimary) }
 }
 
 /// `Entitlements` with the hard paywall: the settled flag, the payment history and the cover.
@@ -967,7 +945,7 @@ extension EntitlementsStoreKitTests {
         let monthly = try #require(e.products.first { $0.id == StoreProducts.monthly })
         let offer = try #require(monthly.subscription?.introductoryOffer)
         #expect(offer.paymentMode == .freeTrial)
-        #expect(PaywallView.trialLine(value: offer.period.value, unit: offer.period.unit, price: monthly.displayPrice).primary == "7 days free")
+        #expect(offer.period.unit == .week && offer.period.value == 1, "7 days")
         // Eligibility is StoreKit's own answer (an earlier test in this process may have used the group's intro
         // offer, which StoreKit Test remembers); the app must mirror it.
         var spins = 0
@@ -1004,7 +982,7 @@ extension EntitlementsStoreKitTests {
         #expect(legacyOnly.offeredMonthlyID == StoreProducts.legacyMonthly)
         #expect(legacyOnly.offeredLifetimeID == StoreProducts.legacyLifetime)
         let legacyMonthly = try #require(legacyOnly.products.first { $0.id == legacyOnly.offeredMonthlyID })
-        #expect(legacyMonthly.subscription?.introductoryOffer == nil)        // no trial wording for the earliest plan
+        #expect(legacyMonthly.subscription?.introductoryOffer == nil)        // no trial on the earliest plan
         let none = await entitlements(loading: [])
         #expect(none.productsLoadFailed)
     }

@@ -7,7 +7,6 @@
 //
 
 import Foundation
-import StoreKit
 
 /// Every string here is owner copy. The English text is the catalog key in
 /// `Localizable.xcstrings`; a changed word needs a new catalog entry. In a
@@ -17,86 +16,22 @@ enum PaywallCopy {
 
     // MARK: - Paywall body
 
-    static let title = String(localized: "Purchase Cloudfull")
-    /// The hard paywall's title (1.3.3, owner's words). One line.
-    static let hardTitle = String(localized: "Try & Buy Cloudfull")
-    static let body = String(localized: "Subscribe or buy to delete, keep, share, organize, shrink videos, and more.")
+    /// The price screen's title. One line.
+    static let hardTitle = String(localized: "Buy Cloudfull")
+    static let body = String(localized: "Buy once to delete, keep, share, organize, shrink videos, and more.")
 
-    // MARK: - Product wording
+    // MARK: - The one-time price
 
-    /// The small label above each card's price, and the word after it.
-    static let monthlyEyebrow = String(localized: "Monthly")
-    static let monthlyPeriod = String(localized: "per month")
-    static let lifetimeEyebrow = String(localized: "Lifetime")
-    static let lifetimePeriod = String(localized: "one payment")
-    /// The purchase buttons inside the cards. The price sits above them,
-    /// bigger, so neither says "free".
-    static let subscribeButton = String(localized: "Subscribe")
-    /// Lifetime is one text line above the trial button (1.3.3): the price, then the tappable words.
-    /// One localizable sentence, so a translation can move either part.
-    static func lifetimeSentence(price: String, buyNow: String) -> String {
-        String(localized: "Lifetime: \(price) one payment. \(buyNow)")
-    }
-    /// The part of the line before `lifetimeBuyNow`, with a `%@` slot for the price.
-    static var lifetimeLine: String { lifetimeSentence(price: "%@", buyNow: "") }
-    /// The tappable, underlined word (same weight as the line) at the end of the lifetime line.
-    static let lifetimeBuyNow = String(localized: "Buy now")
-    /// While the lifetime product has not loaded.
-    static let lifetimePricePlaceholder = "—"
-
-    // MARK: - 1.3.3 trial wording (the trial length and the price always come from the product)
-
-    // One full sentence per unit, so a translation can agree and reorder. The catalog holds the plurals.
-
-    /// The big bold part of the monthly line: "7 days free".
-    static func trialPrimary(value: Int, unit: Product.SubscriptionPeriod.Unit) -> String {
-        switch unit {
-        case .day: return String(localized: "\(value) days free")
-        case .week: return String(localized: "\(value * 7) days free")
-        case .month: return String(localized: "\(value) months free")
-        case .year: return String(localized: "\(value) years free")
-        @unknown default: return String(localized: "\(value) free")
-        }
-    }
-
-    /// The bold line of the Apple-safe layout (the price stays the biggest text on the card,
-    /// App Review guideline 3.1.2).
-    static func trialSafeLine(value: Int, unit: Product.SubscriptionPeriod.Unit, price: String) -> String {
-        switch unit {
-        case .day: return String(localized: "\(value) days free, then \(price) a month.")
-        case .week: return String(localized: "\(value * 7) days free, then \(price) a month.")
-        case .month: return String(localized: "\(value) months free, then \(price) a month.")
-        case .year: return String(localized: "\(value) years free, then \(price) a month.")
-        @unknown default: return String(localized: "\(value) free, then \(price) a month.")
-        }
-    }
-
-    /// The monthly button when the person can take the trial.
-    static func trialButton(value: Int, unit: Product.SubscriptionPeriod.Unit) -> String {
-        switch unit {
-        case .day: return String(localized: "Start \(value)-day free trial")
-        case .week: return String(localized: "Start \(value * 7)-day free trial")
-        case .month: return String(localized: "Start \(value)-month free trial")
-        case .year: return String(localized: "Start \(value)-year free trial")
-        @unknown default: return String(localized: "Start \(value) free trial")
-        }
-    }
-
-    /// The monthly price line with a trial: "7 days free then $1 / month".
-    static func trialPriceLine(trial: String, price: String) -> String {
-        String(localized: "\(trial) then \(price) / month")
-    }
-
-    /// The monthly price line without a trial: "$1 / month".
-    static func monthlyPriceLine(price: String) -> String {
-        String(localized: "\(price) / month")
-    }
-
-    /// What follows the price in `monthlyPriceLine`.
-    static var perMonthSuffix: String { monthlyPriceLine(price: "") }
-
-    /// Under the monthly line, left aligned, on every paywall (owner's words, 2026-12-18).
-    static let monthlyCaption = String(localized: "Cancel or purchase anytime. Your subscription funds updates and new features. Thanks for supporting a small business.")
+    /// The small label above the price (the style draws it in capitals).
+    static let oneTimeEyebrow = String(localized: "One time")
+    /// "$9.99 once".
+    static func priceOnce(_ price: String) -> String { String(localized: "\(price) once") }
+    /// The pay button.
+    static func payOnce(_ price: String) -> String { String(localized: "Pay \(price) once") }
+    /// Under the price.
+    static let onceCaption = String(localized: "One payment. No subscription. Thanks for supporting a small business.")
+    /// While the product has not loaded.
+    static let pricePlaceholder = "—"
 
     // MARK: - Terms footnote
 
@@ -129,7 +64,7 @@ enum PaywallCopy {
 
     // MARK: - Settings status row
 
-    static let settingsStatusNone = String(localized: "Subscribe or buy to keep, delete, share, shrink, and more.")
+    static let settingsStatusNone = String(localized: "Buy once to keep, delete, share, shrink, and more.")
     static let settingsStatusUnknown = String(localized: "Checking your purchase…")
     /// Takes one `%@`: the trial's end date.
     static let settingsStatusTrial = String(localized: "Free trial · ends %@")
@@ -176,13 +111,5 @@ enum PaywallCopy {
     static let supportLinkLabel = String(localized: "Message Marshall")
     /// The website support page, in the footer link row.
     static let supportPageLinkLabel = String(localized: "Support")
-
-    // MARK: - Message-me sheet (1.3.12)
-
-    /// The headline of the small sheet after a cancelled trial sheet. The two buttons reuse `supportLinkLabel` and the trial button title.
-    static let messageSheetTitle = String(localized: "Message me")
-    static let messageSheetBody = String(localized: "Ask about pricing and other options to get Cloudfull.")
-
-    // MARK: - Per-source action line
 
 }

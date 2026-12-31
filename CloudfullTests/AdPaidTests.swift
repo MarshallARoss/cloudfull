@@ -77,6 +77,27 @@ struct AdPaidTests {
         #expect(paidCounts(log) == ["ads.paid.accepted"])
     }
 
+    @Test("The 29.99 and 59.99 unlocks send their own price in USD, as a lifetime purchase", arguments: ["29.99", "59.99"])
+    func biggerUnlocksSendTheirPrice(amount: String) {
+        let defaults = makeSuite()
+        defaults.set("1", forKey: FirstPayment.markerKey)
+        let sink = FakeAdSink()
+        let events = sending(defaults, sink: sink, log: AdUsageLog())
+        var sale = fact(.lifetime, id: 1)
+        sale.price = Decimal(string: amount)
+        events.purchased(sale)
+        #expect(sink.events.count == 2)
+        for event in sink.events {
+            switch event {
+            case .lifetimePurchased(let p), .paid(let p):
+                #expect(p.price == Decimal(string: amount))
+                #expect(p.currencyCode == "USD")
+            default:
+                Issue.record("unexpected event \(event.usageName)")
+            }
+        }
+    }
+
     @Test("A Monthly first payment sends Subscribe, then Paid")
     func monthlySendsPaid() {
         let defaults = makeSuite()
