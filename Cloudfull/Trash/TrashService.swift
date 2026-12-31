@@ -363,7 +363,21 @@ final class TrashService: ObservableObject {
     @discardableResult
     func emptyBin(sizesFor estimate: NextPlanStore? = nil) async -> Set<String>? {
         lastEmptied = []
+        #if DEBUG
+        // Where the time goes between the tap and the question of iOS, and until its answer.
+        let clock = ContinuousClock()
+        var mark = clock.now
+        func logStep(_ step: String) {
+            let now = clock.now
+            DiagnosticsLog.shared.log("EmptyBin", "\(step)_ms_\(Int((now - mark) / .milliseconds(1)))_rows_\(entries.count)")
+            mark = now
+        }
+        logStep("tap")
+        #endif
         await ensureResolverPrimedIfNeeded()
+        #if DEBUG
+        logStep("primed")
+        #endif
         guard PhotosAccess(library.authStatus).canReadPhotos, resolver.isDestructiveActionSafe else { return nil }
 
         // Plain copies of what the counts need, taken before the
@@ -398,6 +412,9 @@ final class TrashService: ObservableObject {
         // row is not skipped.
         let liveSnapshot = entries
         let (spotFound, spotResolvedByCloudKey, spotLibraryIsEmpty) = await spotCheckLiveness(for: liveSnapshot)
+        #if DEBUG
+        logStep("spotcheck_cloudkeys_\(liveSnapshot.filter { $0.cloudKey != nil }.count)")
+        #endif
         if !spotLibraryIsEmpty {
             feedPhotoSnapshot(liveSnapshot, found: spotFound, resolvedByCloudKey: spotResolvedByCloudKey)
             let deadNow = Set(liveSnapshot.compactMap { entry in
@@ -439,7 +456,15 @@ final class TrashService: ObservableObject {
                                                         queuedAt: target.entry.queuedAt))
         }
 
-        guard let deletedLiveIDs = await library.deleteAssets(ids: liveIDs) else {
+        #if DEBUG
+        logStep("sizes_asks_ios_now")
+        defer { logStep("end") }
+        #endif
+        let answer = await library.deleteAssets(ids: liveIDs)
+        #if DEBUG
+        logStep("ios_answered_\(answer != nil)")
+        #endif
+        guard let deletedLiveIDs = answer else {
             // Cancelled or errored. Nothing changed. The queue stays
             // exactly as it was.
             return nil
