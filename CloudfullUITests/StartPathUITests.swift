@@ -29,9 +29,9 @@ final class StartPathUITests: XCTestCase {
         try FileManager.default.createDirectory(atPath: shots, withIntermediateDirectories: true)
     }
 
-    private func launch(_ path: String, fromStart: Bool, access: String = "none") {
+    private func launch(_ path: String, fromStart: Bool, access: String = "none", more: [String] = []) {
         app.launchArguments = ["-cloudfull-start-path=\(path)", "-cloudfull-access=\(access)", "-cloudfull-savings=87", "-cloudfull-streak-off"]
-            + (fromStart ? ["-cloudfull-onboarding-stage=photos"] : [])
+            + (fromStart ? ["-cloudfull-onboarding-stage=photos"] : []) + more
         app.launch()
     }
 
@@ -88,6 +88,7 @@ final class StartPathUITests: XCTestCase {
         // Screen 5 shows no button until the time wheel moved.
         let wheel = app.pickerWheels.firstMatch
         XCTAssertTrue(wheel.waitForExistence(timeout: 120), "no time wheel")
+        waitUntilStill(wheel)
         next("notifications")
         moveWheel(wheel)
         see("onboarding_skip")
@@ -184,12 +185,24 @@ final class StartPathUITests: XCTestCase {
         finishPathB()
     }
 
-    /// Run after a stopped `testPathB`, on the same install: a person who comes back to the feed.
+    /// A person of old B who comes back with the bin not emptied: the price with a close button, then the feed with the
+    /// tips. It sets up its own start, so it does not need the install of an earlier test.
     func testPathBRest() {
-        launch("B", fromStart: false)
+        launch("B", fromStart: false, more: ["-cloudfull-start-reset", "-cloudfull-onboarding-stage=done"])
+        allowPhotosIfAsked()
         tap("paywall_close", 60)
+        XCTAssertTrue(element("paywall_root").waitForNonExistence(timeout: 15), "the price did not close")
         see("rail_trash", 60)
+        see("start_tip_swipe")
         picture("B-13b-feed-again", after: 3)
+
+        swipeToAVideoWithAllTools()
+        for tip in ["share", "shrink", "delete"] { see("start_tip_\(tip)") }
+        tap("rail_share")
+        XCTAssertTrue(element("ActivityListView").waitForExistence(timeout: 30), "no share sheet")
+        closeShareSheet()
+        XCTAssertTrue(element("ActivityListView").waitForNonExistence(timeout: 10), "the share sheet did not close")
+        noTip("share")
         finishPathB()
     }
 
@@ -592,13 +605,34 @@ final class StartPathUITests: XCTestCase {
 
     /// Drags the hour wheel from its middle, as a finger does, and proves that the time changed. (`swipeUp()` on the
     /// wheel element does not reach the wheel of this screen: the time and the buttons stayed as before.)
+    /// One more drag, never two, when the hour stayed; the note in the log says so.
     private func moveWheel(_ wheel: XCUIElement) {
+        waitUntilStill(wheel)
         let before = wheel.value as? String
-        let middle = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -90)),
-                     withVelocity: .slow, thenHoldForDuration: 0.1)
-        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before ?? ""), object: wheel)
-        XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 10), .completed, "the time wheel did not move: \(before ?? "?")")
+        for drag in 1...2 {
+            let middle = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -90)),
+                         withVelocity: .slow, thenHoldForDuration: 0.1)
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before ?? ""), object: wheel)
+            if XCTWaiter().wait(for: [changed], timeout: 10) == .completed { return }
+            print("START-NOTE drag \(drag) did not move the hour wheel")
+        }
+        XCTFail("the time wheel did not move: \(before ?? "?")")
+    }
+
+    /// Screen 5 stands still: its title is in the middle and the wheel has the same place twice. The wheel can be found
+    /// while its screen still slides in after "Allow access"; a drag at the hour wheel then lands on the minute wheel.
+    private func waitUntilStill(_ wheel: XCUIElement) {
+        let title = element("onboarding_title_notifications")
+        let deadline = Date().addingTimeInterval(20)
+        var last = CGRect.null
+        while Date() < deadline {
+            let now = wheel.frame
+            if now == last, abs(title.frame.midX - app.frame.midX) < 2 { return }
+            last = now
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        XCTFail("screen 5 did not come to rest")
     }
 
     /// From "Keep the best": the numbers screen, then the price.
@@ -621,7 +655,7 @@ final class StartPathUITests: XCTestCase {
     private func swipeToAVideoWithAllTools() {
         let delete = element("rail_trash")
         let shrink = element("rail_shrink")
-        for _ in 0..<6 {
+        for _ in 0..<20 {   // with no Shrinkable filter the next such video can be some pages away
             app.swipeUp()
             Thread.sleep(forTimeInterval: 2)
             closeDailyCard()
@@ -631,7 +665,7 @@ final class StartPathUITests: XCTestCase {
                 Thread.sleep(forTimeInterval: 0.5)
             }
         }
-        XCTFail("no video with Shrink and Delete on after 6 swipes")
+        XCTFail("no video with Shrink and Delete on after 20 swipes")
     }
 
     /// Stops on a video with all tools whose next video has them too. A video that is too small to shrink does not
@@ -671,9 +705,25 @@ final class StartPathUITests: XCTestCase {
         XCTAssertTrue(newest.waitForNonExistence(timeout: 8), "the filter menu did not close")
     }
 
+    /// Drags the share sheet down. The sheet comes up tall and empty, then iOS fills in its rows and moves it to its
+    /// final height. A drag before that does not close it, so wait for the rows and for a frame that does not move.
+    /// One more drag (never more) when the sheet is still up after 5 s.
     private func closeShareSheet() {
-        let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
-        from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
+        let sheet = element("ActivityListView")
+        _ = app.cells["actionGroupCell"].firstMatch.waitForExistence(timeout: 20)
+        var last = CGRect.null
+        for _ in 0..<20 {
+            let now = sheet.exists ? sheet.frame : .null
+            if !now.isNull, now == last { break }
+            last = now
+            Thread.sleep(forTimeInterval: 0.5)
+        }
+        for drag in 1...2 {
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.99)))
+            if sheet.waitForNonExistence(timeout: 5) { return }
+            print("START-NOTE drag \(drag) did not close the share sheet")
+        }
     }
 
     /// The app's own question "Want a daily "On this day"?" can come over the feed at a later start of the app.
