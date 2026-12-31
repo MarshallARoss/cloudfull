@@ -8,8 +8,10 @@
 
 import XCTest
 
-/// Walks a new person through both paths of the start test and saves a picture of every screen.
-/// Run each test on a fresh install (uninstall the app first): the flow saves its state on the phone.
+/// Walks a new person through both paths of the start test and through new B (1.3.15), and saves a picture of every
+/// screen.
+/// Run each test on a fresh install (uninstall the app first): the flow saves its state on the phone. The new B tests
+/// also need iOS to have no answer about notifications, or screen 5 does not come.
 /// Pictures go to `START_SHOTS_DIR` (default: the temporary folder).
 /// `testPathB` needs a library with 10 or more videos that can be shrunk (shorter side 2160 px or more): with fewer,
 /// the first open has no Shrinkable filter. Each run deletes one such video, so add more to the simulator in time
@@ -236,6 +238,312 @@ final class StartPathUITests: XCTestCase {
                 app.terminate()
             }
         }
+    }
+
+    // MARK: - New B (1.3.15)
+
+    /// New B is Welcome, What it does, Allow access, then the feed. No price on the first feed, a price that can close
+    /// at the next open, and after the first Empty Bin: You cleared, 5, 6, 7 and the price with no close button.
+    func testNewB() {
+        app.resetAuthorizationStatus(for: .photos)
+        launchNewB(first: ["-cloudfull-onboarding-stage=photos"])
+        for (id, name) in [("onboarding_title_welcome", "01-welcome"),
+                           ("onboarding_title_whatItDoes", "02-what-it-does"),
+                           ("onboarding_title_allowAccess", "03-allow-access")] {
+            see(id)
+            picture("N-\(name)")
+            tapContinue()
+        }
+        let allow = springboard.buttons["Allow Full Access"]
+        if allow.waitForExistence(timeout: 90) { allow.tap() } else { XCTFail("no Photos question from iOS") }
+
+        see("rail_trash", 90)
+        see("start_tip_swipe")
+        XCTAssertFalse(element("onboarding_title_walkthrough").exists, "new B showed the tutorial")
+        picture("N-04-first-feed", after: 3)
+        noPrice(40, "a price on the first feed")
+
+        leaveAndReturn()
+        see("paywall_root", 20)
+        picture("N-05-price-on-open", after: 3)
+        XCTAssertTrue(element("paywall_close").exists, "the price at a later open has no close button")
+        closePrice()
+
+        putAVideoInTheBin()
+        emptyTheBin("N-06")
+        noPrice(1, "a price over You cleared")
+        keepGoing("N-08")
+        passNotifications("N-09")
+        walkTailToPrice("N-10")
+        XCTAssertFalse(element("paywall_close").exists, "the price after the bin has a close button")
+
+        app.terminate()
+        launchNewB()
+        see("paywall_root", 90)
+        picture("N-13-relaunch-price", after: 3)
+        XCTAssertFalse(element("paywall_close").exists, "after relaunch the price has a close button")
+        XCTAssertFalse(element("onboarding_title_notifications").exists, "the screens after the bin came again")
+    }
+
+    /// The app is ended on each screen after the first Empty Bin: the next start is on the same screen, and at the
+    /// numbers screen one screen back.
+    func testNewBTailKills() {
+        launchNewB(first: ["-cloudfull-start-tail"])
+        allowPhotosIfAsked()
+        see("onboarding_title_notifications", 60)
+        noPrice(3, "a price over screen 5")
+        // A short drag that falls back to 9:00 is a move too: the buttons come.
+        let wheel = app.pickerWheels.element(boundBy: 0)
+        XCTAssertTrue(wheel.waitForExistence(timeout: 30), "no time wheel")
+        let middle = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -10)))
+        see("onboarding_skip", 5)
+        picture("K-05-short-drag")
+
+        relaunchNewB()
+        see("onboarding_title_notifications", 60)
+        picture("K-05-again")
+        noPrice(3, "a price over screen 5 after a kill")
+        passNotifications("K-05")
+        see("onboarding_subscribe_continue")
+
+        relaunchNewB()
+        see("onboarding_title_subscribe", 60)
+        picture("K-06-again")
+        noPrice(3, "a price over screen 6 after a kill")
+        tap("onboarding_subscribe_continue")
+        see("onboarding_savings_start", 45)
+
+        relaunchNewB()
+        see("onboarding_title_subscribe", 60)
+        picture("K-07-back-to-6")
+        noPrice(3, "a price over screen 6 after a kill on screen 7")
+        walkTailToPrice("K")
+        XCTAssertFalse(element("paywall_close").exists, "the price at the end has a close button")
+
+        relaunchNewB()
+        see("paywall_root", 90)
+        picture("K-08-again", after: 3)
+        XCTAssertFalse(element("paywall_close").exists, "after a kill on the price it has a close button")
+        XCTAssertFalse(element("onboarding_title_subscribe").exists, "screen 6 came again")
+    }
+
+    /// After 48 hours with the bin not emptied, the price has no close button: at a start, and at a return with the bin
+    /// open.
+    func testNewB48h() {
+        launchNewB(first: ["-cloudfull-onboarding-stage=feed", "-cloudfull-start-48h-over"])
+        allowPhotosIfAsked()
+        see("paywall_root", 90)
+        picture("H-01-price-at-start", after: 3)
+        XCTAssertFalse(element("paywall_close").exists, "after 48 hours the price has a close button")
+
+        relaunchNewB()
+        see("paywall_root", 90)
+        XCTAssertFalse(element("paywall_close").exists, "the close button came back at the next start")
+        app.terminate()
+
+        // The 48 hours end while the app is away, with the bin open.
+        let started = Date()
+        launchNewB(first: ["-cloudfull-onboarding-stage=feed", "-cloudfull-start-48h-in=60"])
+        allowPhotosIfAsked()
+        see("paywall_close", 90)
+        closePrice()
+        putAVideoInTheBin()
+        tap("bin_open")
+        see("trash_empty")
+        noPrice(1, "a price over the bin")
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: max(2, 65 - Date().timeIntervalSince(started)))
+        app.activate()
+        see("paywall_root", 30)
+        picture("H-02-price-at-return", after: 3)
+        XCTAssertFalse(element("paywall_close").exists, "after 48 hours the price has a close button")
+        XCTAssertTrue(element("trash_empty").waitForNonExistence(timeout: 10), "the bin is still under the price")
+    }
+
+    /// The Photos tab: one photo in the bin is enough for its Bin tip, so this is a short way to the screens after the
+    /// first Empty Bin.
+    func testNewBPhotosTab() {
+        launchNewB(first: ["-cloudfull-onboarding-stage=feed"])
+        allowPhotosIfAsked()
+        see("paywall_close", 90)
+        closePrice()
+        see("rail_trash", 60)
+        tap("chin_nav_button")
+        tap("chin_nav_photos", 10)
+        let delete = element("photo_rail_trash")
+        see("photo_rail_trash", 60)
+        for _ in 0..<6 where !delete.isEnabled {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 2)
+        }
+        XCTAssertTrue(delete.isEnabled, "no photo with Delete on")
+        delete.tap()
+        closeDailyCard()
+        see("start_tip_bin", 10)
+        picture("T-01-bin-tip", after: 2)
+        emptyTheBin("T-02")
+        keepGoing("T-04")
+        see("onboarding_title_notifications")
+        picture("T-05-notifications", after: 2)
+        noPrice(1, "a price over screen 5")
+    }
+
+    /// A person with a plan sees You cleared and screen 5, then the feed: no 6, no 7, no price. Their next Empty Bin has
+    /// Share, which works from the full screen.
+    func testNewBPayer() {
+        launchNewB(access: "trial", first: ["-cloudfull-onboarding-stage=feed"])
+        allowPhotosIfAsked()
+        see("rail_trash", 90)
+        noPrice(5, "a price for a person with a plan")
+        leaveAndReturn()
+        noPrice(5, "a price for a person with a plan at a return")
+
+        putAVideoInTheBin()
+        emptyTheBin("P-01")
+        keepGoing("P-03")
+        passNotifications("P-04")
+        XCTAssertFalse(element("onboarding_title_subscribe").waitForExistence(timeout: 3), "screen 6 for a payer")
+        see("rail_trash", 30)
+        noPrice(5, "a price after the screens of a payer")
+
+        putAVideoInTheBin()
+        emptyTheBin("P-05")
+        tap("cleared_share")
+        XCTAssertTrue(element("ActivityListView").waitForExistence(timeout: 30), "no share sheet over You cleared")
+        picture("P-07-share", after: 2)
+        closeShareSheet()
+        see("start_cleared")
+        keepGoing("P-08")
+        XCTAssertFalse(element("onboarding_title_notifications").waitForExistence(timeout: 3), "screen 5 came again")
+        see("rail_trash", 30)
+    }
+
+    /// Photos denied: the photo gate, and no price at any open.
+    func testNewBDenied() {
+        app.resetAuthorizationStatus(for: .photos)
+        launchNewB(first: ["-cloudfull-onboarding-stage=photos"])
+        for id in ["onboarding_title_welcome", "onboarding_title_whatItDoes", "onboarding_title_allowAccess"] {
+            see(id)
+            tapContinue()
+        }
+        let deny = springboard.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Don'")).firstMatch
+        if deny.waitForExistence(timeout: 90) { deny.tap() } else { XCTFail("no Photos question from iOS") }
+        see("permission_denied_settings", 30)
+        picture("D-01-denied")
+        noPrice(10, "a price with Photos denied")
+        leaveAndReturn()
+        see("permission_denied_settings", 30)
+        noPrice(10, "a price with Photos denied at a return")
+        relaunchNewB()
+        see("permission_denied_settings", 30)
+        noPrice(8, "a price with Photos denied at a start")
+        app.resetAuthorizationStatus(for: .photos)   // the next test can be asked again
+    }
+
+    /// `first`: the first launch of a test. It forgets the start of this install, then these arguments set it up.
+    private func launchNewB(access: String = "none", first: [String]? = nil) {
+        app.launchArguments = ["-cloudfull-start-path=newB", "-cloudfull-access=\(access)", "-cloudfull-savings=187",
+                               "-cloudfull-streak-off"] + (first.map { ["-cloudfull-start-reset"] + $0 } ?? [])
+        app.launch()
+    }
+
+    private func relaunchNewB() {
+        app.terminate()
+        launchNewB()
+    }
+
+    /// Photos is not decided on this simulator: "Allow access" and the iOS question.
+    private func allowPhotosIfAsked() {
+        guard element("onboarding_title_allowAccess").waitForExistence(timeout: 5) else { return }
+        tapContinue()
+        let allow = springboard.buttons["Allow Full Access"]
+        if allow.waitForExistence(timeout: 90) { allow.tap() } else { XCTFail("no Photos question from iOS") }
+    }
+
+    private func noPrice(_ seconds: TimeInterval, _ why: String) {
+        XCTAssertFalse(element("paywall_root").waitForExistence(timeout: seconds), why)
+    }
+
+    private func closePrice() {
+        tap("paywall_close")
+        XCTAssertTrue(element("paywall_root").waitForNonExistence(timeout: 15), "the price did not close")
+    }
+
+    private func leaveAndReturn() {
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: 2)
+        app.activate()
+    }
+
+    private func putAVideoInTheBin() {
+        see("rail_trash", 90)
+        let delete = element("rail_trash")
+        for _ in 0..<6 {
+            let deadline = Date().addingTimeInterval(8)   // the button stays off until the video is loaded
+            while Date() < deadline, !delete.isEnabled { Thread.sleep(forTimeInterval: 0.5) }
+            if delete.isEnabled { break }
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 2)
+            closeDailyCard()
+        }
+        XCTAssertTrue(delete.isEnabled, "no video with Delete on")
+        delete.tap()
+        Thread.sleep(forTimeInterval: 2)
+        closeDailyCard()
+    }
+
+    /// Opens the bin, taps Empty Bin, answers iOS, and waits for "You cleared".
+    private func emptyTheBin(_ name: String) {
+        tap("bin_open")
+        see("trash_empty")
+        picture("\(name)-a-bin")
+        element("trash_empty").tap()
+        let delete = springboard.buttons["Delete"]
+        if delete.waitForExistence(timeout: 20) { delete.tap() } else { XCTFail("no iOS Delete question") }
+        see("start_cleared", 45)
+        picture("\(name)-b-you-cleared", after: 2)
+    }
+
+    /// Keep going: "You cleared" and the bin go together. The first pictures are taken while they close.
+    private func keepGoing(_ name: String) {
+        tap("start_cleared_continue")
+        for i in 1...3 { picture("\(name)-closing-\(i)", after: 0) }
+        XCTAssertTrue(element("start_cleared").waitForNonExistence(timeout: 10), "You cleared did not close")
+        XCTAssertTrue(app.navigationBars["Bin"].waitForNonExistence(timeout: 10), "the bin did not close")
+    }
+
+    /// Screen 5: no button before the wheel moved, then "I like overpaying".
+    private func passNotifications(_ name: String) {
+        see("onboarding_title_notifications", 60)
+        let wheel = app.pickerWheels.element(boundBy: 0)
+        XCTAssertTrue(wheel.waitForExistence(timeout: 30), "no time wheel")
+        XCTAssertFalse(element("onboarding_skip").exists, "a button before the wheel moved")
+        picture("\(name)-notifications")
+        for _ in 0..<4 where !element("onboarding_skip").exists {
+            wheel.swipeUp()
+            _ = element("onboarding_skip").waitForExistence(timeout: 5)
+        }
+        see("onboarding_skip")
+        picture("\(name)-notifications-time-picked")
+        // The app ignores a tap while a screen slides in: tap again, as a person does.
+        for _ in 0..<4 where element("onboarding_skip").exists {
+            element("onboarding_skip").tap()
+            _ = element("onboarding_skip").waitForNonExistence(timeout: 10)
+        }
+        XCTAssertFalse(element("onboarding_skip").exists, "screen 5 did not go")
+    }
+
+    /// From "Keep the best": the numbers screen, then the price.
+    private func walkTailToPrice(_ name: String) {
+        see("onboarding_subscribe_continue")
+        picture("\(name)-keep-the-best")
+        element("onboarding_subscribe_continue").tap()
+        see("onboarding_savings_start", 45)
+        picture("\(name)-numbers")
+        element("onboarding_savings_start").tap()
+        see("paywall_root", 45)
+        picture("\(name)-price", after: 3)
     }
 
     private func noTip(_ tip: String) {

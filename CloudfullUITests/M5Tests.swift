@@ -981,9 +981,8 @@ final class M5Tests: FeedUITestCase {
         XCTAssertTrue(alert.exists, "No system delete confirmation appeared for Empty Bin")
         confirmSystemDelete(on: alert)
 
-        // The bin does not auto-dismiss after Empty. It stays open with the
-        // freed message and the reclaimed pill until Done or a swipe closes
-        // it (`TrashView.performEmpty`). The reclaimed pill
+        // "You cleared" covers the screen, and Keep going closes it with the
+        // empty bin, so the bin is opened again. The reclaimed pill
         // (`shrink_saved_counter`) lives in this sheet's own header
         // (`TrashView.headerCount`), not in `FeedView`'s top bar.
         // `space_probe_` and `space_counter` are behind the sheet.
@@ -992,6 +991,7 @@ final class M5Tests: FeedUITestCase {
         // dismiss the sheet and read `space_probe_` and `space_counter`.
         let reclaimedBaseline = space0.reclaimed // == 0, asserted at the top of this test
         let expectedReclaimed = reclaimedBaseline + expected
+        leaveClearedAndReopenBin()
         XCTAssertTrue(
             app.descendants(matching: .any)["trash_empty_state"].waitForExistence(timeout: 60),
             "trash_empty_state did not appear in the bin sheet after emptying"

@@ -133,6 +133,9 @@ struct CloudfullApp: App {
     static let startTailArgument = "-cloudfull-start-tail"
     /// The first feed was 49 hours ago.
     static let start48hArgument = "-cloudfull-start-48h-over"
+    /// `-cloudfull-start-48h-in=<seconds>`: the 48 hours end that long after this launch. For the UI test that leaves
+    /// the app with the bin open. First launch only.
+    static let start48hInArgument = "-cloudfull-start-48h-in="
 
     /// The order matters: the reset first, then the two states, then the saved `newBKeep`.
     private static func applyStartArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments,
@@ -158,6 +161,10 @@ struct CloudfullApp: App {
         }
         if arguments.contains(start48hArgument) {
             defaults.set(Date().addingTimeInterval(-49 * 3600), forKey: StartPathStore.firstFeedKey)
+        }
+        if let word = arguments.first(where: { $0.hasPrefix(start48hInArgument) }),
+           let seconds = TimeInterval(word.dropFirst(start48hInArgument.count)) {
+            defaults.set(Date().addingTimeInterval(seconds - StartPathStore.freeTime), forKey: StartPathStore.firstFeedKey)
         }
         if arguments.contains(StartPathStore.launchArgument + "newBKeep") {
             defaults.set("newBKeep", forKey: StartPathStore.debugPathKey)

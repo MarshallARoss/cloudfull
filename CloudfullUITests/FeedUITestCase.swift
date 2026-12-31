@@ -137,6 +137,18 @@ class FeedUITestCase: XCTestCase {
         return lastSeen
     }
 
+    /// After an Empty Bin that freed space, "You cleared" covers the screen. Keep going closes it, and the bin with it
+    /// when the bin is empty: this opens the bin again, for the checks inside it.
+    func leaveClearedAndReopenBin() {
+        let keepGoing = app.buttons["start_cleared_continue"]
+        XCTAssertTrue(keepGoing.waitForExistence(timeout: 60), "no You cleared screen after Empty Bin")
+        keepGoing.tap()
+        XCTAssertTrue(keepGoing.waitForNonExistence(timeout: 10), "You cleared did not close")
+        XCTAssertTrue(waitFor(timeout: 10) { !self.app.navigationBars["Bin"].exists }, "the empty bin did not close")
+        dismissReminderAskIfShown()
+        app.buttons["bin_open"].tap()
+    }
+
     /// Polls `condition` until it is true or `timeout` elapses. A
     /// general-purpose check for UI state with no dedicated probe, for
     /// example "this element eventually disappears".
