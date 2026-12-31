@@ -136,7 +136,8 @@ struct OnboardingFlowView: View {
         case .subscribe: SubscribeOrTryScreen(isBusy: isBusy, alreadyPaid: alreadyPaid, onButton: tap)
         case .savingsPay, .savingsGoal, .savingsAmount, .savingsChat, .savingsPile:
             if let savingsOffer {
-                SavingsPathScreen(screen: s, offer: savingsOffer, isBusy: isBusy, onButton: tap)
+                SavingsPathScreen(screen: s, offer: savingsOffer, isBusy: isBusy,
+                                  isSettled: !isTransitioning && s == screen, onButton: tap)
             }
         }
     }

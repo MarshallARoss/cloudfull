@@ -1,0 +1,111 @@
+//
+//  SavingsPayScreen.swift
+//  Cloudfull
+//
+//  Copyright (C) 2026 Marshall Ross.
+//  SPDX-License-Identifier: GPL-3.0-or-later
+//
+
+import SwiftUI
+
+/// Screen 1: what the person pays Apple in a year, the amount in a white box, over the outline apple.
+struct SavingsPayScreen: View {
+    let offer: SavingsOffer
+    let words: SavingsCopy
+    let area: CGSize
+
+    static let textSize: CGFloat = 42
+    static let appleSize = CGSize(width: 168, height: 185)
+    /// Where the amount goes while the sentence is split around it. Not a character of any language.
+    static let marker = "\u{E000}"
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
+
+    var body: some View {
+        SavingsColumn(height: area.height) {
+            SavingsGap(42)
+            headline
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, SavingsMetrics.inset)
+            SavingsGap(98, stretch: 1)
+            AppleOutline()
+                .frame(maxWidth: Self.appleSize.width)
+                .savingsPicture(height: Self.appleSize.height, minScale: 96 / Self.appleSize.width)
+            SavingsGap(127)
+        }
+    }
+
+    private var headline: some View {
+        let written = words.payHeadline(Self.marker)
+        let sentence = typeSize.isAccessibilitySize ? SavingsText.flow(written) : written
+        return SavingsFitted(size: Self.textSize * scale, floor: SavingsMetrics.headlineFloor) { size in
+            let factor = size / Self.textSize
+            Self.text(sentence, amount: offer.yearText, tracking: -1.3 * factor, gap: 10 * factor)
+                .font(.system(size: size, weight: .black))
+                .foregroundStyle(OnboardingStyle.navy)
+                .multilineTextAlignment(.leading)
+                .textRenderer(SavingsBoxRenderer(factor: factor, trailing: Self.trails(sentence) ? 10 * factor : 0))
+                .savingsLines(size, height: 52 * factor)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(sentence.replacingOccurrences(of: Self.marker, with: offer.yearText)
+            .replacingOccurrences(of: "\n", with: " "))
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("onboarding_savingsPay_title")
+    }
+
+    /// True when words follow the amount on its line: the box needs room on that side.
+    static func trails(_ sentence: String) -> Bool {
+        guard let range = sentence.range(of: marker) else { return false }
+        let after = sentence[range.upperBound...]
+        return !after.isEmpty && !after.hasPrefix("\n")
+    }
+
+    /// The one sentence with the amount as its own run, so that the box can be drawn behind it on whatever line the
+    /// language puts it. `gap` is the room the box takes next to words on its line.
+    static func text(_ sentence: String, amount: String, tracking: CGFloat, gap: CGFloat) -> Text {
+        let parts = sentence.components(separatedBy: marker)
+        let before = parts.first ?? sentence
+        let after = parts.dropFirst().joined(separator: marker)
+        let leads = !before.isEmpty && !before.hasSuffix("\n")
+
+        let head = Text(verbatim: String(before.dropLast(leads ? 1 : 0))).tracking(tracking)
+        let joint = Text(verbatim: leads ? String(before.suffix(1)) : "").tracking(tracking + gap)
+        let spaced = trails(sentence)
+        let value = Text(verbatim: String(amount.dropLast(spaced ? 1 : 0))).tracking(tracking)
+            .customAttribute(SavingsBoxAttribute())
+        let last = Text(verbatim: spaced ? String(amount.suffix(1)) : "").tracking(tracking + gap)
+            .customAttribute(SavingsBoxAttribute())
+        let tail = Text(verbatim: after).tracking(tracking)
+        return Text("\(head)\(joint)\(value)\(last)\(tail)")
+    }
+}
+
+struct SavingsBoxAttribute: TextAttribute {}
+
+/// Draws the white box behind the amount's run, then the line.
+struct SavingsBoxRenderer: TextRenderer {
+    /// The text size over the designed one.
+    let factor: CGFloat
+    /// The room after the amount that is part of its run and not of the box.
+    let trailing: CGFloat
+
+    // No side padding here: SwiftUI adds it to the width the text wraps at, and large text then passes the column.
+    var displayPadding: EdgeInsets { EdgeInsets(top: 4 * factor, leading: 0, bottom: 4 * factor, trailing: 0) }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            var box: CGRect?
+            for run in line where run[SavingsBoxAttribute.self] != nil {
+                box = box?.union(run.typographicBounds.rect) ?? run.typographicBounds.rect
+            }
+            if var box {
+                box.size.width -= trailing
+                context.fill(RoundedRectangle(cornerRadius: 14 * factor, style: .continuous)
+                    .path(in: box.insetBy(dx: -10 * factor, dy: 0)), with: .color(.white))
+            }
+            context.draw(line)
+        }
+    }
+}

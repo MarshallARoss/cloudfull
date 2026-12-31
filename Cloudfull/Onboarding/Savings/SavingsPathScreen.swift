@@ -8,64 +8,49 @@
 
 import SwiftUI
 
-/// One screen of the savings path: its words and its one button. PLACEHOLDER (part 1): the words are real, the
-/// layout, the pictures and the motion come with the screens of part 2.
+/// One screen of the savings path: its words, its picture and its one button. Its motion runs once, when the screen has
+/// settled after the slide; the button works from the start. With Reduce Motion or VoiceOver on, everything is there at
+/// once.
 struct SavingsPathScreen: View {
     let screen: OnboardingScreen
     let offer: SavingsOffer
     let isBusy: Bool
+    /// The slide into this screen has ended.
+    var isSettled: Bool = true
+    var words = SavingsCopy()
     let onButton: (OnboardingButton) -> Void
 
+    @Environment(\.savingsMotion) private var motion
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var started = false
+
+    /// The final state of the screen shows: always without motion, else once the motion started.
+    private var shown: Bool { started || !motion || reduceMotion || voiceOver }
+
     var body: some View {
-        OnboardingScaffold(layout: .top, solidButtonArea: true) {
-            VStack(spacing: 16) {
-                CloudMascot(width: 84)
-                ForEach(Array(Self.lines(screen, offer: offer).enumerated()), id: \.offset) { _, line in
-                    Text(line)
-                        .font(.title2.weight(.heavy))
-                        .foregroundStyle(OnboardingStyle.navy)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+        SavingsScaffold(screen: screen, buttonTitle: Self.buttonTitle(screen, words: words), isBusy: isBusy,
+                        onButton: onButton) { area in
+            switch screen {
+            case .savingsPay: SavingsPayScreen(offer: offer, words: words, area: area)
+            case .savingsGoal: SavingsGoalScreen(offer: offer, words: words, area: area, shown: shown)
+            case .savingsAmount: SavingsAmountScreen(offer: offer, words: words, area: area)
+            case .savingsChat: SavingsChatScreen(offer: offer, words: words, area: area, shown: shown)
+            case .savingsPile: SavingsPileScreen(offer: offer, words: words, area: area, shown: shown)
+            case .welcome, .whatItDoes, .howItWorks, .allowAccess, .walkthrough, .notifications, .subscribe: EmptyView()
             }
-            .frame(maxWidth: .infinity)
-        } buttons: {
-            Button { onButton(.continue) } label: {
-                Text(Self.buttonTitle(screen))
-            }
-            .buttonStyle(SkyPrimaryButtonStyle())
-            .accessibilityIdentifier("onboarding_\(screen.rawValue)_button")
-            .disabled(isBusy)
+        }
+        .onChange(of: isSettled, initial: true) { _, settled in
+            if settled { started = true }
         }
     }
 
-    /// The words of the screen, in reading order.
-    static func lines(_ screen: OnboardingScreen, offer: SavingsOffer) -> [String] {
-        let now = offer.month(offer.appleMonth)
+    static func buttonTitle(_ screen: OnboardingScreen, words: SavingsCopy) -> String {
         switch screen {
-        case .savingsPay:
-            return [SavingsCopy.payHeadline(offer.yearText)]
-        case .savingsGoal:
-            return [SavingsCopy.everyDay, SavingsCopy.fromPlan(now), SavingsCopy.toPlan(offer.month(offer.nextMonth)),
-                    "\(SavingsCopy.today) · \(SavingsCopy.goal)"]
-        case .savingsAmount:
-            return [SavingsCopy.thatsSaving, offer.savingText, SavingsCopy.everyYear]
-        case .savingsChat:
-            return [SavingsCopy.canSave, SavingsCopy.savingEveryYear(offer.savingText), SavingsCopy.whatCost,
-                    SavingsCopy.whatCharge, SavingsCopy.everyMonth(now), "\(offer.ourPrice) \(SavingsCopy.oneTime)"]
-        case .savingsPile:
-            return [SavingsCopy.appleCharges, SavingsCopy.weCharge]
-        case .welcome, .whatItDoes, .howItWorks, .allowAccess, .walkthrough, .notifications, .subscribe:
-            return []
-        }
-    }
-
-    static func buttonTitle(_ screen: OnboardingScreen) -> String {
-        switch screen {
-        case .savingsPay: SavingsCopy.yikes
-        case .savingsGoal: SavingsCopy.showSavings
-        case .savingsAmount: SavingsCopy.whatCost
-        default: SavingsCopy.letsDoIt
+        case .savingsPay: words.yikes
+        case .savingsGoal: words.showSavings
+        case .savingsAmount: words.whatCost
+        default: words.letsDoIt
         }
     }
 }
