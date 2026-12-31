@@ -157,6 +157,10 @@ final class StreakScreensUITests: XCTestCase {
 
     // MARK: Largest text size (AX5): the content scrolls, the last line ends above the buttons
 
+    private static func buttonLabels(_ node: XCUIElementSnapshot) -> [String] {
+        (node.elementType == .button ? [node.label] : []) + node.children.flatMap(buttonLabels)
+    }
+
     /// Picture at the top, scroll to the end, picture, and prove: no text of the content sits lower than the top of the
     /// first button (the button area has a solid background, so nothing shows behind the buttons either).
     private func ax5Check(_ name: String, container: String, buttonIds: [String], scrolls: Int = 8) {
@@ -169,7 +173,8 @@ final class StreakScreensUITests: XCTestCase {
         picture("\(name)-end", after: 1)
         let buttonTop = buttonIds.map { element($0) }.filter { $0.exists }.map { $0.frame.minY }.min() ?? 10_000
         XCTAssertLessThan(buttonTop, 10_000, "no button found for \(name)")
-        let buttonLabels = Set(app.buttons.allElementsBoundByIndex.map { $0.label })
+        // One snapshot for all labels: the feed behind the screen can lose a button while they are read one by one.
+        let buttonLabels = Set((try? app.snapshot()).map(Self.buttonLabels) ?? [])
         var lowest: CGFloat = 0
         var lowestText = ""
         let texts = element(container).descendants(matching: .staticText).allElementsBoundByIndex

@@ -83,8 +83,8 @@ final class StartPathUITests: XCTestCase {
 
     /// The simulator has no Apple Account: StoreKit can put its sign-in box over the app, and the app waits behind it.
     private func seeBehindAppleSignIn(_ id: String, _ timeout: TimeInterval) {
-        // By label: the box has no identifier, so `alerts["…"]` does not find it.
-        let box = springboard.alerts.matching(NSPredicate(format: "label == %@", "Sign in to Apple Account")).firstMatch
+        // By the start of the label: "Apple" and "Account" have a no-break space between them (U+00A0).
+        let box = springboard.alerts.matching(NSPredicate(format: "label BEGINSWITH %@", "Sign in to Apple")).firstMatch
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             if box.exists {
