@@ -21,8 +21,8 @@ full statement.
 
 App Store: https://apps.apple.com/app/id6816547769
 
-Cloudfull is free to download. Using it needs a monthly plan, which
-starts with a 7-day free trial for new subscribers, or a one-time purchase. The
+Cloudfull is free to download and free to start. After that it is one payment,
+with no subscription: $9.99 in the US for most people. The
 source code is here, under GPL-3.0.
 
 ## Building from source
