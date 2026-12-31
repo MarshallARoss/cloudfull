@@ -55,6 +55,9 @@ struct LibraryEstimateRun: Equatable, Sendable {
     let estimate: LibraryEstimate?
     let failure: LibraryEstimateFailure?
     let milliseconds: Int
+    /// The run began as the early run for the plan-size ad events (one worker, so slower): `savings.estimateMs` is
+    /// not written from it.
+    var beganEarly = false
 }
 
 /// What a run has read so far. The run writes it after each full round; a caller that needs the answer before the end
@@ -82,6 +85,14 @@ final class LibraryEstimateProgress: @unchecked Sendable {
     var isPaused: Bool {
         get { lock.withLock { pausedByCaller } }
         set { lock.withLock { pausedByCaller = newValue } }
+    }
+
+    private var workerLimit: Int?
+
+    /// The number of parallel reads the caller wants from the next round on. Nil: the number the run started with.
+    var workers: Int? {
+        get { lock.withLock { workerLimit } }
+        set { lock.withLock { workerLimit = newValue } }
     }
 
     func publish(_ estimate: LibraryEstimate) {
@@ -392,7 +403,7 @@ enum LibrarySizeEstimator {
             }
             if Task.isCancelled { return nil }
             let round = queue.removeFirst()
-            let results = await read(distribute(round, workers: workers), from: shared)
+            let results = await read(distribute(round, workers: progress?.workers ?? workers), from: shared)
             if Task.isCancelled { return nil }
             for result in results {
                 gathered.reads += result.sizes.count

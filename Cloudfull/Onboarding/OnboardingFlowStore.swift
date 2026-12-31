@@ -137,6 +137,15 @@ enum OnboardingFlowLaunch {
     }
     #endif
 
+    /// True with any `-cloudfull-savings*` argument: the numbers are not this library's.
+    static var usesDebugSavings: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-cloudfull-savings") }
+        #else
+        return false
+        #endif
+    }
+
     /// The library size in GB that replaces the estimate, or nil.
     static var savingsGigabytes: Double? {
         #if DEBUG
@@ -181,6 +190,10 @@ final class OnboardingFlowStore: ObservableObject {
     static let shared = OnboardingFlowStore()
     /// The UserDefaults key of the persisted `OnboardingStage`.
     nonisolated static let stageKey = "onboarding.flow.stage"
+    /// The variant of the savings path (`chat` or `pile`), saved the first time the path shows and never changed.
+    nonisolated static let savingsVariantKey = "savings.path.variant.v1"
+    /// The plan word of the last savings path that showed (`2TB`, `6TB`, `12TB`): it picks the one-time price.
+    nonisolated static let savingsPlanKey = "savings.path.plan.v1"
 
     /// The starting facts. Tests pass their own.
     struct Inputs {
@@ -309,6 +322,8 @@ final class OnboardingFlowStore: ObservableObject {
     private var savingsToken = 0
     /// The estimate task, so the paywall or the safety limit can cancel it.
     private var savingsEstimateTask: Task<Void, Never>?
+    /// True while the savings path's estimate is being read: the early size read must not start next to it.
+    private(set) var isReadingLibrary = false
     /// Counts the waits for the facts. A timer of an earlier wait does nothing.
     private var factsToken = 0
     /// The currency of the app's products, read again when the offer is decided (the products may load late).
@@ -918,6 +933,7 @@ final class OnboardingFlowStore: ObservableObject {
             if Task.isCancelled { return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0) }
             return await estimator(progress)
         }
+        isReadingLibrary = true
         savingsEstimateTask = Task { [weak self] in
             var run = await read()
             // The estimate starts right after the access grant, when PhotoKit may not have loaded the library yet:
@@ -948,9 +964,11 @@ final class OnboardingFlowStore: ObservableObject {
     }
 
     private func savingsEstimateFinished(_ run: LibraryEstimateRun, token: Int) {
+        if token == savingsToken { isReadingLibrary = false }
         // The time is a fact of the run, so even a late run reports it. A person who is already unlocked adds nothing.
         if run.failure != .cancelled {
-            trackSavingsFact(.savingsEstimateMs(run.milliseconds))
+            // A run that began as the early one had one worker: its time says nothing about the estimate.
+            if !run.beganEarly { trackSavingsFact(.savingsEstimateMs(run.milliseconds)) }
             if run.failure == .fewSamples { trackSavingsFact(.savingsEstimateFewSamples) }
         }
         #if DEBUG
@@ -1030,6 +1048,7 @@ final class OnboardingFlowStore: ObservableObject {
         savingsToken += 1
         savingsEstimateTask?.cancel()
         savingsEstimateTask = nil
+        isReadingLibrary = false
     }
 
     /// Estimate analytics. The unlock is often unknown this early: the event waits for the facts.

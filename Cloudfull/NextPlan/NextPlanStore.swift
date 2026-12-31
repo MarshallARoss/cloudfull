@@ -39,7 +39,13 @@ enum AfterEmptyBin {
 /// screens agree. The numbers live in memory only: a person's library size never goes to disk. Only the names of the plans already shown on screen 6 are saved.
 @MainActor
 final class NextPlanStore: ObservableObject {
-    static let shared = NextPlanStore()
+    static let shared = NextPlanStore(onFinalEstimate: { bytes in
+        #if DEBUG
+        // A made-up size from a debug argument must not go out as real.
+        if OnboardingFlowLaunch.usesDebugSavings { return }
+        #endif
+        AdEvents.shared.checkPlanTiers(AdPlanTier.met(byBytes: bytes))
+    })
 
     /// The tier names that already showed "You did it!" (`50GB`, `200GB`, `2TB`, `6TB`). Nothing else is saved.
     static let reachedKey = "nextPlan.reached"
@@ -77,7 +83,16 @@ final class NextPlanStore: ObservableObject {
     /// The bytes the library lost at the last Empty Bin.
     private var lastLibraryFreed: Int64?
     /// The bin sheet is closed. Then a run that nobody waits for pauses, so its reads do not run next to the feed.
-    private var binIsClosed = false
+    /// True from the start: no run exists before the first bin open.
+    private var binIsClosed = true
+    /// The run is (also) the early one for the plan-size ad events: it goes on while the bin is closed, when
+    /// `earlyMayRun` says so.
+    private var runIsEarly = false
+    /// The run was started by `startEarlyEstimate`.
+    private var runBeganEarly = false
+    private var earlyMayRun = false
+    /// Gets every finished estimate, after what was emptied is taken off. Live: the plan-size ad events.
+    private let onFinalEstimate: @MainActor (Int64) -> Void
     private var waiters = 0
     /// Empty Bin reads the sizes of what it deletes. The run pauses, so it does not slow those reads.
     private var readsBinSizes = false
@@ -87,7 +102,9 @@ final class NextPlanStore: ObservableObject {
          estimator: ((LibraryEstimateProgress) async -> LibraryEstimateRun)? = nil,
          counter: (() async -> (photos: Int, videos: Int)?)? = nil,
          isFullAccess: @escaping @MainActor () -> Bool = { PhotoLibraryService.shared.authStatus == .authorized },
-         now: @escaping () -> Date = { Date() }) {
+         now: @escaping () -> Date = { Date() },
+         onFinalEstimate: @escaping @MainActor (Int64) -> Void = { _ in }) {
+        self.onFinalEstimate = onFinalEstimate
         self.defaults = defaults
         self.isFullAccess = isFullAccess
         self.now = now
@@ -137,8 +154,40 @@ final class NextPlanStore: ObservableObject {
         applyPause()
         if isFresh { return }
         guard running == nil else { return }
+        startRun(early: false)
+    }
+
+    /// The size estimate for the plan-size ad events, for a person who did not open the bin: one worker, low priority.
+    /// A fresh answer is handed over with no run; a run that is there goes on as the early one too. Never a second run.
+    func startEarlyEstimate() {
+        guard isFullAccess() else { return }
+        if running != nil {
+            runIsEarly = true
+            applyPause()
+            return
+        }
+        if isFresh, let estimate {
+            onFinalEstimate(estimate)
+            return
+        }
+        startRun(early: true)
+    }
+
+    /// True while a run is on its way.
+    var isEstimating: Bool { running != nil }
+
+    /// Whether the early run may read now (no scrolling, nothing on screen that it could slow).
+    func setEarlyMayRun(_ may: Bool) {
+        guard may != earlyMayRun else { return }
+        earlyMayRun = may
+        applyPause()
+    }
+
+    private func startRun(early: Bool) {
         if estimate != nil { estimate = nil; estimateDate = nil }   // older than an hour
         resetRunFacts()
+        runIsEarly = early
+        runBeganEarly = early
         runNumber += 1
         let number = runNumber
         runStarted = now()
@@ -146,6 +195,7 @@ final class NextPlanStore: ObservableObject {
             Task { @MainActor [weak self] in self?.firstAnswer(first, run: number) }
         }
         self.progress = progress
+        applyPause()   // before the run starts: its first round already has the right worker count
         running = Task { [weak self, estimator] in
             let run = await estimator(progress)
             self?.finished(run, number: number)
@@ -159,9 +209,13 @@ final class NextPlanStore: ObservableObject {
         applyPause()
     }
 
-    /// The run pauses while Empty Bin reads sizes, and while the bin is closed and nobody waits for the answer.
+    /// The run pauses while Empty Bin reads sizes, and while the bin is closed and nobody waits for the answer. The
+    /// early run goes on with the bin closed while `earlyMayRun`, with one worker; a bin or a screen that waits takes
+    /// the normal count from the next round.
     private func applyPause() {
-        progress?.isPaused = readsBinSizes || (binIsClosed && waiters == 0)
+        let nobodyWaits = waiters == 0 && binIsClosed
+        progress?.workers = runIsEarly && nobodyWaits ? 1 : nil
+        progress?.isPaused = readsBinSizes || (nobodyWaits && !(runIsEarly && earlyMayRun))
     }
 
     /// Somebody uses the sizes of the deleted assets: full access, and an estimate or a run to take them from.
@@ -207,6 +261,8 @@ final class NextPlanStore: ObservableObject {
         recounted = nil
         recount = nil
         runMilliseconds = 0
+        runIsEarly = false
+        runBeganEarly = false
     }
 
     private func firstAnswer(_ library: LibraryEstimate, run number: Int) {
@@ -238,6 +294,7 @@ final class NextPlanStore: ObservableObject {
         runCounts = (library.photos, library.videos)
         estimate = max(library.bytes - freedSinceStart, 0)
         estimateDate = now()
+        if isFinal, let estimate { onFinalEstimate(estimate) }
     }
 
     /// The newest round of a run that still runs.
@@ -288,7 +345,7 @@ final class NextPlanStore: ObservableObject {
         guard running == nil else { return nil }
         if let recount { await recount.value }
         guard let library = sharedEstimate else { return nil }
-        return LibraryEstimateRun(estimate: library, failure: nil, milliseconds: runMilliseconds)
+        return LibraryEstimateRun(estimate: library, failure: nil, milliseconds: runMilliseconds, beganEarly: runBeganEarly)
     }
 
     /// The savings screen made its own run: keep its finished answer, so the bin shows the same library.

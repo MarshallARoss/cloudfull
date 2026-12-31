@@ -45,6 +45,8 @@ struct PermissionGateView: View {
     @ObservedObject private var entitlements = Entitlements.shared
     /// The A/B test. Observed so the gate is read again when path B ends.
     @ObservedObject private var startPath = StartPathStore.shared
+    /// The size read for the plan-size ad events (1.3.15). Ticked once a second.
+    @State private var planSize = EarlyPlanSize(nextPlan: .shared)
 
     /// True while the onboarding overlay is on screen.
     private var overlayUp: Bool {
@@ -279,6 +281,7 @@ struct PermissionGateView: View {
         // While the gate is HARD, look every second for a sheet that opened (or closed) under the cover. Also while
         // a price is asked for that can get lost.
         .onReceive(HardCoverGuard.ticker) { _ in
+            tickPlanSize()
             let pathBNeedsPrice = startPath.isB && (startPath.priceIsDue || entitlements.paywallRequest == .eachOpen)
             if entitlements.gate == .hardPaywall || pathBNeedsPrice || entitlements.paywallRequest == .settings { enforceHardGate() }
         }
@@ -330,6 +333,28 @@ struct PermissionGateView: View {
     /// Raises the hard paywall when the person is proven never-paid. Needs authorized photo
     /// access (the feed is what it covers) and no onboarding screen up (the flow raises its own
     /// paywall at its end).
+    /// The early size read starts only when nothing it could slow is going on. The cheap checks come first: the
+    /// window walk for an open sheet runs only while a read is still wanted.
+    private func tickPlanSize() {
+        guard !planSize.ended else { return }
+        // Not with a made-up size, nor under the UI-test shortcut.
+        guard !OnboardingFlowLaunch.usesDebugSavings, !OnboardingFlowLaunch.isTestShortcut else { return }
+        let wants = AdEvents.shared.wantsPlanSize
+        guard wants || planSize.started else { return }
+        let allowed = wants
+            && scenePhase == .active
+            && library.authStatus == .authorized
+            && !overlayUp && !streakCover.isUp
+            && entitlements.paywallRequest == nil && !entitlements.paywallOnScreen
+            && !FeedHold.shared.isHeld
+            && !onboarding.isReadingLibrary
+            && (sessionHolder.current?.shrink.activeCount ?? 0) == 0
+            && onboarding.feedReadiness?()?.ready == true
+            && !HardCoverGuard.sheetIsOpen()
+        planSize.tick(EarlyPlanSize.Conditions(wantsPlanSize: wants, allowed: allowed,
+                                               isScrolling: ScrollPhaseGate.shared.isScrolling))
+    }
+
     private func enforceHardGate() {
         let canPresent = PhotosAccess(library.authStatus).canReadPhotos && !overlayUp
         // The price from Settings, lost. The change of the request calls this function again.
