@@ -8,9 +8,9 @@
 
 import SwiftUI
 
-/// The numbers screen (1.3.12, spec section 5): what the person's library costs in iCloud, what Cloudfull can save,
-/// and a year control (1, 5 or 10 years). The period words appear ONLY on the year control; every other value is an
-/// amount alone. The flow passes the offer, the selected years, the busy flag, the year tap and the button tap.
+/// The numbers screen: what Cloudfull can save, a year control (1, 5 or 10 years), and two cards side by side:
+/// what the person pays Apple before Cloudfull and after it, over the picked years. Before minus after is always
+/// the saving of the headline. The flow passes the offer, the selected years, the busy flag, the year tap and the button tap.
 struct SavingsScreen: View {
     let offer: SavingsOffer
     let years: Int
@@ -18,8 +18,14 @@ struct SavingsScreen: View {
     let onYears: (Int) -> Void
     let onButton: (OnboardingButton) -> Void
 
+    @Environment(\.onboardingCompact) private var compact
+
+    /// The space above the cloud. The approved picture starts right under the status bar.
+    static func topPadding(compact: Bool) -> CGFloat { compact ? 8 : 0 }
+
     var body: some View {
-        OnboardingScaffold(layout: .top) {
+        // At the accessibility text sizes the content scrolls: the solid button area keeps it from showing behind the button.
+        OnboardingScaffold(layout: .top, solidButtonArea: true, topPadding: Self.topPadding(compact: compact)) {
             Self.content(offer: offer, years: years, onYears: onYears)
         } buttons: {
             Self.buttons(isBusy: isBusy, onButton: onButton)
@@ -47,8 +53,6 @@ struct SavingsScreen: View {
 /// Every word of the numbers screen. Amounts are never strings in the catalog: `SavingsOffer.money` makes them.
 enum SavingsCopy {
     static var headlineLine1: String { String(localized: "Cloudfull can save you") }
-    /// Headline line 2: the amount and a full stop (a translator may move or drop the stop).
-    static func headlineAmount(_ amount: String) -> String { String(localized: "\(amount).") }
 
     static func yearsLabel(_ years: Int) -> String {
         switch years {
@@ -59,13 +63,6 @@ enum SavingsCopy {
     }
     static var yearsControl: String { String(localized: "Years") }
 
-    static var yourLibrary: String { String(localized: "Your library") }
-    static func videosLine(_ count: Int) -> String { grouped(String(localized: "From \(count) videos"), count: count) }
-    static func photosLine(_ count: Int) -> String { grouped(String(localized: "And \(count) photos"), count: count) }
-    static var cheapestTier: String { String(localized: "Cheapest iCloud tier") }
-    static func fitsLine(_ size: String) -> String { String(localized: "\(size) fits your library") }
-    static var deleteWithCloudfull: String { String(localized: "Delete with Cloudfull") }
-    static var youCanSave: String { String(localized: "You can save") }
     static var startSaving: String { String(localized: "Start saving") }
 
     /// "87 GB". The number is grouped by the phone's locale ("2,450 GB").
@@ -75,18 +72,54 @@ enum SavingsCopy {
     static func spoken(_ amount: String, years: Int) -> String {
         years == 1 ? String(localized: "\(amount) a year") : String(localized: "\(amount) in \(years) years")
     }
-    static func spokenTierRow(size: String, cost: String) -> String {
-        String(localized: "Cheapest iCloud tier, \(size) fits your library, \(cost)")
-    }
     static func spokenSave(_ spokenAmount: String) -> String { String(localized: "You can save \(spokenAmount)") }
 
-    /// `String(localized:)` writes an Int with no grouping ("3412"). The plural form is already chosen, so only
-    /// the digits change: the first run of `count`'s digits becomes the grouped number ("3,412").
-    static func grouped(_ line: String, count: Int) -> String {
-        let plain = String(count)
-        guard count >= 1_000, let range = line.range(of: plain) else { return line }
-        return line.replacingCharacters(in: range, with: count.formatted())
+    // The two cards. The titles carry their own line break.
+    static var beforeTitle: String { String(localized: "Before\nCloudfull") }
+    static var afterTitle: String { String(localized: "After\nCloudfull") }
+    static var toApple: String { String(localized: "to Apple") }
+    static func period(_ years: Int) -> String {
+        switch years {
+        case 1: return String(localized: "over 1 year")
+        case 10: return String(localized: "over 10 years")
+        default: return String(localized: "over 5 years")
+        }
     }
+    static var icloudPlan: String { String(localized: "iCloud plan") }
+    /// VoiceOver: one whole card. "Before Cloudfull, $180 to Apple over 5 years, 200 GB iCloud plan".
+    static func spokenCard(title: String, amount: String, years: Int, size: String) -> String {
+        let name = title.replacingOccurrences(of: "\n", with: " ")
+        return String(localized: "\(name), \(amount) to Apple \(period(years)), \(size) iCloud plan")
+    }
+
+    // The two sentences under the cards.
+    static func deleteSentence(_ size: String) -> String {
+        tied(String(localized: "Delete \(unbroken(size)) with Cloudfull."))
+    }
+    static func planSentence(from: String, to: String) -> String {
+        tied(String(localized: "Go from the \(unbroken(from)) plan to \(unbroken(to))."))
+    }
+
+    /// The label of the navy band. It has its own key: a headline with a colon does not fit in the band.
+    static var bandTitle: String {
+        String(localized: "Cloudfull can save you (band)", defaultValue: "Cloudfull can save you")
+    }
+
+    /// "200 GB" never breaks between the number and the unit.
+    static func unbroken(_ size: String) -> String { size.replacingOccurrences(of: " ", with: "\u{00A0}") }
+    /// Ties the last two words, so a wrapped sentence never ends with one word alone.
+    static func tied(_ sentence: String) -> String {
+        guard let space = sentence.range(of: " ", options: .backwards) else { return sentence }
+        return sentence.replacingCharacters(in: space, with: "\u{00A0}")
+    }
+}
+
+// MARK: - Amounts
+
+extension SavingsOffer {
+    /// What the person still pays with the smaller plan: the cost minus the saving, so the two cards and the
+    /// headline always add up.
+    func costAfter(years: Int) -> Decimal { cost(years: years) - saving(years: years) }
 }
 
 // MARK: - Content
@@ -100,27 +133,32 @@ private struct SavingsContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// One scale for the headline lines, so both follow Dynamic Type together.
     @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
-    @ScaledMetric(relativeTo: .title2) private var bandValueSize: CGFloat = 22
     @AccessibilityFocusState private var headlineFocused: Bool
 
     private var animation: Animation? { reduceMotion ? nil : .easeOut(duration: 0.26) }
     private var saving: String { offer.savingText(years: years) }
-    private var cost: String { offer.money(offer.cost(years: years)) }
     /// What VoiceOver reads for the headline: line 1 and the saving with its period.
     private var headlineSpoken: String { SavingsCopy.headlineLine1 + " " + SavingsCopy.spoken(saving, years: years) }
 
     var body: some View {
-        CloudMascot(width: smallCloud(compact))
-            .padding(.bottom, 16)
+        CloudMascot(width: compact ? 72 : 104)
+            .padding(.bottom, compact ? 4 : 8)
         headline
         SavingsYearsControl(years: years, onYears: onYears)
-            .padding(.top, 18)
-        card
-            .padding(.top, 20)
+            .padding(.top, compact ? 10 : 12)
+        SavingsCards(offer: offer, years: years)
+            .padding(.top, compact ? 12 : 16)
+            // Two narrow columns: the text stops growing before a word no longer fits.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            .animation(animation, value: years)
+        sentences
+        SavingsBand(amount: saving,
+                    spoken: SavingsCopy.spokenSave(SavingsCopy.spoken(saving, years: years)))
+            .animation(animation, value: years)
     }
 
-    // Headline 1 uses the title metrics of `SkyTitle` (30 pt, 26 pt on a short phone). Headline 2 is 64 pt
-    // (56 pt on a short phone) with a 70 pt line.
+    // Headline 1 uses the title metrics of `SkyTitle` (30 pt, 26 pt on a short phone). The amount is 72 pt
+    // (56 pt on a short phone).
     private var headline: some View {
         VStack(spacing: 0) {
             Text(SavingsCopy.headlineLine1)
@@ -128,12 +166,13 @@ private struct SavingsContent: View {
                 .tracking(-0.8)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
-            Text(SavingsCopy.headlineAmount(saving))
-                .font(.system(size: (compact ? 56 : 64) * scale, weight: .black))
-                .tracking(-2)
+            Text(saving)
+                .font(.system(size: (compact ? 56 : 72) * scale, weight: .black))
+                .tracking(-2.5)
                 .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .frame(height: (compact ? 62 : 70) * scale)
+                .minimumScaleFactor(0.3)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(height: (compact ? 60 : 74) * scale)
                 .contentTransition(.numericText())
         }
         .foregroundStyle(OnboardingStyle.navy)
@@ -152,47 +191,233 @@ private struct SavingsContent: View {
         }
     }
 
-    private var card: some View {
+    private var sentences: some View {
         VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: compact ? 14 : 20) {
-                SavingsRow(title: SavingsCopy.yourLibrary,
-                           lines: [SavingsCopy.videosLine(offer.videos), SavingsCopy.photosLine(offer.photos)],
-                           value: SavingsCopy.gb(offer.libraryGB)) { size in
-                    Image(systemName: "photo").font(.system(size: size))
-                }
-                SavingsRow(title: SavingsCopy.cheapestTier,
-                           lines: [SavingsCopy.fitsLine(offer.fits.displaySize)],
-                           value: cost,
-                           spokenLabel: SavingsCopy.spokenTierRow(size: offer.fits.displaySize,
-                                                                  cost: SavingsCopy.spoken(cost, years: years))) { size in
-                    AppleOutlineIcon(size: size)
-                }
-                SavingsRow(title: SavingsCopy.deleteWithCloudfull, value: SavingsCopy.gb(offer.deleteGB)) { size in
-                    Image(systemName: "trash").font(.system(size: size))
-                }
-            }
-            .padding(17)
-            .frame(maxWidth: .infinity, alignment: .leading)
-
-            SavingsRow(title: SavingsCopy.youCanSave, value: saving,
-                       spokenLabel: SavingsCopy.spokenSave(SavingsCopy.spoken(saving, years: years)),
-                       onNavy: true, valueSize: bandValueSize) { size in
-                Image(systemName: "wallet.bifold").font(.system(size: size))
-            }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(OnboardingStyle.navy,
-                        in: UnevenRoundedRectangle(bottomLeadingRadius: OnboardingStyle.listCardRadius,
-                                                   bottomTrailingRadius: OnboardingStyle.listCardRadius,
-                                                   style: .continuous))
+            sentence(SavingsCopy.deleteSentence(SavingsCopy.gb(offer.deleteGB)))
+            sentence(SavingsCopy.planSentence(from: offer.fits.displaySize, to: offer.smaller.displaySize))
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, compact ? 10 : 18)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("onboarding_savings_sentences")
+    }
+
+    private func sentence(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: (compact ? 15 : 17) * scale, weight: .semibold))
+            .lineSpacing(2)
+            .foregroundStyle(OnboardingStyle.navy)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: (compact ? 20 : 23) * scale)
+    }
+}
+
+// MARK: - The two cards
+
+/// "Before Cloudfull" and "After Cloudfull", equal in width and height, with a round arrow over the gap.
+private struct SavingsCards: View {
+    let offer: SavingsOffer
+    let years: Int
+
+    var body: some View {
+        let before = offer.money(offer.cost(years: years))
+        let after = offer.money(offer.costAfter(years: years))
+        HStack(spacing: 10) {
+            SavingsPlanCard(title: SavingsCopy.beforeTitle, price: before, otherPrice: after,
+                            years: years, size: offer.fits.displaySize)
+                .accessibilityIdentifier("onboarding_savings_before")
+            SavingsPlanCard(title: SavingsCopy.afterTitle, price: after, otherPrice: before,
+                            years: years, size: offer.smaller.displaySize)
+                .accessibilityIdentifier("onboarding_savings_after")
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .overlay {
+            Circle()
+                .fill(OnboardingStyle.navy)
+                .frame(width: 40, height: 40)
+                .overlay {
+                    SavingsArrow()
+                        .stroke(Color.white, style: StrokeStyle(lineWidth: 3, lineCap: .round, lineJoin: .round))
+                }
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+private struct SavingsPlanCard: View {
+    let title: String
+    let price: String
+    /// The price of the other card. Both cards measure both prices, so they pick the same font size.
+    let otherPrice: String
+    let years: Int
+    let size: String
+
+    @Environment(\.onboardingCompact) private var compact
+    @ScaledMetric(relativeTo: .headline) private var scale: CGFloat = 1
+    @ScaledMetric(relativeTo: .largeTitle) private var priceScale: CGFloat = 1
+
+    /// The sizes the price tries, from the picture's size down.
+    private var priceSizes: [CGFloat] {
+        stride(from: (compact ? 36 : 42) * priceScale, through: 12, by: -2).map { $0 }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(title.components(separatedBy: "\n").enumerated()), id: \.offset) { _, part in
+                line(part, size: compact ? 15 : 16, weight: .heavy)
+            }
+            priceView
+                .padding(.horizontal, 6)
+                .padding(.top, compact ? 4 : 8)
+                .padding(.bottom, compact ? 0 : 2)
+            // The arrow reaches into the card here, so these two lines keep clear of it.
+            line(SavingsCopy.toApple, size: compact ? 14 : 15, weight: .bold)
+                .padding(.horizontal, 8)
+            line(SavingsCopy.period(years), size: compact ? 14 : 15, weight: .regular, quiet: true)
+                .padding(.horizontal, 8)
+            Rectangle()
+                .fill(Color.black.opacity(0.12))
+                .frame(height: 1)
+                .padding(.horizontal, 8)
+                .padding(.vertical, compact ? 8 : 12)
+            line(size, size: compact ? 14 : 15, weight: .bold)
+            line(SavingsCopy.icloudPlan, size: compact ? 14 : 15, weight: .regular, quiet: true)
+        }
+        .padding(.vertical, compact ? 12 : 16)
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(RoundedRectangle(cornerRadius: OnboardingStyle.listCardRadius, style: .continuous).fill(Color.white))
-        .clipShape(RoundedRectangle(cornerRadius: OnboardingStyle.listCardRadius, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: OnboardingStyle.listCardRadius, style: .continuous)
                 .stroke(Color.black.opacity(0.12), lineWidth: 1)
         )
-        .animation(animation, value: years)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(SavingsCopy.spokenCard(title: title, amount: price, years: years, size: size))
+    }
+
+    private func line(_ text: String, size: CGFloat, weight: Font.Weight, quiet: Bool = false) -> some View {
+        Text(text)
+            .font(.system(size: size * scale, weight: weight))
+            .foregroundStyle(quiet ? OnboardingStyle.body : OnboardingStyle.navy)
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .frame(minHeight: (compact ? 18 : 20) * scale)
+    }
+
+    private var priceView: some View {
+        ViewThatFits(in: .horizontal) {
+            ForEach(priceSizes, id: \.self) { size in
+                ZStack {
+                    priceText(otherPrice, size: size).hidden()
+                    priceText(price, size: size).contentTransition(.numericText())
+                }
+            }
+        }
+        .frame(height: (compact ? 36 : 44) * priceScale)
+    }
+
+    private func priceText(_ text: String, size: CGFloat) -> some View {
+        Text(text)
+            .font(.system(size: size, weight: .black))
+            .tracking(-size / 30)
+            .foregroundStyle(OnboardingStyle.navy)
+            .lineLimit(1)
+            .fixedSize()
+    }
+}
+
+/// The white arrow in the round button, drawn in its 40 pt box as in the picture.
+private struct SavingsArrow: Shape {
+    func path(in rect: CGRect) -> Path {
+        let unit = rect.width / 40
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: rect.minX + x * unit, y: rect.minY + y * unit) }
+        var path = Path()
+        path.move(to: point(12, 20))
+        path.addLine(to: point(27, 20))
+        path.move(to: point(21, 13))
+        path.addLine(to: point(28, 20))
+        path.addLine(to: point(21, 27))
+        return path
+    }
+}
+
+// MARK: - The navy band
+
+/// Wallet, "Cloudfull can save you", and the saving on the right. When a long amount leaves no room for the words
+/// beside it, and at the accessibility text sizes, the amount sits under the words.
+private struct SavingsBand: View {
+    let amount: String
+    let spoken: String
+
+    @Environment(\.onboardingCompact) private var compact
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .headline) private var scale: CGFloat = 1
+
+    var body: some View {
+        Group {
+            if typeSize.isAccessibilitySize {
+                stacked
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    row(titleSize: compact ? 15 : 16)
+                    row(titleSize: 14)
+                    stacked
+                }
+            }
+        }
+        .foregroundStyle(Color.white)
+        .padding(.horizontal, compact ? 14 : 17)
+        .padding(.vertical, compact ? 12 : 15)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: OnboardingStyle.listCardRadius, style: .continuous)
+            .fill(OnboardingStyle.navy))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(spoken)
+        .accessibilityIdentifier("onboarding_savings_band")
+    }
+
+    /// One line: the wallet, the words, the amount at the right edge.
+    private func row(titleSize: CGFloat) -> some View {
+        HStack(spacing: compact ? 6 : 8) {
+            wallet
+            title(size: titleSize).lineLimit(1).fixedSize()
+            Spacer(minLength: 8)
+            value.fixedSize()
+        }
+    }
+
+    private var stacked: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 8) {
+                wallet
+                title(size: 16)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            value
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var wallet: some View {
+        Image(systemName: "wallet.bifold")
+            .font(.system(size: (compact ? 22 : 24) * scale))
+            .frame(width: (compact ? 30 : 34) * scale)
+            .accessibilityHidden(true)
+    }
+
+    private func title(size: CGFloat) -> Text {
+        Text(SavingsCopy.bandTitle).font(.system(size: size * scale, weight: .semibold))
+    }
+
+    private var value: some View {
+        Text(amount)
+            .font(.system(size: 24 * scale, weight: .heavy))
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
+            .contentTransition(.numericText())
+            .frame(minHeight: 26 * scale)
     }
 }
 
@@ -243,59 +468,11 @@ struct SavingsYearsControl: View {
     }
 }
 
-// MARK: - The apple outline (a fruit, not Apple's logo)
-
-/// A plain outline apple, drawn from the three paths of the approved picture (viewBox 0 0 24 24): the body, the
-/// stem and the leaf. A whole fruit with no bite. NEVER the SF Symbol for Apple's logo (App Review 5.2.5).
-struct AppleOutlineShape: Shape {
-    /// The picture's stroke width in its 24-unit box. If the icon looks lighter than `photo` and `trash`, set 2.0.
-    static let strokeUnits: CGFloat = 1.7
-
-    func path(in rect: CGRect) -> Path {
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
-        var path = Path()
-        // Body: M12 8.2 c-1.4-1.3-3.4-1.6-5-.7 ... z
-        path.move(to: point(12, 8.2))
-        path.addCurve(to: point(7, 7.5), control1: point(10.6, 6.9), control2: point(8.6, 6.6))
-        path.addCurve(to: point(4.2, 12.8), control1: point(5.2, 8.5), control2: point(4.2, 10.5))
-        path.addCurve(to: point(9.1, 20.5), control1: point(4.2, 16.6), control2: point(6.6, 20.5))
-        path.addCurve(to: point(12, 19.9), control1: point(10.1, 20.5), control2: point(10.8, 19.9))
-        path.addCurve(to: point(14.9, 20.5), control1: point(13.2, 19.9), control2: point(13.9, 20.5))
-        path.addCurve(to: point(19.8, 12.8), control1: point(17.4, 20.5), control2: point(19.8, 16.6))
-        path.addCurve(to: point(17, 7.5), control1: point(19.8, 10.5), control2: point(18.8, 8.5))
-        path.addCurve(to: point(12, 8.2), control1: point(15.4, 6.6), control2: point(13.4, 6.9))
-        path.closeSubpath()
-        // Stem: M12 8.2 V5.4
-        path.move(to: point(12, 8.2))
-        path.addLine(to: point(12, 5.4))
-        // Leaf: M12 5.8 c1.2-.1 2.8-.9 3.1-2.7 -1.8-.2-3.1.9-3.1 2.7 z
-        path.move(to: point(12, 5.8))
-        path.addCurve(to: point(15.1, 3.1), control1: point(13.2, 5.7), control2: point(14.8, 4.9))
-        path.addCurve(to: point(12, 5.8), control1: point(13.3, 2.9), control2: point(12, 4))
-        path.closeSubpath()
-        let scale = CGAffineTransform(scaleX: rect.width / 24, y: rect.height / 24)
-        return path.applying(scale.concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY)))
-    }
-}
-
-/// The apple outline as a row icon: a square of `size`, stroked like the SF Symbols next to it.
-struct AppleOutlineIcon: View {
-    let size: CGFloat
-    var color: Color = OnboardingStyle.navy
-
-    var body: some View {
-        AppleOutlineShape()
-            .stroke(color, style: StrokeStyle(lineWidth: AppleOutlineShape.strokeUnits * size / 24,
-                                              lineCap: .round, lineJoin: .round))
-            .frame(width: size, height: size)
-    }
-}
-
 // MARK: - Previews
 
 #if DEBUG
 private let previewOffer = SavingsOffer(
-    libraryGB: 87, photos: 44_801, videos: 3_412, fits: .gb200, smaller: .gb50, deleteGB: 40,
+    libraryGB: 190, photos: 12_000, videos: 900, fits: .gb200, smaller: .gb50, deleteGB: 155,
     currency: "USD", digits: 0, pricesKey: "USA", yearlyCost: 36, yearlySaving: 24)
 
 #Preview("Savings 402x874", traits: .fixedLayout(width: 402, height: 874)) {

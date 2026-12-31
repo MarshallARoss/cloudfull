@@ -26,13 +26,15 @@ struct OnboardingScaffold<Content: View, Buttons: View>: View {
     /// Only for the next plan and streak screens: at an accessibility text size the button area gets a solid sky
     /// background, so no text shows between or behind the buttons. Off by default: other screens never change.
     var solidButtonArea: Bool = false
+    /// Replaces the layout's own space above the content (the numbers screen starts right under the status bar).
+    var topPadding: CGFloat? = nil
     @ViewBuilder let content: Content
     @ViewBuilder let buttons: Buttons
 
     @State private var availableHeight: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var topPadding: CGFloat {
+    private var layoutTopPadding: CGFloat {
         switch layout {
         case .hero: max(16, 0.20 * availableHeight)
         case .top: 24
@@ -45,10 +47,13 @@ struct OnboardingScaffold<Content: View, Buttons: View>: View {
                 .padding(.horizontal, OnboardingStyle.columnInset)
                 .frame(maxWidth: OnboardingStyle.maxColumnWidth)
                 .frame(maxWidth: .infinity)
-                .padding(.top, topPadding)
+                .padding(.top, topPadding ?? layoutTopPadding)
                 .padding(.bottom, 16)
         }
         .scrollBounceBehavior(.basedOnSize)
+        // With its own top padding the content starts at the status bar, where the soft edge would blur the cloud
+        // on a short phone. The edge stays at the accessibility text sizes, where the content scrolls.
+        .scrollEdgeEffectHidden(topPadding != nil && !dynamicTypeSize.isAccessibilitySize, for: .top)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { availableHeight = $0 }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) { buttons }
