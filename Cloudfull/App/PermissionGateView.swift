@@ -319,6 +319,9 @@ struct PermissionGateView: View {
         // `.notDetermined` then gets no backfill after the user grants
         // access.
         .task(id: library.authStatus) {
+            #if DEBUG
+            SizeProbe.startIfAsked(library.authStatus)   // only with `-cloudfull-measure-size`
+            #endif
             await CloudKeyBackfillLauncher.shared.runIfNeeded(container: modelContext.container)
         }
     }
