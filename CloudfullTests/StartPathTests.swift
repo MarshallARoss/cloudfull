@@ -69,7 +69,7 @@ struct StartPathTests {
 
     // MARK: The first run
 
-    @Test("The flow counts the videos once; A shows the tutorial, old B goes on without it, new B opens the feed",
+    @Test("The flow counts the videos once; A shows the tutorial, old B goes on without it, new B stays on Keep the best",
           arguments: [(StartPath.a, false), (.b, false), (.b, true)])
     func oneCount(path: StartPath, newB: Bool) async {
         let defaults = freshDefaults()
@@ -85,8 +85,9 @@ struct StartPathTests {
         try? await Task.sleep(for: .milliseconds(100))
         #expect(counts == 1)
         #expect(filters == 1)
-        #expect(flow.state.stage == (path == .a ? .walkthrough : newB ? .feed : .notifications))
+        #expect(flow.state.stage == (path == .a || newB ? .walkthrough : .notifications))
         #expect((flow.state.screen == .walkthrough) == (path == .a))
+        #expect((flow.state.screen == .subscribe) == newB)
     }
 
     // MARK: Who sees the price

@@ -250,6 +250,7 @@ final class OnboardingFlowStore: ObservableObject {
     let feedGate: FeedStartGate
     /// True while the video count has run longer than `spinnerDelay`: the
     /// overlay then shows a spinner on the sky. False again when it answers.
+    /// New B shows it for the waits of the paywall step instead (`noteSkyWait`).
     @Published private(set) var isCountSpinnerVisible = false
 
     private let defaults: UserDefaults
@@ -304,8 +305,21 @@ final class OnboardingFlowStore: ObservableObject {
     /// New B: drops a price that is up, before the screens of the tail.
     private let clearPrice: () -> Void
     private let isInBackground: () -> Bool
-    /// The price of the tail that came due in the background: raised when the app is in front again.
+    /// The price of the tail that is not raised yet: it waits for the front, or for the closing bin.
     private var priceWaitsForFront: (() -> Void)?
+    /// True while a sheet or cover is over the app (the bin that still closes).
+    private let sheetIsUp: () -> Bool
+    /// New B, the paywall step: how long the price waits for the library estimate.
+    private let estimateWait: Duration
+    /// Counts the waits for the estimate. A timer of an earlier wait does nothing.
+    private var estimateWaitToken = 0
+    /// True from the first look that finds the app in the background in that wait, until `appCameToFront`.
+    private var estimateWaitIsHeld = false
+    /// The decision that came in that time.
+    private var heldDecision: SavingsDecision?
+    /// True while the paywall step waits on the sky.
+    private var skyWaits = false
+    private var skyToken = 0
     /// Raises the paywall for an entry. Tests record it.
     private let presentPaywall: (OnboardingPaywallEntry) -> Void
     /// How long "The money part" waits for the settled facts before the person stays FULL.
@@ -416,7 +430,9 @@ final class OnboardingFlowStore: ObservableObject {
          tailEnded: (() -> Void)? = nil,
          quietSettle: (() async -> Void)? = nil,
          clearPrice: (() -> Void)? = nil,
-         isInBackground: (() -> Bool)? = nil) {
+         isInBackground: (() -> Bool)? = nil,
+         estimateWait: Duration = .seconds(4),
+         sheetIsUp: (() -> Bool)? = nil) {
         let gate = feedGate ?? (inputs != nil ? FeedStartGate() : FeedStartGate.shared)
         self.startPath = startPath ?? (inputs != nil ? { .a } : { StartPathStore.shared.letterNow() })
         // New B: a filter that comes after the feed opened changes nothing, so the first video stays.
@@ -434,6 +450,8 @@ final class OnboardingFlowStore: ObservableObject {
             if Entitlements.shared.paywallRequest != nil { Entitlements.shared.clearPaywall() }
         })
         self.isInBackground = isInBackground ?? (inputs != nil ? { false } : { UIApplication.shared.applicationState == .background })
+        self.estimateWait = estimateWait
+        self.sheetIsUp = sheetIsUp ?? (inputs != nil ? { false } : { HardCoverGuard.sheetIsOpen() })
         self.savingsProductCurrency = savingsProductCurrency ?? (inputs != nil ? { nil } : { Entitlements.shared.productCurrency })
         self.savingsProduct = savingsProduct ?? (inputs != nil ? { _ in nil } : { OnboardingFlowStore.liveSavingsProduct($0) })
         self.forcedVariant = inputs != nil ? nil : OnboardingFlowLaunch.savingsVariant
@@ -442,7 +460,10 @@ final class OnboardingFlowStore: ObservableObject {
             SavingsPlanPrice.reset(defaults)
         }
         let draw = randomVariant ?? (inputs != nil ? { .chat } : { OnboardingFlowStore.randomSavingsVariant() })
-        self.factsCannotSettle = factsCannotSettle ?? (inputs != nil ? { false } : { NetworkPath.shared.hasAnswer && !NetworkPath.shared.isSatisfied })
+        self.factsCannotSettle = factsCannotSettle ?? (inputs != nil ? { false } : {
+            Self.factsCannotSettle(offline: NetworkPath.shared.hasAnswer && !NetworkPath.shared.isSatisfied,
+                                   isNewB: StartPathStore.shared.isNewB, verdictSaved: Entitlements.shared.verdictSaved)
+        })
         self.factsWait = factsWait
         self.settleFacts = settleFacts ?? (inputs != nil ? {} : { await Entitlements.shared.settleNow() })
         let facts = inputs ?? Inputs(
@@ -594,6 +615,7 @@ final class OnboardingFlowStore: ObservableObject {
         self.hold.set(initial.holdsFeed)
         if inputs == nil { refreshNotificationStatus() }
         requestVideoCountIfNeeded()
+        noteSkyWait(state.waitsOnSky)
     }
 
     /// A plan's price that loads while the savings answer waits for it (`noProduct`) decides at once. `@Published`
@@ -638,29 +660,69 @@ final class OnboardingFlowStore: ObservableObject {
         }
     }
 
-    /// The app is in front again: a price of the tail that waited for it is raised now.
+    /// Offline the facts cannot settle. New B with a saved never-paid verdict: they still do, because its gate only waits
+    /// for the first store read (5 s at most).
+    nonisolated static func factsCannotSettle(offline: Bool, isNewB: Bool, verdictSaved: Bool) -> Bool {
+        offline && !(isNewB && verdictSaved)
+    }
+
+    /// The app is in front again: a decision and a price of the tail that waited for it go on now.
     func appCameToFront() {
-        guard let waiting = priceWaitsForFront else { return }
-        priceWaitsForFront = nil
-        if state.busy == .paywall { waiting() }
+        estimateWaitIsHeld = false
+        if let decision = heldDecision {
+            heldDecision = nil
+            send(.savingsDecided(decision))
+        }
+        raiseWaitingPrice()
+    }
+
+    /// New B, the wait for the estimate: nothing is decided in the background. iOS may stop the read there, and the
+    /// session that ended counts nothing.
+    private func estimateWaitHolds() -> Bool {
+        if isInBackground() { estimateWaitIsHeld = true }
+        return estimateWaitIsHeld
     }
 
     /// The price at the end of the tail (new B). It is never raised in the background, where the raise can be lost and
     /// nothing would repair it under the overlay. The saved stage is `done` from here ON DISK ONLY: a kill on the price
     /// gives the price at the next open, with a close button for 48 hours, and a purchase still ends the flow through
-    /// `finish()`.
+    /// `finish()`. It is also not raised while the bin still closes: with Notifications allowed the price comes due at
+    /// once, and a raise under a closing sheet can be lost.
     private func raiseTailPrice(_ raise: @escaping () -> Void) {
-        let now: () -> Void = { [weak self] in
+        priceWaitsForFront = { [weak self] in
             raise()
+            #if DEBUG
+            DiagnosticsLog.shared.log("OnboardingTiming", "tail_price_raised")
+            #endif
             self?.analytics.track(.laterStage(.price))
             self?.defaults.set(OnboardingStage.done.rawValue, forKey: Self.stageKey)
         }
-        if isInBackground() { priceWaitsForFront = now } else { now() }
+        raiseWaitingPrice()
+    }
+
+    private func raiseWaitingPrice(after looks: Int = 0) {
+        guard let waiting = priceWaitsForFront else { return }
+        guard state.busy == .paywall else { priceWaitsForFront = nil; return }
+        guard !isInBackground() else { return }        // `appCameToFront` looks again
+        if sheetIsUp(), looks < 50 {                   // the bin is still closing: 5 s at most
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                self?.raiseWaitingPrice(after: looks + 1)
+            }
+            return
+        }
+        priceWaitsForFront = nil
+        waiting()
     }
 
     // MARK: Events
 
     func send(_ event: OnboardingEvent) {
+        if event == .paywallClosed, priceWaitsForFront != nil { return }   // no price is up yet: nothing closed
+        if case .savingsDecided(let decision) = event, state.busy == .estimate, estimateWaitHolds() {
+            heldDecision = decision   // `appCameToFront` sends it
+            return
+        }
         decideIfAboutToBeDue(event)
         let oldCounted = state.walkthroughCounted
         let oldScreen = state.screen
@@ -679,6 +741,7 @@ final class OnboardingFlowStore: ObservableObject {
         }
         applyHold(next.holdsFeed)
         run(effects)
+        noteSkyWait(state.waitsOnSky)
         // One step can leave the same screen with a new slide (welcome -> nil -> welcome):
         // the view sees no change then, so the fallback must arm.
         if next.isTransitioning, next.screen != oldScreen || !wasTransitioning { armSlideFallback() }
@@ -839,7 +902,24 @@ final class OnboardingFlowStore: ObservableObject {
         let delay = spinnerDelay
         Task { [weak self] in
             try? await Task.sleep(for: delay)
-            guard let self, token == self.countToken, self.countInFlight else { return }
+            // New B: "Keep the best" is up during its count, so nothing waits on the sky and VoiceOver says nothing.
+            guard !isNewB, let self, token == self.countToken, self.countInFlight else { return }
+            self.showSpinner()
+        }
+    }
+
+    /// New B, the paywall step: the spinner on the sky while it waits for the facts or the estimate. One spinner
+    /// across both waits.
+    private func noteSkyWait(_ waits: Bool) {
+        guard waits != skyWaits else { return }
+        skyWaits = waits
+        skyToken += 1
+        guard waits else { hideSpinner(); return }
+        let token = skyToken
+        let delay = spinnerDelay
+        Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, token == self.skyToken else { return }
             self.showSpinner()
         }
     }
@@ -1068,7 +1148,8 @@ final class OnboardingFlowStore: ObservableObject {
 
     /// The safety limit: no estimate yet is `notReady`, and the reads stop.
     private func savingsLimitPassed(token: Int) {
-        guard token == savingsToken, state.savingsDecision == nil else { return }
+        // New B's wait for the estimate has its own limit, which does not run in the background.
+        guard token == savingsToken, state.savingsDecision == nil, state.busy != .estimate else { return }
         savingsStorefrontIsLate = true
         decideFromWhatIsRead()
         if state.savingsDecision != nil {
@@ -1106,6 +1187,8 @@ final class OnboardingFlowStore: ObservableObject {
     /// Before an event that makes the paywall due with no decision yet: decide from what is read. The reducer is pure,
     /// so a dry run tells whether this event is that one.
     private func decideIfAboutToBeDue(_ event: OnboardingEvent) {
+        // The decision itself: a dry run of it under `.estimate` with a failed run would decide again, with no end.
+        if case .savingsDecided = event { return }
         guard savingsEstimateTask != nil || savingsRun != nil, state.savingsDecision == nil else { return }
         var probe = state
         let isDue = OnboardingFlow.reduce(&probe, event).contains {
@@ -1214,7 +1297,7 @@ final class OnboardingFlowStore: ObservableObject {
     private func applyHold(_ held: Bool) {
         holdToken += 1
         if held || holdReleaseDelay == .zero || !hold.isHeld {
-            hold.set(held)
+            setHold(held)
             return
         }
         let token = holdToken
@@ -1222,8 +1305,15 @@ final class OnboardingFlowStore: ObservableObject {
             guard let self else { return }
             try? await Task.sleep(for: holdReleaseDelay)
             guard token == holdToken else { return }
-            hold.set(false)
+            setHold(false)
         }
+    }
+
+    private func setHold(_ held: Bool) {
+        #if DEBUG
+        if !held, hold.isHeld { DiagnosticsLog.shared.log("OnboardingTiming", "feed_hold_released") }
+        #endif
+        hold.set(held)
     }
 
     /// A slide that never reports its end (Reduce Motion, nothing to
@@ -1250,6 +1340,9 @@ final class OnboardingFlowStore: ObservableObject {
                     Usage.shared.gateLeft(.welcome, via: "continue")
                     let asked = Date()
                     let status = await PhotoLibraryService.shared.requestAccess()
+                    #if DEBUG
+                    DiagnosticsLog.shared.log("OnboardingTiming", "photos_granted_\(PhotosAccess(status))")
+                    #endif
                     Usage.shared.permissionAnswered(status, secondsToAnswer: Int(Date().timeIntervalSince(asked)))
                     // Tell the flow the new answer first. The view reports it
                     // on a later frame, and a Continue tapped in between
@@ -1293,7 +1386,12 @@ final class OnboardingFlowStore: ObservableObject {
                 // First: the 48 hours start and this open has had "its price", before anything can raise one.
                 firstFeedOpened()
                 albumPrewarm()
-                if let reading = feedReadiness?() {
+                let reading = feedReadiness?()
+                #if DEBUG
+                DiagnosticsLog.shared.log("OnboardingTiming",
+                                          "continue_tapped_feed_\(reading.map { $0.ready ? "ready" : "loading" } ?? "nil")")
+                #endif
+                if let reading {
                     Usage.shared.onboardingFeedRevealed(mode: reading.mode, ready: reading.ready)
                 }
             case .tailFinished:
@@ -1304,6 +1402,9 @@ final class OnboardingFlowStore: ObservableObject {
                 stopSavingsEstimate()
                 albumPrewarm()
             case .waitForFacts:
+                #if DEBUG
+                DiagnosticsLog.shared.log("OnboardingTiming", "paywall_step_facts")
+                #endif
                 let settle = settleFacts
                 Task { await settle() }
                 let wait = factsWait
@@ -1322,6 +1423,29 @@ final class OnboardingFlowStore: ObservableObject {
                     }
                     guard let self, waitToken == self.factsToken else { return }   // a later wait owns the state now
                     self.send(.factsWaitTimedOut)
+                }
+            case .waitForEstimate:
+                #if DEBUG
+                DiagnosticsLog.shared.log("OnboardingTiming", "paywall_step_estimate")
+                #endif
+                estimateWaitToken += 1
+                estimateWaitIsHeld = false
+                let token = estimateWaitToken
+                let wait = savingsEstimator == nil ? Duration.zero : estimateWait
+                Task { [weak self] in          // always a Task: this effect can run inside `init`
+                    // Counted in short steps, in front only: a clock goes on while iOS holds the app and its read.
+                    let tick = Duration.milliseconds(100)
+                    var waited = Duration.zero
+                    while waited < wait {
+                        try? await Task.sleep(for: min(tick, wait - waited))
+                        guard let self, token == self.estimateWaitToken, self.state.busy == .estimate else { return }
+                        if !self.estimateWaitHolds() { waited += tick }
+                    }
+                    guard let self, token == self.estimateWaitToken, self.state.busy == .estimate else { return }
+                    // The limit: what is read so far decides, else the price comes with no savings path.
+                    self.savingsStorefrontIsLate = true
+                    self.decideFromWhatIsRead(final: true)
+                    if self.state.busy == .estimate, self.heldDecision == nil { self.send(.savingsDecided(.skip(.notReady))) }
                 }
             case .tutorialCompleted:
                 adTutorial()

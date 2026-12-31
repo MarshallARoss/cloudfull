@@ -73,8 +73,9 @@ final class Entitlements: ObservableObject {
     /// this one.
     enum PaywallSource: String, Identifiable {
         case keep, unkeep, delete, share, album, shrink, emptyBin, settings, onboarding
-        /// The paywall that "Keep the best" Continue raises for every new person (V4). `onboarding`
-        /// keeps its old meaning, the opt-in "Subscribe now".
+        /// The paywall that "Keep the best" Continue raises for every new person (V4); in new B the
+        /// paywall step after Notifications raises it. `onboarding` keeps its old meaning, the opt-in
+        /// "Subscribe now".
         case onboardingEnd
         /// The hard paywall (1.3.3), raised on its own when a settled never-paid person has no
         /// other paywall up. New key family: `paywall.shown.hardGate`, `purchase.<product>.from.hardGate`.
@@ -1356,8 +1357,9 @@ final class Entitlements: ObservableObject {
         paywallRequest = nil
     }
 
-    /// The Continue on "Keep the best", the last onboarding screen: every new
-    /// person sees this paywall. Source `onboardingEnd` (V4); the old source
+    /// The Continue on "Keep the best", the last onboarding screen (new B: the
+    /// paywall step after Notifications): every new person sees this paywall.
+    /// Source `onboardingEnd` (V4); the old source
     /// `onboarding` (the opt-in "Subscribe now") keeps its meaning and is no
     /// longer raised. It sends the ad `paywallShown` event too. The
     /// `alreadyUnlocked` value comes from `isUnlockedForOnboarding`.

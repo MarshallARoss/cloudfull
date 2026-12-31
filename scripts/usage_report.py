@@ -41,7 +41,7 @@ fetch() has two ways to reach CloudKit:
     installed, and with the system `openssl` binary otherwise -- either
     is enough; no extra dependency has to be installed for this to work.
 """
-import argparse, base64, hashlib, json, os, re, subprocess, sys, tempfile, collections, datetime, math
+import argparse, base64, hashlib, json, os, re, subprocess, sys, tempfile, collections, datetime, math, statistics
 import urllib.error, urllib.request
 
 CONTAINER = "iCloud.com.cloudfull.app"
@@ -345,12 +345,33 @@ def print_apple_ads(S, C):
             print(f"    {key:44}{row['installs']:>9}{row['buyers']:>8}{row['monthly']:>9}{row['lifetime']:>9}")
     print()
 
-def print_onboarding_funnel(S, C):
-    """The first-run onboarding, screen by screen: shown, then went on. S is the
-    (channel-filtered) session list, C the summed counts. Screens come from the
+def funnel_group(rs):
+    """Pure. The block of the onboarding funnel of one install. A mixed new B (it began below 1.3.15) had the
+    screens of A, so it is there."""
+    if is_new_b(rs): return "A and no letter" if is_mixed_b(rs) else "new B"
+    return "old B" if install_fact(rs, "start.path") == "B" else "A and no letter"
+
+def print_onboarding_funnel(S):
+    """The first-run onboarding, screen by screen, one block per group (A and no letter, old B, new B): the
+    groups do not have the same order. S is the (channel-filtered) session list."""
+    print("Onboarding funnel (new installs, first run)")
+    byInstall = collections.defaultdict(list)
+    for r in S: byInstall[r["install"]].append(r)
+    groups = collections.defaultdict(list)
+    for rs in byInstall.values(): groups[funnel_group(rs)].append(rs)
+    names = [n for n in ("A and no letter", "old B", "new B") if n in groups]
+    for name in names:
+        if names != ["A and no letter"]: print(f"  -- {name} ({len(groups[name])} installs) --")
+        _print_funnel_block(groups[name], name == "new B")
+    print()
+
+def _print_funnel_block(installs, new_b):
+    """One block of print_onboarding_funnel: shown, then went on. Screens come from the
     `onboarding.screen.<screen>.*` keys (builds after 1.1); older sessions do not
     have them. A replay from Settings is never counted in these keys."""
-    print("Onboarding funnel (new installs, first run)")
+    C = collections.Counter()
+    for rs in installs:
+        for r in rs: C.update(r["counts"])
     # `gateScreen.welcome.continue` and `onboarding.completed` also meant the
     # one old welcome screen and the old tour up to 1.1. Count those two only
     # from installs that have the new screen keys.
@@ -358,18 +379,20 @@ def print_onboarding_funnel(S, C):
     # session (the app went to the background behind the paywall or the iOS
     # alert) that has no onboarding.screen.* key of its own.
     NEW_KEYS = ("onboarding.screen.", "onboarding.autoSkip.", "onboarding.resumed")
-    byInstall = collections.defaultdict(list)
-    for r in S: byInstall[r["install"]].append(r)
-    if any(is_new_b(rs) for rs in byInstall.values()):
-        print("  For new B, notifications, subscribe and savings come after the first Empty Bin.")
+    if new_b: print("  For new B, Keep the best comes before the feed. Notifications and savings come after the first Empty Bin.")
     N = collections.Counter()
-    for rs in byInstall.values():
+    for rs in installs:
         if any(k.startswith(NEW_KEYS) for r in rs for k in r["counts"]):
             for r in rs: N.update(r["counts"])
-    OB = (("welcome", ("continue",)), ("whatItDoes", ("continue",)), ("howItWorks", ("continue",)),
-          ("allowAccess", ("continue",)), ("walkthrough", ("continue", "skip")), ("notifications", ("enableNotifications", "skip")),
-          ("subscribe", ("subscribeNow", "tryItFirst", "continue")))
+    start = (("welcome", ("continue",)), ("whatItDoes", ("continue",)))
+    notifications = ("notifications", ("enableNotifications", "skip"))
+    subscribe = ("subscribe", ("subscribeNow", "tryItFirst", "continue"))
+    path = tuple((s, ("continue",)) for s in SAVINGS_PATH_SCREENS)
+    if new_b: OB = start + (("allowAccess", ("continue",)), subscribe, notifications) + path
+    else: OB = start + (("howItWorks", ("continue",)), ("allowAccess", ("continue",)), ("walkthrough", ("continue", "skip")),
+                        notifications, subscribe) + path
     for s, buttons in OB:
+        if new_b and s == "notifications": print("  after the first Empty Bin:")
         sh = C.get(f"onboarding.screen.{s}.shown", 0)
         if not sh: continue
         taps = {b: C.get(f"onboarding.screen.{s}.{b}", 0) for b in buttons}; went = sum(taps.values())
@@ -394,7 +417,8 @@ def print_onboarding_funnel(S, C):
         print(f"  {s}: shown={sh} went on={went} ({pct(went, sh)}) {tail} {avg_s}" + (f"  {extra}" if extra else ""))
     print(f"  iOS photo prompt: asked={N.get('gateScreen.welcome.continue', 0)} (answers above under First run and gates)")
     resumedAt = {k[len("onboarding.resumedAt."):]: n for k, n in C.items() if k.startswith("onboarding.resumedAt.")}
-    if resumedAt: print("  resumed at stage: " + "  ".join(f"{k}={n}" for k, n in sorted(resumedAt.items())))
+    if resumedAt: print("  resumed at stage: " + "  ".join(f"{k}={n}" for k, n in sorted(resumedAt.items()))
+                        + ("   (walkthrough = came back on Keep the best)" if new_b and "walkthrough" in resumedAt else ""))
     wtSkip = C.get('onboarding.autoSkip.walkthrough', 0)
     print(f"  auto-skipped: " + (f"walk-through auto-skipped (fewer than 3 videos)={wtSkip} " if wtSkip else "") + f"notifications={C.get('onboarding.autoSkip.notifications', 0)} subscribe={C.get('onboarding.autoSkip.subscribe', 0)}  resumed={C.get('onboarding.resumed', 0)}  completed={N.get('onboarding.completed', 0)}")
     for m in ("videos", "photos"):
@@ -404,9 +428,8 @@ def print_onboarding_funnel(S, C):
     print(f"  paywall from onboarding: shown={C.get('paywall.shown.onboarding', 0)}" + (f" (opt-in, flow 1) at the end: {shownEnd} (flow 2)" if shownEnd else "") + f"  replays finished={C.get('onboardingReplay.finished', 0)}")
     # Per install: how many installs reached each screen at least once (any session in S).
     for s, _ in OB:
-        n = sum(1 for rs in byInstall.values() if any(r["counts"].get(f"onboarding.screen.{s}.shown") for r in rs))
+        n = sum(1 for rs in installs if any(r["counts"].get(f"onboarding.screen.{s}.shown") for r in rs))
         if n: print(f"  installs that saw {s}: {n}")
-    print()
 
 def hard_paywall_lines(C):
     """Pure. The "Hard paywall (1.3.3)" block as a list of lines, from the summed counts C. Empty when the
@@ -1726,8 +1749,8 @@ def start_buys(rs, trial, paid, lifetime, turned=False):
     return sold, unsure
 
 def savings_outcome(rs):
-    """Pure. What one install met after "Keep the best": the savings path's answer (1.3.15), else the numbers
-    screen's (1.3.12 to 1.3.14)."""
+    """Pure. What one install met when the price was due: the savings path's answer (1.3.15), else the numbers
+    screen's (1.3.12 to 1.3.14). That is after "Keep the best"; on new B after Notifications."""
     return install_fact(rs, "savingsPath.outcome") or install_fact(rs, "savings.outcome")
 
 def start_install(rs, asof):
@@ -1958,6 +1981,11 @@ def _allowed_photos(rs):
                                         "onboarding.screen.walkthrough.shown"))
             or any(r.get("photoPermissionAtStart") in ("full", "limited") for r in rs))
 
+def scrolled_installs(byInstall):
+    """Pure. How many installs swiped in a feed. Never read from `postsSeen.*`: new B deals the feed behind Keep the
+    best, so its first post counts for a person who never reached the feed."""
+    return sum(1 for rs in byInstall.values() if any(k.startswith("swipes.") and v > 0 for r in rs for k, v in r["counts"].items()))
+
 def ab_flags(rs):
     """Pure. The yes/no rows of AB_ROWS over the sessions `rs` (all of one install, or its days 0 to 6).
     A tool is read from the `action.*` counters: the installs of A have no `start.tip.*` keys."""
@@ -2002,7 +2030,8 @@ def rate_100(x, n):
 NEW_B_STEPS = (
     ("early", "stopped before answering Allow access"),
     ("denied", "denied Photos"),
-    ("allowed", "allowed Photos, did not reach the feed"),
+    ("allowed", "allowed Photos, Keep the best did not show"),
+    ("keepBest", "stopped at Keep the best (before the feed)"),
     ("noSwipe", "in the feed, no swipe"),
     ("swiped", "swiped, used no tool"),
     ("someTools", "used 1 to 3 tools"),
@@ -2013,9 +2042,9 @@ NEW_B_STEPS = (
     ("noPricePlan", "ended plan or trial, met the no-X price, did not buy"),
     ("cleared", "emptied the bin, stopped on You cleared"),
     ("notifications", "stopped at Notifications"),
-    ("keepBest", "stopped at Keep the best"),
+    ("moneyStep", "answered Notifications, quit before Savings or the price"),
     ("savings", "stopped at Savings"),
-    ("tailDone", "tail done, no price (the store did not answer)"),
+    ("tailDone", "tail done, no price seen (no store answer, or it did not come up)"),
     ("price8", "left the app at price 8, did not come back to a price"),
     ("closed8", "closed price 8, did not come back to a price"),
     ("priceAgain", "saw the price with an X at a later open, did not buy"),
@@ -2027,6 +2056,60 @@ NEW_B_STEPS = (
 NEW_B_FEED_STEPS = ("noSwipe", "swiped", "someTools", "allTools", "filter", "bin")
 # The label column of the step table. A part row has 4 spaces in front.
 _STEP_WIDTH = max(len(label) for _, label in NEW_B_STEPS) + 2
+
+def _tool_keys(t): return (f"start.tip.{t}", f"action.videos.{t}", f"action.photos.{t}")
+
+# For the WHEN columns: the keys that show a step, per row. A key is a counter above 0, or `fact=value`. Each
+# inner group is one part of the step (a screen, a tool); the step is as old as the newest of its parts.
+NEW_B_STEP_KEYS = {
+    "early": tuple((f"onboarding.screen.{s}.shown",) for s in ("whatItDoes", "allowAccess"))
+             + (("onboarding.screen.welcome.shown", "gateScreen.welcome.shown"),),
+    "denied": (("photoPermission.denied", "photoPermission.restricted"),),
+    "allowed": (("photoPermission.full", "photoPermission.limited"),),
+    "keepBest": (("onboarding.screen.subscribe.shown",),),
+    "noSwipe": (("onboarding.completed",) + tuple(f"onboarding.feedRevealed.{m}.{s}" for m in ("videos", "photos") for s in ("ready", "loading")),),
+    "swiped": (("start.tip.swipe", "swipes.videos", "swipes.photos"),),
+    "someTools": tuple(_tool_keys(t) for t in START_TOOLS),
+    "allTools": tuple(_tool_keys(t) for t in START_TOOLS_WITHOUT_KEEP),
+    "filter": (("start.tip.filter",),),
+    "bin": (("start.tip.bin", "bin.open"),),
+    "noPrice48": (("start.noBin.hardPrice.shown", "paywall.shown.hardGate"),),
+    "noPricePlan": (("paywall.shown.hardGate",),),
+    "cleared": (("start.cleared.shown", "start.tip.emptyBin", "bin.emptiedCount"),),
+    "notifications": (("onboarding.screen.notifications.shown", "start.later.started"),),
+    "moneyStep": (("start.later.stage=subscribe",),),
+    "savings": tuple((f"onboarding.screen.{s}.shown",) for s in SAVINGS_PATH_SCREENS) + (("start.later.stage=savings",),),
+    "tailDone": (("start.later.done",),),
+    "price8": (("paywall.shown.onboardingEnd", "start.later.stage=price"),),
+    "closed8": (("paywall.dismissed.from.onboardingEnd", "onboardingPaywallResult=dismissed"),),
+    "priceAgain": (("paywall.shown.eachOpen",),),
+    "hardAfterBin": (("paywall.shown.hardGate",),),
+    "hadPlan": ((tuple(f"restore.restored.from.{s}" for s in ALL_SOURCES)
+                 + tuple(f"onboardingPaywallResult={v}" for v in ("restored", "unlockedElsewhere", "autoSkipped"))
+                 + tuple(f"{k}={v}" for k in ("entitlementAtOpen", "entitlement") for v in ("trial", "monthly", "lifetime"))),),
+    "bought": (_START_BUY_KEYS,),
+}
+
+def _holds(r, key):
+    name, fact, value = key.partition("=")
+    return r["facts"].get(name) == value if fact else r["counts"].get(name, 0) > 0
+
+def new_b_step_when(rs, step):
+    """Pure. (days after install, session number) of the session that first showed the last step of the install,
+    each None when not known."""
+    ordered = _by_start(rs)
+    found = []
+    for part in NEW_B_STEP_KEYS[step]:
+        i = next((i for i, r in enumerate(ordered) if any(_holds(r, k) for k in part)), None)
+        if i is not None: found.append(i)
+    if not found: return None, None
+    r = ordered[max(found)]
+    before = str(r["facts"].get("sessionsBefore", ""))
+    return valid_dsi(r), int(before) + 1 if before.isdigit() else None
+
+def _median_text(values):
+    xs = [v for v in values if v is not None]
+    return f"{statistics.median(xs):g}" if xs else "-"
 
 def _new_b_feed_step(rs):
     """Pure. How far one new B install came at the start and in the feed (the first rows of NEW_B_STEPS),
@@ -2042,6 +2125,7 @@ def _new_b_feed_step(rs):
         if all(tool(t) for t in START_TOOLS_WITHOUT_KEEP): return "allTools"
         if any(tool(t) for t in START_TOOLS): return "someTools"
         return "swiped" if swiped else "noSwipe"
+    if has("onboarding.screen.subscribe.shown"): return "keepBest"
     if _allowed_photos(rs): return "allowed"
     if has("photoPermission.denied", "photoPermission.restricted"): return "denied"
     return "early"
@@ -2066,7 +2150,8 @@ def new_b_step(rs, bought=False):
         if at("price", "paywall.shown.onboardingEnd"): return "price8"
         if (at("savings", "onboarding.screen.savings.shown", *(f"onboarding.screen.{s}.shown" for s in SAVINGS_PATH_SCREENS))
                 or install_fact(rs, "savingsPath.outcome") == "shown"): return "savings"
-        if at("subscribe", "onboarding.screen.subscribe.shown"): return "keepBest"
+        # The screen key of Keep the best says nothing here: each new B saw it before the feed.
+        if at("subscribe"): return "moneyStep"
         if at("notifications", "onboarding.screen.notifications.shown", "start.later.started"): return "notifications"
         return "cleared"
     if has("start.noBin.hardPrice.shown"): return "noPrice48"
@@ -2075,7 +2160,7 @@ def new_b_step(rs, bought=False):
 
 def new_b_step_table(T, today=None, closed=False):
     """Pure. The new B step table from start_path_counts(): {"names", "ranges", "n": [installs per column],
-    "rows": [(label, [count per column], part)]}. Columns: yesterday, last 7 days, month to date (Los Angeles day
+    "rows": [(label, [count per column], part)], "when": [(median day, median session) per row, over all installs]}. Columns: yesterday, last 7 days, month to date (Los Angeles day
     of the first session, the windows of first_paywall_funnel) and all. `part` rows are parts of the row above
     them and are not in the sum. Raises ValueError when the other rows of a column do not sum to its installs."""
     ranges = funnel_windows(today or la_today(), closed)
@@ -2084,29 +2169,39 @@ def new_b_step_table(T, today=None, closed=False):
     cols.append(T["newB"])
     def count(test): return [sum(1 for g in G if test(g)) for G in cols]
     labels = dict(NEW_B_STEPS)
-    rows, sums = [], [0] * len(cols)
+    rows, sums, when = [], [0] * len(cols), []
+    def timing(step, test):
+        found = [new_b_step_when(g["rs"], step) for g in T["newB"] if test(g)]
+        return tuple(_median_text(w[i] for w in found) for i in (0, 1))
     for step, label in NEW_B_STEPS:
         cells = count(lambda g: g["newStep"] == step)
         sums = [a + b for a, b in zip(sums, cells)]
         rows.append((label, cells, False))
+        when.append(timing(step, lambda g: g["newStep"] == step))
         if step == "noPrice48":
-            for feed in ("allowed",) + NEW_B_FEED_STEPS:
-                part = count(lambda g: g["newStep"] == step and g["feedStep"] == feed)
-                if any(part): rows.append((f"of these: {labels[feed]}", part, True))
+            for feed in ("allowed", "keepBest") + NEW_B_FEED_STEPS:
+                test = lambda g: g["newStep"] == step and g["feedStep"] == feed
+                part = count(test)
+                if any(part):
+                    rows.append((f"of these: {labels[feed]}", part, True))
+                    when.append(timing(step, test))
     n = [len(G) for G in cols]
     if sums != n: raise ValueError(f"new B step table: rows sum to {sums} but the columns hold {n} installs")
-    return {"names": names, "ranges": ranges, "n": n, "rows": rows}
+    return {"names": names, "ranges": ranges, "n": n, "rows": rows, "when": when}
 
 def new_b_step_lines(T, today=None, closed=False):
     """Pure. The text lines of new_b_step_table()."""
     B = new_b_step_table(T, today, closed)
-    def row(label, cells): return f"  {label:<{_STEP_WIDTH}}" + "".join(f"{c:>15}" for c in cells)
+    def row(label, cells, when=("", "")):
+        return (f"  {label:<{_STEP_WIDTH}}" + "".join(f"{c:>15}" for c in cells) + "".join(f"{w:>10}" for w in when)).rstrip()
     days = "  ".join(f"{name} = {lo.isoformat() if lo == hi else lo.isoformat() + '..' + hi.isoformat()}"
                      for name, (lo, hi) in B["ranges"].items())
     lines = ["  New B, the furthest step of each install (each install is in one row)",
-             f"  Los Angeles days, by the first session: {days}", row("", B["names"])]
-    for label, cells, part in B["rows"]:
-        lines.append(row(("    " if part else "") + label, [f"{c} ({pct(c, n)})" for c, n in zip(cells, B["n"])]))
+             f"  Los Angeles days, by the first session: {days}",
+             "  WHEN (all installs): median day after install and median session number, at the first session that shows the last step.",
+             row("", B["names"], ("med day", "med sess"))]
+    for (label, cells, part), when in zip(B["rows"], B["when"]):
+        lines.append(row(("    " if part else "") + label, [f"{c} ({pct(c, n)})" for c, n in zip(cells, B["n"])], when))
     lines.append(row("all new B installs", B["n"]))
     lines.append(f"  check: rows sum to the installs in each column ({', '.join(str(n) for n in B['n'])}): PASS")
     return lines
@@ -2155,9 +2250,10 @@ def new_b_only_lines(T, today=None, closed=False):
              f"    price 8 shown to {who('paywall.shown.onboardingEnd')}, closed {closed8}; "
              f"48 h after price 8 over {who('start.afterBin.over')}; saw the no-X price for that reason {no_x_after_bin}",
              f"    tail started: {share(who('start.later.started'))}   furthest step of the tail: "
-             + "  ".join(f"{s}={stages.get(s, 0)}" for s in ("notifications", "subscribe", "savings", "price", "done")),
+             + "  ".join(f"{'moneyStep' if s == 'subscribe' else s}={stages.get(s, 0)}"
+                         for s in ("notifications", "subscribe", "savings", "price", "done")),
              f"    tail continued after a relaunch: {who('start.later.resumedAt.notifications', 'start.later.resumedAt.subscribe')} installs "
-             f"(times: notifications={C.get('start.later.resumedAt.notifications', 0)}  subscribe={C.get('start.later.resumedAt.subscribe', 0)})",
+             f"(times: notifications={C.get('start.later.resumedAt.notifications', 0)}  at the money step={C.get('start.later.resumedAt.subscribe', 0)})",
              f"    screen 5 (Daily clean up): shown to {who('onboarding.screen.notifications.shown')}, moved the time wheel "
              f"{who('onboarding.notifications.timePicked')}",
              f"    savings: due {who('savings.paywallDue', 'savingsPath.due')}  shown {outcomes.get('shown', 0)}  skipped: "
@@ -2609,7 +2705,7 @@ def main():
         if xs: print(f"  days to first {w}: avg {avg(xs)} (n={len(xs)})")
     print()
 
-    print_onboarding_funnel(S, C)
+    print_onboarding_funnel(S)
     for line in hard_paywall_lines(C): print(line)
     for line in numbers_screen_lines(S, a.by): print(line)
     for line in streak_lines(S): print(line)
@@ -2815,7 +2911,7 @@ def main():
 
         # 1. Funnel per install.
         nInst = len(byInstall)
-        scrolled = sum(1 for rs in byInstall.values() if hasPrefix(rs, "postsSeen."))
+        scrolled = scrolled_installs(byInstall)
         sawPaywall = sum(1 for rs in byInstall.values() if hasPrefix(rs, "paywall.shown."))
         boughtMonthly = sum(1 for rs in byInstall.values() if monthly_paid_install(rs))
         trialOnly = sum(1 for rs in byInstall.values() if monthly_trial_only_install(rs))

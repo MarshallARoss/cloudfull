@@ -1018,18 +1018,19 @@ def build_first_paywall_funnel(OS, asof=None, closed=False, start=None, age_asof
         B = usage_report.new_b_step_table(usage_report.start_path_counts(OS, age_asof or asof, start), asof, closed)
     except ValueError as e:
         sys.exit(str(e))
-    new_heads = "".join(f"<th>{esc(name)}</th>" for name in B["names"])
+    new_heads = "".join(f"<th>{esc(name)}</th>" for name in B["names"]) + "<th>Median day</th><th>Median session</th>"
     new_rows = "".join(
         f"<tr><td>{'&nbsp;&nbsp;&nbsp;' if part else ''}{esc(label)}</td>"
-        + "".join(f"<td>{c} ({esc(usage_report.pct(c, n))})</td>" for c, n in zip(cells, B["n"])) + "</tr>"
-        for label, cells, part in B["rows"])
-    new_rows += "<tr><td><b>All new B installs</b></td>" + "".join(f"<td><b>{n}</b></td>" for n in B["n"]) + "</tr>"
+        + "".join(f"<td>{c} ({esc(usage_report.pct(c, n))})</td>" for c, n in zip(cells, B["n"]))
+        + "".join(f"<td>{esc(w)}</td>" for w in when) + "</tr>"
+        for (label, cells, part), when in zip(B["rows"], B["when"]))
+    new_rows += "<tr><td><b>All new B installs</b></td>" + "".join(f"<td><b>{n}</b></td>" for n in B["n"]) + "<td></td><td></td></tr>"
     new_html = f"""
     <div class="panel">
       <h3>New B · the furthest step of each install</h3>
       <p>New B installs, not in the table above: {F["newB"]}.</p>
       <div class="tablewrap"><table><thead><tr><th>Step</th>{new_heads}</tr></thead><tbody>{new_rows}</tbody></table></div>
-      <p>Each new B install is in exactly one row; the indented rows are parts of the row above and are not added again.</p>
+      <p>Each new B install is in exactly one row; the indented rows are parts of the row above and are not added again. Median day after install and median session number (all installs): the first session that shows the last step.</p>
     </div>"""
     return f"""
   <section>

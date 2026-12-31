@@ -26,10 +26,10 @@ struct OnboardingFlowView: View {
     /// The slide into the current screen has not finished (the walk-through's Skip waits).
     let isTransitioning: Bool
     let isCompact: Bool
-    /// The person already has access (a subscription, a purchase, legacy):
-    /// the last button says "Continue" instead of "The money part".
-    let alreadyPaid: Bool
-    /// The video count is slow: show a spinner on the sky.
+    /// The "Keep the best" button says "Continue" instead of "The money part": the person already has access (a
+    /// subscription, a purchase, legacy), or is new B, where no price follows the button.
+    let saysContinue: Bool
+    /// The video count is slow, or new B's paywall step waits: show a spinner on the sky.
     let showsSpinner: Bool
     let onButton: (OnboardingButton, OnboardingScreen) -> Void
     let onSlideFinished: (OnboardingScreen?) -> Void
@@ -63,7 +63,7 @@ struct OnboardingFlowView: View {
     }
 
     init(screen: OnboardingScreen?, isBusy: Bool, isTransitioning: Bool = false, isCompact: Bool,
-         alreadyPaid: Bool = false,
+         saysContinue: Bool = false,
          showsSpinner: Bool = false,
          onButton: @escaping (OnboardingButton, OnboardingScreen) -> Void,
          onSlideFinished: @escaping (OnboardingScreen?) -> Void,
@@ -74,7 +74,7 @@ struct OnboardingFlowView: View {
         self.isBusy = isBusy
         self.isTransitioning = isTransitioning
         self.isCompact = isCompact
-        self.alreadyPaid = alreadyPaid
+        self.saysContinue = saysContinue
         self.showsSpinner = showsSpinner
         self.onButton = onButton
         self.onSlideFinished = onSlideFinished
@@ -133,7 +133,7 @@ struct OnboardingFlowView: View {
         case .allowAccess: AllowAccessScreen(isBusy: isBusy, onButton: tap)
         case .walkthrough: WalkthroughScreen(isBusy: isBusy, isTransitioning: isTransitioning, onButton: tap, onEvent: onWalkthrough)
         case .notifications: DailyCleanUpScreen(isBusy: isBusy, onButton: tap)
-        case .subscribe: SubscribeOrTryScreen(isBusy: isBusy, alreadyPaid: alreadyPaid, onButton: tap)
+        case .subscribe: SubscribeOrTryScreen(isBusy: isBusy, saysContinue: saysContinue, onButton: tap)
         case .savingsPay, .savingsGoal, .savingsAmount, .savingsChat, .savingsPile:
             if let savingsOffer {
                 SavingsPathScreen(screen: s, offer: savingsOffer, isBusy: isBusy,

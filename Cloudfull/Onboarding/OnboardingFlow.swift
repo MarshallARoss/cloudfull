@@ -19,7 +19,8 @@ import Foundation
 /// `walkthrough` sits between `photos` and `notifications`; no older raw
 /// value changed, so a stage saved by an earlier build still resumes on a
 /// valid screen. `feed` (1.3.15, new B only): the first part is done, the
-/// screens after the first Empty Bin (the "tail") did not start yet.
+/// screens after the first Empty Bin (the "tail") did not start yet. In new B, `walkthrough` means "Keep the best" is
+/// up (the first part), and `subscribe` means the paywall step started: it has no screen of its own.
 enum OnboardingStage: String {
     case photos, walkthrough, feed, notifications, subscribe, done
 }
@@ -59,8 +60,8 @@ enum UnlockKnowledge: Equatable {
 }
 
 /// Where the paywall is raised from.
-/// `onboardingEnd` is the Continue on "Keep the best" (every new person);
-/// `settings` is the same button in a Settings replay.
+/// `onboardingEnd` is the Continue on "Keep the best" (path A and old B), and in new B the paywall step after
+/// Notifications; `settings` is the same button in a Settings replay.
 enum OnboardingPaywallEntry: Equatable {
     case onboardingEnd
     /// The paywall at the end of the onboarding that a never-paid person sees again at a cold launch.
@@ -72,6 +73,8 @@ enum OnboardingBusy: Equatable {
     case photos, notifications, paywall
     /// "The money part" waits for the settled facts (a spinner on the button) before it knows whether a paywall shows.
     case facts
+    /// New B, the paywall step: the gate is hard and the library estimate is not decided yet.
+    case estimate
 }
 
 struct OnboardingFlowState: Equatable {
@@ -109,6 +112,11 @@ struct OnboardingFlowState: Equatable {
     /// How many videos the library holds. Nil: not counted yet. Stage
     /// `walkthrough` shows the sky alone until the count arrives.
     var videosFound: Int?
+    /// New B: Continue came before the video count. The feed is on screen, but its gate waits for the count and the
+    /// filter. Not persisted: a relaunch at `.feed` starts the feed at once.
+    var feedWaitsForCount = false
+    /// New B, the paywall step: the sky alone, while it waits.
+    var waitsOnSky: Bool { screen == nil && (busy == .facts || busy == .estimate) }
     /// The letter of the A/B test of the first minutes. On `.b` the first run has no walk-through. Replays ignore it.
     var startPath: StartPath = .a
     /// New B (`StartPathStore.isNewB`): three screens, then the feed; the other screens come after the first Empty Bin.
@@ -179,7 +187,10 @@ struct OnboardingFlowState: Equatable {
     /// through the Photos answer and the walk-through, so they have the
     /// phone to themselves. It starts at stage `notifications`, which the
     /// flow reaches at once when the walk-through is skipped, and at
-    /// `subscribe` when the notifications screen is skipped. A finished
+    /// `subscribe` when the notifications screen is skipped. New B starts it
+    /// behind "Keep the best", once the videos are counted, so it is ready at
+    /// Continue; a Continue that comes first keeps it closed until the count
+    /// (`feedWaitsForCount`). A finished
     /// person (`done`), a person this build never started a flow for
     /// (`nil`), a replay and the UI-test shortcut start the feed at once.
     /// Photos access is not part of the rule: no feed mounts under denied
@@ -187,8 +198,10 @@ struct OnboardingFlowState: Equatable {
     var feedMayStart: Bool {
         if isReplay || testShortcut { return true }
         switch stage {
-        case .photos?, .walkthrough?: return false
-        case .feed?, .notifications?, .subscribe?, .done?, nil: return true
+        case .photos?: return false
+        case .walkthrough?: return isNewB && videosFound != nil   // "Keep the best" is up: the feed loads behind it
+        case .feed?: return !feedWaitsForCount
+        case .notifications?, .subscribe?, .done?, nil: return true
         }
     }
 
@@ -261,7 +274,8 @@ enum OnboardingEvent: Equatable {
 }
 
 /// The steps of the tail: the screens new B shows after the first Empty Bin, in their order. The raw values are
-/// the values of the install fact `start.later.stage`, which only moves forward.
+/// the values of the install fact `start.later.stage`, which only moves forward. `subscribe` is the start of the paywall
+/// step: it has no screen.
 enum LaterStage: String, CaseIterable, Comparable {
     case notifications, subscribe, savings, price, done
 
@@ -324,7 +338,8 @@ enum OnboardingAnalyticsEvent: Equatable {
     case notificationSettingsOpened
     /// The person came back from iOS Settings with notifications on (1.3.6).
     case notificationAllowedFromSettings
-    /// The paywall is due from "Keep the best" (hard gate): the savings path shows, or it is skipped.
+    /// The paywall is due from "Keep the best", or in new B from the paywall step (hard gate): the savings path shows,
+    /// or it is skipped.
     case savingsDue(SavingsDueOutcome, replay: Bool)
     /// The estimator finished: its time in milliseconds.
     case savingsEstimateMs(Int)
@@ -356,6 +371,8 @@ enum OnboardingEffect: Equatable {
     case presentPaywall(OnboardingPaywallEntry)
     /// Start the wait (about 10 s) for the settled facts; `factsWaitTimedOut` follows if they never settle.
     case waitForFacts
+    /// New B, the paywall step: start the short wait for the library estimate; `savingsDecided` ends it.
+    case waitForEstimate
     case finished(replay: Bool)
     case track(OnboardingAnalyticsEvent)
     /// The walk-through ended on a first run: the ad "tutorial complete".
@@ -477,9 +494,16 @@ private struct Machine {
             fx.append(.presentSavingsPaywall(entry: entry, band: offer.band))
             return
         }
-        guard s.screen == .subscribe else {
+        // From "Keep the best", or in new B from the paywall step, which has no screen.
+        guard s.screen == .subscribe || s.inTail else {
             s.busy = .paywall
             fx.append(.presentPaywall(entry))
+            return
+        }
+        // New B: the estimate still runs. The price waits for it for a short time.
+        if s.inTail, s.savingsDecision == nil, s.savingsEstimateStarted {
+            s.busy = .estimate
+            fx.append(.waitForEstimate)
             return
         }
         if case .show(let offer)? = s.savingsDecision {
@@ -519,8 +543,10 @@ private struct Machine {
         }
     }
 
-    /// True on "Keep the best" and on the savings path: the screens of the paywall step.
-    var onPaywallStep: Bool { s.screen == .subscribe || s.screen?.isSavingsPath == true }
+    /// True on "Keep the best", on the savings path and at new B's paywall step: the places a paywall comes from.
+    var onPaywallStep: Bool {
+        s.screen == .subscribe || s.screen?.isSavingsPath == true || (s.inTail && s.stage == .subscribe)
+    }
 
     /// Enable with the status `denied`: open the app's notification settings and wait for the person to come back.
     mutating func openNotificationSettings() {
@@ -535,16 +561,15 @@ private struct Machine {
     mutating func routePostPhotos() {
         switch s.stage {
         case .walkthrough?:
+            if s.isNewB {
+                show(.subscribe)   // "Keep the best"; the count opens the feed behind it
+                return
+            }
             guard let count = s.videosFound else {
                 clearScreen()   // sky only, until the videos are counted
                 return
             }
             track(.walkthroughVideosFound(VideosFound(count: count)))
-            if s.isNewB {
-                if count < 3 { track(.autoSkipped(.walkthrough)) }
-                endFirstPart()
-                return
-            }
             if count >= 3, s.startPath == .a {
                 if s.screen != .walkthrough { resetWalkthrough() }
                 show(.walkthrough)
@@ -580,9 +605,17 @@ private struct Machine {
             track(.autoSkipped(.subscribe))
             finish()
         case .locked, .unknown:
-            // No facts yet counts as locked: screen 6 shows at once. A settled
-            // unlock that arrives later closes it (`accessKnown`).
-            show(.subscribe)
+            guard s.isNewB else {
+                // No facts yet counts as locked: screen 6 shows at once. A settled
+                // unlock that arrives later closes it (`accessKnown`).
+                show(.subscribe)
+                return
+            }
+            // New B saw "Keep the best" before the feed: here the paywall step starts, with the sky alone while it
+            // waits. The step runs already (Limited became full in the middle of it): no second price.
+            guard s.busy != .facts, s.busy != .estimate, s.busy != .paywall else { return }
+            clearScreen()
+            moneyPart(entry: .onboardingEnd)
         }
     }
 
@@ -600,8 +633,9 @@ private struct Machine {
         }
     }
 
-    /// New B: the end of the first part, after "Allow access": the feed opens with no screen over it.
+    /// New B: the end of the first part, at Continue on "Keep the best": the feed opens with no screen over it.
     mutating func endFirstPart() {
+        s.feedWaitsForCount = s.videosFound == nil   // before `setStage`
         setStage(.feed)
         clearScreen()
         s.busy = nil
@@ -619,7 +653,7 @@ private struct Machine {
         setStage(.notifications)       // persists; starts the estimate if it does not run yet
         s.tailIsOwed = false
         track(.laterStage(.notifications))
-        routePostPhotos()              // Notifications, or Keep the best when they are on, or done for a payer
+        routePostPhotos()              // Notifications, or the paywall step when they are on, or done for a payer
         s.isTransitioning = false      // a new overlay has no slide: the buttons work at once
     }
 
@@ -629,7 +663,8 @@ private struct Machine {
     /// (`videosCounted`) then decides.
     mutating func showAfterAccessInReplay() {
         if s.isNewB {
-            showNotificationsInReplay()   // new B has no walk-through, so it needs no count
+            // New B has no walk-through, so it needs no count.
+            if isNewBReplay { show(.subscribe) } else { showNotificationsInReplay() }
             return
         }
         guard let count = s.videosFound else {
@@ -648,10 +683,18 @@ private struct Machine {
     /// decided shows it (the popup), denied shows it (Enable opens the notification settings). Unread shows it.
     mutating func showNotificationsInReplay() {
         if s.notifications == .allowed {
-            show(.subscribe)
+            afterNotificationsInReplay()
         } else {
             show(.notifications)
         }
+    }
+
+    /// The Settings replay of new B: "Keep the best" comes before Notifications.
+    var isNewBReplay: Bool { s.isNewB && s.isReplay && !s.hardReplay }
+
+    /// What follows Notifications in a replay: "Keep the best", or the end for new B, which saw it already.
+    mutating func afterNotificationsInReplay() {
+        if isNewBReplay { endReplay() } else { show(.subscribe) }
     }
 
     /// A new run of the demo. What was counted on this install stays.
@@ -697,7 +740,7 @@ private struct Machine {
                 if countsFirstRun { track(.notificationAllowedFromSettings) }
                 fx.append(.enableReminderAfterSettings)
                 if s.isReplay {
-                    show(.subscribe)
+                    afterNotificationsInReplay()
                 } else {
                     if onScreen { leave(.notifications, .enableNotifications) }
                     setStage(.subscribe)
@@ -728,7 +771,7 @@ private struct Machine {
             s.busy = nil
             if s.notifications == .undecided || s.notifications == nil { s.notifications = .allowed }   // the store sends the real answer first
             if s.isReplay {
-                show(.subscribe)
+                afterNotificationsInReplay()
             } else {
                 setStage(.subscribe)
                 routeSubscribe()
@@ -783,9 +826,16 @@ private struct Machine {
             s.startPath = path
         case .videosCounted(let n):
             s.videosFound = n
+            s.feedWaitsForCount = false   // always, also in a replay: else the gate stays closed after it
             if s.isReplay {
                 // A replay that waits on the sky after Allow access.
                 if s.screen == nil, s.busy == nil { showAfterAccessInReplay() }
+            } else if s.isNewB {
+                // "Keep the best" stays up: the count only opens the feed behind it. After a fast Continue the feed is
+                // here already.
+                guard s.stage == .walkthrough || s.stage == .feed else { return }
+                track(.walkthroughVideosFound(VideosFound(count: n)))
+                if n < 3 { track(.autoSkipped(.walkthrough)) }
             } else if s.stage == .walkthrough, s.screen == nil, s.isPresented(photos: s.photos) {
                 routePostPhotos()
             }
@@ -808,6 +858,8 @@ private struct Machine {
         case .savingsDecided(let decision):
             // The first answer wins (the store drops a late one as well).
             if s.savingsDecision == nil { s.savingsDecision = decision }
+            // New B waits for it at the paywall step: `moneyPart` looks at the gate again.
+            if s.busy == .estimate { moneyPart(entry: s.pendingPaywall ?? .onboardingEnd) }
         case .firstBinEmptied:
             guard s.isNewB, s.stage == .feed else { return }
             s.tailIsOwed = true
@@ -923,17 +975,20 @@ private struct Machine {
             endReplay(completed: false)
             return
         }
-        // A settled unlock while the paywall from "Keep the best" is (or was
+        // A settled unlock while the paywall from the paywall step is (or was
         // about to be) up: its close may never be reported (the request can
         // clear before the view sees it), so the unlock ends the flow here.
-        if k == .unlocked, s.busy == .paywall || s.busy == .facts, onPaywallStep {
+        if k == .unlocked, s.busy == .paywall || s.busy == .facts || s.busy == .estimate, onPaywallStep {
             if s.isReplay { endReplay() } else { finish() }
             return
         }
         guard !s.isReplay, s.busy == nil else { return }
-        // Screen 6 never waits on an empty sky, so no other screen state needs
-        // routing here. (Photos access returning routes in `photosChanged`.)
-        if k == .unlocked, let screen = s.screen, screen == .subscribe || screen.isSavingsPath {
+        // A wait on the empty sky is busy and was handled above, so no other screen state
+        // needs routing here. (Photos access returning routes in `photosChanged`.)
+        // New B's "Keep the best" before the feed stays: no price follows it, and a finish here would skip the end of
+        // the first part (the 48 hours, `completed`, the tail).
+        if k == .unlocked, let screen = s.screen, screen == .subscribe || screen.isSavingsPath,
+           !(s.isNewB && s.stage == .walkthrough) {
             // A settled unlock arrived while screen 6 (or a savings path screen) shows: leave it.
             track(.closedByUnlock(screen))
             finish()
@@ -1093,6 +1148,8 @@ private struct Machine {
             // Every new person sees the paywall. Its close or a purchase
             // ends the flow (`paywallClosed`).
             leave(on, b)
+            // New B, the first part: no price here. The feed opens.
+            if s.isNewB, s.stage == .walkthrough { endFirstPart(); return }
             moneyPart(entry: .onboardingEnd)
         case (.continue, _) where on.isSavingsPath:
             savingsTap(on)
@@ -1141,14 +1198,18 @@ private struct Machine {
             } else if s.notifications == .denied {
                 openNotificationSettings()
             } else {
-                show(.subscribe)
+                afterNotificationsInReplay()
             }
         case (.skip, .notifications):
             s.notificationSettingsOpened = false
             s.notificationSettingsOpening = false
             fx.append(.persistNotificationSettingsOpened(false))
-            show(.subscribe)
+            afterNotificationsInReplay()
         case (.continue, .subscribe):
+            if isNewBReplay {
+                showNotificationsInReplay()
+                return
+            }
             if s.isUnlocked || !s.hardReplay {
                 endReplay()   // a Settings replay never shows a paywall
             } else {

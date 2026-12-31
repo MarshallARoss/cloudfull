@@ -1173,7 +1173,12 @@ struct PlayerPageView: View {
             syncPlayerLayerMount()
         }
         .onChange(of: isSuspended, initial: true) { _, newValue in
+            // A load that failed starts again when the page shows. The old item goes first: it could still get ready,
+            // and would then play under the poster of the new load.
+            let loadsAgain = !newValue && isActive && loadFailed
+            if loadsAgain { holder.release() }
             holder.setSuspended(newValue)
+            if loadsAgain { retryToken = UUID() }
         }
         // `isFullscreen` is computed, not stored, but `FeedView` still needs
         // an edge signal to drive `.scrollDisabled(isScrubbing ||
@@ -1289,6 +1294,9 @@ struct PlayerPageView: View {
         // is non-zero.
         .onChange(of: holder.isPlaying) { _, playing in
             guard playing else { return }
+            #if DEBUG
+            DiagnosticsLog.shared.logOnce("OnboardingTiming", "first_playing")
+            #endif
             loadSeq.markFirstFrame()
             downloadFraction = nil
             hideSpinnerImmediately()
@@ -1728,10 +1736,12 @@ struct PlayerPageView: View {
                         // `isLoading` flips false at `.readyToPlay` in
                         // `load()`, which is not a frame. Only
                         // `holder.isPlaying` removes the spinner. Take it
-                        // away here only for the other two legitimate
-                        // reasons this guard can fail: deactivation, or a
-                        // load failure.
-                        if !isActive || loadFailed { hideSpinnerImmediately() }
+                        // away here only for the other legitimate reasons
+                        // this guard can fail: deactivation, a load
+                        // failure, or a suspended page. A suspended page
+                        // does not play, so the ring would lie over a
+                        // ready video when the page shows.
+                        if !isActive || loadFailed || isSuspended { hideSpinnerImmediately() }
                         return
                     }
                     try? await Task.sleep(nanoseconds: UInt64(Self.spinnerGrace * 1_000_000_000))
@@ -2190,6 +2200,9 @@ struct PlayerPageView: View {
 
         isLoading = false
         if ready {
+            #if DEBUG
+            DiagnosticsLog.shared.logOnce("OnboardingTiming", "first_item_ready")
+            #endif
             loadFailed = false
             // `presentationSize` is the item's display size, after the
             // track's own `preferredTransform`. A portrait iPhone clip
@@ -2268,6 +2281,9 @@ struct PlayerPageView: View {
         // the slot is recycled onto a different video.
         poster = PosterCache.shared.image(for: assetID)
         if poster != nil {
+            #if DEBUG
+            DiagnosticsLog.shared.logOnce("OnboardingTiming", "first_poster")
+            #endif
             loadSeq.markPoster()
         }
         // Progressive: the closure runs once with the degraded frame the
@@ -2279,6 +2295,9 @@ struct PlayerPageView: View {
         await PosterCache.shared.poster(for: assetID) { image in
             wdMark("posterSet")
             poster = image
+            #if DEBUG
+            DiagnosticsLog.shared.logOnce("OnboardingTiming", "first_poster")
+            #endif
             loadSeq.markPoster()
         }
     }
@@ -2691,8 +2710,10 @@ private final class PlayerHolder: ObservableObject {
         // at readiness: attach is when the item starts loading, so a
         // value applied later misses the seconds that matter most. The
         // active page keeps the automatic policy, since a hand-picked
-        // value is wrong once playback is real.
-        let initialBuffer: TimeInterval = wantsPlayback ? 0 : Self.neighbourForwardBuffer
+        // value is wrong once playback is real. A held active page (behind
+        // the onboarding or a sheet) is not playing yet, so it buffers
+        // ahead like a neighbour.
+        let initialBuffer: TimeInterval = wantsPlayback && !isSuspended ? 0 : Self.neighbourForwardBuffer
         Self.playerWorkQueue.async { item.preferredForwardBufferDuration = initialBuffer }
         hasPrerolled = false
         isWaitingForBuffer = false   // The observation reports it again for the new item.
@@ -2803,7 +2824,9 @@ private final class PlayerHolder: ObservableObject {
 
     /// Suspends until the current item is ready to play or fails, or
     /// until 20 s pass. So a stalled iCloud download shows a retry state
-    /// instead of hanging the spinner forever.
+    /// instead of hanging the spinner forever. The 20 s count only while
+    /// the page is not held: behind the onboarding or a sheet a slow item
+    /// keeps loading, and the wait goes on when the page shows.
     func waitUntilReady() async -> Bool {
         guard let item = attachedItem ?? player.currentItem else { return false }
         // No `item.status` reads here on the main actor. The stream
@@ -2818,8 +2841,13 @@ private final class PlayerHolder: ObservableObject {
                 }
                 return false
             }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: 20_000_000_000)
+            group.addTask { [weak self] in
+                var secondsLeft = 20
+                while secondsLeft > 0 {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    guard !Task.isCancelled, let self else { return false }
+                    if await !self.isSuspended { secondsLeft -= 1 }
+                }
                 return false
             }
             let result = await group.next() ?? false
@@ -2959,8 +2987,9 @@ private final class PlayerHolder: ObservableObject {
         guard suspended != isSuspended else { return }
         isSuspended = suspended
         // A sheet with its own video is up (bin preview, shrink preview):
-        // stop priming a pipeline nobody is about to look at.
-        if suspended { endNeighbourPreroll() }
+        // stop priming a pipeline nobody is about to look at. The active
+        // page that shows again goes back to the automatic buffer.
+        if suspended || wantsPlayback { endNeighbourPreroll() }
         applyPlaybackState()
         if !suspended { prerollAsNeighbour() }
     }

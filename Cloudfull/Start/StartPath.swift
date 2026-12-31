@@ -16,8 +16,9 @@ import Foundation
 /// tool until the person used it, then at the filter, then at the bin. After the first Empty Bin the person sees what was
 /// cleared, and then the price with no close button.
 ///
-/// New B is B with another order: no price until the first Empty Bin. After it come the screens Notifications, Keep the
-/// best, Savings and the price with a close button (the "tail"); that button stays for 48 hours after that price. A
+/// New B is B with another order: "Keep the best" comes right after Allow access, and there is no price until the first
+/// Empty Bin. After it come the screens Notifications, Savings and the price with a close button (the "tail"); that
+/// button stays for 48 hours after that price. A
 /// person who never empties the bin gets the price with no close button 48 hours after the first feed. A B install from
 /// 1.3.14 stays as it was ("old B").
 ///

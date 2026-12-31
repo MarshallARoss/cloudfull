@@ -298,7 +298,8 @@ struct FeedView: View {
     @ObservedObject private var feedHold = FeedHold.shared
     /// The streak full screen is up: the video pauses, as under the bin.
     @ObservedObject private var streakCover = StreakCover.shared
-    /// A first-run onboarding keeps the feed idle until its notifications stage.
+    /// A first-run onboarding keeps the feed idle until its notifications stage, or in new B until the videos are
+    /// counted behind "Keep the best".
     @ObservedObject private var feedGate = FeedStartGate.shared
     /// The pager id of the end-of-date page. Not a deck entry, so every
     /// `deck.firstIndex(where:)` lookup on it finds nothing.
@@ -774,7 +775,8 @@ struct FeedView: View {
         }
         .task(id: feedGate.isOpen) {
             // During a first-run onboarding the gate stays closed until the
-            // flow reaches the notifications stage; the task runs again then.
+            // flow reaches the notifications stage (new B: until the videos are
+            // counted behind "Keep the best"); the task runs again then.
             guard feedGate.isOpen else { return }
             #if DEBUG
             DiagnosticsLog.shared.log("OnboardingTiming", "feed_start_videos")

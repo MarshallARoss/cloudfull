@@ -275,25 +275,19 @@ final class StartPathUITests: XCTestCase {
 
     // MARK: - New B (1.3.15)
 
-    /// New B is Welcome, What it does, Allow access, then the feed. No price before the first Empty Bin. After it: You
-    /// cleared, 5, 6, 7 and a price with a close button, which comes again at each open for 48 hours, then has none.
+    /// New B is Welcome, What it does, Allow access, "Keep the best", then the feed. No price before the first Empty
+    /// Bin. After it: You cleared, Notifications, the savings path and a price with a close button, which comes again at
+    /// each open for 48 hours, then has none.
     func testNewB() {
-        app.resetAuthorizationStatus(for: .photos)
-        launchNewB(first: ["-cloudfull-onboarding-stage=photos"])
-        for (id, name) in [("onboarding_title_welcome", "01-welcome"),
-                           ("onboarding_title_whatItDoes", "02-what-it-does"),
-                           ("onboarding_title_allowAccess", "03-allow-access")] {
-            see(id)
-            picture("N-\(name)")
-            tapContinue()
-        }
-        let allow = springboard.buttons["Allow Full Access"]
-        allowPhotos(allow)
+        walkNewBToPhotos()
+        passKeepTheBest("N-04-keep-the-best", stay: 10)
+        // The videos loaded behind the screen: no loader, not even while the screen fades.
+        XCTAssertFalse(element("videos_loading").waitForExistence(timeout: 2), "the loader showed after Keep the best")
 
         see("rail_trash", 90)
         see("start_tip_swipe")
         XCTAssertFalse(element("onboarding_title_walkthrough").exists, "new B showed the tutorial")
-        picture("N-04-first-feed", after: 3)
+        picture("N-04b-first-feed", after: 3)
         noPrice(40, "a price on the first feed")
 
         leaveAndReturn()
@@ -329,8 +323,30 @@ final class StartPathUITests: XCTestCase {
         XCTAssertFalse(element("paywall_close").exists, "after 48 hours the price has a close button")
     }
 
-    /// The app is ended on each screen after the first Empty Bin: the next start is on the same screen, and at the
-    /// numbers screen one screen back.
+    /// Continue on "Keep the best" at once, before the videos are counted: the feed opens, with or without the loader,
+    /// and it works.
+    func testNewBFastTap() {
+        walkNewBToPhotos()
+        passKeepTheBest()
+
+        see("rail_trash", 90)
+        XCTAssertTrue(element("videos_loading").waitForNonExistence(timeout: 30), "the loader stays")
+        see("start_tip_swipe")
+        let delete = element("rail_trash")
+        let deadline = Date().addingTimeInterval(30)   // the button stays off until the video is loaded
+        while Date() < deadline, !delete.isEnabled { Thread.sleep(forTimeInterval: 0.5) }
+        XCTAssertTrue(delete.isEnabled, "no video with Delete on")
+        // The first swipe can be lost: one more (never more) when the swipe tip is still up.
+        app.swipeUp()
+        if !element("start_tip_swipe").waitForNonExistence(timeout: 3) { app.swipeUp() }
+        noTip("swipe")
+        XCTAssertFalse(element("onboarding_title_subscribe").exists, "Keep the best stayed")
+        noPrice(3, "a price on the first feed")
+        picture("Q-01-feed-after-fast-tap", after: 0)
+    }
+
+    /// The app is ended on each screen after the first Empty Bin: the next start is on the same screen, and on a later
+    /// screen of the savings path it is back at the first one.
     func testNewBTailKills() {
         library = "-cloudfull-savings-tier=12TB"
         variant = "chat"
@@ -351,19 +367,20 @@ final class StartPathUITests: XCTestCase {
         picture("K-05-again")
         noPrice(3, "a price over screen 5 after a kill")
         passNotifications("K-05")
-        see("onboarding_subscribe_continue")
-
-        relaunchNewB()
-        see("onboarding_title_subscribe", 60)
-        picture("K-06-again")
-        noPrice(3, "a price over screen 6 after a kill")
-        tap("onboarding_subscribe_continue")
         see("onboarding_savingsPay_button", 45)
 
         relaunchNewB()
-        see("onboarding_title_subscribe", 60)
-        picture("K-07-back-to-6")
-        noPrice(3, "a price over screen 6 after a kill on screen 7")
+        see("onboarding_savingsPay_button", 60)
+        picture("K-06-again")
+        noPrice(3, "a price over the first savings screen after a kill")
+        tapAway("onboarding_savingsPay_button")
+        see("onboarding_savingsGoal_button")
+
+        relaunchNewB()
+        see("onboarding_savingsPay_button", 60)
+        picture("K-07-back-to-the-first")
+        noPrice(3, "a price after a kill on the second savings screen")
+        XCTAssertFalse(element("onboarding_title_subscribe").exists, "Keep the best after Notifications")
         walkTailToPrice("K", ["savingsPay", "savingsGoal", "savingsChat"])
         seePrice("$59.99")
         XCTAssertTrue(element("paywall_close").exists, "the price at the end has no close button")
@@ -373,7 +390,7 @@ final class StartPathUITests: XCTestCase {
         see("paywall_root", 90)
         picture("K-08-again", after: 3)
         XCTAssertTrue(element("paywall_close").exists, "after a kill on the price it has no close button")
-        XCTAssertFalse(element("onboarding_title_subscribe").exists, "screen 6 came again")
+        XCTAssertFalse(element("onboarding_title_subscribe").exists, "Keep the best after Notifications")
     }
 
     /// After 48 hours with the bin not emptied, the price has no close button: at a start, and at a return with the bin
@@ -430,18 +447,16 @@ final class StartPathUITests: XCTestCase {
         XCTAssertFalse(element("paywall_close").exists, "the close button came back at the next start")
     }
 
-    /// A library of 200 GB or less has no savings path: after "Keep the best" comes the price.
+    /// A library of 200 GB or less has no savings path: after Notifications comes the price.
     func testNewBSmallLibraryGoesStraightToThePrice() {
         library = "-cloudfull-savings=187"
         launchNewB(first: ["-cloudfull-start-tail"])
         allowPhotosIfAsked()
         passNotifications("S-05")
-        see("onboarding_subscribe_continue")
-        picture("S-06-keep-the-best")
-        element("onboarding_subscribe_continue").tap()
         see("paywall_root", 45)
+        XCTAssertFalse(element("onboarding_title_subscribe").exists, "Keep the best after Notifications")
         seePrice("$9.99")
-        picture("S-07-price", after: 3)
+        picture("S-06-price", after: 3)
         let savings = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'onboarding_savings'")).firstMatch
         XCTAssertFalse(savings.exists, "a savings screen for a small library")
@@ -473,7 +488,7 @@ final class StartPathUITests: XCTestCase {
         noPrice(1, "a price over screen 5")
     }
 
-    /// A person with a plan sees You cleared and screen 5, then the feed: no 6, no 7, no price. Their next Empty Bin has
+    /// A person with a plan sees You cleared and Notifications, then the feed: no savings path, no price. Their next Empty Bin has
     /// Share, which works from the full screen.
     func testNewBPayer() {
         launchNewB(access: "trial", first: ["-cloudfull-onboarding-stage=feed"])
@@ -487,7 +502,7 @@ final class StartPathUITests: XCTestCase {
         emptyTheBin("P-01")
         keepGoing("P-03")
         passNotifications("P-04")
-        XCTAssertFalse(element("onboarding_title_subscribe").waitForExistence(timeout: 3), "screen 6 for a payer")
+        XCTAssertFalse(element("onboarding_title_subscribe").waitForExistence(timeout: 3), "Keep the best after Notifications")
         see("rail_trash", 30)
         noPrice(5, "a price after the screens of a payer")
 
@@ -566,6 +581,51 @@ final class StartPathUITests: XCTestCase {
                                "-cloudfull-savings-variant=\(variant)", "-cloudfull-streak-off"]
             + (first.map { ["-cloudfull-start-reset", "-cloudfull-savings-reset"] + $0 } ?? []) + more
         app.launch()
+    }
+
+    /// A new person of new B: Welcome, What it does, Allow access and the Photos question.
+    private func walkNewBToPhotos() {
+        app.resetAuthorizationStatus(for: .photos)
+        launchNewB(first: ["-cloudfull-onboarding-stage=photos"])
+        for (id, name) in [("onboarding_title_welcome", "01-welcome"),
+                           ("onboarding_title_whatItDoes", "02-what-it-does"),
+                           ("onboarding_title_allowAccess", "03-allow-access")] {
+            see(id)
+            picture("N-\(name)")
+            tapContinue()
+        }
+        allowPhotos(springboard.buttons["Allow Full Access"])
+    }
+
+    /// "Keep the best" comes right after the Photos answer of new B, with one button, "Continue". `stay`: the time on
+    /// the screen before the tap, then one tap must do it. With no `stay` the tap comes at once.
+    private func passKeepTheBest(_ name: String? = nil, stay: TimeInterval = 0) {
+        see("onboarding_title_subscribe")
+        XCTAssertFalse(element("onboarding_title_notifications").exists, "Notifications before Keep the best")
+        let button = element("onboarding_subscribe_continue")
+        see("onboarding_subscribe_continue")
+        XCTAssertEqual(button.label, "Continue")
+        if stay > 0 {
+            Thread.sleep(forTimeInterval: stay)
+            if let name { picture(name, after: 0) }
+        }
+        button.tap()
+        // The app ignores a tap while a screen slides in: at once means tap again, as a person does.
+        if stay == 0 {
+            for _ in 0..<3 where !button.waitForNonExistence(timeout: 2) {
+                if button.exists { button.tap() }
+            }
+        }
+        XCTAssertTrue(button.waitForNonExistence(timeout: 10), "Keep the best did not go")
+    }
+
+    /// Taps a button until it is gone: the app ignores a tap while a screen slides in, so tap again, as a person does.
+    private func tapAway(_ id: String) {
+        let button = element(id)
+        for _ in 0..<4 where button.exists {
+            button.tap()
+            _ = button.waitForNonExistence(timeout: 10)
+        }
     }
 
     private func relaunchNewB() {
@@ -692,20 +752,13 @@ final class StartPathUITests: XCTestCase {
         }
     }
 
-    /// From "Keep the best": these screens of the savings path, in this order, then the price.
+    /// After Notifications: these screens of the savings path, in this order, then the price. No "Keep the best".
     private func walkTailToPrice(_ name: String, _ screens: [String]) {
-        see("onboarding_subscribe_continue")
-        picture("\(name)-keep-the-best")
-        element("onboarding_subscribe_continue").tap()
         for (i, screen) in screens.enumerated() {
-            let button = element("onboarding_\(screen)_button")
             see("onboarding_\(screen)_button", 45)
+            XCTAssertFalse(element("onboarding_title_subscribe").exists, "Keep the best after Notifications")
             picture("\(name)-\(i + 1)-\(screen)")
-            // The app ignores a tap while a screen slides in: tap again, as a person does.
-            for _ in 0..<4 where button.exists {
-                button.tap()
-                _ = button.waitForNonExistence(timeout: 10)
-            }
+            tapAway("onboarding_\(screen)_button")
         }
         see("paywall_root", 45)
         picture("\(name)-price", after: 3)

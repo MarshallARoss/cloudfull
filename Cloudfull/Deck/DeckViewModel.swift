@@ -310,7 +310,11 @@ final class DeckViewModel: ObservableObject {
         let dealStarted = Date()
         defer {
             hasDealtFirstDeck = true
-            Usage.shared.firstDeal(mode: .videos, ms: Int(Date().timeIntervalSince(dealStarted) * 1000))
+            let ms = Int(Date().timeIntervalSince(dealStarted) * 1000)
+            Usage.shared.firstDeal(mode: .videos, ms: ms)
+            #if DEBUG
+            DiagnosticsLog.shared.log("OnboardingTiming", "first_deal_ms_\(ms)_count_\(index.count)")
+            #endif
         }
         didStart = true
         lastExtendedPosition = nil

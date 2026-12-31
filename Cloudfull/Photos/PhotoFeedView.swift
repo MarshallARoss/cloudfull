@@ -56,7 +56,8 @@ final class PhotoRowFrameStore {
 struct PhotoFeedView: View {
     @ObservedObject private var library = PhotoLibraryService.shared
     @ObservedObject private var deck = PhotoDeck.shared
-    /// A first-run onboarding keeps the feed idle until its notifications stage.
+    /// A first-run onboarding keeps the feed idle until its notifications stage, or in new B until the videos are
+    /// counted behind "Keep the best".
     @ObservedObject private var feedGate = FeedStartGate.shared
     @StateObject private var trashService: TrashService
     @StateObject private var shareCoordinator: ShareCoordinator

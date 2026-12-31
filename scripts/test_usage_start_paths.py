@@ -9,7 +9,7 @@
 
 Run: python3 -m unittest discover -s scripts -p 'test_usage_start_paths.py'
 """
-import datetime, os, sys, unittest
+import contextlib, datetime, io, os, sys, unittest
 
 os.environ.setdefault("CLOUDFULL_TEAM_ID", "TEST")
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -355,7 +355,8 @@ class NewBSteps(unittest.TestCase):
          "noPricePlan": ({**FEED, "paywall.shown.hardGate": 1}, {}),
          "cleared": (bin_done(), {}),
          "notifications": (bin_done(**{"start.later.started": 1}), {"start.later.stage": "notifications"}),
-         "keepBest": (bin_done(), {"start.later.stage": "subscribe"}),
+         "keepBest": ({"photoPermission.full": 1, "onboarding.screen.subscribe.shown": 1}, {}),
+         "moneyStep": (bin_done(), {"start.later.stage": "subscribe"}),
          "savings": (bin_done(), {"start.later.stage": "savings"}),
          "tailDone": (bin_done(**{"start.later.done": 1}), {"start.later.stage": "done"}),
          "price8": (bin_done(**{"paywall.shown.onboardingEnd": 1}), {"start.later.stage": "price"}),
@@ -407,6 +408,127 @@ class NewBSteps(unittest.TestCase):
         old = person("b", "B", tips("swipe", "share", "shrink", "delete"))
         self.assertEqual(U.start_stop([old]), "allTools")                       # 1.3.15: there is no Keep tip
         self.assertEqual(U.start_stop([{**old, "app": "1.3.14 (1)"}]), "someTools")   # 1.3.14 had it
+
+
+# The counters of one new B install at each place it can stop, as the app writes them from 1.3.15: they add up
+# along the way. (counts, facts, the one row of the step table)
+def _upto(*screens):
+    """Each screen shown, and left with Continue except the last."""
+    c = {f"onboarding.screen.{s}.shown": 1 for s in screens}
+    c.update({f"onboarding.screen.{s}.continue": 1 for s in screens[:-1]})
+    return c
+
+PART_ONE = ("welcome", "whatItDoes", "allowAccess", "subscribe")
+ALLOWED = {**_upto(*PART_ONE), "photoPermission.full": 1}
+IN_FEED = {**ALLOWED, "onboarding.screen.subscribe.continue": 1, "onboarding.completed": 1, "onboarding.feedRevealed.videos.ready": 1}
+IN_BIN = {**IN_FEED, "start.tip.swipe": 1, "start.tip.delete": 1, "start.tip.bin": 1}
+CLEARED = {**IN_BIN, "bin.emptiedCount": 1, "start.tip.emptyBin": 1, "start.cleared.shown": 1}
+NOTIFY = {**CLEARED, "start.cleared.closed": 1, "start.later.started": 1, "onboarding.screen.notifications.shown": 1}
+MONEY = {**NOTIFY, "onboarding.screen.notifications.skip": 1}
+CHAT = {**MONEY, "savingsPath.due": 1, "savingsPath.shown": 1, **_upto("savingsPay", "savingsGoal", "savingsChat")}
+PILE = {**MONEY, "savingsPath.due": 1, "savingsPath.shown": 1, **_upto("savingsPay", "savingsGoal", "savingsAmount", "savingsPile")}
+PRICE = {**MONEY, "paywall.shown.onboardingEnd": 1}
+STAGE = lambda word: {"start.later.stage": word}
+JOURNEYS = {
+    "Welcome": (_upto("welcome"), {}, "early"),
+    "What it does": (_upto("welcome", "whatItDoes"), {}, "early"),
+    "Allow access": (_upto("welcome", "whatItDoes", "allowAccess"), {}, "early"),
+    "denied": ({**_upto("welcome", "whatItDoes", "allowAccess"), "photoPermission.denied": 1}, {}, "denied"),
+    "Keep the best": (ALLOWED, {}, "keepBest"),
+    "feed, no swipe": (IN_FEED, {}, "noSwipe"),
+    "swiped": ({**IN_FEED, "start.tip.swipe": 1}, {}, "swiped"),
+    "bin": (IN_BIN, {}, "bin"),
+    "You cleared": (CLEARED, {}, "cleared"),
+    "Notifications": (NOTIFY, STAGE("notifications"), "notifications"),
+    "money step": (MONEY, STAGE("subscribe"), "moneyStep"),
+    "Savings chat": (CHAT, STAGE("savings"), "savings"),
+    "Savings pile": (PILE, STAGE("savings"), "savings"),
+    "price": (PRICE, STAGE("price"), "price8"),
+    "bought": ({**PRICE, "purchase.lifetime.success": 1}, STAGE("price"), "bought"),
+    "a payer": ({**MONEY, "onboarding.autoSkip.subscribe": 1, "start.later.done": 1},
+                {**STAGE("done"), "onboardingPaywallResult": "autoSkipped"}, "hadPlan"),
+}
+
+
+class KeepTheBestFirst(unittest.TestCase):
+    def test_each_place_to_stop_is_in_one_right_row(self):
+        labels = dict(U.NEW_B_STEPS)
+        for name, (counts, facts, step) in JOURNEYS.items():
+            T = U.start_path_counts([nb("x", counts, facts)], ASOF)
+            rows = [(label.strip(), cells[-1]) for label, cells, part in U.new_b_step_table(T, ASOF)["rows"] if not part]
+            self.assertEqual([label for label, n in rows if n], [labels[step]], name)
+            self.assertEqual(sum(n for _, n in rows), 1, name)
+        S = [nb(name, counts, facts) for name, (counts, facts, _) in JOURNEYS.items()]
+        B = U.new_b_step_table(U.start_path_counts(S, ASOF), ASOF)
+        self.assertEqual(sum(cells[-1] for _, cells, part in B["rows"] if not part), len(JOURNEYS))
+
+    def test_the_order_of_the_rows(self):
+        order = [s for s, _ in U.NEW_B_STEPS]
+        self.assertEqual(order[:5], ["early", "denied", "allowed", "keepBest", "noSwipe"])
+        self.assertEqual(order[order.index("cleared"):order.index("cleared") + 4], ["cleared", "notifications", "moneyStep", "savings"])
+
+    def test_a_price_or_a_savings_screen_wins_over_the_money_step(self):
+        self.assertEqual(U.new_b_step([nb("x", CHAT, STAGE("subscribe"))]), "savings")
+        self.assertEqual(U.new_b_step([nb("x", PRICE, STAGE("subscribe"))]), "price8")
+
+    def test_allowed_with_no_keep_the_best(self):
+        self.assertEqual(U.new_b_step([nb("x", {"photoPermission.full": 1})]), "allowed")
+
+    def test_a_post_behind_keep_the_best_is_not_scrolled(self):
+        by = {"stopped": [nb("stopped", {**ALLOWED, "postsSeen.videos": 1})],
+              "no swipe": [nb("no swipe", {**IN_FEED, "postsSeen.videos": 1})],
+              "swiped": [nb("swiped", {**IN_FEED, "postsSeen.videos": 1}), nb("swiped", {"swipes.videos": 2, "postsSeen.videos": 3})],
+              "photos": [inst("photos", "A", {"swipes.photos": 1})]}
+        self.assertEqual(U.scrolled_installs(by), 2)
+        self.assertEqual(U.new_b_step(by["stopped"]), "keepBest")
+
+    def test_when_is_the_first_session_of_the_last_step(self):
+        def at(name, counts, day, dsi, before, facts=None):
+            return nb(name, counts, {"sessionsBefore": str(before), **(facts or {})}, day=day, dsi=dsi)
+        S = [at("a", IN_FEED, DAY, 0, 0), at("a", {"bin.emptiedCount": 1, "start.cleared.shown": 1}, "2027-01-06", 2, 3),
+             at("a", {"start.cleared.shown": 1}, "2027-01-09", 5, 8),
+             at("b", IN_FEED, DAY, 0, 0), at("b", {"bin.emptiedCount": 1, "start.cleared.shown": 1}, "2027-01-08", 4, 4),
+             at("c", ALLOWED, DAY, 0, 0), at("c", {}, "2027-01-10", 6, 1)]
+        T = U.start_path_counts(S, ASOF)
+        B = U.new_b_step_table(T, ASOF)
+        when = {label: w for (label, _, _), w in zip(B["rows"], B["when"])}
+        labels = dict(U.NEW_B_STEPS)
+        self.assertEqual(when[labels["cleared"]], ("3", "4.5"))   # day 2 and day 4; sessions 4 and 5
+        self.assertEqual(when[labels["keepBest"]], ("0", "1"))
+        self.assertEqual(when[labels["bought"]], ("-", "-"))
+        line = line_of(U.new_b_step_lines(T, ASOF), "  " + labels["cleared"])
+        self.assertEqual(line.split()[-2:], ["3", "4.5"])
+
+    def test_every_step_has_keys_for_when(self):
+        self.assertEqual(set(U.NEW_B_STEP_KEYS), {s for s, _ in U.NEW_B_STEPS})
+        for name, (counts, facts, step) in JOURNEYS.items():
+            self.assertEqual(U.new_b_step_when([nb("x", counts, {"sessionsBefore": "0", **facts})], step), (0, 1), name)
+
+    def test_onboarding_funnel_has_one_block_per_group(self):
+        a = {**_upto("welcome", "whatItDoes", "howItWorks", "allowAccess", "walkthrough", "notifications", "subscribe")}
+        S = [inst("a", "A", a), inst("o", "B", a), nb("n", CHAT)]
+        out = funnel(S)
+        blocks = {}
+        for l in out.splitlines():
+            if l.startswith("  -- "): blocks[l[5:].split(" (")[0]] = seen = []
+            elif blocks and " went on=" in l: seen.append(l.split(":")[0].strip())
+            elif blocks and l.strip() == "after the first Empty Bin:": seen.append("BIN")
+        old = ["welcome", "whatItDoes", "howItWorks", "allowAccess", "walkthrough", "notifications", "subscribe"]
+        self.assertEqual(blocks, {"A and no letter": old, "old B": old,
+                                  "new B": ["welcome", "whatItDoes", "allowAccess", "subscribe", "BIN", "notifications",
+                                            "savingsPay", "savingsGoal", "savingsChat"]})
+        self.assertEqual(out.count("For new B, Keep the best comes before the feed. Notifications and savings come after the first Empty Bin."), 1)
+
+    def test_onboarding_funnel_with_one_old_group_has_no_group_line(self):
+        out = funnel([inst("a", "A", _upto("welcome"))])
+        self.assertNotIn("  -- ", out)
+        self.assertNotIn("after the first Empty Bin", out)
+
+
+def funnel(S):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): U.print_onboarding_funnel(S)
+    return buf.getvalue()
 
 
 def nb_buys(S, label):
@@ -492,7 +614,7 @@ class NewBElsewhere(unittest.TestCase):
         for part in ("saw a price with an X at a later open (after price 8): 1 (50%)",
                      "price 8 shown to 1, closed 1; 48 h after price 8 over 1; saw the no-X price for that reason 1", "48 h over, bin not emptied: 1 (50%)",
                      "saw the price with no X for that reason: 1 (50%)", "tail started: 1 (50%)", "price=1  done=0",
-                     "tail continued after a relaunch: 1 installs (times: notifications=0  subscribe=2)",
+                     "tail continued after a relaunch: 1 installs (times: notifications=0  at the money step=2)",
                      "shown to 1, moved the time wheel 1", "savings: due 1  shown 0", "notReady=1", "estimate median 900 ms (n=1)",
                      "Message-me sheet (shown once", "payers: 1   monthly=0  lifetime=1", "onboardingEnd=1",
                      "meta firstItemInBin=1 firstEmptyBin=0", "google firstItemInBin=0 firstEmptyBin=1"):

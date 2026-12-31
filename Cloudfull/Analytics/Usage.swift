@@ -1199,7 +1199,8 @@ final class Usage {
     // MARK: Savings path (1.3.15)
     // Money amounts and library sizes are never recorded: the plan word and the price-table key give them.
 
-    /// The paywall was due from "Keep the best" (hard gate): the savings path showed (`shown`) or was skipped.
+    /// The paywall was due from "Keep the best", or in new B from the paywall step after Notifications (hard gate): the
+    /// savings path showed (`shown`) or was skipped.
     /// `savingsPath.outcome` is an install fact: `shown` replaces a skip, a skip never replaces `shown`.
     func savingsDue(_ outcome: SavingsDueOutcome, replay: Bool) {
         bump("savingsPath.due", userEvent: false, poseTwin: false)

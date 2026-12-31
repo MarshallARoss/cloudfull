@@ -401,12 +401,12 @@ private struct ReminderWheelCard: View {
 
 struct SubscribeOrTryScreen: View {
     let isBusy: Bool
-    var alreadyPaid: Bool = false
+    var saysContinue: Bool = false
     let onButton: (OnboardingButton) -> Void
 
     var body: some View {
         OnboardingScaffold(layout: .top) { Self.content } buttons: {
-            Self.buttons(isBusy: isBusy, alreadyPaid: alreadyPaid, onButton: onButton)
+            Self.buttons(isBusy: isBusy, saysContinue: saysContinue, onButton: onButton)
         }
     }
 
@@ -430,16 +430,17 @@ struct SubscribeOrTryScreen: View {
         }
     }
 
-    static func buttons(isBusy: Bool, alreadyPaid: Bool = false,
+    static func buttons(isBusy: Bool, saysContinue: Bool = false,
                         onButton: @escaping (OnboardingButton) -> Void) -> some View {
-        // One button: the paywall follows for every new person. Someone who
+        // One button. In path A and old B the paywall follows it, and someone who
         // already has access (subscription, purchase, legacy) sees "Continue".
+        // New B sees "Continue" too: the feed follows.
         // While the flow waits for the settled facts (busy), the label is a spinner.
         Button { onButton(.continue) } label: {
             if isBusy {
                 ProgressView().tint(.white)
             } else {
-                Text(alreadyPaid ? String(localized: "Continue") : String(localized: "The money part"))
+                Text(saysContinue ? String(localized: "Continue") : String(localized: "The money part"))
             }
         }
             .buttonStyle(SkyPrimaryButtonStyle())
