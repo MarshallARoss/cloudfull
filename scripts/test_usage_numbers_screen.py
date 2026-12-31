@@ -51,6 +51,20 @@ class NumbersScreen(unittest.TestCase):
     def row(self, prefix, by="week"):
         return next(l for l in self.text(by).splitlines() if l.strip().startswith(prefix))
 
+    def test_savings_path_only_installs_are_left_out_and_updaters_stay(self):
+        path_only = sess("pathOnly", app="1.3.15 (1)", day=DAY, counts={**VIEW, "savingsPath.due": 1},
+                         facts={"savingsPath.outcome": "shown"})
+        # Saw the numbers screen on 1.3.12, updated, then met the path: stays in the old table.
+        updater = [sess("updater", app=NEWV, day=DAY, counts={**VIEW, "savings.paywallDue": 1}, facts={"savings.outcome": "shown"}),
+                   sess("updater", app="1.3.15 (1)", day="2027-01-04", facts={"savingsPath.outcome": "skip.underTwoTB"})]
+        before = "\n".join(U.numbers_screen_lines(fixtures()))
+        self.assertEqual("\n".join(U.numbers_screen_lines(fixtures() + [path_only])), before)
+        after = "\n".join(U.numbers_screen_lines(fixtures() + updater))
+        self.assertNotEqual(after, before)
+        total = lambda text: next(l for l in text.splitlines() if l.strip().startswith("AFTER total"))
+        self.assertIn("installs   4", total(before))
+        self.assertIn("installs   5", total(after))
+
     def test_empty_without_an_after_install(self):
         self.assertEqual(U.numbers_screen_lines(fixtures()[:1]), [])
 

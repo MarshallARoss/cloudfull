@@ -479,9 +479,10 @@ WT_SHARE_TARGETS = ("messages", "mail", "save", "airDrop", "copy", "album", "can
 # usage_dashboard.PAYWALL_SOURCES (a test checks both).
 ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd", "eachOpen", "hardGate", "hardReplay")
 # US list price of each plan (N10): Lifetime one time; Monthly one time plus each renewal.
-# US price of each unlock product by plan and price tier (the last part of the product id). Since 1.3.3 the paywall
-# offers monthly.100 and lifetime.1000; monthly.299 and lifetime.999 stay for the people who bought them.
-TIER_PRICE = {"monthly": {"100": 1.00, "299": 2.99}, "lifetime": {"1000": 10.00, "999": 9.99}}
+# US price of each unlock product by plan and price tier (the last part of the product id). Since 1.3.15 the price
+# screen sells lifetime.999, .2999 or .5999 (by the iCloud plan the library needs); monthly.100 and lifetime.1000 stay
+# for people with a monthly plan and for those who bought them, as do monthly.299.
+TIER_PRICE = {"monthly": {"100": 1.00, "299": 2.99}, "lifetime": {"1000": 10.00, "999": 9.99, "2999": 29.99, "5999": 59.99}}
 # Price tiers the report saw in the data that TIER_PRICE does not know. Their money is NOT guessed: it is left out
 # and the report prints a warning (a new product needs a line in TIER_PRICE).
 UNKNOWN_TIERS = set()
@@ -494,9 +495,13 @@ APP_STORE_LAUNCH = "2026-10-29"
 # The names the app writes (`OnboardingScreen` and the buttons the first-run flow counts on each
 # screen, `AdNetwork`, `PaywallClose` plus `leftApp`, `PaywallLink`, and the `firstEver` words),
 # for the exact checks below.
+# The screens of the savings path (1.3.15). `savingsAmount` and `savingsPile` are the pile variant's, `savingsChat`
+# the chat variant's.
+SAVINGS_PATH_SCREENS = ("savingsPay", "savingsGoal", "savingsAmount", "savingsChat", "savingsPile")
 SCREEN_BUTTONS = {"welcome": ("continue",), "whatItDoes": ("continue",), "howItWorks": ("continue",), "allowAccess": ("continue",),
                   "walkthrough": ("continue", "skip"), "notifications": ("enableNotifications", "skip"),
-                  "subscribe": ("subscribeNow", "tryItFirst", "continue")}
+                  "subscribe": ("subscribeNow", "tryItFirst", "continue"),
+                  **{s: ("continue",) for s in SAVINGS_PATH_SCREENS}}
 ONBOARDING_SCREENS = tuple(SCREEN_BUTTONS)
 AD_NETWORKS = ("meta", "google", "tiktok")
 PAYWALL_CLOSES = ("dismissed", "purchased", "restored", "unlockedElsewhere", "leftApp")
@@ -506,6 +511,9 @@ HARD_REASONS = ("neverPaid", "trialExpired", "lapsed", "refunded", "familyEnded"
 DAYS_TO_FIRST_FACTS = ("delete", "keep", "binEmpty", "paywall", "purchase", "paid", "paywallAfterOnboarding")
 
 SAVINGS_SKIPS = ("underFifty", "overMax", "noFullAccess", "notReady")   # the numbers screen skip reasons (1.3.12)
+SAVINGS_PATH_SKIPS = ("underFifty", "underTwoTB", "overMax", "noFullAccess", "notReady", "noProduct", "otherCurrency")   # 1.3.15
+SAVINGS_PATH_VARIANTS = ("chat", "pile")
+SAVINGS_PATH_PLANS = ("2TB", "6TB", "12TB")
 SAVINGS_YEARS = ("1", "5", "10")
 NUMBERS_SCREEN_ERA = (1, 3, 12)   # first version with the numbers screen
 START_TIPS = ("swipe", "keep", "share", "shrink", "delete", "filter", "bin", "emptyBin")   # path B tips of the start test
@@ -561,6 +569,14 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"paywall\.savingsBand\.shown(?:\.from\." + _alt(("onboardingEnd", "hardReplay")) + r")?",
     r"paywall\.savingsBand\.droppedCompact",
     r"purchase\." + _alt(("monthly.trialStart", "lifetime.success")) + r"\.afterSavings",
+    # Savings path (1.3.15), read by savings_path_lines()
+    r"savingsPath\." + _alt(("due", "priceShown")),
+    r"savingsPath\.shown(?:\.from\." + _alt(("onboardingEnd", "hardReplay")) + r")?",
+    r"savingsPath\.skip\." + _alt(SAVINGS_PATH_SKIPS),
+    r"onboarding\.screen\." + _alt(SAVINGS_PATH_SCREENS) + r"\.unlocked",
+    r"paywall\.savingsBand\.later(?:\.from\." + _SRC + r")?",
+    r"ads\.planTier\." + _alt(SAVINGS_PATH_PLANS) + r"\.sent",
+    r"ads\.sent\." + _alt(AD_NETWORKS) + r"\." + _alt(tuple(f"needs{p}Plan" for p in SAVINGS_PATH_PLANS)),
     # Start test (paths A and B), read by start_path_lines()
     r"start\.tip\." + _alt(START_TIPS),
     r"start\.cleared\." + _alt(("shown", "closed")),
@@ -939,7 +955,7 @@ def money_per_100(P):
 
 def money_rule():
     """Pure. The N10 rule in plain words, for the report and the dashboard."""
-    return ("Lifetime one time ($10.00 tier 1000, $9.99 tier 999), Monthly one time ($1.00 tier 100, $2.99 tier 299) plus each renewal at its tier, "
+    return ("Lifetime one time ($10.00 tier 1000, $9.99 tier 999, $29.99 tier 2999, $59.99 tier 5999), Monthly one time ($1.00 tier 100, $2.99 tier 299) plus each renewal at its tier, "
             f"each only when it happened on day 0 to {MONEY_DAYS} after the install; flow 2 counts the first plan paid only")
 
 def onboarding_change(S, asof=None):
@@ -1482,6 +1498,8 @@ def numbers_screen_lines(sessions, by="week"):
     for rs in groups.values():
         if _is_excluded(rs): left_out += 1; continue
         if is_new_b(rs): new_b += 1; continue
+        # Met the savings path only: never the numbers screen. An update from 1.3.12 to 1.3.14 keeps `savings.outcome`.
+        if install_fact(rs, "savingsPath.outcome") is not None and install_fact(rs, "savings.outcome") is None: continue
         v = app_version(_by_start(rs)[0])
         d = install_day(rs)
         if v is None or d is None: no_day += 1; continue
@@ -1611,7 +1629,7 @@ START_STOPS = (
     ("allowed", "allowed Photos, stopped next (A: tutorial)", False),
     ("notifications", "stopped at notifications", False),
     ("keepBest", 'stopped at "Keep the best"', False),
-    ("numbers", "stopped at the numbers screen", False),
+    ("numbers", "stopped at the numbers screen / path", False),
     ("price", "stopped at the first price", False),
     ("noPrice", "in the feed, never saw the first price", False),
     ("closed", "closed the price, no swipe", True),
@@ -1646,7 +1664,8 @@ def start_stop(rs, bought=False):
         if install_fact(rs, "onboardingPaywallResult") == "dismissed" or has("paywall.dismissed.from.onboardingEnd"): return "closed"
     if price: return "price"
     if has("onboarding.completed"): return "noPrice"
-    if screen("savings") or install_fact(rs, "savings.outcome") == "shown": return "numbers"
+    if (any(screen(s) for s in ("savings",) + SAVINGS_PATH_SCREENS)
+            or "shown" in (install_fact(rs, "savings.outcome"), install_fact(rs, "savingsPath.outcome"))): return "numbers"
     if screen("subscribe"): return "keepBest"
     if screen("notifications"): return "notifications"
     if (screen("walkthrough") or has("onboarding.shown", "photoPermission.full", "photoPermission.limited")
@@ -1706,6 +1725,11 @@ def start_buys(rs, trial, paid, lifetime, turned=False):
     if paid and "monthly" not in kinds and not unsure: sold.add(("other", "monthly"))
     return sold, unsure
 
+def savings_outcome(rs):
+    """Pure. What one install met after "Keep the best": the savings path's answer (1.3.15), else the numbers
+    screen's (1.3.12 to 1.3.14)."""
+    return install_fact(rs, "savingsPath.outcome") or install_fact(rs, "savings.outcome")
+
 def start_install(rs, asof):
     """Pure. The yes/no facts of one install for the start test table."""
     trial = has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted")
@@ -1717,7 +1741,7 @@ def start_install(rs, asof):
         day = min((valid_dsi(r) for r in rs if valid_dsi(r) is not None and any(r["counts"].get(k, 0) > 0 for k in _START_BUY_KEYS)),
                   default=None)
     age = install_age(rs, asof)
-    outcome = install_fact(rs, "savings.outcome")
+    outcome = savings_outcome(rs)
     g = {"letter": install_fact(rs, "start.path"), "coin": install_fact(rs, "start.pathSource") == "coin",
          "price": has_in(rs, "paywall.shown.onboardingEnd"),
          # The same "hit X" rule as funnel_bucket.
@@ -1747,7 +1771,7 @@ def start_install(rs, asof):
     g["savingsTrial"] = has_in(rs, "purchase.monthly.trialStart.afterSavings")
     g["savingsLifetime"] = has_in(rs, "purchase.lifetime.success.afterSavings")
     for t in START_TIPS: g["tip." + t] = has_in(rs, "start.tip." + t)
-    for k in SAVINGS_SKIPS: g["skip." + k] = outcome == "skip." + k
+    for k in SAVINGS_PATH_SKIPS: g["skip." + k] = outcome == "skip." + k
     return g
 
 def start_path_counts(sessions, asof=None, start=None):
@@ -1874,7 +1898,8 @@ def start_path_lines(sessions, asof=None, start=None):
     lines += [only_b(f"tip done: {t}", "tip." + t) for t in START_TIPS]
     lines += [both("emptied the bin", "emptied"), only_b('"You cleared" shown', "cleared"),
               both("numbers screen shown", "screen")]
-    lines += [both(f"  numbers screen skipped: {k}", "skip." + k) for k in SAVINGS_SKIPS]
+    lines += [both(f"  numbers screen skipped: {k}", "skip." + k) for k in SAVINGS_PATH_SKIPS
+              if k in SAVINGS_SKIPS or any(g["skip." + k] for g in A + B)]
     lines += [both("used the app on a later day", "later"), both("started a trial", "trial"),
               both("paid monthly without a trial", "paidNoTrial"), both("bought lifetime", "lifetime"),
               both("paid monthly after a trial", "paidAfterTrial"),
@@ -2039,7 +2064,8 @@ def new_b_step(rs, bought=False):
         if install_fact(rs, "onboardingPaywallResult") == "dismissed" or has("paywall.dismissed.from.onboardingEnd"): return "closed8"
         if at("done", "start.later.done"): return "tailDone"
         if at("price", "paywall.shown.onboardingEnd"): return "price8"
-        if at("savings", "onboarding.screen.savings.shown"): return "savings"
+        if (at("savings", "onboarding.screen.savings.shown", *(f"onboarding.screen.{s}.shown" for s in SAVINGS_PATH_SCREENS))
+                or install_fact(rs, "savingsPath.outcome") == "shown"): return "savings"
         if at("subscribe", "onboarding.screen.subscribe.shown"): return "keepBest"
         if at("notifications", "onboarding.screen.notifications.shown", "start.later.started"): return "notifications"
         return "cleared"
@@ -2110,7 +2136,7 @@ def new_b_only_lines(T, today=None, closed=False):
     def who(*keys): return sum(1 for g in G if any(has_in(g["rs"], k) for k in keys))
     def share(n): return f"{n} ({pct(n, len(G))})"
     stages = collections.Counter(install_fact(g["rs"], "start.later.stage") for g in G)
-    outcomes = collections.Counter(install_fact(g["rs"], "savings.outcome") for g in G)
+    outcomes = collections.Counter(savings_outcome(g["rs"]) for g in G)
     ms = sorted(int(r["facts"]["savings.estimateMs"]) for g in G for r in g["rs"] if str(r["facts"].get("savings.estimateMs", "")).isdigit())
     trial_days = [install_fact_int(g["rs"], "daysToFirst.purchase") for g in G if g["trial"]]
     payers = [g for g in G if g["paidNoTrial"] or g["paidAfterTrial"] or g["lifetime"]]
@@ -2134,8 +2160,9 @@ def new_b_only_lines(T, today=None, closed=False):
              f"(times: notifications={C.get('start.later.resumedAt.notifications', 0)}  subscribe={C.get('start.later.resumedAt.subscribe', 0)})",
              f"    screen 5 (Daily clean up): shown to {who('onboarding.screen.notifications.shown')}, moved the time wheel "
              f"{who('onboarding.notifications.timePicked')}",
-             f"    savings: due {who('savings.paywallDue')}  shown {sum(1 for g in G if install_fact(g['rs'], 'savings.outcome') == 'shown')}  skipped: "
-             + "  ".join(f"{k}={outcomes.get('skip.' + k, 0)}" for k in SAVINGS_SKIPS)
+             f"    savings: due {who('savings.paywallDue', 'savingsPath.due')}  shown {outcomes.get('shown', 0)}  skipped: "
+             + "  ".join(f"{k}={outcomes.get('skip.' + k, 0)}" for k in SAVINGS_PATH_SKIPS
+                         if k in SAVINGS_SKIPS or outcomes.get('skip.' + k))
              + (f"   estimate median {ms[len(ms)//2]} ms (n={len(ms)})" if ms else "   estimate median: no data")]
     sheet = message_sheet_lines([{**_sheet_fields(g["rs"]), "after": True} for g in G], C)
     # The last line compares before and after the sheet: new B has no "before".
@@ -2235,6 +2262,120 @@ def new_b_lines(sessions, asof=None, start=None, today=None, closed=False):
     if T["newB"]:
         lines.append("")
         lines += new_b_only_lines(T, today, closed)
+    lines.append("")
+    return lines
+
+# ---------------------------------------------------------------------------
+# Savings path A/B (1.3.15): chat next to pile. ANALYTICS_DOC.md, "Savings path".
+# Installs = those with the `savingsPath.variant` fact. Day 0 = the day of the first session that carries it: an old
+# install meets the path long after its install day. Purchases count only in sessions that carry the fact.
+# ---------------------------------------------------------------------------
+def own_lifetime_buys(r):
+    """Pure. (count, {tier: count}) of the lifetime purchases of one session that are this install's own.
+    `purchase.lifetime.success` also counts a purchase from another device of the buyer or from Family Sharing:
+    both are taken away. `thisInstall` (a late Ask to Buy) and `noToken` stay."""
+    c = r["counts"]
+    own = max(0, c.get("purchase.lifetime.success", 0) - c.get("purchaseElsewhere.lifetime.otherInstall", 0)
+              - c.get("purchaseElsewhere.lifetime.familyShared", 0))
+    tiers, left = collections.Counter(), own
+    for k in sorted(c):
+        m = re.match(r"purchase\.lifetime\.(\d+)\.success\Z", k)
+        if not m or not left: continue
+        n = min(c[k], left)
+        tiers[m.group(1)] += n
+        left -= n
+    return own, tiers
+
+def savings_path_install(rs, asof):
+    """Pure. The row of one install for savings_path_lines, or None when it never saw step 1."""
+    V = [r for r in _by_start(rs) if r["facts"].get("savingsPath.variant") is not None]
+    variant = install_fact(V, "savingsPath.variant")
+    if variant not in SAVINGS_PATH_VARIANTS: return None
+    day0 = datetime.date.fromisoformat(V[0]["day"])
+    own, tiers, days, no_token = 0, collections.Counter(), [], 0
+    for r in V:
+        n, t = own_lifetime_buys(r)
+        if not n: continue
+        own += n
+        tiers.update(t)
+        days.append((datetime.date.fromisoformat(r["day"]) - day0).days)
+        no_token += r["counts"].get("purchaseElsewhere.lifetime.noToken", 0)
+    money = 0.0
+    for tier, n in tiers.items():
+        price = TIER_PRICE["lifetime"].get(tier)
+        if price is None: UNKNOWN_TIERS.add("lifetime." + tier)
+        else: money += price * n
+    replay = (has_in(rs, "savingsPath.shown.from.hardReplay") and not has_in(rs, "savingsPath.shown.from.onboardingEnd"))
+    return {"variant": variant, "rs": rs, "replay": replay, "plan": install_fact(V, "savingsPath.plan"),
+            "reached": has_in(rs, "savingsPath.priceShown"), "tapped": has_in(V, "purchase.lifetime.started"),
+            "bought": own > 0, "money": money, "noToken": no_token > 0,
+            "complete": (asof - day0).days >= 7, "won7": any(0 <= d <= 6 for d in days)}
+
+def savings_path_lines(sessions, asof=None, start=None):
+    """Pure. The "Savings path A/B" table as a list of lines; empty with no savings path data. Scope as
+    start_path_counts: App Store channel, no simulator, no early buyer or developer build, no install older than
+    the pull."""
+    asof = asof or datetime.date.today()
+    S, _ = onboarding_scope(sessions, "appStore")
+    by = collections.defaultdict(list)
+    for r in S: by[r["install"]].append(r)
+    installs, skipped = [], collections.Counter()
+    for rs in by.values():
+        if _is_excluded(rs) or any(device_name(r.get("device")) == "Simulator" for r in rs): continue
+        if before_pull(rs, start): continue
+        g = savings_path_install(rs, asof)
+        if g: installs.append(g)
+        else:
+            outcome = install_fact(rs, "savingsPath.outcome") or ""
+            if outcome.startswith("skip."): skipped[outcome[len("skip."):]] += 1
+    if not installs and not skipped: return []
+    G = {v: [g for g in installs if g["variant"] == v] for v in SAVINGS_PATH_VARIANTS}
+    def row(label, a, b): return f"  {label:<40}{a:>18}{b:>18}"
+    def both(label, cell): return row(label, *(cell(v, G[v]) for v in SAVINGS_PATH_VARIANTS))
+    def share(key): return lambda v, L: f"{sum(1 for g in L if g[key])} ({pct(sum(1 for g in L if g[key]), len(L))})"
+    def step(screens):
+        def cell(v, L):
+            screen = screens.get(v)
+            if screen is None: return "-"
+            first = [g for g in L if not g["replay"]]
+            prefix = f"onboarding.screen.{screen}."
+            shown = sum(1 for g in first if has_in(g["rs"], prefix + "shown"))
+            tapped = sum(1 for g in first if has_in(g["rs"], prefix + "continue"))
+            timed = sum(count_in(g["rs"], prefix + "timed") for g in first)
+            seconds = sum(count_in(g["rs"], prefix + "seconds") for g in first)
+            return f"{shown} > {tapped}  {f'{seconds / timed:.0f} s' if timed else '-'}"
+        return cell
+    lines = ["Savings path A/B (chat next to pile). Installs that saw step 1.",
+             row("", "chat", "pile"),
+             both("saw step 1", lambda v, L: str(len(L))),
+             both("  first run / hard replay",
+                  lambda v, L: f"{sum(1 for g in L if not g['replay'])} / {sum(1 for g in L if g['replay'])}"),
+             both("1 pay          shown > tapped  avg s", step({"chat": "savingsPay", "pile": "savingsPay"})),
+             both("2 goal         shown > tapped  avg s", step({"chat": "savingsGoal", "pile": "savingsGoal"})),
+             both("3 amount       shown > tapped  avg s", step({"pile": "savingsAmount"})),
+             both("4 chat or pile shown > tapped  avg s", step({"chat": "savingsChat", "pile": "savingsPile"})),
+             "  The step rows hold first-run installs only.",
+             both("reached the price", share("reached")),
+             both("tapped buy", share("tapped")),
+             both("bought", share("bought")),
+             both("  2 TB / 6 TB / 12 TB",
+                  lambda v, L: " / ".join(str(sum(1 for g in L if g["bought"] and g["plan"] == p)) for p in SAVINGS_PATH_PLANS)),
+             both("money, US list price", lambda v, L: f"${sum(g['money'] for g in L):.2f}"),
+             both("money per 100 installs",
+                  lambda v, L: f"${100 * sum(g['money'] for g in L) / len(L):.2f}" if L else "-")]
+    complete = {v: [g for g in G[v] if g["complete"]] for v in SAVINGS_PATH_VARIANTS}
+    x1, n1 = sum(1 for g in complete["chat"] if g["won7"]), len(complete["chat"])
+    x2, n2 = sum(1 for g in complete["pile"] if g["won7"]), len(complete["pile"])
+    ci = newcombe_diff(x1, n1, x2, n2)
+    interval = f"pile minus chat {100 * ci[0]:+.1f} to {100 * ci[1]:+.1f} per 100" if ci else "no interval"
+    lines.append(f"  Bought, 7 complete days: chat {x1} of {n1}, pile {x2} of {n2}, 95% {interval}: "
+                 f"{start_verdict(x1, n1, x2, n2, a='chat', b='pile')}")
+    lines.append(f"  A result needs {START_MIN_COMPLETE} complete installs on each side. An install is complete 7 days after it first saw step 1.")
+    lines.append("  US list price is not proceeds.")
+    no_token = sum(1 for g in installs if g["noToken"])
+    lines.append(f"  Buyers whose purchase carried no install token (counted): {no_token}")
+    lines.append("  Skipped, no variant: "
+                 + ("  ".join(f"{k}={skipped[k]}" for k in SAVINGS_PATH_SKIPS if skipped[k]) or "none"))
     lines.append("")
     return lines
 
@@ -2829,7 +2970,7 @@ def main():
     # Facts stored for lookups and not tabled. Their names appear in this file, so the
     # "facts not read" check below counts them as read.
     stored_only_facts = ("appleAds.adGroupId", "appleAds.claimType", "appleAds.conversionType", "appleAds.supplyPlacement",
-                         "start.firstFilter")
+                         "start.firstFilter", "savingsPath.prices")
     # Key families the script matches with `startswith`, instead of naming each key.
     scanned = ["setting.", "filterOn.", "filterOff.", "sortChanged.", "shareTarget", "shareTargetRaw.", "shareKind.", "shrink.originalKept.", "notificationTap.", "deleted.videos.res.", "deleted.photos.res.", "video.served.", "daysToFirst.", "settingsLink.", "tip.tapped.", "tip.outcome.", "tip.unavailable.", "bin.restore.",
                "secondsInPose.", "poseChange.", "afterDeleteByButton.", "video.rotatedToFullscreenIn.", "laptopPager.", "duoGrid.", "foldPlayback.", "foldResumeSeconds."]
@@ -2852,6 +2993,7 @@ def main():
     print_first_paywall_funnel(onboardingS, *funnel_asof(a.month))
     for line in start_path_lines(startS, report_asof(a.month), pull_start(a.since, a.month)): print(line)
     for line in new_b_lines(startS, report_asof(a.month), pull_start(a.since, a.month), *funnel_asof(a.month)): print(line)
+    for line in savings_path_lines(startS, report_asof(a.month), pull_start(a.since, a.month)): print(line)
     for line in install_kind_lines(startS, pull_start(a.since, a.month)): print(line)
 
 if __name__ == "__main__":

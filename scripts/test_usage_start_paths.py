@@ -540,5 +540,26 @@ class NewBElsewhere(unittest.TestCase):
         self.assertIn('"start.later.stage"', source_of("usage_report.py"))     # the fact counts as read
 
 
+
+class SavingsPathInTheStartTables(unittest.TestCase):
+    def test_a_path_screen_counts_as_the_numbers_screen(self):
+        for screen in U.SAVINGS_PATH_SCREENS:
+            rs = [inst("a", "A", {f"onboarding.screen.{screen}.shown": 1}, app="1.3.15 (1)")]
+            rs[0]["counts"].pop("paywall.shown.onboardingEnd")
+            self.assertEqual(U.start_stop(rs), "numbers", screen)
+        rs = [inst("a", "A", facts={"savingsPath.outcome": "shown"})]
+        rs[0]["counts"].pop("paywall.shown.onboardingEnd")
+        self.assertEqual(U.start_stop(rs), "numbers")
+        rs = [inst("b", "B", {"start.later.started": 1, "onboarding.screen.savingsGoal.shown": 1})]
+        rs[0]["counts"].pop("paywall.shown.onboardingEnd")
+        self.assertEqual(U.new_b_step(rs), "savings")
+
+    def test_the_path_outcome_wins_over_the_numbers_screen_outcome(self):
+        g = U.start_install([inst("a", "A", facts={"savings.outcome": "shown", "savingsPath.outcome": "skip.underTwoTB"})], ASOF)
+        self.assertFalse(g["screen"])
+        self.assertTrue(g["skip.underTwoTB"])
+        g = U.start_install([inst("a", "A", facts={"savings.outcome": "skip.notReady"})], ASOF)
+        self.assertTrue(g["skip.notReady"])
+
 if __name__ == "__main__":
     unittest.main()
