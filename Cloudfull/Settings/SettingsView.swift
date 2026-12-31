@@ -438,6 +438,8 @@ struct SettingsView: View {
             // No plan (never in a fork build, whose access is `.fork`): the price screen.
             if entitlements.access == .locked {
                 Button(PaywallCopy.settingsRowUnlock) { entitlements.raiseSettingsPrice() }
+                    // A restore from this screen ends with an alert, and an alert under the price takes the price away.
+                    .disabled(entitlements.isRestoring)
                     .accessibilityIdentifier("settings_unlock")
             }
             if entitlements.hasLiveSubscription {

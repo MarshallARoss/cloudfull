@@ -35,8 +35,10 @@ struct SettingsPriceTests {
         return paths
     }
 
-    private func entitlements(_ defaults: UserDefaults, _ paths: StartPathStore, access: String = "none") async -> Entitlements {
-        let e = Entitlements(source: FakeStoreFactsSource(), defaults: defaults, isOnline: { true },
+    private func entitlements(_ defaults: UserDefaults, _ paths: StartPathStore, access: String = "none",
+                              source: FakeStoreFactsSource = FakeStoreFactsSource(),
+                              now: @escaping () -> Date = Date.init) async -> Entitlements {
+        let e = Entitlements(source: source, now: now, defaults: defaults, isOnline: { true },
                              launchArguments: ["-cloudfull-access=\(access)"],
                              startPathHolds: { paths.holdsHardPrice }, hardPriceAppeared: { paths.hardPriceAppeared() },
                              priceAppeared: { paths.priceAppeared() }, priceAsked: { paths.priceCameUp() })
@@ -100,6 +102,82 @@ struct SettingsPriceTests {
         e.paywallAppeared()
         #expect(shown == before + 2)
         #expect(defaults.bool(forKey: Entitlements.adPaywallShownKey))
+    }
+
+    @Test("While a restore runs the row raises no price")
+    func notDuringARestore() async throws {
+        let defaults = freshDefaults()
+        let source = FakeStoreFactsSource()
+        let e = await entitlements(defaults, atFeed(defaults), source: source)
+        source.holdSync = true
+        source.syncError = URLError(.notConnectedToInternet)
+        let restore = Task { await e.restore() }
+        while !source.isHoldingSync { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(e.isRestoring)
+        e.raiseSettingsPrice()
+        #expect(e.paywallRequest == nil)
+        source.releaseSync()
+        _ = await restore.value
+        e.raiseSettingsPrice()
+        #expect(e.paywallRequest == .settings)
+    }
+
+    @Test("A price from Settings that nothing shows is dropped after 3 seconds, 12 with a sheet open")
+    func lostPriceIsDropped() async {
+        let defaults = freshDefaults()
+        var time = Date(timeIntervalSince1970: 1_800_000_000)
+        let e = await entitlements(defaults, atFeed(defaults), now: { time })
+        e.raiseSettingsPrice()
+        time += 2
+        #expect(!e.dropLostSettingsPrice(sheetOpen: false))
+        time += 1
+        #expect(!e.dropLostSettingsPrice(sheetOpen: true), "the cover may still be coming up")
+        e.paywallAppeared()
+        time += 60
+        #expect(!e.dropLostSettingsPrice(sheetOpen: false), "it is on the screen")
+        e.paywallDisappeared()   // taken away, the request stays
+        #expect(e.dropLostSettingsPrice(sheetOpen: true))
+        #expect(e.paywallRequest == nil)
+        e.raiseSettingsPrice()   // the row works again
+        #expect(e.paywallRequest == .settings)
+        time += 3
+        #expect(e.dropLostSettingsPrice(sheetOpen: false))
+    }
+
+    @Test("The row is off during a restore, and the gate looks for a lost price each second")
+    func wiring() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Cloudfull")
+        let settings = try String(contentsOf: app.appendingPathComponent("Settings/SettingsView.swift"), encoding: .utf8)
+        let row = settings.components(separatedBy: "entitlements.raiseSettingsPrice()").last?
+            .components(separatedBy: "settings_unlock").first
+        #expect(row?.contains(".disabled(entitlements.isRestoring)") == true)
+        let gate = try String(contentsOf: app.appendingPathComponent("App/PermissionGateView.swift"), encoding: .utf8)
+        #expect(gate.contains("|| entitlements.paywallRequest == .settings { enforceHardGate() }"))
+        #expect(gate.contains("entitlements.dropLostSettingsPrice(sheetOpen: HardCoverGuard.sheetIsOpen())"))
+    }
+
+    @Test("The price from Settings keeps the streak reminder, a price with no close button removes it")
+    func reminderStaysWithAPriceThatCanClose() async {
+        let defaults = freshDefaults()
+        let e = await entitlements(defaults, atFeed(defaults))
+        e.raiseSettingsPrice()
+        var soft = MessageGate()
+        soft.readPrice(e)
+        #expect(soft.paywallUp && soft.personCanUseApp)
+        #expect(!soft.isClear, "still no message over the price")
+        e.closePaywallByPerson()
+
+        // A hard price: the gate keeps this person out.
+        let hardDefaults = freshDefaults()
+        let out = Entitlements(source: FakeStoreFactsSource(), defaults: hardDefaults, isOnline: { true },
+                               launchArguments: ["-cloudfull-access=none"], startPathHolds: { false })
+        await out.refresh()
+        out.enforceHardGate(canPresent: true)
+        var hard = MessageGate()
+        hard.readPrice(out)
+        #expect(out.paywallRequest == .hardGate)
+        #expect(hard.paywallUp && !hard.personCanUseApp)
     }
 
     @Test("A person with a plan or a fork build gets no price from Settings", arguments: ["trial", "monthly", "lifetime", "legacy", "fork"])

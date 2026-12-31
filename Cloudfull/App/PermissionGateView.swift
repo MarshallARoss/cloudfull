@@ -276,10 +276,11 @@ struct PermissionGateView: View {
         .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
         .onChange(of: entitlements.firstReadDone) { _, _ in enforceHardGate() }
         .onChange(of: entitlements.fullSettledTick) { _, _ in onboarding.send(.factsSettledFull) }
-        // While the gate is HARD, look every second for a sheet that opened (or closed) under the cover.
+        // While the gate is HARD, look every second for a sheet that opened (or closed) under the cover. Also while
+        // a price is asked for that can get lost.
         .onReceive(HardCoverGuard.ticker) { _ in
             let pathBNeedsPrice = startPath.isB && (startPath.priceIsDue || entitlements.paywallRequest == .eachOpen)
-            if entitlements.gate == .hardPaywall || pathBNeedsPrice { enforceHardGate() }
+            if entitlements.gate == .hardPaywall || pathBNeedsPrice || entitlements.paywallRequest == .settings { enforceHardGate() }
         }
         // A payment found while a restarted onboarding is up: it ends at once.
         .onChange(of: entitlements.paymentFoundTick) { _, _ in
@@ -331,6 +332,9 @@ struct PermissionGateView: View {
     /// paywall at its end).
     private func enforceHardGate() {
         let canPresent = PhotosAccess(library.authStatus).canReadPhotos && !overlayUp
+        // The price from Settings, lost. The change of the request calls this function again.
+        if UIApplication.shared.applicationState == .active,
+           entitlements.dropLostSettingsPrice(sheetOpen: HardCoverGuard.sheetIsOpen()) { return }
         // A sheet or cover from a screen below blocks the paywall cover, or a raise was lost: fix it first.
         switch HardCoverGuard.action(gateHard: entitlements.gate == .hardPaywall && canPresent,
                                      requested: entitlements.paywallRequest != nil,

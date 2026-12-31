@@ -1099,13 +1099,23 @@ final class Entitlements: ObservableObject {
 
     /// The price the person asks for with the Settings row, at any time with no plan, also before the first Empty Bin.
     /// It has the close button. Like the hard cover it is counted when it appears (`paywallAppeared`).
+    /// Not while a restore runs: its result alert would take the price off the screen.
     func raiseSettingsPrice() {
-        guard access == .locked, paywallRequest == nil else { return }
+        guard access == .locked, paywallRequest == nil, !isRestoring else { return }
         purchasedThisVisit = false
         purchaseInFlight = false
         deadEndsThisVisit = []
         priceAsked()
         paywallRequest = .settings
+    }
+
+    /// The price from Settings is asked for, but nothing shows it (a raise lost, or the cover taken away by an alert
+    /// under it): drop the request, or the row, the sound and the messages stay blocked. It is not raised again, the
+    /// person taps the row. True when it was dropped. Called each second by `PermissionGateView`.
+    func dropLostSettingsPrice(sheetOpen: Bool) -> Bool {
+        guard paywallRequest == .settings, !paywallOnScreen, let ago = paywallRaisedAgo, ago >= (sheetOpen ? 12 : 3) else { return false }
+        clearPaywall()
+        return true
     }
 
     /// The reason to record when the paywall raised now is a hard one (also the onboarding-end
