@@ -160,6 +160,31 @@ class Funnel(unittest.TestCase):
         finally:
             U.funnel_bucket = orig
 
+    def test_new_b_is_not_in_the_old_table(self):
+        facts = {"start.path": "B", "start.pathSource": "all"}
+        new = sess("n", app="1.3.15 (1)", counts={"onboarding.completed": 1}, facts={**F2, **facts}, day=DAY)
+        F = U.first_paywall_funnel([new, inst("a", {"onboarding.screen.welcome.shown": 1})], TODAY)
+        self.assertEqual((F["newB"], F["windows"]["yesterday"]["n"]), (1, 1))
+        self.assertIn("  new B installs, in the table of new B: 1", U.funnel_lines(F))
+        mixed = sess("m", app="1.3.14 (1)", facts={**F2, **facts}, day=DAY)
+        F = U.first_paywall_funnel([mixed], TODAY)
+        self.assertEqual((F["newB"], F["mixedB"], F["windows"]["yesterday"]["n"]), (0, 1, 0))
+        # opened once and did not swipe
+        self.assertEqual(U.new_b_step([new]), "noSwipe")
+        self.assertEqual(dict(U.NEW_B_STEPS)["noSwipe"], "in the feed, no swipe")
+
+    def test_dashboard_shows_new_b_below_and_beside(self):
+        new = sess("n", app="1.3.15 (1)", counts={"onboarding.completed": 1},
+                   facts={**F2, "start.path": "B", "start.pathSource": "all"}, day=DAY)
+        ns = ud_namespace("esc", "build_first_paywall_funnel", "build_a_and_new_b")
+        page = ns["build_first_paywall_funnel"]([new], TODAY)
+        self.assertIn("New B installs, not in the table above: 1.", page)
+        self.assertIn("in the feed, no swipe", page)
+        self.assertIn("All new B installs", page)
+        panel = ns["build_a_and_new_b"]([new], datetime.date(2027, 1, 20))
+        self.assertIn("A and new B", panel)
+        self.assertIn("100.0 (1/1)", panel)      # reached the feed
+
     def test_dashboard_section_and_check(self):
         build = ud_namespace("build_first_paywall_funnel", "esc")["build_first_paywall_funnel"]
         installs = [inst("a", {**SHOWN, "paywall.dismissed.from.onboardingEnd": 1}, {"onboardingPaywallResult": "dismissed"})]

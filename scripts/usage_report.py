@@ -360,6 +360,8 @@ def print_onboarding_funnel(S, C):
     NEW_KEYS = ("onboarding.screen.", "onboarding.autoSkip.", "onboarding.resumed")
     byInstall = collections.defaultdict(list)
     for r in S: byInstall[r["install"]].append(r)
+    if any(is_new_b(rs) for rs in byInstall.values()):
+        print("  For new B, notifications, subscribe and savings come after the first Empty Bin.")
     N = collections.Counter()
     for rs in byInstall.values():
         if any(k.startswith(NEW_KEYS) for r in rs for k in r["counts"]):
@@ -475,7 +477,7 @@ WT_SHARE_TARGETS = ("messages", "mail", "save", "airDrop", "copy", "album", "can
                     "notes", "files", "print", "reminders", "shortcuts", "markup", "other")
 # Every paywall source (Ent `PaywallSource`). Equal to SOURCES in main() and to
 # usage_dashboard.PAYWALL_SOURCES (a test checks both).
-ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd", "hardGate", "hardReplay")
+ALL_SOURCES = RAIL_SOURCES + ("settings", "onboarding", "onboardingEnd", "eachOpen", "hardGate", "hardReplay")
 # US list price of each plan (N10): Lifetime one time; Monthly one time plus each renewal.
 # US price of each unlock product by plan and price tier (the last part of the product id). Since 1.3.3 the paywall
 # offers monthly.100 and lifetime.1000; monthly.299 and lifetime.999 stay for the people who bought them.
@@ -507,6 +509,8 @@ SAVINGS_SKIPS = ("underFifty", "overMax", "noFullAccess", "notReady")   # the nu
 SAVINGS_YEARS = ("1", "5", "10")
 NUMBERS_SCREEN_ERA = (1, 3, 12)   # first version with the numbers screen
 START_TIPS = ("swipe", "keep", "share", "shrink", "delete", "filter", "bin", "emptyBin")   # path B tips of the start test
+# Printed below every table of paywall sources (the report and the dashboard).
+TWO_MOMENTS_LINE = "From 1.3.15, `onboardingEnd` and `hardGate` each hold two moments: see the new B table."
 
 def _alt(xs): return "(?:" + "|".join(re.escape(x) for x in xs) + ")"
 
@@ -514,8 +518,8 @@ def _alt(xs): return "(?:" + "|".join(re.escape(x) for x in xs) + ")"
 # that print_onboarding_change() and print_onboarding_funnel() print. main()'s
 # unread check counts a key as read only when it matches one of these, so a
 # misspelled value (a step, a source, a reason) still shows as unread.
-# `eachOpen` is the path B price at each open (start test). ALL_SOURCES stays the list the dashboard shares.
-_SRC, _P = _alt(ALL_SOURCES + ("eachOpen",)), _alt(PLAN_NAMES)
+# `eachOpen` is the path B price at each open (start test); from 1.3.15 it is the first price of a new install.
+_SRC, _P = _alt(ALL_SOURCES), _alt(PLAN_NAMES)
 _SCR = _alt(ONBOARDING_SCREENS)
 ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"walkthrough\.countTimedOut",
@@ -541,7 +545,7 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"purchaseElsewhere\." + _P + r"\." + _alt(("thisInstall", "otherInstall", "noToken", "familyShared")),
     r"firstPaid\." + _P,
     r"firstPaid\." + _P + r"\.\d+",
-    r"firstPaid\." + _P + r"\.from\." + _alt(ALL_SOURCES + ("eachOpen", "none")),
+    r"firstPaid\." + _P + r"\.from\." + _alt(ALL_SOURCES + ("none",)),
     r"firstPaid\.seededAtUpdate",
     r"ads\.paid\." + _alt(("accepted", "notFirst")),
     r"ads\.paid\.missed\." + _alt(("off", "stale", "droppedFull", "droppedAfterWait", "otherSkip")),
@@ -561,6 +565,13 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"start\.cleared\." + _alt(("shown", "closed")),
     r"start\.firstFilter\.dropped",
     r"purchase\.monthly\.(?:\d+\.)?trialStart",
+    # New B (1.3.15), read by new_b_lines()
+    r"start\.freeTime\.over",
+    r"start\.noBin\.hardPrice\.shown",
+    r"start\.later\.(started|done)",
+    r"start\.later\.resumedAt\." + _alt(("notifications", "subscribe")),
+    r"onboarding\.notifications\.timePicked",
+    r"ads\.sent\." + _alt(AD_NETWORKS) + r"\." + _alt(("firstItemInBin", "firstEmptyBin")),
     # Message-me sheet (1.3.12), read by numbers_screen_lines()
     r"paywall\.messageSheet\.shown(?:\.from\." + _SRC + r")?",
     r"paywall\.messageSheet\." + _alt(("message", "trial", "closed")),
@@ -703,6 +714,32 @@ def trail_lines(sessions):
     return [(i, line) for _, i, line in sorted(rows)]
 
 def _by_start(rs): return sorted(rs, key=lambda r: r.get("startedAt") or "")
+
+# New B (1.3.15): every new install gets letter B with the source word `all`. Letter B with another source word
+# is old B (1.3.14). New installs of 1.3.4 to 1.3.13 had the start of letter A before the test (old A).
+NEW_B_FROM_APP = (1, 3, 15)
+NEW_B_SOURCE = "all"
+OLD_A_APPS = ((1, 3, 4), (1, 3, 13))
+
+def is_new_b(rs):
+    """Pure. True for letter B with the source word `all`."""
+    return install_fact(rs, "start.path") == "B" and install_fact(rs, "start.pathSource") == NEW_B_SOURCE
+
+def is_mixed_b(rs):
+    """Pure. True for a new B install whose first session is below 1.3.15: it began 1.3.14 with no letter."""
+    v = app_version(_by_start(rs)[0])
+    return is_new_b(rs) and v is not None and v < NEW_B_FROM_APP
+
+def _began_as_old_a(rs):
+    """Pure. No letter, a first pulled session on 1.3.4 to 1.3.13, and the new flow. It does not ask for day 0:
+    an install older than the pull has lost that session, and it must still be counted as left out."""
+    v = app_version(_by_start(rs)[0])
+    return (install_fact(rs, "start.path") is None and v is not None and OLD_A_APPS[0] <= v <= OLD_A_APPS[1]
+            and (install_fact(rs, "onboardingFlowVersion") == "2" or is_new_flow_install(rs)))
+
+def is_old_a(rs):
+    """Pure. True for a new install of 1.3.4 to 1.3.13 with no letter: the same start as letter A."""
+    return _began_as_old_a(rs) and valid_dsi(_by_start(rs)[0]) == 0 and is_new_flow_install(rs)
 
 def is_returner(rs):
     """Pure. True for an install with flow value 2 that did not begin on the new build: its first
@@ -924,8 +961,7 @@ def onboarding_change(S, asof=None):
     # Returners: flow value 2, but the install began on an older build. Never in flow 2.
     O["returners"] = {"n": len(returners), "inFlow1": sum(1 for rs in returners if flowOf[id(rs)] == "1"),
                       "payers": sum(1 for rs in returners if _paid_plans_flow2(rs))}
-    for f in ("1", "2"):
-        L = flows[f]
+    def per(f, L):
         paid = (_paid_plans_flow1 if f == "1" else _paid_plans_flow2)
         daysKey = "daysToFirst.purchase" if f == "1" else "daysToFirst.paid"
         payers = [rs for rs in L if paid(rs)]
@@ -949,9 +985,15 @@ def onboarding_change(S, asof=None):
         if f == "2":   # the flow-1 formula on flow 2, over the same installs 7+ days old, as a cross-check
             P["crossWithin7Mature"] = sum(1 for rs in mature7 if any(has_in(rs, f"purchase.{p}.success") for p in PLAN_NAMES)
                                           and _within_7(install_fact_int(rs, "daysToFirst.purchase")))
-        O["per"][f] = P
+        return P
+    for f in ("1", "2"): O["per"][f] = per(f, flows[f])
+    # New B has its price at another moment: it stays in payers, money, Paid events, the walk-through count and
+    # the day-0 use, and it is left out of the results of the first price and of "reached the paywall".
+    newB = [rs for rs in by.values() if is_new_b(rs)]
+    O["newB"] = {"n": len(newB), "per": {"new B": per("2", [rs for rs in flows["2"] if is_new_b(rs)]),
+                                         "all others": per("2", [rs for rs in flows["2"] if not is_new_b(rs)])}}
     # Onboarding paywall (V4, F4). Installs with F3 = 1.5 are left out. Returners stay: they saw it.
-    inScope = [rs for rs in by.values() if flowOf[id(rs)] != "1.5"]
+    inScope = [rs for rs in by.values() if flowOf[id(rs)] != "1.5" and not is_new_b(rs)]
     shownEnd = [rs for rs in inScope if has_in(rs, "paywall.shown.onboardingEnd")]
     results = collections.Counter(install_fact(rs, "onboardingPaywallResult") or "none" for rs in shownEnd)
     closers = [rs for rs in inScope if install_fact(rs, "onboardingPaywallResult") == "dismissed"]
@@ -1007,7 +1049,7 @@ def onboarding_change(S, asof=None):
     def reachedPaywall(rs): return has_in(rs, "paywall.shown.onboardingEnd") or has_in(rs, "onboarding.autoSkip.subscribe")
     def reachedLastScreen(rs): return has_in(rs, "onboarding.screen.subscribe.shown") or has_in(rs, "onboarding.autoSkip.subscribe")
     f2 = flows["2"]
-    past = [rs for rs in f2 if has_in(rs, "onboarding.shown")]
+    past = [rs for rs in f2 if has_in(rs, "onboarding.shown") and not is_new_b(rs)]
     withWalk = [rs for rs in past if has_in(rs, "onboarding.screen.walkthrough.shown")]
     skipWalk = [rs for rs in past if has_in(rs, "onboarding.autoSkip.walkthrough")]
     # Flow 1 reference: the old onboarding only, so 1.2 sessions only (a returner's new flow is not it).
@@ -1086,6 +1128,13 @@ def print_onboarding_change(S, asof=None, cut_from=None, scope=None, month=None)
         if f == "1": print(f"  flow 1 opted in on the old last screen (purchase from onboarding): {_ratio(P['optIn'], P['n'])}")
         print(f"  flow {f}: list-price money in the first {MONEY_DAYS} days per 100 installs: {money_per_100(P)} (installs {MONEY_DAYS}+ days old only: {P['mature30']}, payers counted: {P['moneyPayers']}; "
               f"{money_rule()}; US list price, not proceeds)")
+    if O["newB"]["n"]:
+        for name, P in O["newB"]["per"].items():
+            if not P["n"]: print(f"  flow 2, {name}: n/a (no installs yet)"); continue
+            mix = "  ".join(f"{p}={n}" for p, n in P["mix"].items())
+            print(f"  flow 2, {name}: payers within 7 days: {rate_7(P['within7Mature'], P['mature7'])}   (all installs, also the young: {_ratio(P['within7'], P['n'])})   payers ever {P['payers']} ({mix})   reached the feed {_ratio(P['completed'], P['n'])}   {P['dates']}")
+        print(f"  new B installs: {O['newB']['n']}. They count in payers, money, Paid events, the walk-through count and day-0 use. "
+              "They are left out of \"onboarding paywall\", \"closers\" and \"paywall views\" below.")
     if UNKNOWN_TIERS:
         print("  WARNING: unknown price tier(s) in the data: " + ", ".join(sorted(UNKNOWN_TIERS))
               + " (plan.tier). Their money is NOT counted; add the tier to TIER_PRICE in usage_report.py.")
@@ -1276,6 +1325,13 @@ def funnel_bucket(rs):
     if res in (None, "lost") and not paid_any and not reached_feed: return "closed_at_paywall", None
     return "unknown", None
 
+def funnel_windows(asof, closed=False):
+    """Pure. The day ranges of the funnel tables, from the Los Angeles "today" (see funnel_asof)."""
+    return {"yesterday": (asof - datetime.timedelta(days=1),) * 2,
+            "last 7 days": (asof - datetime.timedelta(days=7), asof - datetime.timedelta(days=1)),
+            "month to date": ((asof - datetime.timedelta(days=1)).replace(day=1), asof - datetime.timedelta(days=1)) if closed
+                             else (asof.replace(day=1), asof)}
+
 def first_paywall_funnel(S, asof=None, closed=False):
     """Pure. The first paywall funnel from the session list S (after onboarding_scope). `asof` = the
     Los Angeles "today" (datetime.date; see funnel_asof). Returns {"windows": {name: W}, "excludedLegacy": n} with, per
@@ -1284,11 +1340,8 @@ def first_paywall_funnel(S, asof=None, closed=False):
     asof = asof or la_today()
     by = collections.defaultdict(list)
     for r in S: by[r["install"]].append(r)
-    wins = {"yesterday": (asof - datetime.timedelta(days=1),) * 2,
-            "last 7 days": (asof - datetime.timedelta(days=7), asof - datetime.timedelta(days=1)),
-            "month to date": ((asof - datetime.timedelta(days=1)).replace(day=1), asof - datetime.timedelta(days=1)) if closed
-                             else (asof.replace(day=1), asof)}
-    out = {"ranges": wins, "windows": {k: {"n": 0, "paidFirstRelaunch": 0, "rows": {r[0]: 0 for r in FUNNEL_ROWS}, "drop": collections.Counter(), "paidLater": [],
+    wins = funnel_windows(asof, closed)
+    out = {"newB": 0, "mixedB": 0, "ranges": wins, "windows": {k: {"n": 0, "paidFirstRelaunch": 0, "rows": {r[0]: 0 for r in FUNNEL_ROWS}, "drop": collections.Counter(), "paidLater": [],
                            "seconds": {}, "closedLeftApp": 0, "sum": 0} for k in wins}, "excludedLegacy": 0}
     secs = {k: collections.Counter() for k in wins}
     timed = {k: collections.Counter() for k in wins}
@@ -1297,6 +1350,9 @@ def first_paywall_funnel(S, asof=None, closed=False):
         first = _by_start(rs)[0]
         if _is_excluded(rs):
             out["excludedLegacy"] += 1
+            continue
+        if is_new_b(rs):   # its first price is not at the end of the start: see the new B step table
+            out["mixedB" if is_mixed_b(rs) else "newB"] += 1
             continue
         d = _la_date(first.get("startedAt") or "")
         if d is None: continue
@@ -1330,6 +1386,8 @@ def funnel_lines(F):
     Raises ValueError when the rows of a window do not sum to its total."""
     lines = ["First paywall funnel (new installs on 1.3+, onboardingEnd paywall, Los Angeles days)",
              f"  installs left out: {F['excludedLegacy']} (any session entitlement legacy/fork/debug)"]
+    if F["newB"]: lines.append(f"  new B installs, in the table of new B: {F['newB']}")
+    if F["mixedB"]: lines.append(f"  mixed installs (new B that began below 1.3.15), in neither table: {F['mixedB']}")
     for name, W in F["windows"].items():
         n = W["n"]
         lo, hi = F["ranges"][name]
@@ -1401,6 +1459,16 @@ def message_sheet_lines(installs, C):
         f"    installs that cancelled Apple's monthly sheet and later started a trial or bought: BEFORE (no sheet) {later(B)}  AFTER (sheet) {later(A)}",
     ]
 
+def _sheet_fields(rs):
+    """Pure. The fields of one install that message_sheet_lines() reads."""
+    return {"trial": has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted"),
+            "monthly": monthly_paid_install(rs),
+            "lifetime": has_in(rs, "purchase.lifetime.success") or has_in(rs, "firstPaid.lifetime"),
+            "cancelled": has_in(rs, "purchase.monthly.cancelled"),
+            "sheet": install_fact(rs, "paywall.messageSheet") == "1" or has_in(rs, "paywall.messageSheet.shown"),
+            "paid_monthly": has_in(rs, "firstPaid.monthly"),
+            "lifetime_success": has_in(rs, "purchase.lifetime.success")}
+
 def numbers_screen_lines(sessions, by="week"):
     """Pure. The "numbers screen" block (spec 7.5) from a session list, as a list of lines. Installs are grouped
     by `install`; installs with any legacy/fork/debug session are left out (as the funnel); the era is the `app` version of
@@ -1408,31 +1476,27 @@ def numbers_screen_lines(sessions, by="week"):
     The caller picks the channel (--channel appStore). Empty when no install in the list is on 1.3.12 or later."""
     groups = collections.defaultdict(list)
     for r in sessions: groups[r["install"]].append(r)
-    installs, left_out, no_day = [], 0, 0
+    installs, left_out, no_day, new_b = [], 0, 0, 0
     for rs in groups.values():
         if _is_excluded(rs): left_out += 1; continue
+        if is_new_b(rs): new_b += 1; continue
         v = app_version(_by_start(rs)[0])
         d = install_day(rs)
         if v is None or d is None: no_day += 1; continue
         after = v >= NUMBERS_SCREEN_ERA
         view = has_in(rs, "paywall.shown.onboardingEnd") or has_in(rs, "paywall.shown.hardReplay")
-        installs.append({"rs": rs, "after": after, "when": d if by == "day" else _week_start(d), "view": view,
+        installs.append({**_sheet_fields(rs), "rs": rs, "after": after, "when": d if by == "day" else _week_start(d), "view": view,
                          "reached": has_in(rs, "savings.paywallDue") if after else view,
                          "outcome": install_fact(rs, "savings.outcome") if after else None,
-                         "trial": has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted"),
                          # A trial start that is not one the message sheet started: the numbers screen's own effect.
                          "trial_not_sheet": (has_in(rs, "purchase.monthly.trialStart") or has_in(rs, "paywall.hard.trialStarted"))
-                                            and not has_in(rs, "purchase.monthly.trialStart.fromMessageSheet"),
-                         "monthly": monthly_paid_install(rs),
-                         "lifetime": has_in(rs, "purchase.lifetime.success") or has_in(rs, "firstPaid.lifetime"),
-                         "cancelled": has_in(rs, "purchase.monthly.cancelled"),
-                         "sheet": install_fact(rs, "paywall.messageSheet") == "1" or has_in(rs, "paywall.messageSheet.shown"),
-                         "paid_monthly": has_in(rs, "firstPaid.monthly"),
-                         "lifetime_success": has_in(rs, "purchase.lifetime.success")})
+                                            and not has_in(rs, "purchase.monthly.trialStart.fromMessageSheet")})
     A = [g for g in installs if g["after"]]
-    if not A: return []
+    note = f"  new B installs left out of these tables: {new_b} (their numbers are under \"A next to new B\")"
+    if not A: return [f"Numbers screen (1.3.12): no before / after table.{note[1:]}", ""] if new_b else []
     lines = [f"Numbers screen (1.3.12): before / after by install version ({'install day' if by == 'day' else 'install week, Monday'})",
              f"  installs left out: {left_out} (legacy/fork/debug)" + (f"   without version or install day: {no_day}" if no_day else "")]
+    if new_b: lines.append(note)
     lines.append("  Table 1: BEFORE (version below 1.3.12) and AFTER (1.3.12 and later). reached = reached the paywall point; rates are per reached install")
     for era, label in ((False, "BEFORE"), (True, "AFTER")):
         E = [g for g in installs if g["after"] == era]
@@ -1534,8 +1598,11 @@ _START_BUY_KEYS = ("purchase.monthly.trialStart", "paywall.hard.trialStarted", "
                    "firstPaid.monthly", "purchase.lifetime.success", "firstPaid.lifetime")
 
 # "Where people stopped": (step, label, only path B). In the order of the path; an install counts in the LAST step
-# it reached, so each install is in exactly one row. The tools are the four tips that show together.
+# it reached, so each install is in exactly one row. The tools are the tips that show together.
 START_TOOLS = ("keep", "share", "shrink", "delete")
+# From 1.3.15 there is no Keep tip (NEW_B_FROM_APP): "all tools" is then these three. `start.tip.keep` still
+# counts a use of Keep.
+START_TOOLS_WITHOUT_KEEP = ("share", "shrink", "delete")
 START_STOPS = (
     ("early", "stopped before answering Allow access", False),
     ("denied", "denied access to Photos", False),
@@ -1565,12 +1632,14 @@ def start_stop(rs, bought=False):
     price = has("paywall.shown.onboardingEnd")
     emptied = has("bin.emptiedCount", "start.tip.emptyBin", "start.cleared.shown")
     tools = sum(1 for t in START_TOOLS if tip(t))
+    no_keep_tip = any((app_version(r) or (0, 0, 0)) >= NEW_B_FROM_APP for r in rs)
+    all_tools = all(tip(t) for t in (START_TOOLS_WITHOUT_KEEP if no_keep_tip else START_TOOLS))
     if bought: return "bought"
     if install_fact(rs, "start.path") == "B":
         if emptied: return "priceAfterBin" if has("paywall.shown.hardGate") else "cleared"
         if tip("bin"): return "bin"
         if tip("filter"): return "filter"
-        if tools: return "allTools" if tools == len(START_TOOLS) else "someTools"
+        if tools: return "allTools" if all_tools else "someTools"
         if tip("swipe"): return "swiped"
         if install_fact(rs, "onboardingPaywallResult") == "dismissed" or has("paywall.dismissed.from.onboardingEnd"): return "closed"
     if price: return "price"
@@ -1588,15 +1657,18 @@ def start_stop(rs, bought=False):
 # false, so Entitlements.gate is hardPaywall; PermissionGateView skips the onboarding restart for B and calls
 # Entitlements.enforceHardGate, which sets paywallRequest = .hardGate.
 START_BUY_ROWS = (
-    ("onboardingEnd", "first price, end of the start"),
-    ("eachOpen", "price at each open (B only)"),
-    ("hardGate", "no-close price (B: after Empty Bin)"),
+    ("onboardingEnd", "first price (A, old B); price 8 after the bin (new B)"),
+    ("eachOpen", "price at each open (B)"),
+    ("hardGate", "no-close price (after Empty Bin, or after 48 h)"),
     ("hardReplay", "price after a restart"),
     ("settings", "Settings"),
     ("other", "other or unknown"),
 )
+# The extra row of the new B table: the price with the X was still up when its X went away.
+TURNED_BUY_ROW = ("turned", "price at an open, after the X went away")
+_BUY_WIDTH = max(len(label) for _, label in START_BUY_ROWS) + 1
 
-def start_buys(rs, trial, paid, lifetime):
+def start_buys(rs, trial, paid, lifetime, turned=False):
     """Pure. (sold, unsure) of one install. `sold` = {(price screen, "trial" | "monthly" | "lifetime")}. `unsure` =
     price screens of a monthly sale that can be a trial or a payment. `trial`, `paid`, `lifetime`: the install's
     yes/no from start_install, so that a buyer with no usable source key lands in "other".
@@ -1604,16 +1676,20 @@ def start_buys(rs, trial, paid, lifetime):
     `purchase.monthly.from.<source>` counts a trial start too (Usage.purchase bumps it for every success), and no
     key splits a trial by source. The split comes from the same session: with no `purchase.monthly.trialStart`
     there, each monthly sale was paid; with as many trial starts as monthly successes, each was a trial; else
-    it is not known."""
+    it is not known.
+
+    `turned` (new B): an `eachOpen` sale in a session with `start.noBin.hardPrice.shown` and no
+    `paywall.shown.hardGate` goes to the row TURNED_BUY_ROW: the price lost its X while it was up."""
     named = {k for k, _ in START_BUY_ROWS} - {"other"}
     sold, unsure = set(), set()
     for r in rs:
         c = r["counts"]
+        lost_x = turned and c.get("start.noBin.hardPrice.shown", 0) > 0 and not c.get("paywall.shown.hardGate", 0)
         for plan in PLAN_NAMES:
             prefix = f"purchase.{plan}.from."
             sources = {k[len(prefix):]: n for k, n in c.items() if k.startswith(prefix) and n > 0}
             total = c.get(f"purchase.{plan}.success", 0)
-            rows = {src if src in named else "other" for src in sources}
+            rows = {"turned" if lost_x and src == "eachOpen" else src if src in named else "other" for src in sources}
             if total > sum(sources.values()): rows.add("other")
             if plan == "lifetime": kind = "lifetime"
             else:
@@ -1652,6 +1728,20 @@ def start_install(rs, asof):
          "complete": age is not None and age >= 7, "won7": bought and _within_7(day), "wonEver": bought}
     g["stop"] = start_stop(rs, bought)
     g["sold"], g["unsure"] = start_buys(rs, trial, paid and not trial, lifetime)
+    g["soldNew"], g["unsureNew"] = start_buys(rs, trial, paid and not trial, lifetime, turned=True)
+    # For new_b_lines(): the sessions, and the rows of its two blocks.
+    g["rs"], g["age"], g["buyDay"] = rs, age, day
+    g["week"] = ab_flags([r for r in rs if valid_dsi(r) is not None and valid_dsi(r) <= 6])
+    g["ever"] = ab_flags(rs)
+    paid_day = install_fact_int(rs, "daysToFirst.paid")
+    if paid_day is None:
+        paid_day = min((valid_dsi(r) for r in rs if valid_dsi(r) is not None and r["counts"].get("firstPaid.monthly", 0) > 0), default=None)
+    g["trialThenPaid"] = trial and has_in(rs, "firstPaid.monthly")
+    g["trialThenPaidBy13"] = g["trialThenPaid"] and paid_day is not None and 0 <= paid_day <= 13
+    first = _by_start(rs)[0]
+    g["version"] = ".".join(str(n) for n in app_version(first)) if app_version(first) else "?"
+    g["laDay"] = _la_date(first.get("startedAt") or "")
+    g["newStep"], g["feedStep"] = new_b_step(rs, bought), _new_b_feed_step(rs)
     g["savingsTrial"] = has_in(rs, "purchase.monthly.trialStart.afterSavings")
     g["savingsLifetime"] = has_in(rs, "purchase.lifetime.success.afterSavings")
     for t in START_TIPS: g["tip." + t] = has_in(rs, "start.tip." + t)
@@ -1660,7 +1750,10 @@ def start_install(rs, asof):
 
 def start_path_counts(sessions, asof=None, start=None):
     """Pure. `sessions` = every pulled session of every channel, tagged by tag_channels. Returns
-    {"A": [install dicts], "B": [...], "noLetter": n, "noLetterEarly": n, "beforePull": n}. A letter is only given to a new
+    {"A": [install dicts], "B": [...], "newB": [...], "mixedB": [...], "oldA": [...], "noLetter": n, "noLetterEarly": n,
+    "beforePull": n, "beforePullNew": n}. "B" is old B only: new B (is_new_b) is in "newB", or in "mixedB" when its
+    first session is below 1.3.15. "oldA" is_old_a. "beforePull" counts the installs left out of the A against B table,
+    "beforePullNew" those left out of the A next to new B table. A letter is only given to a new
     install, so an install with a letter is a new install. "noLetter" = a new install (is_new_flow_install,
     first session on day 0) whose first app version is one on which some install got a letter.
     `start` ("YYYY-MM-DD", the first day of the pull): an install older than it is left out, because
@@ -1671,15 +1764,24 @@ def start_path_counts(sessions, asof=None, start=None):
     for r in S: by[r["install"]].append(r)
     groups = [rs for rs in by.values()
               if not _is_excluded(rs) and not any(device_name(r.get("device")) == "Simulator" for r in rs)]
-    versions = {_by_start(rs)[0].get("app") for rs in groups if install_fact(rs, "start.path") in ("A", "B")}
-    out = {"A": [], "B": [], "noLetter": 0, "noLetterEarly": 0, "beforePull": 0}
+    versions = {_by_start(rs)[0].get("app") for rs in groups
+                if install_fact(rs, "start.path") in ("A", "B") and not is_new_b(rs)}
+    out = {"A": [], "B": [], "newB": [], "mixedB": [], "oldA": [], "noLetter": 0, "noLetterEarly": 0,
+           "beforePull": 0, "beforePullNew": 0}
     for rs in groups:
         letter = install_fact(rs, "start.path")
         first = _by_start(rs)[0]
+        if is_new_b(rs) or _began_as_old_a(rs):
+            if before_pull(rs, start): out["beforePullNew"] += 1
+            elif is_new_b(rs): out["mixedB" if is_mixed_b(rs) else "newB"].append(start_install(rs, asof))
+            elif is_old_a(rs): out["oldA"].append(start_install(rs, asof))
+            continue
         new = letter in ("A", "B") or (letter is None and first.get("app") in versions
                                        and valid_dsi(first) == 0 and is_new_flow_install(rs))
         if not new: continue
-        if before_pull(rs, start): out["beforePull"] += 1
+        if before_pull(rs, start):
+            out["beforePull"] += 1
+            out["beforePullNew"] += letter in ("A", "B")
         elif letter is None:
             out["noLetter"] += 1
             out["noLetterEarly"] += start_stop(rs) == "early"
@@ -1701,12 +1803,12 @@ def newcombe_diff(x1, n1, x2, n2, z=1.96):
     d = p2 - p1
     return d - math.sqrt((p2 - l2) ** 2 + (u1 - p1) ** 2), d + math.sqrt((u2 - p2) ** 2 + (p1 - l1) ** 2)
 
-def start_verdict(x1, n1, x2, n2):
-    """Pure. A (x1 of n1 complete installs) against B (x2 of n2). A higher path is named only when both
+def start_verdict(x1, n1, x2, n2, a="A", b="B"):
+    """Pure. A (x1 of n1 complete installs) against B (x2 of n2), under the names `a` and `b`. A higher path is named only when both
     paths have START_MIN_COMPLETE complete installs and the 95% interval does not contain 0."""
     ci = newcombe_diff(x1, n1, x2, n2)
     if ci is None or min(n1, n2) < START_MIN_COMPLETE or ci[0] <= 0 <= ci[1]: return "too early to say"
-    return "B is higher than A" if ci[0] > 0 else "A is higher than B"
+    return f"{b} is higher than {a}" if ci[0] > 0 else f"{a} is higher than {b}"
 
 def start_stop_lines(A, B, no_letter, no_letter_early):
     """Pure. The "Where people stopped" table. A, B = install dicts of start_path_counts."""
@@ -1719,6 +1821,7 @@ def start_stop_lines(A, B, no_letter, no_letter_early):
         lines.append(f"  {label:<44}{'-' if only_b else cell(A, step):>18}{cell(B, step):>18}")
     lines.append(f"  {'all new installs with a letter':<44}{len(A):>18}{len(B):>18}")
     lines.append('  The tools are Keep, Share, Shrink and Delete. Shrink shows only on a video that can be shrunk.')
+    lines.append('  From 1.3.15 there is no Keep tip, so "all of the tools" does not wait for Keep there.')
     lines.append("  The letter is given at the first launch, when Apple's number arrives, so people who stop early are mostly in the table.")
     lines.append(f"  New installs with NO letter, not in the table: {no_letter}; of these, stopped before answering Allow access: "
                  f"{no_letter_early}. Both paths are the same up to there.")
@@ -1727,7 +1830,7 @@ def start_stop_lines(A, B, no_letter, no_letter_early):
 def start_buy_lines(A, B):
     """Pure. The "Where they started a trial or bought" table. A, B = install dicts of start_path_counts."""
     kinds = ("trial", "monthly", "lifetime")
-    def row(label, cells): return f"  {label:<36}" + "".join(f"{c:>11}" for c in cells)
+    def row(label, cells): return f"  {label:<{_BUY_WIDTH}}" + "".join(f"{c:>11}" for c in cells)
     def cell(G, where, kind): n = sum(1 for g in G if (where, kind) in g["sold"]); return f"{n} ({pct(n, len(G))})"
     lines = ["  Where they started a trial or bought (installs, and % of the path's new installs; all installs so far)",
              row("price screen", [f"{p} {k}" for p in ("A", "B") for k in kinds])]
@@ -1751,6 +1854,8 @@ def start_path_lines(sessions, asof=None, start=None):
     if T["beforePull"]:
         extra.append(f"  left out: {T['beforePull']} install(s) older than the first day of this pull; use an earlier --since")
     title = "Start test: path A against path B (new App Store installs)"
+    if not A and not B and (T["newB"] or T["mixedB"]):
+        return [title + ": B here is old B (1.3.14); no install is in this table", ""]
     if not A and not B:
         return [title + ": no install has a letter yet" + (f" (no letter: {T['noLetter']})" if T["noLetter"] else "")
                 + (f" (older than this pull: {T['beforePull']}; use an earlier --since)" if T["beforePull"] else ""), ""]
@@ -1758,7 +1863,7 @@ def start_path_lines(sessions, asof=None, start=None):
     def cell(G, key): n = sum(1 for g in G if g[key]); return f"{n} ({pct(n, len(G))})"
     def both(label, key): return row(label, cell(A, key), cell(B, key))
     def only_b(label, key): return row(label, "-", cell(B, key))
-    lines = [title, row("", "A", "B"),
+    lines = [title + ". B here is old B (1.3.14)", row("", "A", "B"),
              row("new installs with a letter", str(len(A)), str(len(B))),
              row("  of these, letter from a coin", str(sum(g["coin"] for g in A)), str(sum(g["coin"] for g in B))),
              both("saw the first price", "price"),
@@ -1799,6 +1904,326 @@ def start_path_lines(sessions, asof=None, start=None):
     lines.append("")
     return lines
 
+# ---------------------------------------------------------------------------
+# A next to new B (1.3.15). The owner's question: is new B better than A? A = letter A plus the new installs
+# of 1.3.4 to 1.3.13 (the same start at the same prices). Old B (1.3.14) is a small third column. Definitions
+# are those of the start test above: the groups come from start_path_counts().
+# ---------------------------------------------------------------------------
+OLD_A_PULL_FROM = "2026-12-19"   # a pull that starts after this day can miss installs of the A group
+
+AB_ROWS = (
+    ("photos", "allowed Photos"),
+    ("feed", "reached the feed"),
+    ("swiped", "swiped"),
+    ("tool", "used a tool"),
+    ("binned", "put an item in the bin"),
+    ("emptied", "emptied the bin"),
+    ("price", "saw any price"),
+    ("later", "used the app on a later day"),
+    ("trial", "started a trial"),
+    ("paidNoTrial", "paid monthly without a trial"),
+    ("lifetime", "bought lifetime"),
+)
+
+def _allowed_photos(rs):
+    """Pure. True when the sessions `rs` show that the person allowed Photos."""
+    return (any(has_in(rs, k) for k in ("photoPermission.full", "photoPermission.limited", "onboarding.completed",
+                                        "onboarding.screen.walkthrough.shown"))
+            or any(r.get("photoPermissionAtStart") in ("full", "limited") for r in rs))
+
+def ab_flags(rs):
+    """Pure. The yes/no rows of AB_ROWS over the sessions `rs` (all of one install, or its days 0 to 6).
+    A tool is read from the `action.*` counters: the installs of A have no `start.tip.*` keys."""
+    def has(*keys): return any(has_in(rs, k) for k in keys)
+    def action(*kinds): return has(*(f"action.{m}.{k}" for m in ("videos", "photos") for k in kinds))
+    trial = has("purchase.monthly.trialStart", "paywall.hard.trialStarted")
+    return {"photos": _allowed_photos(rs), "feed": has("onboarding.completed"),
+            "swiped": has("swipes.videos", "swipes.photos"), "tool": action("keep", "share", "shrink", "delete"),
+            "binned": action("delete") or has("shrink.done"), "emptied": has("bin.emptiedCount"),
+            "price": has("paywall.shown.onboardingEnd", "paywall.shown.eachOpen", "paywall.shown.hardGate"),
+            "later": any((valid_dsi(r) or 0) >= 1 for r in rs),
+            "trial": trial, "paidNoTrial": monthly_paid_install(rs) and not trial,
+            "lifetime": has("purchase.lifetime.success", "firstPaid.lifetime")}
+
+def ab_columns(T):
+    """Pure. The three columns of the table, from start_path_counts()."""
+    return (("A", T["A"] + T["oldA"]), ("new B", T["newB"]), ("old B", T["B"]))
+
+def ab_summary(T):
+    """Pure. The numbers of the two blocks per column, from start_path_counts(). `week` = complete installs
+    (7 days or older), their days 0 to 6; `ever` = every install, all its sessions. The report and the dashboard
+    both print these, so they count once."""
+    out = {}
+    for name, G in ab_columns(T):
+        col = {"installs": len(G), "complete": sum(1 for g in G if g["complete"]),
+               "mature14": sum(1 for g in G if g["age"] is not None and g["age"] >= 14)}
+        col["paidBy13"] = sum(1 for g in G if g["age"] is not None and g["age"] >= 14 and g["trialThenPaidBy13"])
+        for block, part, won in (("week", [g for g in G if g["complete"]], "won7"), ("ever", G, "wonEver")):
+            allowed = [g for g in part if g[block]["photos"]]
+            col[block] = {"n": len(part), "rows": {k: sum(1 for g in part if g[block][k]) for k, _ in AB_ROWS},
+                          "won": sum(1 for g in part if g[won]), "allowed": len(allowed),
+                          "wonAllowed": sum(1 for g in allowed if g[won])}
+        col["ever"]["paid"] = sum(1 for g in G if g["trialThenPaid"])
+        out[name] = col
+    return out
+
+def rate_100(x, n):
+    """Pure. "12.5 (1/8)": x per 100 of n."""
+    return f"{100 * x / n:.1f} ({x}/{n})" if n else "- (0/0)"
+
+NEW_B_STEPS = (
+    ("early", "stopped before answering Allow access"),
+    ("denied", "denied Photos"),
+    ("allowed", "allowed Photos, did not reach the feed"),
+    ("noSwipe", "in the feed, no swipe"),
+    ("swiped", "swiped, used no tool"),
+    ("someTools", "used 1 to 3 tools"),
+    ("allTools", "used all tools (Share, Shrink, Delete)"),
+    ("filter", "used the filter"),
+    ("bin", "opened the bin, did not empty it"),
+    ("noPrice48", "met the no-X price after 48 h, did not buy"),
+    ("noPricePlan", "ended plan or trial, met the no-X price, did not buy"),
+    ("cleared", "emptied the bin, stopped on You cleared"),
+    ("notifications", "stopped at Notifications"),
+    ("keepBest", "stopped at Keep the best"),
+    ("savings", "stopped at Savings"),
+    ("price8", "stopped at price 8"),
+    ("tailDone", "tail done, no purchase"),
+    ("hadPlan", "restored, or already had a plan"),
+    ("bought", "STARTED A TRIAL OR BOUGHT"),
+)
+# The rows of the feed, up to the bin. The 48 h row is split by them.
+NEW_B_FEED_STEPS = ("noSwipe", "swiped", "someTools", "allTools", "filter", "bin")
+
+def _new_b_feed_step(rs):
+    """Pure. How far one new B install came at the start and in the feed (the first rows of NEW_B_STEPS),
+    with no look at a price, the bin being emptied or a purchase. No step waits for the Keep tip."""
+    def has(*keys): return any(has_in(rs, k) for k in keys)
+    def tip(t): return has(f"start.tip.{t}")
+    def tool(t): return tip(t) or has(f"action.videos.{t}", f"action.photos.{t}")
+    swiped = tip("swipe") or has("swipes.videos", "swipes.photos")
+    if (swiped or has("onboarding.completed") or any(tip(t) for t in START_TIPS)
+            or any(k.startswith("onboarding.feedRevealed.") and v > 0 for r in rs for k, v in r["counts"].items())):
+        if tip("bin") or has("bin.open"): return "bin"
+        if tip("filter"): return "filter"
+        if all(tool(t) for t in START_TOOLS_WITHOUT_KEEP): return "allTools"
+        if any(tool(t) for t in START_TOOLS): return "someTools"
+        return "swiped" if swiped else "noSwipe"
+    if _allowed_photos(rs): return "allowed"
+    if has("photoPermission.denied", "photoPermission.restricted"): return "denied"
+    return "early"
+
+def new_b_step(rs, bought=False):
+    """Pure. The one row of NEW_B_STEPS of a new B install. The order of the test: bought, then restored or had
+    a plan, then the tail, then the two no-X rows, then the feed rows."""
+    def has(*keys): return any(has_in(rs, k) for k in keys)
+    if bought: return "bought"
+    if (install_fact(rs, "onboardingPaywallResult") in ("restored", "unlockedElsewhere", "autoSkipped")
+            or any(k.startswith("restore.restored") and v > 0 for r in rs for k, v in r["counts"].items())
+            or any(r["facts"].get(k) in ("trial", "monthly", "lifetime") for r in rs for k in ("entitlementAtOpen", "entitlement"))):
+        return "hadPlan"
+    stage = install_fact(rs, "start.later.stage")
+    if stage is not None or has("bin.emptiedCount", "start.tip.emptyBin", "start.cleared.shown", "start.later.started", "start.later.done"):
+        def at(word, *keys): return stage == word or has(*keys)
+        if at("done", "start.later.done"): return "tailDone"
+        if at("price", "paywall.shown.onboardingEnd"): return "price8"
+        if at("savings", "onboarding.screen.savings.shown"): return "savings"
+        if at("subscribe", "onboarding.screen.subscribe.shown"): return "keepBest"
+        if at("notifications", "onboarding.screen.notifications.shown", "start.later.started"): return "notifications"
+        return "cleared"
+    if has("start.noBin.hardPrice.shown"): return "noPrice48"
+    if has("paywall.shown.hardGate"): return "noPricePlan"
+    return _new_b_feed_step(rs)
+
+def new_b_step_table(T, today=None, closed=False):
+    """Pure. The new B step table from start_path_counts(): {"names", "ranges", "n": [installs per column],
+    "rows": [(label, [count per column], part)]}. Columns: yesterday, last 7 days, month to date (Los Angeles day
+    of the first session, the windows of first_paywall_funnel) and all. `part` rows are parts of the row above
+    them and are not in the sum. Raises ValueError when the other rows of a column do not sum to its installs."""
+    ranges = funnel_windows(today or la_today(), closed)
+    names = list(ranges) + ["all"]
+    cols = [[g for g in T["newB"] if g["laDay"] is not None and lo <= g["laDay"] <= hi] for lo, hi in ranges.values()]
+    cols.append(T["newB"])
+    def count(test): return [sum(1 for g in G if test(g)) for G in cols]
+    labels = dict(NEW_B_STEPS)
+    rows, sums = [], [0] * len(cols)
+    for step, label in NEW_B_STEPS:
+        cells = count(lambda g: g["newStep"] == step)
+        sums = [a + b for a, b in zip(sums, cells)]
+        rows.append((label, cells, False))
+        if step == NEW_B_FEED_STEPS[-1]:
+            rows.append(("in the feed rows, saw the price with an X at a later open",
+                         count(lambda g: g["newStep"] in NEW_B_FEED_STEPS and g["eachOpen"]), True))
+        if step == "noPrice48":
+            for feed in ("allowed",) + NEW_B_FEED_STEPS:
+                part = count(lambda g: g["newStep"] == step and g["feedStep"] == feed)
+                if any(part): rows.append((f"of these: {labels[feed]}", part, True))
+    n = [len(G) for G in cols]
+    if sums != n: raise ValueError(f"new B step table: rows sum to {sums} but the columns hold {n} installs")
+    return {"names": names, "ranges": ranges, "n": n, "rows": rows}
+
+def new_b_step_lines(T, today=None, closed=False):
+    """Pure. The text lines of new_b_step_table()."""
+    B = new_b_step_table(T, today, closed)
+    def row(label, cells): return f"  {label:<60}" + "".join(f"{c:>15}" for c in cells)
+    days = "  ".join(f"{name} = {lo.isoformat() if lo == hi else lo.isoformat() + '..' + hi.isoformat()}"
+                     for name, (lo, hi) in B["ranges"].items())
+    lines = ["  New B, the furthest step of each install (each install is in one row)",
+             f"  Los Angeles days, by the first session: {days}", row("", B["names"])]
+    for label, cells, part in B["rows"]:
+        lines.append(row(("    " if part else "") + label, [f"{c} ({pct(c, n)})" for c, n in zip(cells, B["n"])]))
+    lines.append(row("all new B installs", B["n"]))
+    lines.append(f"  check: rows sum to the installs in each column ({', '.join(str(n) for n in B['n'])}): PASS")
+    return lines
+
+def new_b_buy_lines(G):
+    """Pure. "Where they started a trial or bought" for new B: START_BUY_ROWS plus TURNED_BUY_ROW."""
+    kinds = ("trial", "monthly", "lifetime")
+    def row(label, cells): return f"  {label:<{_BUY_WIDTH}}" + "".join(f"{c:>11}" for c in cells)
+    lines = ["  New B, where they started a trial or bought (installs, and % of new B installs)", row("price screen", kinds)]
+    for where, label in START_BUY_ROWS[:2] + (TURNED_BUY_ROW,) + START_BUY_ROWS[2:]:
+        lines.append(row(label, [f"{n} ({pct(n, len(G))})" for n in (sum(1 for g in G if (where, k) in g["soldNew"]) for k in kinds)]))
+    lines.append('  "monthly" = paid with no trial. One install can be in two cells. A sale in the row "after the X went away"')
+    lines.append('  has the source eachOpen; it is not counted again in "price at each open".')
+    for where, label in START_BUY_ROWS + (TURNED_BUY_ROW,):
+        n = sum(1 for g in G if where in g["unsureNew"])
+        if n: lines.append(f"  NOT IN THE TABLE, {label}: a monthly sale that the keys cannot call trial or paid: {n}")
+    return lines
+
+def new_b_only_lines(T, today=None, closed=False):
+    """Pure. The lines about new B alone (below the A next to new B table)."""
+    G = T["newB"]
+    if not G: return []
+    C = collections.Counter()
+    for g in G:
+        for r in g["rs"]:
+            for k, v in r["counts"].items(): C[k] += v
+    def who(*keys): return sum(1 for g in G if any(has_in(g["rs"], k) for k in keys))
+    def share(n): return f"{n} ({pct(n, len(G))})"
+    stages = collections.Counter(install_fact(g["rs"], "start.later.stage") for g in G)
+    outcomes = collections.Counter(install_fact(g["rs"], "savings.outcome") for g in G)
+    ms = sorted(int(r["facts"]["savings.estimateMs"]) for g in G for r in g["rs"] if str(r["facts"].get("savings.estimateMs", "")).isdigit())
+    trial_days = [install_fact_int(g["rs"], "daysToFirst.purchase") for g in G if g["trial"]]
+    payers = [g for g in G if g["paidNoTrial"] or g["paidAfterTrial"] or g["lifetime"]]
+    screens = collections.Counter()
+    for g in payers:
+        found = {k.split(".from.", 1)[1] for r in g["rs"] for k, v in r["counts"].items()
+                 if k.startswith("firstPaid.") and ".from." in k and v > 0}
+        screens.update(found or {"unknown"})
+    lines = [f"  New B only ({len(G)} installs; each number counts installs)",
+             f"    saw a price with an X at a later open: {share(who('paywall.shown.eachOpen'))}",
+             f"    48 h over, bin not emptied: {share(who('start.freeTime.over'))}   "
+             f"saw the price with no X for that reason: {share(who('start.noBin.hardPrice.shown'))}",
+             f"    tail started: {share(who('start.later.started'))}   furthest step of the tail: "
+             + "  ".join(f"{s}={stages.get(s, 0)}" for s in ("notifications", "subscribe", "savings", "price", "done")),
+             f"    tail continued after a relaunch: {who('start.later.resumedAt.notifications', 'start.later.resumedAt.subscribe')} installs "
+             f"(times: notifications={C.get('start.later.resumedAt.notifications', 0)}  subscribe={C.get('start.later.resumedAt.subscribe', 0)})",
+             f"    screen 5 (Daily clean up): shown to {who('onboarding.screen.notifications.shown')}, moved the time wheel "
+             f"{who('onboarding.notifications.timePicked')}",
+             f"    savings: due {who('savings.paywallDue')}  shown {sum(1 for g in G if install_fact(g['rs'], 'savings.outcome') == 'shown')}  skipped: "
+             + "  ".join(f"{k}={outcomes.get('skip.' + k, 0)}" for k in SAVINGS_SKIPS)
+             + (f"   estimate median {ms[len(ms)//2]} ms (n={len(ms)})" if ms else "   estimate median: no data")]
+    sheet = message_sheet_lines([{**_sheet_fields(g["rs"]), "after": True} for g in G], C)
+    # The last line compares before and after the sheet: new B has no "before".
+    lines += ["  " + l.replace("AFTER only; ", "") for l in sheet[:-1]]
+    lines.append(f"    trials started on day 0 or 1: {sum(1 for d in trial_days if d is not None and d <= 1)}   "
+                 f"on day 2 or later: {sum(1 for d in trial_days if d is not None and d >= 2)}"
+                 + (f"   day not known: {trial_days.count(None)}" if None in trial_days else ""))
+    lines.append(f"    payers: {len(payers)}   monthly={sum(1 for g in payers if g['paidNoTrial'] or g['paidAfterTrial'])}  "
+                 f"lifetime={sum(1 for g in payers if g['lifetime'])}   by price screen of the first payment: "
+                 + ("  ".join(f"{k}={v}" for k, v in sorted(screens.items())) or "none yet"))
+    lines.append("")
+    lines += new_b_buy_lines(G)
+    lines.append("")
+    lines += new_b_step_lines(T, today, closed)
+    return lines
+
+def new_b_lines(sessions, asof=None, start=None, today=None, closed=False):
+    """Pure. The "A next to new B" block as a list of lines. `sessions`, `asof` and `start` as
+    start_path_counts(); `today` and `closed` (funnel_asof) set the day columns of the step table."""
+    asof = asof or datetime.date.today()
+    T = start_path_counts(sessions, asof, start)
+    title = "A next to new B. A = letter A plus new installs of 1.3.4 to 1.3.13 (before the test)"
+    notes = []
+    if start and start > OLD_A_PULL_FROM:
+        notes.append(f"  The A group needs a pull from {OLD_A_PULL_FROM} or earlier (use --since); this pull starts on {start}.")
+    if T["beforePullNew"]:
+        notes.append(f"  left out: {T['beforePullNew']} install(s) older than the first day of this pull; use an earlier --since")
+    cols = ab_columns(T)
+    if not any(G for _, G in cols) and not T["mixedB"]:
+        return [title + ": no install yet"] + notes + [""]
+    S = ab_summary(T)
+    names = [name for name, _ in cols]
+    def row(label, cells): return f"  {label:<44}" + "".join(f"{c:>18}" for c in cells)
+    lines = [title] + notes
+    for name, G in cols:
+        versions = collections.Counter(g["version"] for g in G)
+        ages = sorted(g["age"] for g in G if g["age"] is not None)
+        lines.append(f"  {name}: {len(G)} installs"
+                     + (f" (versions {', '.join(f'{v}={n}' for v, n in sorted(versions.items()))})" if G else "")
+                     + (f"; with a letter: {len(T['A'])}" if name == "A" else "")
+                     + (f"; median age {ages[len(ages)//2]} days" if ages else ""))
+
+    def compare(label, x_key, n_key, block, verdict=True):
+        """One main line, then the interval and the result for A against new B."""
+        a, b = S["A"][block], S["new B"][block]
+        out = [row(label, [rate_100(S[n][block][x_key], S[n][block][n_key]) for n in names])]
+        if not verdict: return out
+        xa, na, xb, nb = a[x_key], a[n_key], b[x_key], b[n_key]
+        ci = newcombe_diff(xa, na, xb, nb)
+        out.append(f"    new B minus A: {100 * (xb / nb - xa / na):+.1f} per 100; 95% interval {100 * ci[0]:+.1f} to {100 * ci[1]:+.1f} (Newcombe)."
+                   if ci else "    No interval: a column has no install.")
+        out.append(f"    Result: {start_verdict(xa, na, xb, nb, 'A', 'new B')}.")
+        return out
+
+    def block(which):
+        out = [row("", names), row("installs" if which == "ever" else "complete installs", [S[n][which]["n"] for n in names])]
+        later = " (day 1 to 6)" if which == "week" else " (day 1 or later)"
+        for key, label in AB_ROWS:
+            out.append(row(label + (later if key == "later" else ""), [rate_100(S[n][which]["rows"][key], S[n][which]["n"]) for n in names]))
+        verdict = which == "week"
+        out.append("  MAIN LINE: trial or purchase per 100 installs" + (" in 7 days" if verdict else " (ever)"))
+        out += compare("  per 100 installs", "won", "n", which, verdict)
+        out += compare("  per 100 installs that allowed Photos", "wonAllowed", "allowed", which, verdict)
+        return out
+
+    lines.append("")
+    lines.append("  Complete installs (7 days or older), only their days 0 to 6. Rows are per 100 installs.")
+    lines += block("week")
+    lines.append(f"    A result needs {START_MIN_COMPLETE} complete installs in each of the two columns and an interval without 0.")
+    lines.append("    The line per installs that allowed Photos is here because letter B of 1.3.14 came some seconds after the start")
+    lines.append("    or later: people who left at once are not in old B, and new B has all of them.")
+    lines.append(f"    New installs of a version with the test but with NO letter (in no column): {T['noLetter']}; "
+                 f"of these, stopped before answering Allow access: {T['noLetterEarly']}.")
+    lines.append(row("paid monthly after a trial (14+ days old)", [rate_100(S[n]["paidBy13"], S[n]["mature14"]) for n in names]))
+    lines.append("    Installs 14 days or older, first payment on day 0 to 13. A trial lasts 7 days, and on new B it starts later,")
+    lines.append("    so a 7 day window cannot show it. The app sees the payment only when the person opens it again.")
+    lines.append("")
+    lines.append("  All installs so far. NOT COMPLETE YET. Do not compare the columns.")
+    lines += block("ever")
+    lines.append(row("paid monthly after a trial", [rate_100(S[n]["ever"]["paid"], S[n]["ever"]["n"]) for n in names]))
+    lines.append("")
+    lines.append("  A, old B and new B are not random groups. Their dates, ad budgets and ads differ. The numbers screen came with 1.3.12. "
+                 "Version 1.3.15 also added the daily streak, the next-plan screen and the bin tip, so this table cannot tell their "
+                 "effect from the effect of the new order. A small number is not proof.")
+    def on_new(G): return sum(1 for g in G if any((app_version(r) or (0, 0, 0)) >= NEW_B_FROM_APP and valid_dsi(r) is not None
+                                                  and valid_dsi(r) <= 6 for r in g["rs"]))
+    lines.append("  Installs with a session on 1.3.15 or later in their first 7 days: "
+                 + ", ".join(f"{name} {on_new(G)} of {len(G)}" for name, G in cols if name != "new B") + ".")
+    lines.append(f"  Mixed installs (new B whose first session is below 1.3.15), in no column: {len(T['mixedB'])}.")
+    events = collections.Counter()
+    for g in T["newB"] + T["mixedB"]:
+        for r in g["rs"]:
+            for k, v in r["counts"].items(): events[k] += v
+    lines.append("  New ad events handed over (counts): " + "  ".join(
+        f"{n} firstItemInBin={events.get(f'ads.sent.{n}.firstItemInBin', 0)} firstEmptyBin={events.get(f'ads.sent.{n}.firstEmptyBin', 0)}"
+        for n in AD_NETWORKS))
+    if T["newB"]:
+        lines.append("")
+        lines += new_b_only_lines(T, today, closed)
+    lines.append("")
+    return lines
+
 STREAK_BANDS = (("1", 1, 1), ("2", 2, 2), ("3-6", 3, 6), ("7-29", 7, 29), ("30+", 30, None))
 STREAK_COUNT_KEYS = ("streak.pill.shown", "streak.welcomeBack.shown", "streak.broken", "streak.bigDay.share",
                      "binTip.shown", "binTip.tapped", "binCard.shown", "cleared.closed", "cleared.share",
@@ -1822,7 +2247,7 @@ def streak_installs(sessions):
         newest = _by_start(rs)[-1]
         paid = bool(_paid_plans_flow2(rs)) or monthly_paid_install(rs)
         out.append({"rs": rs, "best": max(bests) if bests else None, "current": install_fact_int(rs, "streak.current"),
-                    "country": newest.get("country") or "-", "path": install_fact(rs, "start.path") or "-",
+                    "country": newest.get("country") or "-", "path": "new B" if is_new_b(rs) else install_fact(rs, "start.path") or "-",
                     "paid": "paid" if paid else ("trial" if monthly_trial_only_install(rs) else "no")})
     return out
 
@@ -2223,7 +2648,7 @@ def main():
     else:
         byInstall = collections.defaultdict(list)
         for r in SENT: byInstall[r["install"]].append(r)
-        PRODUCTS, SOURCES = ("monthly", "lifetime"), ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding", "onboardingEnd", "hardGate", "hardReplay")
+        PRODUCTS, SOURCES = ("monthly", "lifetime"), ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding", "onboardingEnd", "eachOpen", "hardGate", "hardReplay")
         def hasCount(rs, key): return any(r["counts"].get(key, 0) > 0 for r in rs)
         def hasPrefix(rs, prefix): return any(k.startswith(prefix) and v > 0 for r in rs for k, v in r["counts"].items())
         def hasPurchaseSuccess(rs): return any(k.startswith("purchase.") and k.endswith(".success") and v > 0 for r in rs for k, v in r["counts"].items())
@@ -2317,10 +2742,10 @@ def main():
             print("  days from install to first paywall/purchase: n/a (no sessions yet)")
 
         # 6. Paywall funnel per source.
-        shown = {s: C.get(f"paywall.shown.{s}", 0) for s in SOURCES + ("eachOpen",)}
+        shown = {s: C.get(f"paywall.shown.{s}", 0) for s in SOURCES}
         boughtBySource, boughtBySourceProduct = collections.Counter(), collections.defaultdict(dict)
         for p in PRODUCTS:
-            for s in SOURCES + ("eachOpen",):
+            for s in SOURCES:
                 n = C.get(f"purchase.{p}.from.{s}", 0)
                 if n: boughtBySource[s] += n; boughtBySourceProduct[s][p] = n
         if sum(shown.values()):
@@ -2330,6 +2755,7 @@ def main():
                 b = boughtBySource.get(s, 0)
                 br = "  ".join(f"{p}={c}" for p, c in boughtBySourceProduct.get(s, {}).items())
                 print(f"    {s:10} shown={n:<5} bought={b} ({pct(b, n)})" + (f"   {br}" if br else ""))
+            print(f"  {TWO_MOMENTS_LINE}")
         else:
             print("  paywall funnel by source: n/a (no sessions yet)")
         pwBefore = [int(r["facts"]["postsSeenBeforeFirstPaywall"]) for r in SENT if r["facts"].get("postsSeenBeforeFirstPaywall", "").lstrip("-").isdigit()]
@@ -2411,6 +2837,7 @@ def main():
     print_onboarding_change(onboardingS, report_asof(a.month), flow1_cut(pull_start(a.since, a.month)), onboardingScope, a.month)
     print_first_paywall_funnel(onboardingS, *funnel_asof(a.month))
     for line in start_path_lines(startS, report_asof(a.month), pull_start(a.since, a.month)): print(line)
+    for line in new_b_lines(startS, report_asof(a.month), pull_start(a.since, a.month), *funnel_asof(a.month)): print(line)
     for line in install_kind_lines(startS, pull_start(a.since, a.month)): print(line)
 
 if __name__ == "__main__":

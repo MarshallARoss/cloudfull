@@ -259,10 +259,12 @@ class SourcesMatch(unittest.TestCase):
         self.assertTrue(ur and ud)
         self.assertEqual(ast.literal_eval(ur.group(1)), ast.literal_eval(ud.group(1)))
         self.assertIn("onboardingEnd", ast.literal_eval(ur.group(1)))
+        self.assertIn("eachOpen", ast.literal_eval(ur.group(1)))   # from 1.3.15 the first price of a new install
         self.assertEqual(ast.literal_eval(ur.group(1)), U.ALL_SOURCES)
 
     def test_dashboard_labels_onboarding_end(self):
         self.assertIn('"onboardingEnd": "Onboarding end"', source_of("usage_dashboard.py"))
+        self.assertIn('"eachOpen": "Price at each open"', source_of("usage_dashboard.py"))
 
     def test_dashboard_stub_ignores_other_months(self):
         self.assertIn("usage_report.fetch = lambda env, month: S if month == args.month else []", source_of("usage_dashboard.py"))

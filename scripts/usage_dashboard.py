@@ -679,10 +679,10 @@ def build_reminder(M, S):
 # ---------------------------------------------------------------------------
 
 PAYWALL_PRODUCTS = ("monthly", "lifetime")
-PAYWALL_SOURCES = ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding", "onboardingEnd", "hardGate", "hardReplay")
+PAYWALL_SOURCES = ("keep", "unkeep", "delete", "share", "album", "shrink", "emptyBin", "settings", "onboarding", "onboardingEnd", "eachOpen", "hardGate", "hardReplay")
 PAYWALL_SOURCE_LABELS = {
     "keep": "Keep", "unkeep": "Undo a keep", "delete": "Delete", "share": "Share", "album": "Album",
-    "shrink": "Shrink", "emptyBin": "Empty the bin", "settings": "Settings", "onboarding": "Onboarding", "onboardingEnd": "Onboarding end", "hardGate": "Hard paywall", "hardReplay": "Onboarding again (hard)",
+    "shrink": "Shrink", "emptyBin": "Empty the bin", "settings": "Settings", "onboarding": "Onboarding", "onboardingEnd": "Onboarding end", "eachOpen": "Price at each open", "hardGate": "Hard paywall", "hardReplay": "Onboarding again (hard)",
 }
 PAYWALL_DAY_BUCKETS = ("0", "1", "2-3", "4-7", "8-14", "15+")
 
@@ -804,6 +804,7 @@ def build_paywall(M, S):
       <h3>What raised the paywall</h3>
       <div class="tablewrap"><table><thead><tr><th>What the person tapped</th><th>Paywall shown</th><th>Bought</th><th>Bought, of shown</th></tr></thead><tbody>{body}</tbody></table></div>
       <p>This counts times the paywall showed, not installs.</p>
+      <p>{esc(usage_report.TWO_MOMENTS_LINE.replace("`", ""))}</p>
     </div>"""
     else:
         source_html = f'<div class="panel"><h3>What raised the paywall</h3><p>{NO_DATA}.</p></div>'
@@ -939,6 +940,7 @@ def build_onboarding_change(M, S, OS=None, asof=None, scope=None, cut_from=None)
         {step(W["boughtOnIt"], "Paid on it", W["shown"], f"the {W['shown']} who saw it")}
         {step(W["reopened"], "Closed, then opened a paywall again from a rail button", W["closers"], f"the {W['closers']} closers")}
       </div>
+      <p>New B installs left out of this panel and of the walk-through cost: {O["newB"]["n"]}. They are in "A and new B".</p>
       <p>Closes at a dead end (no plans loaded: {W["results"].get("dismissedNoPlans", 0)}, Ask to Buy: {W["results"].get("dismissedPending", 0)}) are kept apart from real closes.</p>
     </div>"""
 
@@ -986,11 +988,13 @@ def build_onboarding_change(M, S, OS=None, asof=None, scope=None, cut_from=None)
     <h2>Onboarding change · old flow against new flow</h2>{bars_html}{funnel_html}{walk_html}{mix_html}{cost_html}
   </section>"""
 
-def build_first_paywall_funnel(OS, asof=None, closed=False):
+def build_first_paywall_funnel(OS, asof=None, closed=False, start=None, age_asof=None):
     """The "First paywall funnel" section: new installs on the 1.3+ onboarding, in five exclusive
     rows plus the side rows, for yesterday, the last 7 days and the month to date (Los Angeles days).
     One definition with usage_report.first_paywall_funnel(). Stops the run if the rows of a window
-    do not sum to its total (the page's own check)."""
+    do not sum to its total (the page's own check). New B is not in this table: its count is printed, and
+    directly below it the step table of usage_report.new_b_step_table(). `start` = the first day of the pull,
+    `age_asof` = the day install ages are measured at (usage_report.report_asof)."""
     F = usage_report.first_paywall_funnel(OS, asof, closed)
     def lab(n):
         lo, hi = F["ranges"][n]
@@ -1010,6 +1014,23 @@ def build_first_paywall_funnel(OS, asof=None, closed=False):
     mtd = F["windows"]["month to date"]
     drop = "  ".join(f"{s}={mtd['drop'].get(s, 0)}" for s in usage_report.ONB_SCREENS + ("none",))
     secs = "  ".join(f"{o}={a:.1f} s (of {t})" for o, (a, t) in mtd["seconds"].items()) or "no timed visits yet"
+    try:
+        B = usage_report.new_b_step_table(usage_report.start_path_counts(OS, age_asof or asof, start), asof, closed)
+    except ValueError as e:
+        sys.exit(str(e))
+    new_heads = "".join(f"<th>{esc(name)}</th>" for name in B["names"])
+    new_rows = "".join(
+        f"<tr><td>{'&nbsp;&nbsp;&nbsp;' if part else ''}{esc(label)}</td>"
+        + "".join(f"<td>{c} ({esc(usage_report.pct(c, n))})</td>" for c, n in zip(cells, B["n"])) + "</tr>"
+        for label, cells, part in B["rows"])
+    new_rows += "<tr><td><b>All new B installs</b></td>" + "".join(f"<td><b>{n}</b></td>" for n in B["n"]) + "</tr>"
+    new_html = f"""
+    <div class="panel">
+      <h3>New B · the furthest step of each install</h3>
+      <p>New B installs, not in the table above: {F["newB"]}.</p>
+      <div class="tablewrap"><table><thead><tr><th>Step</th>{new_heads}</tr></thead><tbody>{new_rows}</tbody></table></div>
+      <p>Each new B install is in exactly one row; the indented rows are parts of the row above and are not added again.</p>
+    </div>"""
     return f"""
   <section>
     <h2>First paywall funnel · new installs on 1.3+</h2>
@@ -1018,6 +1039,31 @@ def build_first_paywall_funnel(OS, asof=None, closed=False):
       <p>Each new install is in exactly one row; the rows add up to the total (checked). Los Angeles days, by the install's first session. Left out: {F["excludedLegacy"]} early-buyer installs.</p>
       <p>Month to date, last onboarding screen shown by the installs that dropped off before the paywall: {esc(drop)}.</p>
       <p>Month to date, average seconds on the onboarding paywall by outcome: {esc(secs)}.</p>
+    </div>{new_html}
+  </section>"""
+
+def build_a_and_new_b(OS, asof=None, start=None):
+    """The small "A and new B" panel. The numbers come from usage_report.ab_summary(), as in the report:
+    installs, complete installs, and for the complete installs (days 0 to 6) reached the feed, saw any price,
+    emptied the bin and the main line."""
+    T = usage_report.start_path_counts(OS, asof, start)
+    S = usage_report.ab_summary(T)
+    names = [name for name, _ in usage_report.ab_columns(T)]
+    def rate(x, n): return usage_report.rate_100(x, n)
+    lines = (("Installs", lambda c: str(c["installs"])),
+             ("Complete installs (7 days or older)", lambda c: str(c["complete"])),
+             ("Reached the feed", lambda c: rate(c["week"]["rows"]["feed"], c["week"]["n"])),
+             ("Saw any price", lambda c: rate(c["week"]["rows"]["price"], c["week"]["n"])),
+             ("Emptied the bin", lambda c: rate(c["week"]["rows"]["emptied"], c["week"]["n"])),
+             ("Main line: trial or purchase in 7 days", lambda c: rate(c["week"]["won"], c["week"]["n"])))
+    heads = "".join(f"<th>{esc(n)}</th>" for n in names)
+    rows = "".join(f"<tr><td>{esc(label)}</td>" + "".join(f"<td>{esc(cell(S[n]))}</td>" for n in names) + "</tr>" for label, cell in lines)
+    return f"""
+  <section>
+    <h2>A and new B</h2>
+    <div class="panel">
+      <div class="tablewrap"><table><thead><tr><th>Per 100 complete installs, days 0 to 6</th>{heads}</tr></thead><tbody>{rows}</tbody></table></div>
+      <p>A = letter A plus new installs of 1.3.4 to 1.3.13. The groups are not random: dates, ad budgets and ads differ. The text report has the full table. A small number is not proof.</p>
     </div>
   </section>"""
 
@@ -1955,7 +2001,10 @@ def main():
     # The funnel filters by Los Angeles date itself, so it must not get the UTC day[:7] cut.
     funnel_rows, _ = usage_report.onboarding_scope(raw, args.channel, args.launch)
     funnel_rows = [dict(r, counts={k: v for k, v in r["counts"].items() if "@" not in k}) for r in funnel_rows]
-    onboarding_html += build_first_paywall_funnel(funnel_rows, *usage_report.funnel_asof(args.month))
+    pull_start = usage_report.pull_start(args.launch if args.channel == "appStore" else None, args.month)
+    age_asof = usage_report.report_asof(args.month)
+    onboarding_html += build_first_paywall_funnel(funnel_rows, *usage_report.funnel_asof(args.month), start=pull_start, age_asof=age_asof)
+    onboarding_html += build_a_and_new_b(funnel_rows, age_asof, pull_start)
     apple_ads_html = build_apple_ads(args, S)
     sources_html = build_sources(args)
     health_html = build_health(M, S)
