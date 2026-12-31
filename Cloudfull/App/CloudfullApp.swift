@@ -131,9 +131,10 @@ struct CloudfullApp: App {
     static let startResetArgument = "-cloudfull-start-reset"
     /// The bin was emptied and the screens after it are owed: the app starts at Notifications. First launch only.
     static let startTailArgument = "-cloudfull-start-tail"
-    /// The first feed was 49 hours ago.
+    /// The clock that runs started 49 hours ago: the one of the price behind the bin when the bin was emptied, else the
+    /// one of the first feed.
     static let start48hArgument = "-cloudfull-start-48h-over"
-    /// `-cloudfull-start-48h-in=<seconds>`: the 48 hours end that long after this launch. For the UI test that leaves
+    /// `-cloudfull-start-48h-in=<seconds>`: the 48 hours of that clock end that long after this launch. For the UI test that leaves
     /// the app with the bin open. First launch only.
     static let start48hInArgument = "-cloudfull-start-48h-in="
 
@@ -159,12 +160,13 @@ struct CloudfullApp: App {
             defaults.set(true, forKey: StartPathStore.emptiedKey)
             defaults.set(OnboardingStage.feed.rawValue, forKey: OnboardingFlowStore.stageKey)
         }
+        let clockKey = defaults.bool(forKey: StartPathStore.emptiedKey) ? StartPathStore.binPriceKey : StartPathStore.firstFeedKey
         if arguments.contains(start48hArgument) {
-            defaults.set(Date().addingTimeInterval(-49 * 3600), forKey: StartPathStore.firstFeedKey)
+            defaults.set(Date().addingTimeInterval(-49 * 3600), forKey: clockKey)
         }
         if let word = arguments.first(where: { $0.hasPrefix(start48hInArgument) }),
            let seconds = TimeInterval(word.dropFirst(start48hInArgument.count)) {
-            defaults.set(Date().addingTimeInterval(seconds - StartPathStore.freeTime), forKey: StartPathStore.firstFeedKey)
+            defaults.set(Date().addingTimeInterval(seconds - StartPathStore.freeTime), forKey: clockKey)
         }
         if arguments.contains(StartPathStore.launchArgument + "newBKeep") {
             defaults.set("newBKeep", forKey: StartPathStore.debugPathKey)
