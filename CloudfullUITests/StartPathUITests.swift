@@ -22,6 +22,9 @@ final class StartPathUITests: XCTestCase {
     private let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
     private let shots = ProcessInfo.processInfo.environment["START_SHOTS_DIR"]
         ?? NSTemporaryDirectory() + "start-path-shots"
+    /// The made-up library and the savings path of the new B starts. A relaunch in the same test keeps them.
+    private var library = "-cloudfull-savings-tier=2TB"
+    private var variant = "pile"
 
     override func setUpWithError() throws {
         continueAfterFailure = true
@@ -282,7 +285,8 @@ final class StartPathUITests: XCTestCase {
         noPrice(1, "a price over You cleared")
         keepGoing("N-08")
         passNotifications("N-09")
-        walkTailToPrice("N-10")
+        walkTailToPrice("N-10", ["savingsPay", "savingsGoal", "savingsAmount", "savingsPile"])
+        seePrice("$9.99")
         XCTAssertTrue(element("paywall_close").exists, "the price after the bin has no close button")
         closePrice()
         see("rail_trash", 30)
@@ -308,6 +312,8 @@ final class StartPathUITests: XCTestCase {
     /// The app is ended on each screen after the first Empty Bin: the next start is on the same screen, and at the
     /// numbers screen one screen back.
     func testNewBTailKills() {
+        library = "-cloudfull-savings-tier=12TB"
+        variant = "chat"
         launchNewB(first: ["-cloudfull-start-tail"])
         allowPhotosIfAsked()
         see("onboarding_title_notifications", 60)
@@ -338,7 +344,8 @@ final class StartPathUITests: XCTestCase {
         see("onboarding_title_subscribe", 60)
         picture("K-07-back-to-6")
         noPrice(3, "a price over screen 6 after a kill on screen 7")
-        walkTailToPrice("K")
+        walkTailToPrice("K", ["savingsPay", "savingsGoal", "savingsChat"])
+        seePrice("$59.99")
         XCTAssertTrue(element("paywall_close").exists, "the price at the end has no close button")
 
         relaunchNewB()
@@ -351,6 +358,7 @@ final class StartPathUITests: XCTestCase {
     /// After 48 hours with the bin not emptied, the price has no close button: at a start, and at a return with the bin
     /// open. After the price behind the bin, its close button goes 48 hours later.
     func testNewB48h() {
+        library = "-cloudfull-savings=187"   // no screen of this test is on the savings path
         launchNewB(first: ["-cloudfull-onboarding-stage=feed", "-cloudfull-start-48h-over"])
         allowPhotosIfAsked()
         see("paywall_root", 90)
@@ -399,6 +407,23 @@ final class StartPathUITests: XCTestCase {
         relaunchNewB()
         see("paywall_root", 90)
         XCTAssertFalse(element("paywall_close").exists, "the close button came back at the next start")
+    }
+
+    /// A library of 200 GB or less has no savings path: after "Keep the best" comes the price.
+    func testNewBSmallLibraryGoesStraightToThePrice() {
+        library = "-cloudfull-savings=187"
+        launchNewB(first: ["-cloudfull-start-tail"])
+        allowPhotosIfAsked()
+        passNotifications("S-05")
+        see("onboarding_subscribe_continue")
+        picture("S-06-keep-the-best")
+        element("onboarding_subscribe_continue").tap()
+        see("paywall_root", 45)
+        seePrice("$9.99")
+        picture("S-07-price", after: 3)
+        let savings = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'onboarding_savings'")).firstMatch
+        XCTAssertFalse(savings.exists, "a savings screen for a small library")
     }
 
     /// The Photos tab: one photo in the bin is enough for its Bin tip, so this is a short way to the screens after the
@@ -512,11 +537,13 @@ final class StartPathUITests: XCTestCase {
         picture("F-03-shrink-tip")
     }
 
-    /// `first`: the first launch of a test. It forgets the start of this install, then these arguments set it up.
+    /// `first`: the first launch of a test. It forgets the start and the saved price of this install, then these
+    /// arguments set it up.
     /// `more`: arguments for a start that forgets nothing.
     private func launchNewB(access: String = "none", first: [String]? = nil, more: [String] = []) {
-        app.launchArguments = ["-cloudfull-start-path=newB", "-cloudfull-access=\(access)", "-cloudfull-savings=187",
-                               "-cloudfull-streak-off"] + (first.map { ["-cloudfull-start-reset"] + $0 } ?? []) + more
+        app.launchArguments = ["-cloudfull-start-path=newB", "-cloudfull-access=\(access)", library,
+                               "-cloudfull-savings-variant=\(variant)", "-cloudfull-streak-off"]
+            + (first.map { ["-cloudfull-start-reset", "-cloudfull-savings-reset"] + $0 } ?? []) + more
         app.launch()
     }
 
@@ -644,16 +671,28 @@ final class StartPathUITests: XCTestCase {
         }
     }
 
-    /// From "Keep the best": the savings path, then the price.
-    private func walkTailToPrice(_ name: String) {
+    /// From "Keep the best": these screens of the savings path, in this order, then the price.
+    private func walkTailToPrice(_ name: String, _ screens: [String]) {
         see("onboarding_subscribe_continue")
         picture("\(name)-keep-the-best")
         element("onboarding_subscribe_continue").tap()
-        see("onboarding_savingsPay_button", 45)
-        picture("\(name)-savings-path")
-        walkSavingsPath()
+        for (i, screen) in screens.enumerated() {
+            let button = element("onboarding_\(screen)_button")
+            see("onboarding_\(screen)_button", 45)
+            picture("\(name)-\(i + 1)-\(screen)")
+            // The app ignores a tap while a screen slides in: tap again, as a person does.
+            for _ in 0..<4 where button.exists {
+                button.tap()
+                _ = button.waitForNonExistence(timeout: 10)
+            }
+        }
         see("paywall_root", 45)
         picture("\(name)-price", after: 3)
+    }
+
+    private func seePrice(_ price: String) {
+        let text = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", price)).firstMatch
+        XCTAssertTrue(text.waitForExistence(timeout: 30), "the price screen does not show \(price)")
     }
 
     private func noTip(_ tip: String) {
