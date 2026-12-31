@@ -179,6 +179,25 @@ extension EntitlementsStoreKitTests {
         #expect(await offerStore().access == .lifetime, "a new start finds the purchase")
     }
 
+    @Test("One time: the price behind the path counts once per visit, also when the screen appears twice")
+    func priceShownOnce() async {
+        defer { tearDown() }
+        let e = await offerStore()
+        Usage.shared.beginSession(cold: false)
+        func count() -> Int { Usage.shared.current.counts["savingsPath.priceShown"] ?? 0 }
+        let before = count()
+        e.presentOnboardingPaywall()
+        e.savingBand = "$84"
+        e.paywallAppeared()
+        e.paywallAppeared()
+        #expect(count() - before == 1)
+        e.clearPaywall()
+        #expect(e.savingBand == nil)
+        e.presentOnboardingPaywall()
+        e.paywallAppeared()
+        #expect(count() - before == 1, "a price with no path band counts nothing")
+    }
+
     @Test("One time: a family member's 29.99 purchase unlocks a phone with no saved word")
     func familySharedUnlocks() {
         let fact = EntitlementFact(productID: StoreProducts.lifetime2999, expirationDate: nil, revocationDate: nil, isIntroOffer: false,
