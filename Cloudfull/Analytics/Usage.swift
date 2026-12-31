@@ -1201,38 +1201,32 @@ final class Usage {
     /// unlock arrived while it showed (`subscribe`). Not a user event.
     func onboardingClosedByUnlock(_ screen: OnboardingScreen) {
         bump("onboarding.screen.\(screen.rawValue).unlocked", userEvent: false)
-        // F4: the paywall step ended with no paywall, as an auto-skip does. The numbers screen is part of that step.
-        if screen == .subscribe || screen == .savings { setInstallFact("onboardingPaywallResult", "autoSkipped") }
+        // F4: the paywall step ended with no paywall, as an auto-skip does. The savings path is part of that step.
+        if screen == .subscribe || screen.isSavingsPath { setInstallFact("onboardingPaywallResult", "autoSkipped") }
     }
 
-    // MARK: Numbers screen (1.3.12)
-    // New keys only. Money amounts are never recorded: the tier and the price-table key give them. The shown GB are
-    // rounded (5 or 10 GB steps), as the person sees them.
+    // MARK: Savings path (1.3.15)
+    // Money amounts and library sizes are never recorded: the plan word and the price-table key give them.
 
-    /// The paywall was due from "Keep the best" (hard gate): the numbers screen showed (`shown`) or was skipped.
-    /// `savings.outcome` is an install fact: `shown` replaces a skip, a skip never replaces `shown`.
+    /// The paywall was due from "Keep the best" (hard gate): the savings path showed (`shown`) or was skipped.
+    /// `savingsPath.outcome` is an install fact: `shown` replaces a skip, a skip never replaces `shown`.
     func savingsDue(_ outcome: SavingsDueOutcome, replay: Bool) {
-        bump("savings.paywallDue", userEvent: false, poseTwin: false)
+        bump("savingsPath.due", userEvent: false, poseTwin: false)
         switch outcome {
-        case .shown(let offer):
-            if replay { bump("savings.shown.replay", userEvent: false, poseTwin: false) }
-            setInstallFact("savings.outcome", "shown")
-            setInstallFact("savings.tier", offer.fits.analyticsName)
-            setInstallFact("savings.prices", offer.pricesKey)
-            setInstallFact("savings.libraryGB", String(offer.libraryGB))
-            setInstallFact("savings.deleteGB", String(offer.deleteGB))
+        case .shown(let offer, let variant):
+            bump("savingsPath.shown", userEvent: false, poseTwin: false)
+            bump("savingsPath.shown.from.\(replay ? "hardReplay" : "onboardingEnd")", userEvent: false, poseTwin: false)
+            if installFact("savingsPath.variant") == nil { setInstallFact("savingsPath.variant", variant.rawValue) }
+            setInstallFact("savingsPath.plan", offer.fits.analyticsName)
+            setInstallFact("savingsPath.prices", offer.pricesKey)
+            setInstallFact("savingsPath.outcome", "shown")
         case .skipped(let reason):
-            bump("savings.skip.\(reason.rawValue)", userEvent: false, poseTwin: false)
-            if installFact("savings.outcome") != "shown" { setInstallFact("savings.outcome", "skip.\(reason.rawValue)") }
+            bump("savingsPath.skip.\(reason.rawValue)", userEvent: false, poseTwin: false)
+            if installFact("savingsPath.outcome") != "shown" { setInstallFact("savingsPath.outcome", "skip.\(reason.rawValue)") }
         }
     }
-    /// "Start saving" was tapped; `years` is the segment (1, 5 or 10). `replay` adds the hard-replay key.
-    func savingsStartSaving(years: Int, replay: Bool) {
-        if replay { bump("savings.startSaving.replay", userEvent: false, poseTwin: false) }
-        bump("savings.startSaving.years.\(years)", userEvent: false, poseTwin: false)
-    }
-    /// A tap that changed the segment (the caller sends only a real change).
-    func savingsYears(_ years: Int) { bump("savings.years.\(years)", userEvent: false, poseTwin: false) }
+    /// The price behind the last step of the path is on screen. `Entitlements` calls it once per visit.
+    func savingsPriceShown() { bump("savingsPath.priceShown", userEvent: false, poseTwin: false) }
     /// How long the estimator took, in milliseconds.
     func savingsEstimateMs(_ ms: Int) { set("savings.estimateMs", String(max(0, ms))) }
     /// The estimate was still running when the paywall was due, or at its safety limit.
@@ -1245,6 +1239,12 @@ final class Usage {
         bump("paywall.savingsBand.shown", userEvent: false, poseTwin: false)
         bump("paywall.savingsBand.shown.from.\(source.rawValue)", userEvent: false, poseTwin: false)
         trailAdd("paywall.band")
+    }
+    /// The band on a price screen that no savings path raised in this visit. It is not a "visit of the path": no
+    /// `afterSavings` key follows from it.
+    func savingsBandShownLater(source: Entitlements.PaywallSource) {
+        bump("paywall.savingsBand.later", userEvent: false, poseTwin: false)
+        bump("paywall.savingsBand.later.from.\(source.rawValue)", userEvent: false, poseTwin: false)
     }
     /// The band was dropped on a short screen (375 x 667).
     func savingsBandDroppedCompact() { bump("paywall.savingsBand.droppedCompact", userEvent: false, poseTwin: false) }
@@ -1451,7 +1451,7 @@ final class Usage {
     private var paywallShownThisSession = 0
     /// True while the paywall visit in progress is a hard one (1.3.3). Cleared when the visit closes.
     private var hardPaywallVisit = false
-    /// True while the paywall visit in progress showed the numbers screen's band (1.3.12). `purchase` reads it. A close does
+    /// True while the paywall visit in progress showed the savings path's band (1.3.12). `purchase` reads it. A close does
     /// NOT clear it, because the success of a sale runs after the close; `paywallShown` clears it at the next raise.
     private var savingsBandVisit = false
     private let defaults: UserDefaults
@@ -2204,8 +2204,6 @@ extension Usage: OnboardingAnalyticsSink {
             bump("walkthrough.recount", userEvent: false)
             bump("walkthrough.recountFound.\(found.rawValue)", userEvent: false)
         case .savingsDue(let outcome, let replay): savingsDue(outcome, replay: replay)
-        case .savingsStartSaving(let years, let replay): savingsStartSaving(years: years, replay: replay)
-        case .savingsYears(let years): savingsYears(years)
         case .savingsEstimateMs(let ms): savingsEstimateMs(ms)
         case .savingsEstimateTimedOut: savingsEstimateTimedOut()
         case .savingsEstimateFewSamples: savingsEstimateFewSamples()

@@ -269,6 +269,7 @@ final class Entitlements: ObservableObject {
     @Published private(set) var paywallRequest: PaywallSource? {
         didSet {
             // The numbers screen's band (1.3.12) belongs to one paywall visit: it ends with the request.
+            savingsPriceReported = false
             if paywallRequest == nil, savingBand != nil { savingBand = nil }
             if oldValue == nil, paywallRequest != nil { paywallRaisedAt = now() }
             muteFeedWhilePaywallIsUp(wasUp: oldValue != nil, isUp: paywallRequest != nil)
@@ -295,6 +296,8 @@ final class Entitlements: ObservableObject {
         }
     }
     private var pendingPaywallClose: Usage.PaywallClose?
+    /// `savingsPath.priceShown` was counted for this visit.
+    private var savingsPriceReported = false
     /// How many `PaywallView`s are on screen (+1 on appear, -1 on disappear). A late disappear from an old
     /// instance cannot mark the live cover gone. `HardCoverGuard` leaves everything alone while it is above 0.
     private var paywallOnScreenCount = 0
@@ -308,6 +311,11 @@ final class Entitlements: ObservableObject {
         // Before the guard, which leaves for `onboardingEnd`. Here the price is on screen; at the raise it is not sure.
         // Not the price asked for in Settings: it starts no clock.
         if paywallRequest != nil, paywallRequest != .settings { priceAppeared() }
+        // Also before the guard: the price behind the last savings screen is on screen (the path set the band).
+        if paywallRequest != nil, savingBand != nil, !savingsPriceReported {
+            savingsPriceReported = true
+            Usage.shared.savingsPriceShown()
+        }
         guard let request = paywallRequest, request == .hardGate || request == .eachOpen || request == .settings,
               !hardCoverAppeared else { return }
         hardCoverAppeared = true

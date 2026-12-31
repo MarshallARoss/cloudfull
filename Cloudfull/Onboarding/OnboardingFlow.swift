@@ -133,13 +133,14 @@ struct OnboardingFlowState: Equatable {
     /// What the walk-through already counted on this install (persisted by
     /// the store), so a restart or a relaunch never counts it again.
     var walkthroughCounted = WalkthroughCounted()
-    /// The numbers screen decision (1.3.12): nil until the store has one. Not persisted, and never written to disk.
+    /// The savings path decision: nil until the store has one. Not persisted, and never written to disk.
     var savingsDecision: SavingsDecision?
-    /// The years the numbers screen shows: 1, 5 or 10. The default is 5. Not persisted.
-    var savingsYears = 5
+    /// The variant of the savings path: the saved one, else drawn in memory by the store. It goes to disk only when
+    /// the path is about to show (`savingsPathStarted`).
+    var savingsVariant: SavingsVariant = .chat
     /// True once the estimate was started (or skipped for Limited access) in this process. Not persisted.
     var savingsEstimateStarted = false
-    /// The offer the numbers screen shows, when the decision is `show`.
+    /// The offer the savings path shows, when the decision is `show`.
     var savingsOffer: SavingsOffer? {
         if case .show(let offer)? = savingsDecision { return offer }
         return nil
@@ -147,7 +148,8 @@ struct OnboardingFlowState: Equatable {
 
     init(stage: OnboardingStage?, photos: PhotosAccess, notifications: NotificationAnswer? = nil,
          unlock: UnlockKnowledge = .locked, testShortcut: Bool, videosFound: Int? = nil,
-         walkthroughCounted: WalkthroughCounted = WalkthroughCounted()) {
+         walkthroughCounted: WalkthroughCounted = WalkthroughCounted(), savingsVariant: SavingsVariant = .chat) {
+        self.savingsVariant = savingsVariant
         self.walkthroughCounted = walkthroughCounted
         self.stage = stage
         self.photos = photos
@@ -244,10 +246,8 @@ enum OnboardingEvent: Equatable {
     case videosCounted(Int)
     /// A report from the walk-through view.
     case walkthrough(WalkthroughReport)
-    /// The store has the numbers screen decision: show an offer, or skip with a reason. The first answer wins.
+    /// The store has the savings path decision: show an offer, or skip with a reason. The first answer wins.
     case savingsDecided(SavingsDecision)
-    /// The person tapped a year on the numbers screen (1, 5 or 10).
-    case savingsYearsChanged(Int)
     /// New B: the first Empty Bin deleted something ("You cleared" comes now).
     case firstBinEmptied
     /// New B: "You cleared" was closed (or its sheet went away): the screens after it start.
@@ -318,12 +318,8 @@ enum OnboardingAnalyticsEvent: Equatable {
     case notificationSettingsOpened
     /// The person came back from iOS Settings with notifications on (1.3.6).
     case notificationAllowedFromSettings
-    /// The paywall is due from "Keep the best" (hard gate): the numbers screen shows, or it is skipped (1.3.12).
+    /// The paywall is due from "Keep the best" (hard gate): the savings path shows, or it is skipped.
     case savingsDue(SavingsDueOutcome, replay: Bool)
-    /// "Start saving" was tapped, with the segment that was selected.
-    case savingsStartSaving(years: Int, replay: Bool)
-    /// A tap that changed the segment (1, 5 or 10).
-    case savingsYears(Int)
     /// The estimator finished: its time in milliseconds.
     case savingsEstimateMs(Int)
     /// The estimate was still running when the paywall was due, or at its safety limit.
@@ -358,9 +354,11 @@ enum OnboardingEffect: Equatable {
     case track(OnboardingAnalyticsEvent)
     /// The walk-through ended on a first run: the ad "tutorial complete".
     case tutorialCompleted
-    /// Start the library size estimate and the storefront read for the numbers screen (once per process).
+    /// Start the library size estimate and the storefront read for the savings path (once per process).
     case startSavingsEstimate
-    /// The paywall after "Start saving": the same paywall as `presentPaywall`, with the yearly saving as the band text.
+    /// The savings path is about to show: save its variant (when none is saved) and the plan it needs.
+    case savingsPathStarted(SavingsVariant, ICloudTier)
+    /// The paywall after the savings path: the same paywall as `presentPaywall`, with the yearly saving as the band text.
     case presentSavingsPaywall(entry: OnboardingPaywallEntry, band: String)
     /// New B: ask the store for the facts now, with no wait and no spinner.
     case settleFactsQuietly
@@ -382,9 +380,10 @@ enum OnboardingFlow {
 }
 
 private extension OnboardingScreen {
-    /// The screen after this one, for the Continue chain.
+    /// The screen after this one, for the Continue chain. It never leads into the savings path or through it
+    /// (`afterSavings` does that).
     var next: OnboardingScreen? {
-        OnboardingScreen.allCases.first { $0.order == order + 1 }
+        OnboardingScreen.allCases.first { $0.order == order + 1 && !$0.isSavingsPath }
     }
 }
 
@@ -462,14 +461,14 @@ private struct Machine {
         return true
     }
 
-    /// The paywall is due (hard gate only). A ready offer shows the numbers screen first. Never waits.
+    /// The paywall is due (hard gate only). A ready offer shows the savings path first. Never waits.
     mutating func paywallDue(_ entry: OnboardingPaywallEntry) {
         s.pendingPaywall = entry
-        // The gate turned hard while "Start saving" waited for the facts: the band paywall, not the plain one.
-        // The visit was already counted when the numbers screen showed, so this branch does not count it again.
-        if s.screen == .savings, case .show(let offer)? = s.savingsDecision {
+        // The gate turned hard while the path's last button waited for the facts: the band paywall, not the plain
+        // one. The visit was already counted when the path showed, so this branch does not count it again.
+        if s.screen?.isSavingsPath == true, case .show(let offer)? = s.savingsDecision {
             s.busy = .paywall
-            fx.append(.presentSavingsPaywall(entry: entry, band: offer.savingText(years: s.savingsYears)))
+            fx.append(.presentSavingsPaywall(entry: entry, band: offer.savingText))
             return
         }
         guard s.screen == .subscribe else {
@@ -479,13 +478,14 @@ private struct Machine {
         }
         if case .show(let offer)? = s.savingsDecision {
             s.busy = nil
-            track(.savingsDue(.shown(offer), replay: s.isReplay))
+            fx.append(.savingsPathStarted(s.savingsVariant, offer.fits))
+            track(.savingsDue(.shown(offer, s.savingsVariant), replay: s.isReplay))
             if s.inTail { track(.laterStage(.savings)) }
-            show(.savings)
+            show(.savingsPay)
         } else {
             let reason: SavingsSkipReason
             if case .skip(let skip)? = s.savingsDecision { reason = skip } else { reason = .notReady }
-            // Final: an estimate that ends later must not raise the numbers screen or change the outcome.
+            // Final: an estimate that ends later must not raise the savings path or change the outcome.
             if s.savingsDecision == nil { s.savingsDecision = .skip(reason) }
             track(.savingsDue(.skipped(reason), replay: s.isReplay))
             s.busy = .paywall
@@ -493,24 +493,28 @@ private struct Machine {
         }
     }
 
-    /// "Start saving": the paywall with the band. The numbers screen stays under the cover. A person the gate no
-    /// longer keeps out (it changed while the screen was up) waits for the facts like "The money part" does.
-    mutating func startSaving() {
+    /// A button of a savings path screen: the next screen of the variant; after the last one the paywall with the
+    /// band. The path screen stays under the cover. A person the gate no longer keeps out (it changed while the path
+    /// was up) waits for the facts like "The money part" does.
+    mutating func savingsTap(_ on: OnboardingScreen) {
         guard case .show(let offer)? = s.savingsDecision else { return }
-        leave(.savings, .startSaving)
-        track(.savingsStartSaving(years: s.savingsYears, replay: s.isReplay))
+        leave(on, .continue)
+        if let next = OnboardingScreen.afterSavings(on, variant: s.savingsVariant) {
+            show(next)
+            return
+        }
         let entry = s.pendingPaywall ?? .onboardingEnd
         if s.gateHard {
             s.busy = .paywall
-            fx.append(.presentSavingsPaywall(entry: entry, band: offer.savingText(years: s.savingsYears)))
+            fx.append(.presentSavingsPaywall(entry: entry, band: offer.savingText))
         } else {
             s.busy = .facts
             fx.append(.waitForFacts)
         }
     }
 
-    /// True on "Keep the best" and on the numbers screen: the two screens of the paywall step.
-    var onPaywallStep: Bool { s.screen == .subscribe || s.screen == .savings }
+    /// True on "Keep the best" and on the savings path: the screens of the paywall step.
+    var onPaywallStep: Bool { s.screen == .subscribe || s.screen?.isSavingsPath == true }
 
     /// Enable with the status `denied`: open the app's notification settings and wait for the person to come back.
     mutating func openNotificationSettings() {
@@ -784,10 +788,6 @@ private struct Machine {
         case .savingsDecided(let decision):
             // The first answer wins (the store drops a late one as well).
             if s.savingsDecision == nil { s.savingsDecision = decision }
-        case .savingsYearsChanged(let years):
-            guard [1, 5, 10].contains(years), years != s.savingsYears else { return }
-            s.savingsYears = years
-            if s.screen == .savings { track(.savingsYears(years)) }
         case .firstBinEmptied:
             guard s.isNewB, s.stage == .feed else { return }
             s.tailIsOwed = true
@@ -913,8 +913,8 @@ private struct Machine {
         guard !s.isReplay, s.busy == nil else { return }
         // Screen 6 never waits on an empty sky, so no other screen state needs
         // routing here. (Photos access returning routes in `photosChanged`.)
-        if k == .unlocked, let screen = s.screen, screen == .subscribe || screen == .savings {
-            // A settled unlock arrived while screen 6 (or the numbers screen) shows: leave it.
+        if k == .unlocked, let screen = s.screen, screen == .subscribe || screen.isSavingsPath {
+            // A settled unlock arrived while screen 6 (or a savings path screen) shows: leave it.
             track(.closedByUnlock(screen))
             finish()
         }
@@ -1015,7 +1015,8 @@ private struct Machine {
                 track(.postPhotosStarted)
                 routePostPhotos()
             case .walkthrough?, .notifications?, .subscribe?:
-                routePostPhotos()
+                // Full and limited pass alike: a savings path screen stays where it is.
+                if s.screen?.isSavingsPath != true { routePostPhotos() }
             case .feed?:
                 startTailIfOwed()
                 if s.stage == .feed { clearScreen() }
@@ -1073,8 +1074,8 @@ private struct Machine {
             // ends the flow (`paywallClosed`).
             leave(on, b)
             moneyPart(entry: .onboardingEnd)
-        case (.startSaving, .savings):
-            startSaving()
+        case (.continue, _) where on.isSavingsPath:
+            savingsTap(on)
         default:
             break
         }
@@ -1135,8 +1136,8 @@ private struct Machine {
                 track(.hardGateReplay)
                 moneyPart(entry: .hardReplay)
             }
-        case (.startSaving, .savings):
-            startSaving()
+        case (.continue, _) where on.isSavingsPath:
+            savingsTap(on)
         default:
             break
         }

@@ -409,9 +409,7 @@ struct NewBTests {
         }
     }
 
-    private static let offer = SavingsOffer(
-        libraryGB: 85, photos: 44_801, videos: 3_412, fits: .gb200, smaller: .gb50, deleteGB: 40,
-        currency: "USD", digits: 0, pricesKey: "USA", yearlyCost: 36, yearlySaving: 24)
+    private static let offer = SavingsTest.offer
 
     /// A new B person at the feed, whose first Empty Bin and "You cleared" just ended.
     private func tail(notifications: NotificationAnswer? = .undecided, unlock: UnlockKnowledge = .locked,
@@ -509,7 +507,7 @@ struct NewBTests {
         sim.tap(.skip)
         #expect(sim.s.screen == .subscribe && sim.s.savingsDecision == .show(Self.offer))
         sim.tap(.continue)
-        #expect(sim.s.screen == .savings)
+        #expect(sim.s.screen == .savingsPay)
         #expect(sim.count(OnboardingAnalyticsEvent.laterStage(.savings)) == 1)
 
         // A tail that starts at a launch starts its own.
@@ -557,7 +555,7 @@ struct NewBTests {
         sim.send(.savingsDecided(.show(Self.offer)))
         sim.tap(.skip)
         sim.tap(.continue)
-        sim.tap(.startSaving)
+        sim.tap(.continue); sim.tap(.continue); sim.tap(.continue)   // the chat path
         #expect(sim.presentedPaywalls == 1 && sim.s.busy == .paywall && sim.s.stage == .subscribe)
         #expect(sim.count(OnboardingAnalyticsEvent.laterStage(.subscribe)) == 1)
         sim.send(.accessKnown(.unlocked))
@@ -773,14 +771,14 @@ struct NewBTests {
         flow.send(.savingsDecided(.show(Self.offer)))
         flow.send(.gateChanged(isHard: true))
         tap(flow, .continue)
-        #expect(flow.state.screen == .savings && savedStage(defaults) == "subscribe")
+        #expect(flow.state.screen == .savingsPay && savedStage(defaults) == "subscribe")
 
         flow = launch(defaults, log)   // killed on Savings: Keep the best again, then Savings
         #expect(flow.state.screen == .subscribe)
         flow.send(.savingsDecided(.show(Self.offer)))
         flow.send(.gateChanged(isHard: true))
         tap(flow, .continue)
-        tap(flow, .startSaving)
+        tap(flow, .continue); tap(flow, .continue); tap(flow, .continue)   // the chat path
         #expect(log.prices == 1 && savedStage(defaults) == "done")
         #expect(flow.state.stage == .subscribe && flow.state.busy == .paywall, "done is on disk only")
 

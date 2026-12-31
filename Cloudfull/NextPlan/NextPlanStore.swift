@@ -419,18 +419,11 @@ final class NextPlanStore: ObservableObject {
         let table = ICloudPriceTable.shared
         // A damaged price file leaves only the US prices: show them to a US storefront only.
         if table.readOn.isEmpty, code?.uppercased() != "USA" { return nil }
-        let row = table.entry(forStorefront: code, productCurrency: Self.currentProductCurrency())
+        let row = table.entry(forStorefront: code, productCurrency: Entitlements.shared.productCurrency)
         guard let saving = NextPlanMath.yearlySaving(from: fitsBefore, to: tier, prices: row.entry) else { return nil }
         let style: Decimal.FormatStyle.Currency = .currency(code: row.entry.currency)
             .precision(.fractionLength(saving.digits))
             .locale(.current)
         return saving.amount.formatted(style)
-    }
-
-    private static func currentProductCurrency() -> String? {
-        let products = Entitlements.shared.products
-        let monthly = products.first(where: { $0.id == Entitlements.shared.offeredMonthlyID })
-            ?? products.first(where: { StoreProducts.isMonthly($0.id) })
-        return monthly?.priceFormatStyle.currencyCode
     }
 }

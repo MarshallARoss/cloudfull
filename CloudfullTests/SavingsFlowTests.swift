@@ -10,7 +10,7 @@ import Testing
 import Foundation
 @testable import Cloudfull
 
-/// The numbers screen in the onboarding flow (1.3.12): where it sits, when it shows, when it is skipped, the start of
+/// The savings path in the onboarding flow: where it sits, when it shows, when it is skipped, the start of
 /// the estimate, the paywall with the band, and payer safety. The reducer tests are pure (no photo library, no
 /// network, no StoreKit). The few store tests pass fake readers.
 @Suite("SavingsFlowTests", .serialized)
@@ -82,18 +82,15 @@ struct SavingsFlowTests {
         }
     }
 
-    private static let offer = SavingsOffer(
-        libraryGB: 85, photos: 44_801, videos: 3_412, fits: .gb200, smaller: .gb50, deleteGB: 40,
-        currency: "USD", digits: 0, pricesKey: "USA", yearlyCost: 36, yearlySaving: 24)
+    private static let offer = SavingsTest.offer
 
     /// True for every analytics event that belongs to the numbers screen.
     private static func isSavings(_ e: OnboardingAnalyticsEvent) -> Bool {
         switch e {
-        case .savingsDue, .savingsStartSaving, .savingsYears, .savingsEstimateMs, .savingsEstimateTimedOut,
-             .savingsEstimateFewSamples:
+        case .savingsDue, .savingsEstimateMs, .savingsEstimateTimedOut, .savingsEstimateFewSamples:
             return true
         case .screenShown(let screen), .screenLeft(let screen, _), .closedByUnlock(let screen), .autoSkipped(let screen):
-            return screen == .savings
+            return screen.isSavingsPath
         default:
             return false
         }
@@ -107,25 +104,31 @@ struct SavingsFlowTests {
         return sim
     }
 
-    /// A first-run person on the numbers screen, the slide done.
+    /// A first-run person on the first screen of the path, the slide done.
     private func atSavings() -> Sim {
         var sim = atSubscribe()
         sim.tap(.continue)
-        sim.send(.slideFinished(.savings))
+        sim.send(.slideFinished(.savingsPay))
+        return sim
+    }
+
+    /// A first-run person on the last screen of the `chat` path, the slide done.
+    private func atLastStep() -> Sim {
+        var sim = atSavings()
+        sim.tapAndSettle(.continue)
+        sim.tapAndSettle(.continue)
         return sim
     }
 
     // MARK: Types
 
-    @Test("The new screen is the eighth, after Keep the best; the raw values never change")
+    @Test("The path screens come after Keep the best; the raw values never change")
     func screenOrder() {
-        #expect(OnboardingScreen.savings.order == 7)
-        #expect(OnboardingScreen.savings.rawValue == "savings")
         #expect(OnboardingScreen.subscribe.order == 6)
-        #expect(OnboardingScreen.allCases.count == 8)
-        #expect(OnboardingButton.startSaving.rawValue == "startSaving")
-        #expect(OnboardingScreen.allCases.map(\.rawValue).prefix(7)
-                == ["welcome", "whatItDoes", "howItWorks", "allowAccess", "walkthrough", "notifications", "subscribe"])
+        #expect(OnboardingScreen.allCases.map(\.rawValue)
+                == ["welcome", "whatItDoes", "howItWorks", "allowAccess", "walkthrough", "notifications", "subscribe",
+                    "savingsPay", "savingsGoal", "savingsAmount", "savingsChat", "savingsPile"])
+        #expect(OnboardingScreen.allCases.filter(\.isSavingsPath).map(\.order) == [7, 8, 9, 10, 10])
     }
 
     // MARK: Flow (spec 10.1 a to l)
@@ -134,29 +137,29 @@ struct SavingsFlowTests {
     func hardWithOfferShowsScreen() {
         var sim = atSubscribe()
         sim.tap(.continue)
-        #expect(sim.s.screen == .savings)
+        #expect(sim.s.screen == .savingsPay)
         #expect(sim.s.busy == nil)
         #expect(sim.s.isTransitioning)
         #expect(sim.presentedPaywalls.isEmpty)
         #expect(sim.s.pendingPaywall == .onboardingEnd)
         #expect(sim.lastTracks == [.screenLeft(.subscribe, via: .continue),
-                                   .savingsDue(.shown(Self.offer), replay: false),
-                                   .screenShown(.savings)])
+                                   .savingsDue(.shown(Self.offer, .chat), replay: false),
+                                   .screenShown(.savingsPay)])
+        #expect(sim.last.contains(.savingsPathStarted(.chat, .tb2)))
         #expect(sim.s.savingsOffer == Self.offer)
         #expect(sim.s.stage == .subscribe, "no new stage: a kill resumes on Keep the best")
     }
 
-    @Test("(b) Start saving raises the paywall with the band; the screen stays under the cover")
+    @Test("(b) The last button raises the paywall with the band; the screen stays under the cover")
     func startSavingRaisesPaywallWithBand() {
-        var sim = atSavings()
-        sim.tap(.startSaving)
-        #expect(sim.last == [.track(.screenLeft(.savings, via: .startSaving)),
-                             .track(.savingsStartSaving(years: 5, replay: false)),
-                             .presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.savingText(years: 5))])
+        var sim = atLastStep()
+        sim.tap(.continue)
+        #expect(sim.last == [.track(.screenLeft(.savingsChat, via: .continue)),
+                             .presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.savingText)])
         #expect(sim.s.busy == .paywall)
-        #expect(sim.s.screen == .savings)
+        #expect(sim.s.screen == .savingsChat)
         // A second tap while the paywall is up does nothing.
-        sim.tap(.startSaving)
+        sim.tap(.continue)
         #expect(sim.presentedPaywalls.count == 1)
         // The close of the paywall ends the flow.
         sim.send(.paywallClosed)
@@ -165,28 +168,12 @@ struct SavingsFlowTests {
         #expect(sim.last.contains(.finished(replay: false)))
     }
 
-    @Test("The price band has the amount of the numbers screen for 1, 5 and 10 years; 5 is the default")
-    func bandIsTheHeadlineAmount() {
-        for (years, amount) in [(1, Decimal(24)), (5, Decimal(120)), (10, Decimal(240))] {
-            var sim = atSavings()
-            #expect(sim.s.savingsYears == 5)
-            if years != 5 { sim.send(.savingsYearsChanged(years)) }
-            sim.tap(.startSaving)
-            // `savingText(years:)` is what the headline of the numbers screen draws.
-            #expect(Self.offer.savingText(years: years) == Self.offer.money(amount))
-            #expect(sim.presentedPaywalls == [.presentSavingsPaywall(entry: .onboardingEnd,
-                                                                     band: Self.offer.savingText(years: years))])
-        }
-    }
-
-    @Test("(b) Start saving reports the selected years")
-    func startSavingCountsSelectedYears() {
-        var sim = atSavings()
-        sim.send(.savingsYearsChanged(10))
-        #expect(sim.lastTracks == [.savingsYears(10)])
-        #expect(sim.s.savingsYears == 10)
-        sim.tap(.startSaving)
-        #expect(sim.lastTracks.contains(.savingsStartSaving(years: 10, replay: false)))
+    @Test("The price band has the yearly saving of the path")
+    func bandIsTheSaving() {
+        var sim = atLastStep()
+        sim.tap(.continue)
+        #expect(Self.offer.savingText == "$84")
+        #expect(sim.presentedPaywalls == [.presentSavingsPaywall(entry: .onboardingEnd, band: "$84")])
     }
 
     @Test("(c) A hard gate and no decision: the paywall at once, skipped as notReady, no band")
@@ -200,7 +187,7 @@ struct SavingsFlowTests {
                              .presentPaywall(.onboardingEnd)])
     }
 
-    @Test("(d) The facts are pending at the tap: the gate turns hard later and the numbers screen shows")
+    @Test("(d) The facts are pending at the tap: the gate turns hard later and the path shows")
     func factsPendingThenHard() {
         var sim = atSubscribe(gateHard: false)
         sim.tap(.continue)
@@ -208,9 +195,9 @@ struct SavingsFlowTests {
         #expect(sim.last.contains(.waitForFacts))
         #expect(sim.tracks.allSatisfy { !Self.isSavings($0) })
         sim.send(.gateChanged(isHard: true))
-        #expect(sim.s.screen == .savings)
+        #expect(sim.s.screen == .savingsPay)
         #expect(sim.s.busy == nil)
-        #expect(sim.lastTracks == [.savingsDue(.shown(Self.offer), replay: false), .screenShown(.savings)])
+        #expect(sim.lastTracks == [.savingsDue(.shown(Self.offer, .chat), replay: false), .screenShown(.savingsPay)])
         #expect(sim.presentedPaywalls.isEmpty)
     }
 
@@ -242,7 +229,7 @@ struct SavingsFlowTests {
     func unlockOnSavingsScreen() {
         var sim = atSavings()
         sim.send(.accessKnown(.unlocked))
-        #expect(sim.lastTracks.contains(.closedByUnlock(.savings)))
+        #expect(sim.lastTracks.contains(.closedByUnlock(.savingsPay)))
         #expect(sim.s.screen == nil)
         #expect(sim.s.stage == .done)
         #expect(sim.last.contains(.finished(replay: false)))
@@ -250,8 +237,8 @@ struct SavingsFlowTests {
 
     @Test("(g) A settled unlock while the band paywall is up finishes the flow")
     func unlockWhileBandPaywallUp() {
-        var sim = atSavings()
-        sim.tap(.startSaving)
+        var sim = atLastStep()
+        sim.tap(.continue)
         #expect(sim.s.busy == .paywall)
         sim.send(.accessKnown(.unlocked))
         #expect(sim.s.screen == nil)
@@ -262,16 +249,16 @@ struct SavingsFlowTests {
 
     @Test("(g) A settled unlock while the facts wait on the numbers screen finishes the flow")
     func unlockWhileFactsWaitOnSavings() {
-        var sim = atSavings()
+        var sim = atLastStep()
         sim.s.gateHard = false
-        sim.tap(.startSaving)
+        sim.tap(.continue)
         #expect(sim.s.busy == .facts)
         sim.send(.accessKnown(.unlocked))
         #expect(sim.s.screen == nil)
         #expect(sim.s.stage == .done)
     }
 
-    @Test("(h) A hard replay shows the numbers screen and raises the paywall with the hardReplay entry, with replay keys")
+    @Test("(h) A hard replay shows the path and raises the paywall with the hardReplay entry, with replay keys")
     func hardReplayShowsScreen() {
         var sim = Sim(stage: .done, photos: .full, notifications: .undecided, unlock: .locked)
         sim.send(.hardGateRestart)
@@ -284,19 +271,19 @@ struct SavingsFlowTests {
         sim.tapAndSettle(.skip)
         #expect(sim.s.screen == .subscribe)
         sim.tap(.continue)
-        #expect(sim.s.screen == .savings)
+        #expect(sim.s.screen == .savingsPay)
         #expect(sim.s.busy == nil)
-        #expect(sim.lastTracks == [.hardGateReplay, .savingsDue(.shown(Self.offer), replay: true)])
-        sim.send(.slideFinished(.savings))
-        sim.tap(.startSaving)
-        #expect(sim.last == [.track(.savingsStartSaving(years: 5, replay: true)),
-                             .presentSavingsPaywall(entry: .hardReplay, band: Self.offer.savingText(years: 5))])
+        #expect(sim.lastTracks == [.hardGateReplay, .savingsDue(.shown(Self.offer, .chat), replay: true)])
+        sim.send(.slideFinished(.savingsPay))
+        sim.tapAndSettle(.continue)
+        sim.tapAndSettle(.continue)
+        sim.tap(.continue)
+        #expect(sim.last == [.presentSavingsPaywall(entry: .hardReplay, band: Self.offer.savingText)])
         #expect(sim.persists.isEmpty, "a restart never writes the stage")
         sim.send(.paywallClosed)
         #expect(!sim.s.isReplay)
-        #expect(sim.tracks.filter(Self.isSavings) == [.savingsDue(.shown(Self.offer), replay: true),
-                                                      .savingsStartSaving(years: 5, replay: true)],
-                "a replay counts no generic onboarding.screen.savings key")
+        #expect(sim.tracks.filter(Self.isSavings) == [.savingsDue(.shown(Self.offer, .chat), replay: true)],
+                "a replay counts no generic onboarding.screen key")
     }
 
     @Test("(h) A hard replay without a decision raises the plain hardReplay paywall, skipped")
@@ -324,7 +311,7 @@ struct SavingsFlowTests {
         #expect(sim.presentedPaywalls.isEmpty)
     }
 
-    @Test("(j) A kill on the numbers screen resumes on Keep the best, with no decision")
+    @Test("(j) A kill on a path screen resumes on Keep the best, with no decision")
     func killOnSavingsResumesOnSubscribe() {
         let sim = atSavings()
         #expect(sim.s.stage == .subscribe)
@@ -332,7 +319,6 @@ struct SavingsFlowTests {
         let relaunch = Sim(stage: .subscribe, photos: .full, unlock: .locked)
         #expect(relaunch.s.screen == .subscribe)
         #expect(relaunch.s.savingsDecision == nil)
-        #expect(relaunch.s.savingsYears == 5)
         #expect(relaunch.estimateStarts == 1, "the estimate starts again at the resume")
     }
 
@@ -350,34 +336,6 @@ struct SavingsFlowTests {
         }
     }
 
-    @Test("(l) The same year again, or a year that is not 1, 5 or 10, counts nothing")
-    func yearChanges() {
-        var sim = atSavings()
-        let before = sim.all.count
-        sim.send(.savingsYearsChanged(5))
-        sim.send(.savingsYearsChanged(3))
-        sim.send(.savingsYearsChanged(0))
-        sim.send(.savingsYearsChanged(11))
-        #expect(sim.all.count == before)
-        #expect(sim.s.savingsYears == 5)
-        sim.send(.savingsYearsChanged(1))
-        #expect(sim.lastTracks == [.savingsYears(1)])
-        sim.send(.savingsYearsChanged(1))
-        #expect(sim.last.isEmpty)
-        sim.send(.savingsYearsChanged(10))
-        sim.send(.savingsYearsChanged(5))
-        #expect(sim.tracks.filter { if case .savingsYears = $0 { true } else { false } }
-                == [.savingsYears(1), .savingsYears(10), .savingsYears(5)])
-    }
-
-    @Test("A year change off the numbers screen sets the state but counts nothing")
-    func yearChangeOffScreen() {
-        var sim = atSubscribe()
-        sim.send(.savingsYearsChanged(10))
-        #expect(sim.s.savingsYears == 10)
-        #expect(sim.last.isEmpty)
-    }
-
     @Test("The first decision wins; a later one is dropped")
     func firstDecisionWins() {
         var sim = atSubscribe(decision: .skip(.underFifty))
@@ -387,9 +345,9 @@ struct SavingsFlowTests {
 
     @Test("Start saving after the gate stopped being hard waits for the facts instead of raising the paywall")
     func startSavingWhenGateNotHard() {
-        var sim = atSavings()
+        var sim = atLastStep()
         sim.send(.gateChanged(isHard: false))
-        sim.tap(.startSaving)
+        sim.tap(.continue)
         #expect(sim.s.busy == .facts)
         #expect(sim.last.contains(.waitForFacts))
         #expect(sim.presentedPaywalls.isEmpty)
@@ -399,13 +357,13 @@ struct SavingsFlowTests {
 
     @Test("S2: Start saving waited for the facts and the gate turns hard: the band paywall, with one count for the visit")
     func hardWhileFactsWaitOnSavingsRaisesBand() {
-        var sim = atSavings()
+        var sim = atLastStep()
         sim.send(.gateChanged(isHard: false))
-        sim.tap(.startSaving)
+        sim.tap(.continue)
         #expect(sim.s.busy == .facts)
         sim.send(.gateChanged(isHard: true))
         #expect(sim.s.busy == .paywall)
-        #expect(sim.last.contains(.presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.savingText(years: 5))))
+        #expect(sim.last.contains(.presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.savingText)))
         #expect(!sim.last.contains(.presentPaywall(.onboardingEnd)), "not the plain paywall")
         // The numbers screen showed earlier and counted the visit then: the band paywall adds no second count.
         #expect(!sim.lastTracks.contains { if case .savingsDue = $0 { return true } else { return false } })
@@ -551,7 +509,7 @@ struct SavingsFlowTests {
                 sim.send(.factsSettledFull)
             }
             sim.send(.accessKnown(access.unlockKnowledge))
-            #expect(sim.s.screen != .savings, "\(name)")
+            #expect(sim.s.screen?.isSavingsPath != true, "\(name)")
             #expect(sim.s.busy != .paywall, "\(name)")
             #expect(sim.presentedPaywalls.isEmpty, "\(name)")
             #expect(sim.tracks.allSatisfy { !Self.isSavings($0) }, "\(name)")
@@ -575,7 +533,7 @@ struct SavingsFlowTests {
         for _ in 0..<3 { sim.tapAndSettle(.continue) }
         sim.tapAndSettle(.skip)
         sim.tap(.continue)
-        #expect(sim.s.screen == .savings)
+        #expect(sim.s.screen == .savingsPay)
         sim.send(.accessKnown(.unlocked))
         #expect(!sim.s.isReplay && !sim.s.hardReplay)
         #expect(sim.s.screen == nil)
@@ -603,20 +561,9 @@ struct SavingsFlowTests {
         var bands: [(OnboardingPaywallEntry, String)] = []
     }
 
-    private func price(_ text: String) -> Decimal { Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")) ?? -1 }
+    private var table: ICloudPriceTable { SavingsTest.table }
 
-    private var table: ICloudPriceTable {
-        let us = ICloudPriceEntry(currency: "USD", monthly: [.gb50: price("0.99"), .gb200: price("2.99"), .tb2: price("9.99"),
-                                                              .tb6: price("29.99"), .tb12: price("59.99")])
-        let jp = ICloudPriceEntry(currency: "JPY", monthly: [.gb50: price("150"), .gb200: price("450"), .tb2: price("1500"),
-                                                              .tb6: price("4500"), .tb12: price("9000")])
-        return ICloudPriceTable(source: "test", readOn: "test", fallback: us, storefronts: ["USA": us, "JPN": jp])
-    }
-
-    private func readyRun(_ gigabytes: Double, ms: Int = 1200) -> LibraryEstimateRun {
-        LibraryEstimateRun(estimate: LibraryEstimate(photos: 44_801, videos: 3_412, bytes: Int64(gigabytes * Double(ICloudTier.bytesPerGB))),
-                           failure: nil, milliseconds: ms)
-    }
+    private func readyRun(_ gigabytes: Double, ms: Int = 1200) -> LibraryEstimateRun { SavingsTest.run(gigabytes, ms: ms) }
 
     private func store(photos: PhotosAccess = .full, calls: Calls = Calls(), sink: RecordingSink? = nil,
                        storefrontWait: Duration = .seconds(4), limit: Duration = .seconds(30),
@@ -625,6 +572,7 @@ struct SavingsFlowTests {
                        prices: ICloudPriceTable? = nil, productCurrency: (() -> String?)? = nil,
                        progress: ((LibraryEstimateProgress) -> Void)? = nil,
                        shared: NextPlanStore? = nil,
+                       product: ((ICloudTier) -> SavingsProduct?)? = nil,
                        estimator: @escaping () async -> LibraryEstimateRun,
                        storefront: @escaping () async -> SavingsStorefrontRead = { SavingsStorefrontRead(countryCode: "USA") }) -> OnboardingFlowStore {
         let d = throwawayDefaults()
@@ -646,7 +594,8 @@ struct SavingsFlowTests {
             savingsStorefrontWait: storefrontWait,
             savingsEstimateLimit: limit,
             savingsProductCurrency: productCurrency,
-            presentSavingsPaywall: { calls.bands.append(($0, $1)) })
+            presentSavingsPaywall: { calls.bands.append(($0, $1)) },
+            savingsProduct: product ?? { SavingsTest.product($0) })
     }
 
     private func pollUntil(deadline: Duration = .seconds(3), _ condition: () -> Bool) async -> Bool {
@@ -662,13 +611,14 @@ struct SavingsFlowTests {
     @Test("Store: a ready estimate and the storefront make the offer, in the storefront's currency")
     func storeDecidesShow() async {
         let sink = RecordingSink()
-        let s = store(sink: sink, estimator: { self.readyRun(87) }, storefront: { SavingsStorefrontRead(countryCode: "jpn") })
+        let s = store(sink: sink, product: { SavingsTest.product($0, price: "1500", currency: "JPY", locale: "ja_JP") },
+                      estimator: { self.readyRun(1_000) }, storefront: { SavingsStorefrontRead(countryCode: "jpn") })
         #expect(await pollUntil { s.state.savingsDecision != nil })
         guard case .show(let offer)? = s.state.savingsDecision else {
             Issue.record("expected an offer, got \(String(describing: s.state.savingsDecision))")
             return
         }
-        #expect(offer.libraryGB == 85)
+        #expect(offer.libraryGB == 1_000)
         #expect(offer.currency == "JPY")
         #expect(offer.pricesKey == "JPN")
         #expect(sink.events.contains(.savingsEstimateMs(1200)))
@@ -676,12 +626,12 @@ struct SavingsFlowTests {
         s.send(.gateChanged(isHard: true))
         s.send(.slideFinished(.subscribe))
         s.send(.tapped(.continue, on: .subscribe))
-        #expect(s.state.screen == .savings)
+        #expect(s.state.screen == .savingsPay)
     }
 
     @Test("Store: an unknown storefront uses the default row, never a skip")
     func storeUnknownStorefrontUsesDefault() async {
-        let s = store(estimator: { self.readyRun(87) }, storefront: { SavingsStorefrontRead(countryCode: "ZZZ") })
+        let s = store(estimator: { self.readyRun(1_000) }, storefront: { SavingsStorefrontRead(countryCode: "ZZZ") })
         #expect(await pollUntil { s.state.savingsDecision != nil })
         if case .show(let offer)? = s.state.savingsDecision {
             #expect(offer.pricesKey == "default")
@@ -721,17 +671,17 @@ struct SavingsFlowTests {
         s.send(.tapped(.continue, on: .subscribe))
     }
 
-    @Test("Store: an estimate that takes longer than the storefront limit still shows the numbers screen")
+    @Test("Store: an estimate that takes longer than the storefront limit still shows the path")
     func storeSlowEstimateStillShows() async {
         let sink = RecordingSink()
         let s = store(sink: sink, storefrontWait: .milliseconds(60), estimator: {
             try? await Task.sleep(for: .milliseconds(300))
-            return self.readyRun(87)
+            return self.readyRun(1_000)
         })
         #expect(await pollUntil { s.state.savingsDecision != nil })
         if case .show? = s.state.savingsDecision {} else { Issue.record("expected an offer") }
         makePaywallDue(s)
-        #expect(s.state.screen == .savings)
+        #expect(s.state.screen == .savingsPay)
         #expect(timedOutCount(sink) == 0)
     }
 
@@ -740,7 +690,7 @@ struct SavingsFlowTests {
         let sink = RecordingSink()
         let s = store(sink: sink, limit: .milliseconds(60), estimator: {
             try? await Task.sleep(for: .milliseconds(400))
-            return self.readyRun(87)
+            return self.readyRun(1_000)
         })
         #expect(await pollUntil { s.state.savingsDecision != nil })
         #expect(s.state.savingsDecision == .skip(.notReady))
@@ -764,7 +714,7 @@ struct SavingsFlowTests {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { done.resume() }
             }
             box.answered = true
-            return self.readyRun(87)
+            return self.readyRun(1_000)
         })
         #expect(await pollUntil { box.started }, "a read that has not started is not started after the cancel")
         makePaywallDue(s)
@@ -802,7 +752,7 @@ struct SavingsFlowTests {
         let sink = RecordingSink()
         let s = store(sink: sink, unlock: .unknown, estimator: {
             do { try await Task.sleep(for: .seconds(5)) } catch { box.cancelled = true }
-            return self.readyRun(87)
+            return self.readyRun(1_000)
         })
         try? await Task.sleep(for: .milliseconds(50))
         s.send(.accessKnown(.unlocked))
@@ -816,7 +766,7 @@ struct SavingsFlowTests {
           arguments: [UnlockKnowledge.unlocked, .locked])
     func factsWaitForAccess(answer: UnlockKnowledge) async {
         let sink = RecordingSink()
-        let s = store(sink: sink, unlock: .unknown, estimator: { self.readyRun(87) })
+        let s = store(sink: sink, unlock: .unknown, estimator: { self.readyRun(1_000) })
         #expect(await pollUntil { s.state.savingsDecision != nil })
         #expect(!sink.events.contains(.savingsEstimateMs(1200)))
         s.send(.accessKnown(answer))
@@ -827,7 +777,7 @@ struct SavingsFlowTests {
         let calls = Calls()
         let sink = RecordingSink()
         let s = store(calls: calls, sink: sink, recount: .milliseconds(20), estimator: {
-            calls.estimator == 1 ? first : self.readyRun(87)
+            calls.estimator == 1 ? first : self.readyRun(1_000)
         })
         #expect(await pollUntil { s.state.savingsDecision != nil })
         #expect(calls.estimator == 2)
@@ -906,7 +856,7 @@ struct SavingsFlowTests {
 
     @Test("Store: a ready estimate with a slow storefront read still shows at the limit, with the default row")
     func storeSlowStorefront() async {
-        let s = store(storefrontWait: .milliseconds(80), estimator: { self.readyRun(87) }, storefront: {
+        let s = store(storefrontWait: .milliseconds(80), estimator: { self.readyRun(1_000) }, storefront: {
             try? await Task.sleep(for: .milliseconds(500))
             return SavingsStorefrontRead(countryCode: "JPN")
         })
@@ -921,46 +871,55 @@ struct SavingsFlowTests {
     @Test("Store: Limited access reads nothing")
     func storeLimitedReadsNothing() async {
         let calls = Calls()
-        let s = store(photos: .limited, calls: calls, estimator: { self.readyRun(87) })
+        let s = store(photos: .limited, calls: calls, estimator: { self.readyRun(1_000) })
         #expect(s.state.savingsDecision == .skip(.noFullAccess))
         try? await Task.sleep(for: .milliseconds(150))
         #expect(calls.estimator == 0)
     }
 
-    @Test("Store: Start saving raises the paywall through the band closure with the entry and the band text")
+    /// Taps through the `chat` path up to its last screen.
+    private func walkToLastStep(_ s: OnboardingFlowStore) {
+        for screen in [OnboardingScreen.savingsPay, .savingsGoal] {
+            s.send(.slideFinished(screen))
+            s.send(.tapped(.continue, on: screen))
+        }
+        s.send(.slideFinished(.savingsChat))
+    }
+
+    @Test("Store: the last button raises the paywall through the band closure with the entry and the band text")
     func storeStartSaving() async {
         let calls = Calls()
-        let s = store(calls: calls, estimator: { self.readyRun(87) })
+        let s = store(calls: calls, estimator: { self.readyRun(1_000) })
         #expect(await pollUntil { s.state.savingsDecision != nil })
         s.send(.gateChanged(isHard: true))
         s.send(.slideFinished(.subscribe))
         s.send(.tapped(.continue, on: .subscribe))
-        s.send(.slideFinished(.savings))
+        walkToLastStep(s)
         #expect(calls.paywalls.isEmpty)
-        s.send(.tapped(.startSaving, on: .savings))
+        s.send(.tapped(.continue, on: .savingsChat))
         #expect(calls.paywalls.isEmpty, "the band closure raises the paywall, not the plain one")
         #expect(calls.bands.count == 1)
         #expect(calls.bands.first?.0 == .onboardingEnd)
-        if case .show(let offer)? = s.state.savingsDecision { #expect(calls.bands.first?.1 == offer.savingText(years: 5)) }
+        #expect(calls.bands.first?.1 == "$84")
         #expect(s.state.busy == .paywall)
     }
 
     @Test("Store: an old facts timer does not end a later wait early")
     func oldFactsTimerIgnored() async {
         let clock = ContinuousClock()
-        let s = store(factsWait: .seconds(1), estimator: { self.readyRun(87) })
+        let s = store(factsWait: .seconds(1), estimator: { self.readyRun(1_000) })
         #expect(await pollUntil { s.state.savingsDecision != nil })
         s.send(.slideFinished(.subscribe))
         let start = clock.now
         s.send(.tapped(.continue, on: .subscribe))         // wait 1 starts (timer 1 ends at 1000 ms)
         #expect(s.state.busy == .facts)
         try? await Task.sleep(for: .milliseconds(100))
-        s.send(.gateChanged(isHard: true))                 // the numbers screen shows
-        #expect(s.state.screen == .savings)
-        s.send(.slideFinished(.savings))
+        s.send(.gateChanged(isHard: true))                 // the path shows
+        #expect(s.state.screen == .savingsPay)
+        walkToLastStep(s)
         s.send(.gateChanged(isHard: false))
         try? await Task.sleep(for: .milliseconds(100))
-        s.send(.tapped(.startSaving, on: .savings))        // wait 2 starts (timer 2 ends at about 1200 ms)
+        s.send(.tapped(.continue, on: .savingsChat))       // wait 2 starts (timer 2 ends at about 1200 ms)
         #expect(s.state.busy == .facts)
         // Wait on the clock, not by a sum of sleeps: check at 1060 ms after wait 1 began.
         // Timer 1 has fired (1000 ms) and timer 2 has not (about 1200 ms). Without the token, wait 1's timer ends wait 2.
@@ -985,18 +944,16 @@ struct SavingsFlowTests {
 
     @Test("Store: the product currency is read again at decision time (Bulgaria: products load late, the store charges euro)")
     func productCurrencyReadAtDecision() async {
-        let us = ICloudPriceEntry(currency: "USD", monthly: [.gb50: price("0.99"), .gb200: price("2.99"), .tb2: price("9.99"),
-                                                              .tb6: price("29.99"), .tb12: price("59.99")])
-        let bgn = ICloudPriceEntry(currency: "BGN", monthly: [.gb50: price("1.99"), .gb200: price("5.99"), .tb2: price("19.99"),
-                                                               .tb6: price("59.99"), .tb12: price("119.99")])
-        let eur = ICloudPriceEntry(currency: "EUR", monthly: [.gb50: price("0.99"), .gb200: price("2.99"), .tb2: price("9.99"),
-                                                               .tb6: price("29.99"), .tb12: price("59.99")])
+        let us = SavingsTest.us
+        let bgn = SavingsTest.row("BGN", "1.99", "5.99", "19.99", "59.99", "119.99")
+        let eur = SavingsTest.row("EUR", "0.99", "2.99", "9.99", "29.99", "59.99")
         let prices = ICloudPriceTable(source: "test", readOn: "test", fallback: us, storefronts: ["USA": us, "BGR": bgn, "DEU": eur])
         var loaded = false
         // The storefront read has no currency (the products were not loaded then); at decision time they are.
-        let s = store(prices: prices, productCurrency: { loaded ? "EUR" : nil }, estimator: {
+        let s = store(prices: prices, productCurrency: { loaded ? "EUR" : nil },
+                      product: { SavingsTest.product($0, currency: "EUR", locale: "de_DE") }, estimator: {
             try? await Task.sleep(for: .milliseconds(150))
-            return self.readyRun(87)
+            return self.readyRun(1_000)
         }, storefront: { SavingsStorefrontRead(countryCode: "BGR", productCurrency: nil) })
         loaded = true
         #expect(await pollUntil { s.state.savingsDecision != nil })
@@ -1010,17 +967,17 @@ struct SavingsFlowTests {
 
     @Test("A damaged or missing price file (readOn empty) shows only to a US storefront, and skips notReady for any other")
     func damagedPriceFile() {
-        let us = ICloudPriceEntry(currency: "USD", monthly: [.gb50: price("0.99"), .gb200: price("2.99"), .tb2: price("9.99"),
-                                                              .tb6: price("29.99"), .tb12: price("59.99")])
+        let us = SavingsTest.us
         let damaged = ICloudPriceTable(source: "", readOn: "", fallback: us, storefronts: [:])
-        let run = readyRun(87)
-        #expect(SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "JPN"), table: damaged) == .skip(.notReady))
-        #expect(SavingsDecision.make(run: run, storefront: nil, table: damaged) == .skip(.notReady))
-        if case .show = SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "USA"), table: damaged) {} else {
+        let run = readyRun(1_000)
+        #expect(SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "JPN"), table: damaged, product: { SavingsTest.product($0) }) == .skip(.notReady))
+        #expect(SavingsDecision.make(run: run, storefront: nil, table: damaged, product: { SavingsTest.product($0) }) == .skip(.notReady))
+        if case .show = SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "USA"), table: damaged, product: { SavingsTest.product($0) }) {} else {
             Issue.record("a US storefront still shows the built-in US prices")
         }
         // A good table is not affected.
-        if case .show = SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "JPN"), table: table) {} else {
+        if case .show = SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "JPN"), table: table,
+                                          product: { SavingsTest.product($0, price: "1500", currency: "JPY", locale: "ja_JP") }) {} else {
             Issue.record("a good table shows")
         }
     }
@@ -1028,7 +985,7 @@ struct SavingsFlowTests {
     @Test("Store: Photos going Limited and back to Full after an offer was made runs no second estimate")
     func storeEstimatesOnce() async {
         let calls = Calls()
-        let s = store(calls: calls, estimator: { self.readyRun(87) })
+        let s = store(calls: calls, estimator: { self.readyRun(1_000) })
         #expect(await pollUntil { s.state.savingsDecision != nil })
         s.send(.photosChanged(.limited))
         s.send(.photosChanged(.full))
@@ -1037,12 +994,12 @@ struct SavingsFlowTests {
         if case .show? = s.state.savingsDecision {} else { Issue.record("the offer must stay") }
     }
 
-    @Test("Store: a paywall due before the end of the run shows the numbers screen from what is read so far")
+    @Test("Store: a paywall due before the end of the run shows the path from what is read so far")
     func storeEarlyAnswer() async {
         final class Box { var cancelled = false }
         let box = Box()
         let sink = RecordingSink()
-        let early = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: 87 * ICloudTier.bytesPerGB)
+        let early = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: 1_000 * ICloudTier.bytesPerGB)
         let s = store(sink: sink, progress: { $0.publish(early) }, estimator: {
             do { try await Task.sleep(for: .seconds(5)) } catch { box.cancelled = true }
             return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0)
@@ -1050,8 +1007,8 @@ struct SavingsFlowTests {
         try? await Task.sleep(for: .milliseconds(100))   // the storefront read
         #expect(s.state.savingsDecision == nil, "no decision before it is needed")
         makePaywallDue(s)
-        #expect(s.state.screen == .savings)
-        #expect(s.state.savingsOffer?.libraryGB == 85)
+        #expect(s.state.screen == .savingsPay)
+        #expect(s.state.savingsOffer?.libraryGB == 1_000)
         #expect(timedOutCount(sink) == 0)
         #expect(await pollUntil { box.cancelled })
     }
@@ -1059,13 +1016,13 @@ struct SavingsFlowTests {
     @Test("Store: at the safety limit what is read so far is the answer")
     func storeEarlyAnswerAtLimit() async {
         let sink = RecordingSink()
-        let early = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: 87 * ICloudTier.bytesPerGB)
+        let early = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: 1_000 * ICloudTier.bytesPerGB)
         let s = store(sink: sink, limit: .milliseconds(150), progress: { $0.publish(early) }, estimator: {
             try? await Task.sleep(for: .seconds(5))
             return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0)
         })
         #expect(await pollUntil { s.state.savingsDecision != nil })
-        #expect(s.state.savingsOffer?.libraryGB == 85)
+        #expect(s.state.savingsOffer?.libraryGB == 1_000)
         #expect(timedOutCount(sink) == 0)
     }
 
@@ -1074,38 +1031,38 @@ struct SavingsFlowTests {
         var runs = 0
         let plan = NextPlanStore(defaults: throwawayDefaults(), estimator: { _ in runs += 1; return self.readyRun(300) },
                                  isFullAccess: { true })
-        let early = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: 87 * ICloudTier.bytesPerGB)
+        let early = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: 1_000 * ICloudTier.bytesPerGB)
         let s = store(limit: .milliseconds(150), progress: { $0.publish(early) }, shared: plan, estimator: {
             try? await Task.sleep(for: .seconds(5))
             return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0)
         })
         #expect(await pollUntil { s.state.savingsDecision != nil })
-        #expect(s.state.savingsOffer?.libraryGB == 85)
+        #expect(s.state.savingsOffer?.libraryGB == 1_000)
         #expect(plan.estimate == nil)
         plan.startEstimate()
         #expect(await pollUntil { plan.estimate == 300 * ICloudTier.bytesPerGB })
         #expect(runs == 1)
     }
 
-    @Test("Store: the bin and the numbers screen share one run, minus what was emptied, with the counts taken again")
+    @Test("Store: the bin and the path share one run, minus what was emptied, with the counts taken again")
     func storeSharesTheBinRun() async {
         var runs = 0
         let plan = NextPlanStore(defaults: throwawayDefaults(), estimator: { _ in
             runs += 1
             try? await Task.sleep(for: .milliseconds(100))
-            return self.readyRun(300)
+            return self.readyRun(1_000)
         }, counter: { (photos: 100, videos: 7) }, isFullAccess: { true })
         plan.startEstimate()
         plan.binWasEmptied(freed: 100 * ICloudTier.bytesPerGB)     // the run is still on its way
         let calls = Calls()
-        let s = store(calls: calls, shared: plan, estimator: { self.readyRun(87) })
+        let s = store(calls: calls, shared: plan, estimator: { self.readyRun(1_000) })
         #expect(await pollUntil { s.state.savingsDecision != nil })
         #expect(runs == 1)
         #expect(calls.estimator == 0, "no second run")
-        #expect(s.state.savingsOffer?.libraryGB == 200)
+        #expect(s.state.savingsOffer?.libraryGB == 900)
         #expect(s.state.savingsOffer?.photos == 100)
         #expect(s.state.savingsOffer?.videos == 7)
-        #expect(plan.estimate == 200 * ICloudTier.bytesPerGB)
+        #expect(plan.estimate == 900 * ICloudTier.bytesPerGB)
     }
 
     @Test("Store: with no bin run, the store reads once and the bin then shows the same library")
@@ -1114,11 +1071,11 @@ struct SavingsFlowTests {
         let plan = NextPlanStore(defaults: throwawayDefaults(), estimator: { _ in runs += 1; return self.readyRun(300) },
                                  isFullAccess: { true })
         let calls = Calls()
-        let s = store(calls: calls, shared: plan, estimator: { self.readyRun(87) })
+        let s = store(calls: calls, shared: plan, estimator: { self.readyRun(1_000) })
         #expect(await pollUntil { s.state.savingsDecision != nil })
         #expect(calls.estimator == 1)
         plan.startEstimate()
         #expect(runs == 0)
-        #expect(plan.estimate == 87 * ICloudTier.bytesPerGB)
+        #expect(plan.estimate == 1_000 * ICloudTier.bytesPerGB)
     }
 }

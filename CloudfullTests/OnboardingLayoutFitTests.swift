@@ -45,17 +45,11 @@ struct OnboardingLayoutFitTests {
             return (AnyView(DailyCleanUpScreen.content(wheel: .constant(ReminderWheel()))),
                     AnyView(DailyCleanUpScreen.buttons(isBusy: false, wheel: ReminderWheel(), onButton: noop)))
         case .subscribe: return (AnyView(SubscribeOrTryScreen.content), AnyView(SubscribeOrTryScreen.buttons(isBusy: false, onButton: noop)))
-        // The numbers screen (1.3.12): the picture's offer (US, 85 GB, 5 years). `SavingsScreenTests` covers the others.
-        case .savings:
-            return (AnyView(SavingsScreen.content(offer: Self.savingsOffer, years: 5, onYears: { _ in })),
-                    AnyView(SavingsScreen.buttons(isBusy: false, onButton: noop)))
+        // The savings path screens have their own layout tests.
+        case .savingsPay, .savingsGoal, .savingsAmount, .savingsChat, .savingsPile:
+            return (AnyView(EmptyView()), AnyView(EmptyView()))
         }
     }
-
-    /// US prices, a library of 87 GB (shown 85 GB): fits 200 GB, delete 40 GB, save $24 a year.
-    private static let savingsOffer = SavingsOffer(
-        libraryGB: 85, photos: 44_801, videos: 3_412, fits: .gb200, smaller: .gb50, deleteGB: 40,
-        currency: "USD", digits: 0, pricesKey: "USA", yearlyCost: 36, yearlySaving: 24)
 
     private func height(of view: AnyView, width: CGFloat, compact: Bool) -> CGFloat {
         let host = UIHostingController(
@@ -76,7 +70,7 @@ struct OnboardingLayoutFitTests {
     func contentFits() {
         for phone in Self.phones {
             let column = min(OnboardingStyle.maxColumnWidth, phone.width) - 2 * OnboardingStyle.columnInset
-            for screen in OnboardingScreen.allCases where screen != .walkthrough {
+            for screen in OnboardingScreen.allCases where screen != .walkthrough && !screen.isSavingsPath {
                 let (content, buttons) = parts(screen)
                 let contentHeight = height(of: content, width: column, compact: phone.compact)
                 let buttonsHeight = height(of: buttons, width: column, compact: phone.compact)
@@ -173,7 +167,7 @@ struct OnboardingLayoutFitTests {
         let dir = base.appendingPathComponent("compact", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let compactPhone = Self.phones[1]
-        for screen in OnboardingScreen.allCases where screen != .walkthrough {
+        for screen in OnboardingScreen.allCases where screen != .walkthrough && !screen.isSavingsPath {
             render(screenView(screen), phone: compactPhone,
                    to: dir.appendingPathComponent("\(screen.order + 1)-\(screen.rawValue)-375x667.png"))
         }
@@ -205,7 +199,7 @@ struct OnboardingLayoutFitTests {
         case .walkthrough: EmptyView()
         case .notifications: DailyCleanUpScreen(isBusy: false, onButton: noop)
         case .subscribe: SubscribeOrTryScreen(isBusy: false, onButton: noop)
-        case .savings: SavingsScreen(offer: Self.savingsOffer, years: 5, isBusy: false, onYears: { _ in }, onButton: noop)
+        case .savingsPay, .savingsGoal, .savingsAmount, .savingsChat, .savingsPile: EmptyView()
         }
     }
 }

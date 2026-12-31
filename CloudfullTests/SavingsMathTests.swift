@@ -60,7 +60,7 @@ struct SavingsMathTests {
         LibraryEstimate(photos: 44_801, videos: 3_412, bytes: gib(gigabytes))
     }
 
-    private func offer(_ gigabytes: Double, _ prices: ICloudPriceEntry, key: String = "USA") throws -> SavingsOffer {
+    private func offer(_ gigabytes: Double, _ prices: ICloudPriceEntry, key: String = "USA") throws -> SavingsNumbers {
         try SavingsMath.offer(estimate: estimate(gigabytes), prices: prices, pricesKey: key).get()
     }
 
@@ -144,10 +144,6 @@ struct SavingsMathTests {
         #expect(result.pricesKey == "USA")
         #expect(result.photos == 44_801)
         #expect(result.videos == 3_412)
-        for (index, years) in [1, 5, 10].enumerated() {
-            #expect(result.cost(years: years) == Decimal(c.cost[index]), "cost \(years)")
-            #expect(result.saving(years: years) == Decimal(c.save[index]), "saving \(years)")
-        }
         #expect(result.yearlySaving == Decimal(c.save[0]))
         #expect(result.yearlyCost == Decimal(c.cost[0]))
     }
@@ -163,7 +159,7 @@ struct SavingsMathTests {
 
     @Test("The skip reasons are the analytics words")
     func skipWords() {
-        #expect(SavingsSkipReason.allCases.map(\.rawValue) == ["underFifty", "overMax", "noFullAccess", "notReady"])
+        #expect(SavingsSkipReason.allCases.map(\.rawValue) == ["underFifty", "overMax", "underTwoTB", "noProduct", "otherCurrency", "noFullAccess", "notReady"])
     }
 
     // MARK: Other currencies (the bundled table is the truth)
@@ -209,7 +205,6 @@ struct SavingsMathTests {
         let big = try offer(310, row.entry, key: row.key)
         #expect(big.yearlyCost == 21_600)
         #expect(big.yearlySaving == 15_120)
-        #expect(big.saving(years: 10) == 151_200)
     }
 
     @Test("Brazil (BRA): 70.80 rounds to 71, 238.80 to 239, 802.80 to 803; saving 168 and 564")
@@ -268,9 +263,8 @@ struct SavingsMathTests {
         #expect(result.digits == 2)
         #expect(result.yearlyCost == price("9.00"))
         #expect(result.yearlySaving == price("6.00"))
-        let english = Locale(identifier: "en_US")
-        #expect(result.money(result.yearlySaving, locale: english) == "$6.00")
-        #expect(result.money(result.saving(years: 5), locale: english) == "$30.00")
+        let style = Decimal.FormatStyle.Currency(code: "USD", locale: Locale(identifier: "en_US"))
+        #expect(PriceText.offer(result.yearlySaving, style: style, digits: result.digits) == "$6.00")
     }
 
     @Test("A tier the storefront does not sell is skipped: 2,450 GB fits 12 TB, smaller is 2 TB")
@@ -310,10 +304,7 @@ struct SavingsMathTests {
                 #expect(result.deleteGB % 5 == 0, "\(row.key) \(shown) multiple of 5")
                 #expect(result.smaller.capacity < result.fits.capacity, "\(row.key) \(shown) order")
                 let smallerYear = SavingsMath.yearly(result.smaller, in: row.entry, digits: result.digits)
-                for years in [1, 5, 10] {
-                    #expect(result.saving(years: years) == result.cost(years: years) - smallerYear * Decimal(years),
-                            "\(row.key) \(shown) \(years) years")
-                }
+                #expect(result.yearlySaving == result.yearlyCost - smallerYear, "\(row.key) \(shown) saving")
             }
         }
     }
@@ -396,53 +387,37 @@ struct SavingsMathTests {
 
     // MARK: Formatting
 
-    @Test("money uses the storefront currency in the phone's number style")
-    func formatting() throws {
-        let jpy = try table("JPN")
-        let yen = try offer(310, jpy.entry, key: jpy.key)
-        let japanese = Locale(identifier: "ja_JP")
-        let expectedYen = yen.yearlySaving.formatted(.currency(code: "JPY").grouping(.never).precision(.fractionLength(0)).locale(japanese))
-        #expect(yen.money(yen.yearlySaving, locale: japanese) == expectedYen)
-        #expect(!yen.money(yen.yearlySaving, locale: japanese).contains("."))
-
-        let deu = try table("DEU")
-        let euro = try offer(85, deu.entry, key: deu.key)
-        let german = Locale(identifier: "de_DE")
-        let expectedEuro = euro.yearlySaving.formatted(.currency(code: "EUR").grouping(.never).precision(.fractionLength(0)).locale(german))
-        #expect(euro.money(euro.yearlySaving, locale: german) == expectedEuro)
-        #expect(euro.money(euro.yearlySaving, locale: german).contains("€"))
-
-        // A US storefront on a German phone: US dollars in the German number style.
-        let usOffer = try offer(2_450, us)
-        let expectedDollar = usOffer.saving(years: 5).formatted(.currency(code: "USD").grouping(.never).precision(.fractionLength(0)).locale(german))
-        #expect(usOffer.money(usOffer.saving(years: 5), locale: german) == expectedDollar)
-
-        // No thousands separator, in every number style (owner, 2026-12-30).
-        let english = Locale(identifier: "en_US")
-        #expect(usOffer.money(usOffer.saving(years: 10), locale: english) == "$2400")
-        #expect(usOffer.money(usOffer.saving(years: 10), locale: german).contains("2400"))
+    @Test("A product price reads as its display price, with no thousands separator, in every currency style",
+          arguments: [("USD", "en_US", "1299.99"), ("EUR", "de_DE", "1299.99"), ("JPY", "ja_JP", "1500"),
+                      ("KRW", "ko_KR", "14900"), ("MXN", "es_MX", "1199"), ("CHF", "de_CH", "1299.90"),
+                      ("VND", "vi_VN", "249000"), ("IDR", "id_ID", "149000")])
+    func offerPriceStyle(currency: String, locale: String, amount: String) {
+        let style = Decimal.FormatStyle.Currency(code: currency, locale: Locale(identifier: locale))
+        let display = price(amount).formatted(style)
+        let shown = PriceText.offer(price(amount), style: style)
+        #expect(shown == price(amount).formatted(style.grouping(.never)))
+        let grouping = Locale(identifier: locale).groupingSeparator ?? ","
+        #expect(!shown.contains(grouping) || grouping.trimmingCharacters(in: .whitespaces).isEmpty
+                || shown == display.replacingOccurrences(of: grouping, with: ""), "\(currency): \(shown) next to \(display)")
+        #expect(shown.count < display.count, "\(currency): \(display) has a separator that \(shown) does not")
     }
 
-    @Test("No thousands separator: the digits of 1200 stand together, for 1, 5 and 10 years")
-    func noThousandsSeparator() {
-        for (years, yearly) in [(1, Decimal(1_200)), (5, 240), (10, 120)] {
-            let result = SavingsOffer(libraryGB: 2_450, photos: 10, videos: 10, fits: .tb6, smaller: .tb2, deleteGB: 450,
-                                      currency: "USD", digits: 0, pricesKey: "USA", yearlyCost: 2_400, yearlySaving: yearly)
-            #expect(result.money(result.saving(years: years), locale: Locale(identifier: "en_US")) == "$1200")
-            for id in ["en_US", "de_DE", "fr_FR", "pt_BR", "ja_JP", "hi_IN", "es_MX", "de_CH"] {
-                let text = result.money(result.saving(years: years), locale: Locale(identifier: id))
-                #expect(text.contains("1200"), "\(id), \(years) years: \(text)")
-            }
-        }
+    @Test("The year and the saving use the decimals of the price row, and 1200 stands together")
+    func offerYearText() {
+        let style = Decimal.FormatStyle.Currency(code: "USD", locale: Locale(identifier: "en_US"))
+        #expect(PriceText.offer(1_200, style: style, digits: 0) == "$1200")
+        #expect(PriceText.offer(84, style: style, digits: 0) == "$84")
+        #expect(PriceText.offer(price("11.88"), style: style, digits: 2) == "$11.88")
+        #expect(PriceText.offer(price("9.99"), style: style) == "$9.99", "a month keeps its cents")
+        let offer = SavingsTest.offer
+        #expect(offer.ourPrice == "$9.99" && offer.yearText == "$120" && offer.savingText == "$84")
+        #expect(offer.month(offer.appleMonth) == "$9.99" && offer.month(offer.nextMonth) == "$2.99")
     }
 
-    @Test("savingText is the saving of the picked years")
-    func savingText() throws {
-        let result = try offer(85, us)
-        for years in [1, 5, 10] {
-            #expect(result.savingText(years: years) == result.money(result.saving(years: years)))
-        }
-        #expect(result.money(24, locale: Locale(identifier: "en_US")) == "$24")
+    @Test("The numbers hold Apple's exact month prices of the needed plan and of the smaller one")
+    func monthPrices() throws {
+        let result = try offer(1_000, us)
+        #expect(result.appleMonth == price("9.99") && result.nextMonth == price("2.99"))
     }
 
     // MARK: Tiers

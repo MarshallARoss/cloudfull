@@ -8,16 +8,17 @@
 
 import Foundation
 
-/// What the flow knows about the numbers screen before the paywall is due: the offer to show, or the reason to skip.
+/// What the flow knows about the savings path before the paywall is due: the offer to show, or the reason to skip.
 /// Held in memory only (`OnboardingFlowState.savingsDecision`). A person's library numbers never go to disk.
 enum SavingsDecision: Equatable {
     case show(SavingsOffer)
     case skip(SavingsSkipReason)
 }
 
-/// The result of one `paywallDue`, for analytics (`savings.paywallDue`, `savings.skip.<reason>`, `savings.outcome`).
+/// The result of one `paywallDue`, for analytics (`savingsPath.due`, `savingsPath.skip.<reason>`,
+/// `savingsPath.outcome`).
 enum SavingsDueOutcome: Equatable {
-    case shown(SavingsOffer)
+    case shown(SavingsOffer, SavingsVariant)
     case skipped(SavingsSkipReason)
 }
 
@@ -30,16 +31,30 @@ struct SavingsStorefrontRead: Equatable, Sendable {
 }
 
 extension SavingsDecision {
-    /// The pure decision: the estimate, the storefront read and the price table in; show or skip out. A run with no
-    /// estimate is `notReady`. The price row never causes a skip, except a damaged price file outside the US.
-    static func make(run: LibraryEstimateRun, storefront: SavingsStorefrontRead?, table: ICloudPriceTable) -> SavingsDecision {
+    /// The pure decision: the estimate, the storefront read, the price table and the one-time products in; show or
+    /// skip out. The order is fixed (the first reason wins). A run with no estimate is `notReady`. `product` gives the
+    /// loaded one-time product of a plan, or nil.
+    static func make(run: LibraryEstimateRun, storefront: SavingsStorefrontRead?, table: ICloudPriceTable,
+                     product: (ICloudTier) -> SavingsProduct?) -> SavingsDecision {
         guard let estimate = run.estimate else { return .skip(.notReady) }
         // A damaged or missing price file leaves only the built-in US prices: show them to a US storefront only.
         if table.readOn.isEmpty, storefront?.countryCode?.uppercased() != "USA" { return .skip(.notReady) }
-        let row = table.entry(forStorefront: storefront?.countryCode, productCurrency: storefront?.productCurrency)
+        // The first read of the row decides the plan: the sizes of the plans do not depend on the price.
+        var row = table.entry(forStorefront: storefront?.countryCode, productCurrency: storefront?.productCurrency)
+        let numbers: SavingsNumbers
         switch SavingsMath.offer(estimate: estimate, prices: row.entry, pricesKey: row.key) {
-        case .success(let offer): return .show(offer)
+        case .success(let value): numbers = value
         case .failure(let reason): return .skip(reason)
         }
+        if numbers.fits.capacity <= ICloudTier.gb200.capacity { return .skip(.underTwoTB) }
+        guard let product = product(numbers.fits) else { return .skip(.noProduct) }
+        let currency = product.priceFormatStyle.currencyCode
+        // The row again, with the currency of the price that will be shown next to Apple's.
+        row = table.entry(forStorefront: storefront?.countryCode, productCurrency: currency)
+        guard row.entry.currency == currency else { return .skip(.otherCurrency) }
+        guard case .success(let final) = SavingsMath.offer(estimate: estimate, prices: row.entry, pricesKey: row.key),
+              final.smaller != .free,
+              row.entry.monthly[final.fits] != nil, row.entry.monthly[final.smaller] != nil else { return .skip(.notReady) }
+        return .show(SavingsOffer(numbers: final, product: product))
     }
 }

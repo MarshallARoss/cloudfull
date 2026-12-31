@@ -8,22 +8,28 @@
 
 import Foundation
 
-/// Why the savings path does not show. Each reason is an analytics word (`savings.skip.<reason>`), so never rename
+/// Why the savings path does not show. Each reason is an analytics word (`savingsPath.skip.<reason>`), so never rename
 /// the cases. It conforms to `Error` because `SavingsMath.offer` returns it as the failure of a `Result`.
 enum SavingsSkipReason: String, Error, Sendable, CaseIterable {
     /// The library is 50 GB (binary) or less.
     case underFifty
     /// No sold tier is big enough (above 12 TB).
     case overMax
+    /// The library fits the 200 GB plan or a smaller one: the path is for the 2 TB plan and up.
+    case underTwoTB
+    /// The one-time product of the needed plan is not loaded.
+    case noProduct
+    /// The price row and the product are in different currencies.
+    case otherCurrency
     /// Photos access is not full, so the app reads no numbers.
     case noFullAccess
     /// The estimate is missing, too coarse, or late.
     case notReady
 }
 
-/// The numbers of the savings path, the paywall band and "About X GB to go". Every amount of money comes from the ROUNDED yearly
-/// prices, so no two shown amounts disagree. The GB to delete comes from the exact bytes.
-struct SavingsOffer: Equatable, Sendable {
+/// The numbers of the savings path, the paywall band and "About X GB to go". Every amount of money comes from the
+/// ROUNDED yearly prices, so no two shown amounts disagree. The GB to delete comes from the exact bytes.
+struct SavingsNumbers: Equatable, Sendable {
     /// The library size in iCloud GB (binary), rounded, and kept on the same side of each plan as the exact size.
     let libraryGB: Int
     let photos: Int
@@ -36,7 +42,7 @@ struct SavingsOffer: Equatable, Sendable {
     let deleteGB: Int
     /// ISO 4217 code of the storefront's price row.
     let currency: String
-    /// Decimals shown in `money`: 0, or 2 for a currency with small unit prices.
+    /// Decimals of Apple's year and of the saving: 0, or 2 for a currency with small unit prices.
     let digits: Int
     /// The table key the prices came from (`USA`, `JPN`, ..., `default`, `euro`).
     let pricesKey: String
@@ -44,28 +50,39 @@ struct SavingsOffer: Equatable, Sendable {
     let yearlyCost: Decimal
     /// The rounded yearly price of `fits` minus the rounded yearly price of `smaller`.
     let yearlySaving: Decimal
-
-    /// The cost of the `fits` tier for 1, 5 or 10 years.
-    func cost(years: Int) -> Decimal { yearlyCost * Decimal(years) }
-
-    /// The saving for 1, 5 or 10 years. It equals the cost minus the cost of the `smaller` tier.
-    func saving(years: Int) -> Decimal { yearlySaving * Decimal(years) }
-
-    /// An amount in the storefront's currency, in the phone's number style (`locale`). The symbol comes from the
-    /// currency code, never from a hard-coded character. No thousands separator: "$1200" (owner, 2026-12-30).
-    func money(_ amount: Decimal, locale: Locale = .current) -> String {
-        let style: Decimal.FormatStyle.Currency = .currency(code: currency)
-            .grouping(.never)
-            .precision(.fractionLength(digits))
-            .locale(locale)
-        return amount.formatted(style)
-    }
-
-    /// The saving of the picked years as text: the headline of the numbers screen, and the band of the price after it.
-    func savingText(years: Int) -> String { money(saving(years: years)) }
+    /// Apple's price of one month, exact, for `fits` and for `smaller`.
+    let appleMonth: Decimal
+    let nextMonth: Decimal
 }
 
-/// The pure money math of the numbers screen (spec section 3). Foundation only.
+/// What the app needs of the one-time product that the savings path and the price screen sell.
+struct SavingsProduct: Equatable, Sendable {
+    let id: String
+    let price: Decimal
+    let displayPrice: String
+    let priceFormatStyle: Decimal.FormatStyle.Currency
+}
+
+/// The numbers together with the product that is sold after them. Every text of the path comes from here, in the
+/// product's own number style.
+@dynamicMemberLookup
+struct SavingsOffer: Equatable, Sendable {
+    let numbers: SavingsNumbers
+    let product: SavingsProduct
+
+    subscript<Value>(dynamicMember keyPath: KeyPath<SavingsNumbers, Value>) -> Value { numbers[keyPath: keyPath] }
+
+    /// Our one-time price.
+    var ourPrice: String { PriceText.offer(product.price, style: product.priceFormatStyle) }
+    /// One of Apple's month prices, `appleMonth` or `nextMonth`.
+    func month(_ amount: Decimal) -> String { PriceText.offer(amount, style: product.priceFormatStyle) }
+    /// Apple's year of the needed plan.
+    var yearText: String { PriceText.offer(numbers.yearlyCost, style: product.priceFormatStyle, digits: numbers.digits) }
+    /// The yearly saving: the headline of the path, and the band of the price after it.
+    var savingText: String { PriceText.offer(numbers.yearlySaving, style: product.priceFormatStyle, digits: numbers.digits) }
+}
+
+/// The pure money math of the savings path. Foundation only.
 enum SavingsMath {
     /// Bytes as iCloud GB (binary).
     static func gigabytes(_ bytes: Int64) -> Double { Double(max(bytes, 0)) / Double(ICloudTier.bytesPerGB) }
@@ -124,7 +141,7 @@ enum SavingsMath {
     }
 
     /// Builds the offer, or says why the screen does not show.
-    static func offer(estimate: LibraryEstimate, prices: ICloudPriceEntry, pricesKey: String) -> Result<SavingsOffer, SavingsSkipReason> {
+    static func offer(estimate: LibraryEstimate, prices: ICloudPriceEntry, pricesKey: String) -> Result<SavingsNumbers, SavingsSkipReason> {
         // The exact bytes decide the plan. The rounded number comes after.
         if estimate.bytes <= ICloudTier.gb50.capacityBytes { return .failure(.underFifty) }
         // `allCases` runs from the smallest to the largest tier.
@@ -134,7 +151,7 @@ enum SavingsMath {
         let places = digits(for: prices)
         let yearlyCost = yearly(fits, in: prices, digits: places)
         let yearlySaving = yearlyCost - yearly(smaller, in: prices, digits: places)
-        return .success(SavingsOffer(
+        return .success(SavingsNumbers(
             libraryGB: library,
             photos: estimate.photos,
             videos: estimate.videos,
@@ -146,7 +163,9 @@ enum SavingsMath {
             digits: places,
             pricesKey: pricesKey,
             yearlyCost: yearlyCost,
-            yearlySaving: yearlySaving
+            yearlySaving: yearlySaving,
+            appleMonth: prices.monthly[fits] ?? 0,
+            nextMonth: prices.monthly[smaller] ?? 0
         ))
     }
 }
