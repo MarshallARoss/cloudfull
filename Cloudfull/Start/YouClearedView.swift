@@ -72,9 +72,6 @@ enum ClearedCopy {
     static var step3: String { String(localized: "Tap See All Plans and pick a smaller plan.") }
     static var openSettings: String { String(localized: "Open Settings") }
     static var done: String { String(localized: "Done") }
-
-    /// "28 GB", or "2,450 GB": space toward an iCloud plan, so iCloud GB (binary). Whole GB, never less than 1.
-    static func planGB(_ bytes: Int64) -> String { SavingsCopy.gb(max(Int((Double(bytes) / NextPlanMath.gb).rounded()), 1)) }
 }
 
 /// Opens the person's iCloud plan: the direct page, else the subscriptions page, else the steps.
@@ -189,7 +186,7 @@ struct YouClearedView: View {
             ClearedBarCard(title: ClearedCopy.nextStopPlan(tier.displaySize), fraction: fraction,
                            left: leftLabel,
                            // A full bar with no "to go": path B's first empty on a plan that was reached.
-                           right: toGo == 0 ? ClearedCopy.plan(tier.displaySize) : ClearedCopy.aboutToGo(ClearedCopy.planGB(toGo)))
+                           right: toGo == 0 ? ClearedCopy.plan(tier.displaySize) : ClearedCopy.aboutToGo(SavingsCopy.gb(SavingsMath.deleteGB(excess: toGo))))
                 .padding(.top, 8)
             streakCard.padding(.top, 12)
             note(ClearedCopy.estimatedNote)

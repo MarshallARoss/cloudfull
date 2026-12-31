@@ -221,18 +221,18 @@ struct BinTipTests {
         try await Task.sleep(for: .milliseconds(350))
         #expect(store.estimate == gib(51))
         #expect(store.aim == .gb50, "the plan that was crossed is known from the answer")
-        store.binWasEmptied(freed: gib(2))
+        store.binWasEmptied(freed: gib(2))                      // 49: it fits the plan, not yet by 5 percent
         guard case .plan(.gb50, let toGo, _) = store.screen(clearedNow: gib(2), reclaimedTotal: gib(4)) else {
-            Issue.record("expected About 1 GB to go"); return
+            Issue.record("expected a full bar"); return
         }
-        #expect(toGo == gib(1))
+        #expect(toGo == 0)
         store.binWasEmptied(freed: gib(2))
         guard case .reached(.gb50, _) = store.screen(clearedNow: gib(2), reclaimedTotal: gib(6)) else {
             Issue.record("expected You did it"); return
         }
     }
 
-    @Test("Fix 1: 51 GB, clear 2, clear 2, clear 2 gives About 1 GB to go, then You did it, once; the aim is a name only")
+    @Test("Fix 1: 51 GB, clear 2, clear 2, clear 2 gives something to go, then a full bar, then You did it, once; the aim is a name only")
     func smallStepsReachThePlan() {
         let d = defaults()
         let store = NextPlanStore(defaults: d, estimator: { _ in Self.run(nil) }, isFullAccess: { true })
@@ -295,12 +295,16 @@ struct BinTipTests {
         try await Task.sleep(for: .milliseconds(50))
         store.binWasEmptied(freed: gib(4))
         await store.waitForRun()
-        guard case .plan(let tier, _, _) = store.screen(clearedNow: gib(4), reclaimedTotal: gib(4)) else {
-            Issue.record("a plan screen"); return
+        // 195 GB is over 50 GB away from the 50 GB plan: a near goal, and the plan is saved to walk to.
+        guard case .near = store.screen(clearedNow: gib(4), reclaimedTotal: gib(4)) else {
+            Issue.record("a near screen"); return
         }
         let shared = await store.sharedRun()
-        #expect(tier == .gb50, "195 GB: the next stop is under the 200 GB plan that holds it")
+        #expect(store.aim == .gb50, "195 GB: the next stop is under the 200 GB plan that holds it")
         #expect(shared?.estimate?.bytes == gib(195))
+        let run = try #require(shared?.estimate)
+        let offer = try SavingsMath.offer(estimate: run, prices: ICloudPriceTable.shared.fallback, pricesKey: "USA").get()
+        #expect(offer.smaller == store.aim)
     }
 
     @Test("The wait for a run ends at its limit")
@@ -315,6 +319,119 @@ struct BinTipTests {
         await store.waitForRun(upTo: .milliseconds(100))
         #expect(started.duration(to: clock.now) < .seconds(1))
         #expect(store.estimate == nil)
+    }
+
+    @Test("After Empty Bin the wait for a run is 3 seconds at most")
+    func emptyWaitLimit() {
+        #expect(NextPlanStore.emptyWaitLimit == .seconds(3))
+    }
+
+    @Test("The first Empty Bin is saved before the wait for the run, so an app that ends in the wait keeps it")
+    func emptyIsSavedBeforeTheWait() async throws {
+        let d = defaults()
+        let paths = StartPathStore(defaults: d, takesPart: true, adFirstItem: {}, adFirstEmpty: {}, usage: nil)
+        paths.begin(isNewInstall: true, savedStage: nil)
+        let store = NextPlanStore(defaults: d, estimator: { _ in
+            try? await Task.sleep(for: .milliseconds(600))
+            return Self.run(80)
+        }, isFullAccess: { true })
+        store.startEstimate()
+        final class Seen { var first: Bool?; var waited = false }
+        let seen = Seen()
+        let task = Task { @MainActor in
+            await AfterEmptyBin.saveThenWait(freed: Self.gib(2), gone: [], isEstimated: false, nextPlan: store,
+                                             startPath: paths) { seen.first = $0 }
+            seen.waited = true
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!seen.waited, "the run is still on its way")
+        #expect(seen.first == true)
+        #expect(d.bool(forKey: StartPathStore.emptiedKey))
+        #expect(paths.cleared != nil, "the price is held")
+        await task.value
+        #expect(store.estimate == gib(78), "the answer minus what was emptied")
+    }
+
+    @Test("While Empty Bin works the bin never shows as empty")
+    func noEmptyStateWhileEmptying() {
+        #expect(!TrashView.showsEmptyState(hasEntries: false, isEmptying: true))
+        #expect(!TrashView.showsEmptyState(hasEntries: true, isEmptying: true))
+        #expect(!TrashView.showsEmptyState(hasEntries: true, isEmptying: false))
+        #expect(TrashView.showsEmptyState(hasEntries: false, isEmptying: false))
+    }
+
+    @Test("The sizes before the delete: at most 100 items and half a second, and only when an estimate takes them")
+    func binSizeReadLimits() {
+        #expect(TrashService.emptiedSizeReads == 100)
+        #expect(TrashService.emptiedSizeReadLimit == .milliseconds(500))
+        let none = NextPlanStore(defaults: defaults(), estimator: { _ in Self.run(80) }, isFullAccess: { true })
+        #expect(!none.wantsEmptiedSizes, "no estimate and no run")
+        none.debugSetEstimate(gib(80))
+        #expect(none.wantsEmptiedSizes)
+        let limited = NextPlanStore(defaults: defaults(), estimator: { _ in Self.run(80) }, isFullAccess: { false })
+        limited.debugSetEstimate(gib(80))
+        #expect(!limited.wantsEmptiedSizes, "no full access")
+    }
+
+    @Test("A size read that hangs is not waited for: what arrived in time counts, and a late read is dropped")
+    func binSizeReadsEndAtTheLimit() async {
+        let release = DispatchSemaphore(value: 0)
+        final class Late: @unchecked Sendable { var accepted: Bool? }
+        let late = Late()
+        let ended = DispatchSemaphore(value: 0)
+        let clock = ContinuousClock()
+        let started = clock.now
+        let sizes = await TrashService.sizes(of: [["a"], ["b"]], within: .milliseconds(200)) { part, box in
+            if part == ["b"] {
+                release.wait()
+                late.accepted = box.add("b", 2)
+                ended.signal()
+            } else {
+                box.add("a", 1)
+            }
+        }
+        #expect(started.duration(to: clock.now) < .seconds(2))
+        #expect(sizes == ["a": 1])
+        release.signal()
+        await Task.detached { _ = ended.wait(timeout: .now() + 2) }.value
+        #expect(late.accepted == false)
+    }
+
+    @Test("The run pauses during the size reads, also when the bin is open or a screen waits")
+    func sizeReadsPauseTheRun() async throws {
+        var seen: LibraryEstimateProgress?
+        let store = NextPlanStore(defaults: defaults(), estimator: { progress in
+            seen = progress
+            try? await Task.sleep(for: .milliseconds(400))
+            return Self.run(80)
+        }, isFullAccess: { true })
+        store.startEstimate()
+        try await Task.sleep(for: .milliseconds(50))
+        store.readingBinSizes(true)
+        #expect(seen?.isPaused == true)
+        store.startEstimate()                                   // the bin opens again
+        #expect(seen?.isPaused == true)
+        store.readingBinSizes(false)
+        #expect(seen?.isPaused == false)
+    }
+
+    @Test("A run that ended itself leaves no early answer, and the next bin open starts a new one")
+    func endedRunStartsAgain() async throws {
+        var runs = 0
+        let store = NextPlanStore(defaults: defaults(), estimator: { progress in
+            runs += 1
+            guard runs == 1 else { return Self.run(80) }
+            progress.publish(LibraryEstimate(photos: 10, videos: 5, bytes: Self.gib(60)))
+            try? await Task.sleep(for: .milliseconds(100))
+            return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 1)
+        }, isFullAccess: { true })
+        store.startEstimate()
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(store.estimate == nil)
+        store.startEstimate()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(runs == 2)
+        #expect(store.estimate == gib(80))
     }
 
     @Test("The bin closes: the run pauses, until the bin opens again or a screen waits for the answer")

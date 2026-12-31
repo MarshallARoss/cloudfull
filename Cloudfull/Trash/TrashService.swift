@@ -109,9 +109,10 @@ final class TrashService: ObservableObject {
     /// What the last successful `emptyBin()` took from the library, for the library estimate.
     private(set) var lastEmptied: [EmptiedAsset] = []
 
-    /// The most assets whose size is read before a delete. A bigger bin is scaled from an even sample, so the system
-    /// question never waits long.
-    nonisolated static let emptiedSizeReads = 300
+    /// The most assets whose size is read before a delete. A bigger bin is scaled from an even sample.
+    nonisolated static let emptiedSizeReads = 100
+    /// The longest those reads hold the system question. What is read by then counts, the ratio fills the rest.
+    nonisolated static let emptiedSizeReadLimit: Duration = .milliseconds(500)
 
     /// The all-time total of bytes freed by completed `emptyBin()` passes.
     /// Each pass adds the same `max(bytes - replacementBytes, 0)`
@@ -356,8 +357,11 @@ final class TrashService: ObservableObject {
     /// the library, or if PhotoKit deleted none of the ids this method
     /// asked about. This counts as nothing to do, not success, so a stale
     /// queue can never report a delete that never happened.
+    ///
+    /// `sizesFor` is the library estimate that takes the sizes of the deleted assets (`lastEmptied`). With nil, or
+    /// with nothing to take them, no size is read.
     @discardableResult
-    func emptyBin() async -> Set<String>? {
+    func emptyBin(sizesFor estimate: NextPlanStore? = nil) async -> Set<String>? {
         lastEmptied = []
         await ensureResolverPrimedIfNeeded()
         guard PhotosAccess(library.authStatus).canReadPhotos, resolver.isDestructiveActionSafe else { return nil }
@@ -421,10 +425,14 @@ final class TrashService: ObservableObject {
         defer { pendingEmptyIDs = [] }
 
         // Read before the delete: a deleted asset can no longer be read.
-        let sizeIndexes = LibrarySizeEstimator.evenIndexes(count: targets.count, samples: Self.emptiedSizeReads)
-        let sizes = await Self.allResourcesBytes(ids: sizeIndexes.map { targets[$0].liveID })
         var measured: [Int: Int64] = [:]
-        for index in sizeIndexes { measured[index] = sizes[targets[index].liveID] }
+        if let estimate, estimate.wantsEmptiedSizes {
+            let sizeIndexes = LibrarySizeEstimator.evenIndexes(count: targets.count, samples: Self.emptiedSizeReads)
+            estimate.readingBinSizes(true)
+            let sizes = await Self.allResourcesBytes(ids: sizeIndexes.map { targets[$0].liveID })
+            estimate.readingBinSizes(false)
+            for index in sizeIndexes { measured[index] = sizes[targets[index].liveID] }
+        }
         let filled = Self.libraryBytes(entryBytes: targets.map(\.entry.bytes), measured: measured)
         let asTheLibraryLosesThem = zip(targets, filled).map { target, bytes in
             (liveID: target.liveID, asset: EmptiedAsset(libraryBytes: bytes, replacementBytes: target.entry.replacementBytes,
@@ -510,25 +518,38 @@ final class TrashService: ObservableObject {
 
     // MARK: - What the library loses
 
-    /// The bytes of all the resources of each asset, by local id, read off the main actor on 4 tasks. An asset with no
-    /// readable size has no entry.
+    /// The bytes of all the resources of each asset, by local id, read off the main actor on 4 workers. It returns
+    /// after `emptiedSizeReadLimit` at the latest. An asset with no readable size, or none in time, has no entry.
     private nonisolated static func allResourcesBytes(ids: [String]) async -> [String: Int64] {
-        await withTaskGroup(of: [String: Int64].self) { group in
-            for worker in 0..<LibrarySizeEstimator.workerCount {
-                let part = stride(from: worker, to: ids.count, by: LibrarySizeEstimator.workerCount).map { ids[$0] }
-                if part.isEmpty { continue }
-                group.addTask {
-                    var sizes: [String: Int64] = [:]
-                    PHAsset.fetchAssets(withLocalIdentifiers: part, options: nil).enumerateObjects { asset, _, _ in
-                        sizes[asset.localIdentifier] = PhotoLibraryService.allResourcesBytes(for: asset)
-                    }
-                    return sizes
+        let workers = LibrarySizeEstimator.workerCount
+        let parts = (0..<workers).map { worker in
+            stride(from: worker, to: ids.count, by: workers).map { ids[$0] }
+        }.filter { !$0.isEmpty }
+        return await sizes(of: parts, within: emptiedSizeReadLimit) { part, box in
+            PHAsset.fetchAssets(withLocalIdentifiers: part, options: nil).enumerateObjects { asset, _, stop in
+                if !box.add(asset.localIdentifier, PhotoLibraryService.allResourcesBytes(for: asset)) {
+                    stop.pointee = true
                 }
             }
-            var all: [String: Int64] = [:]
-            for await part in group { all.merge(part) { first, _ in first } }
-            return all
         }
+    }
+
+    /// Runs `read` for each part on its own thread, and returns what is in the box when all parts ended or `limit`
+    /// passed. A read that hangs is not waited for: the box is closed, and `add` tells the reader to stop.
+    nonisolated static func sizes(of parts: [[String]], within limit: Duration,
+                                  read: @escaping @Sendable ([String], BinSizeBox) -> Void) async -> [String: Int64] {
+        let box = BinSizeBox()
+        let (done, finish) = AsyncStream<Void>.makeStream()
+        // Plain dispatch threads: a PhotoKit read blocks, and the time limit must not wait for a free task thread.
+        let queue = DispatchQueue.global(qos: .userInitiated)
+        let group = DispatchGroup()
+        for part in parts {
+            queue.async(group: group) { read(part, box) }
+        }
+        group.notify(queue: queue) { finish.finish() }
+        queue.asyncAfter(deadline: .now() + limit / .seconds(1)) { finish.finish() }
+        for await _ in done {}
+        return box.close()
     }
 
     /// The library bytes of each bin entry: the measured ones as they are. An entry with no measure gets its own size
@@ -898,6 +919,30 @@ final class TrashService: ObservableObject {
             logger.error("TrashService modelContext.save() failed: \(error.localizedDescription, privacy: .public)")
             modelContext.rollback()
             return false
+        }
+    }
+}
+
+/// The sizes the readers of one Empty Bin found so far. `@unchecked Sendable`: the lock guards both values.
+final class BinSizeBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var sizes: [String: Int64] = [:]
+    private var isClosed = false
+
+    /// False: the time is over, so the reader stops.
+    @discardableResult
+    func add(_ id: String, _ bytes: Int64?) -> Bool {
+        lock.withLock {
+            guard !isClosed else { return false }
+            sizes[id] = bytes
+            return true
+        }
+    }
+
+    func close() -> [String: Int64] {
+        lock.withLock {
+            isClosed = true
+            return sizes
         }
     }
 }

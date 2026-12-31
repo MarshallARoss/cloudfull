@@ -20,6 +20,21 @@ struct EmptiedAsset: Equatable, Sendable {
     let queuedAt: Date
 }
 
+/// What an Empty Bin that deleted something does before "You cleared".
+@MainActor
+enum AfterEmptyBin {
+    /// The library loses what was deleted, and path B saves that its bin was emptied. BOTH happen before the wait for a
+    /// run that is still on its way: the app can end during that wait, and the first Empty Bin must not be lost.
+    /// `saved` runs before the wait too; true means path B's first Empty Bin.
+    static func saveThenWait(freed: Int64, gone: [EmptiedAsset], isEstimated: Bool, nextPlan: NextPlanStore,
+                             startPath: StartPathStore, saved: (Bool) -> Void) async {
+        // The estimate is not made again on this screen. First: the savings screen that path B starts needs it.
+        nextPlan.binWasEmptied(freed: freed, gone: gone)
+        saved(startPath.binWasEmptied(bytes: freed, isEstimated: isEstimated))
+        await nextPlan.waitForRun()
+    }
+}
+
 /// The estimated library, for the bin card, the screen after Empty Bin and the savings screen: one shared run, so the
 /// screens agree. The numbers live in memory only: a person's library size never goes to disk. Only the names of the plans already shown on screen 6 are saved.
 @MainActor
@@ -33,6 +48,8 @@ final class NextPlanStore: ObservableObject {
     static let aimKey = "nextPlan.aim"
     /// One estimate is kept this long in memory (1 hour), minus what was emptied.
     static let keepSeconds: TimeInterval = 3_600
+    /// The longest "You cleared" waits for a run that is still on its way.
+    static let emptyWaitLimit: Duration = .seconds(3)
 
     /// S: the estimated library now, in bytes. Includes the bin until it is emptied. Nil: not ready, limited access, or
     /// the estimate failed.
@@ -62,6 +79,8 @@ final class NextPlanStore: ObservableObject {
     /// The bin sheet is closed. Then a run that nobody waits for pauses, so its reads do not run next to the feed.
     private var binIsClosed = false
     private var waiters = 0
+    /// Empty Bin reads the sizes of what it deletes. The run pauses, so it does not slow those reads.
+    private var readsBinSizes = false
 
     /// `estimator` is a fake in tests; `counter` gives the two exact counts (nil: keep the counts of the run).
     init(defaults: UserDefaults = .standard,
@@ -115,7 +134,7 @@ final class NextPlanStore: ObservableObject {
             estimate = nil
             estimateDate = nil
         }
-        progress?.isPaused = false
+        applyPause()
         if isFresh { return }
         guard running == nil else { return }
         if estimate != nil { estimate = nil; estimateDate = nil }   // older than an hour
@@ -137,30 +156,40 @@ final class NextPlanStore: ObservableObject {
     /// when a screen waits for its answer.
     func binClosed() {
         binIsClosed = true
-        pauseIfNobodyWaits()
+        applyPause()
     }
 
-    private func pauseIfNobodyWaits() {
-        progress?.isPaused = binIsClosed && waiters == 0
+    /// The run pauses while Empty Bin reads sizes, and while the bin is closed and nobody waits for the answer.
+    private func applyPause() {
+        progress?.isPaused = readsBinSizes || (binIsClosed && waiters == 0)
+    }
+
+    /// Somebody uses the sizes of the deleted assets: full access, and an estimate or a run to take them from.
+    var wantsEmptiedSizes: Bool { isFullAccess() && (estimate != nil || running != nil) }
+
+    /// Empty Bin starts (true) or ends (false) its size reads.
+    func readingBinSizes(_ reading: Bool) {
+        readsBinSizes = reading
+        applyPause()
     }
 
     /// Waits for the end of the run that is on its way, up to `limit` (nil: no limit). It stops when the caller is
     /// cancelled.
     private func waitForRunToEnd(upTo limit: Duration?) async {
         waiters += 1
-        progress?.isPaused = false
+        applyPause()
         let clock = ContinuousClock()
         let end = limit.map { clock.now.advanced(by: $0) }
         while running != nil, !Task.isCancelled, end.map({ clock.now < $0 }) ?? true {
             try? await Task.sleep(for: .milliseconds(50))
         }
         waiters -= 1
-        pauseIfNobodyWaits()
+        applyPause()
     }
 
     /// After an Empty Bin, before "You cleared": that screen shows a library number only from a finished run, so it
     /// waits a short time for one.
-    func waitForRun(upTo limit: Duration = .seconds(5)) async {
+    func waitForRun(upTo limit: Duration = NextPlanStore.emptyWaitLimit) async {
         guard running != nil else { return }
         await waitForRunToEnd(upTo: limit)
     }
@@ -190,7 +219,13 @@ final class NextPlanStore: ObservableObject {
         running = nil
         progress = nil
         runMilliseconds = run.milliseconds
-        if let library = run.estimate { take(library, isFinal: true) }
+        if let library = run.estimate {
+            take(library, isFinal: true)
+        } else if run.failure == .cancelled {
+            // The run ended itself after a long pause. Its early answer goes, so the next bin open starts a new run.
+            estimate = nil
+            estimateDate = nil
+        }
     }
 
     /// Takes an answer of the run: what it says, minus what was emptied since it started. Only a final answer saves a

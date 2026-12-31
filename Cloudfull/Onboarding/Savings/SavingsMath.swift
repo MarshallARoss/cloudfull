@@ -21,8 +21,8 @@ enum SavingsSkipReason: String, Error, Sendable, CaseIterable {
     case notReady
 }
 
-/// Everything the numbers screen and the paywall band show. Every amount comes from the ROUNDED library size and the
-/// ROUNDED yearly prices, so no two shown numbers disagree.
+/// Everything the numbers screen and the paywall band show. Every amount of money comes from the ROUNDED yearly
+/// prices, so no two shown amounts disagree. The GB to delete comes from the exact bytes.
 struct SavingsOffer: Equatable, Sendable {
     /// The shown library size in iCloud GB (binary), rounded, and kept on the same side of each plan as the exact size.
     let libraryGB: Int
@@ -87,13 +87,13 @@ enum SavingsMath {
         min(max(shownGB(bytes: bytes), 5 * (smallerCapacity / 5 + 1)), 5 * (capacity / 5))
     }
 
-    /// The GB to delete to fit the smaller tier, in the GB of file sizes (1,000,000,000 bytes), as the app counts every
-    /// deleted byte (`Fmt.bytes`). The excess is taken from the larger of the exact bytes and the shown iCloud size,
-    /// and the result is the next multiple of 5 strictly above it. So a person who clears this much fits the plan.
-    static func deleteGB(library: Int, smallerCapacity: Int, bytes: Int64 = 0) -> Int {
-        let shown = Int64(library) * ICloudTier.bytesPerGB
-        let excess = max(max(bytes, shown) - Int64(smallerCapacity) * ICloudTier.bytesPerGB, 0)
-        return 5 * (Int(excess / 5_000_000_000) + 1)
+    /// The one "how much to delete" of the app: "Delete with Cloudfull" on the savings screen and "About X GB to go"
+    /// on "You cleared". `excess` is the exact bytes over the plan. The result is in the GB of file sizes
+    /// (1,000,000,000 bytes), as the app counts every deleted byte (`Fmt.bytes`), rounded up to the next 5. So a person
+    /// who clears this much fits the plan. Nothing over gives 0.
+    static func deleteGB(excess: Int64) -> Int {
+        guard excess > 0 else { return 0 }
+        return 5 * Int((excess - 1) / 5_000_000_000 + 1)
     }
 
     /// The decimals a currency shows. JPY and KRW have no minor unit, so they use 0. A currency where a year of the
@@ -132,7 +132,8 @@ enum SavingsMath {
             videos: estimate.videos,
             fits: fits,
             smaller: smaller,
-            deleteGB: deleteGB(library: library, smallerCapacity: smaller.capacity, bytes: estimate.bytes),
+            // From the exact bytes, not from the rounded library.
+            deleteGB: deleteGB(excess: estimate.bytes - smaller.capacityBytes),
             currency: prices.currency,
             digits: places,
             pricesKey: pricesKey,

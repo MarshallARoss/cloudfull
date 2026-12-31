@@ -22,11 +22,11 @@ struct SavingsUsdCase: Sendable, CustomTestStringConvertible {
 }
 
 let savingsUsdCases: [SavingsUsdCase] = [
-    SavingsUsdCase(gigabytes: 53, library: 55, fits: .gb200, smaller: .gb50, delete: 10, cost: [36, 180, 360], save: [24, 120, 240]),
+    SavingsUsdCase(gigabytes: 53, library: 55, fits: .gb200, smaller: .gb50, delete: 5, cost: [36, 180, 360], save: [24, 120, 240]),
     SavingsUsdCase(gigabytes: 87, library: 85, fits: .gb200, smaller: .gb50, delete: 40, cost: [36, 180, 360], save: [24, 120, 240]),
     SavingsUsdCase(gigabytes: 150, library: 150, fits: .gb200, smaller: .gb50, delete: 110, cost: [36, 180, 360], save: [24, 120, 240]),
     SavingsUsdCase(gigabytes: 200, library: 200, fits: .gb200, smaller: .gb50, delete: 165, cost: [36, 180, 360], save: [24, 120, 240]),
-    SavingsUsdCase(gigabytes: 208, library: 210, fits: .tb2, smaller: .gb200, delete: 15, cost: [120, 600, 1_200], save: [84, 420, 840]),
+    SavingsUsdCase(gigabytes: 208, library: 210, fits: .tb2, smaller: .gb200, delete: 10, cost: [120, 600, 1_200], save: [84, 420, 840]),
     SavingsUsdCase(gigabytes: 310, library: 310, fits: .tb2, smaller: .gb200, delete: 120, cost: [120, 600, 1_200], save: [84, 420, 840]),
     SavingsUsdCase(gigabytes: 2_450, library: 2_450, fits: .tb6, smaller: .tb2, delete: 435, cost: [360, 1_800, 3_600], save: [240, 1_200, 2_400]),
     SavingsUsdCase(gigabytes: 6_050, library: 6_050, fits: .tb6, smaller: .tb2, delete: 4_300, cost: [360, 1_800, 3_600], save: [240, 1_200, 2_400]),
@@ -90,19 +90,15 @@ struct SavingsMathTests {
         #expect(SavingsMath.shownGB(bytes: gib(52.5)) == 55)
     }
 
-    @Test("deleteGB: in file GB (decimal), the next multiple of 5 strictly above the excess")
+    @Test("deleteGB: the exact bytes over the plan, in file GB (decimal), up to the next 5; nothing over is 0")
     func deleteGB() {
-        #expect(SavingsMath.deleteGB(library: 55, smallerCapacity: 50) == 10)
-        #expect(SavingsMath.deleteGB(library: 85, smallerCapacity: 50) == 40)
-        #expect(SavingsMath.deleteGB(library: 150, smallerCapacity: 50) == 110)
-        #expect(SavingsMath.deleteGB(library: 200, smallerCapacity: 50) == 165)
-        #expect(SavingsMath.deleteGB(library: 210, smallerCapacity: 200) == 15)
-        #expect(SavingsMath.deleteGB(library: 310, smallerCapacity: 200) == 120)
-        #expect(SavingsMath.deleteGB(library: 2_450, smallerCapacity: 2_000) == 485)
-        #expect(SavingsMath.deleteGB(library: 6_050, smallerCapacity: 6_000) == 55)
-        #expect(SavingsMath.deleteGB(library: 12_000, smallerCapacity: 6_000) == 6_445)
-        // Never negative, even for a library below the smaller tier.
-        #expect(SavingsMath.deleteGB(library: 40, smallerCapacity: 50) == 5)
+        #expect(SavingsMath.deleteGB(excess: -1) == 0)
+        #expect(SavingsMath.deleteGB(excess: 0) == 0)
+        #expect(SavingsMath.deleteGB(excess: 1) == 5)
+        #expect(SavingsMath.deleteGB(excess: 5_000_000_000) == 5, "clearing exactly the excess fits")
+        #expect(SavingsMath.deleteGB(excess: 5_000_000_001) == 10)
+        #expect(SavingsMath.deleteGB(excess: ICloudTier.bytesPerGB) == 5, "51 iCloud GB over the 50 GB plan")
+        #expect(SavingsMath.deleteGB(excess: 100 * ICloudTier.bytesPerGB) == 110)
     }
 
     @Test("digits: 0 for most currencies, 2 for small unit prices, 0 always for JPY and KRW")
@@ -285,7 +281,7 @@ struct SavingsMathTests {
         #expect(result.smaller == .tb2)
         #expect(result.yearlyCost == 720)
         #expect(result.yearlySaving == 600)
-        #expect(result.deleteGB == SavingsMath.deleteGB(library: 2_450, smallerCapacity: 2_048))
+        #expect(result.deleteGB == SavingsMath.deleteGB(excess: (2_450 - 2_048) * ICloudTier.bytesPerGB))
     }
 
     @Test("A storefront with no 12 TB tier skips above 6 TB")
@@ -310,7 +306,7 @@ struct SavingsMathTests {
                 let result = try SavingsMath.offer(estimate: estimate, prices: row.entry, pricesKey: row.key).get()
                 #expect(result.libraryGB == shown, "\(row.key) \(shown)")
                 #expect(result.fits.capacity >= shown, "\(row.key) \(shown) fits")
-                #expect(shown - result.deleteGB < result.smaller.capacity, "\(row.key) \(shown) delete")
+                #expect(shown - result.deleteGB <= result.smaller.capacity, "\(row.key) \(shown) delete")
                 #expect(result.deleteGB % 5 == 0, "\(row.key) \(shown) multiple of 5")
                 #expect(result.smaller.capacity < result.fits.capacity, "\(row.key) \(shown) order")
                 let smallerYear = SavingsMath.yearly(result.smaller, in: row.entry, digits: result.digits)
@@ -350,7 +346,9 @@ struct SavingsMathTests {
             #expect(gib(gigabytes) <= result.fits.capacityBytes, "\(gigabytes) fits")
             #expect(gib(gigabytes) > result.smaller.capacityBytes, "\(gigabytes) needs no smaller plan")
             #expect(result.libraryGB <= result.fits.capacity && result.libraryGB > result.smaller.capacity, "\(gigabytes) shown")
-            #expect(result.libraryGB - result.deleteGB < result.smaller.capacity, "\(gigabytes) delete, shown")
+            if result.smaller == .gb50 || result.smaller == .gb200 {
+                #expect(result.libraryGB - result.deleteGB <= result.smaller.capacity, "\(gigabytes) delete, shown")
+            }
             #expect(gib(gigabytes) - Int64(result.deleteGB) * ICloudTier.bytesPerGB < result.smaller.capacityBytes,
                     "\(gigabytes) delete, exact")
             gigabytes += 0.7
@@ -370,11 +368,28 @@ struct SavingsMathTests {
         while gigabytes <= 12_288 {
             let result = try offer(gigabytes, us)
             let left = gib(gigabytes) - Int64(result.deleteGB) * 1_000_000_000
-            #expect(left < result.smaller.capacityBytes, "\(gigabytes) exact")
-            let shownLeft = Int64(result.libraryGB) * ICloudTier.bytesPerGB - Int64(result.deleteGB) * 1_000_000_000
-            #expect(shownLeft < result.smaller.capacityBytes, "\(gigabytes) shown")
+            #expect(left <= result.smaller.capacityBytes, "\(gigabytes) exact")
             gigabytes += 0.7
         }
+    }
+
+    @Test("\"You cleared\" and the savings screen name the same GB for the same plan, 51 to 250 GB")
+    func theTwoScreensNameOneAmount() throws {
+        var compared = 0
+        for quarter in (51 * 4)...(250 * 4) {
+            let gigabytes = Double(quarter) / 4
+            let saved = try offer(gigabytes, us)
+            #expect(saved.libraryGB - saved.deleteGB <= saved.smaller.capacity, "\(gigabytes) shown")
+            let screen = NextPlanMath.screen(librarySize: gib(gigabytes), clearedTotal: 1_000_000_000,
+                                             clearedNow: 1_000_000_000)
+            // Far from the plan the screen shows a near goal, and a full bar shows no amount.
+            guard case .plan(let tier, let toGo, _) = screen, toGo > 0 else { continue }
+            #expect(tier == saved.smaller, "\(gigabytes) plan")
+            #expect(SavingsMath.deleteGB(excess: toGo) == saved.deleteGB, "\(gigabytes) amount")
+            compared += 1
+        }
+        #expect(compared > 350)
+        #expect(try offer(51, us).deleteGB == 5)
     }
 
     // MARK: Formatting
