@@ -263,7 +263,7 @@ struct DailyCleanUpScreen: View {
                           bundle: bundle, locale: locale)
             bandBreaks = String(localized: "People with a daily reminder\nclean \(DailyCleanUpScreen.cleanTimes)x more storage and\npay less for iCloud.",
                                 bundle: bundle, locale: locale)
-            skip = String(localized: "I like overpaying", bundle: bundle, locale: locale)
+            skip = String(localized: "I like overpaying. Skip", bundle: bundle, locale: locale)
             enable = String(localized: "Enable notifications", bundle: bundle, locale: locale)
         }
     }

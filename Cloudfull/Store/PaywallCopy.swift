@@ -27,7 +27,7 @@ enum PaywallCopy {
     /// "$9.99 once".
     static func priceOnce(_ price: String) -> String { String(localized: "\(price) once") }
     /// The pay button.
-    static func payOnce(_ price: String) -> String { String(localized: "Pay \(price) once") }
+    static let buyNow = String(localized: "Buy now")
     /// Under the price.
     static let onceCaption = String(localized: "One payment. No subscription. Thanks for supporting a small business.")
     /// While the product has not loaded.

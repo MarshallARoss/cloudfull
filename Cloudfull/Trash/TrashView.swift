@@ -240,6 +240,9 @@ struct TrashView: View {
 
     /// The screen is on screen now: only here the plan is used up and the keys count.
     private func clearedScreenShown(_ content: ClearedContent) {
+        #if DEBUG
+        DiagnosticsLog.shared.log("EmptyBin", "cleared_screen_shown")
+        #endif
         ClearedCounting.shown(content, nextPlan: nextPlan, usage: Usage.shared)
     }
 

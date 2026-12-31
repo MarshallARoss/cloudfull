@@ -988,15 +988,13 @@ struct PaywallOncePrice: View {
     }
 }
 
-/// The primary button: "Pay $9.99 once".
+/// The primary button: "Buy now". The card above it shows the price.
 private struct PaywallPayButtonStyle: ProductViewStyle {
     func makeBody(configuration: Configuration) -> some View {
-        let price = PaywallOncePrice.price(configuration)
         Button {
             configuration.purchase()
         } label: {
-            // With no price the button is off and names no amount.
-            PaywallPayLabel(text: price == PaywallCopy.pricePlaceholder ? PaywallCopy.hardTitle : PaywallCopy.payOnce(price))
+            PaywallPayLabel(text: PaywallCopy.buyNow)
         }
         .buttonStyle(PaywallPlanButtonStyle())
         .disabled(configuration.product == nil)

@@ -398,7 +398,7 @@ enum LibrarySizeEstimator {
             while let progress, progress.isPaused {
                 if Task.isCancelled || pauseStarted.duration(to: clock.now) >= progress.pauseLimit { return nil }
                 let started = clock.now
-                try? await Task.sleep(for: min(.seconds(1), progress.pauseLimit))
+                try? await Task.sleep(for: min(.milliseconds(200), progress.pauseLimit))
                 gathered.pausedMilliseconds += milliseconds(since: started)
             }
             if Task.isCancelled { return nil }

@@ -178,6 +178,7 @@ final class StreakReminder: ObservableObject {
             granted = await notifier.requestAuthorization()
             Usage.shared.notificationPermissionAnswered(granted: granted)
         }
+        if granted { AdEvents.shared.notificationsAllowed() }
         authorization = await notifier.authorizationStatus()
         isDenied = authorization == .denied
         // The tap counts as ON. When iOS denies, the wish stays on: the hint shows, and when iOS allows it later the

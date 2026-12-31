@@ -156,9 +156,9 @@ struct PaywallLayoutTests {
                 let view = PaywallOncePrice(text: PaywallCopy.priceOnce(price), size: 34).frame(width: width)
                 #expect(size(view, width: width).height < 34 * 1.6, "\(price) at \(width) pt")
             }
-            let button = size(Text(PaywallCopy.payOnce(price)).font(.body.weight(.bold)).fixedSize(), width: nil)
-            #expect(button.width <= 375 - 2 * OnboardingStyle.columnInset - 24, "\(price): \(button.width)")
         }
+        let button = size(Text(PaywallCopy.buyNow).font(.body.weight(.bold)).fixedSize(), width: nil)
+        #expect(button.width <= 375 - 2 * OnboardingStyle.columnInset - 24, "\(button.width)")
     }
 
     // MARK: - The saving band (1.3.12)

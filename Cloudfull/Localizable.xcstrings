@@ -5217,6 +5217,71 @@
         }
       }
     },
+    "Buy now" : {
+      "comment" : "Price screen: the button that buys. The price stands above it, in the white card.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt kaufen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprar ahora"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprar ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acheter maintenant"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acquista ora"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今すぐ購入"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금 구입"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprar agora"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即购买"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "立即購買"
+          }
+        }
+      }
+    },
     "Buy once to delete,\nkeep, share, organize,\nshrink videos, and more." : {
       "comment" : "Price screen body, three lines for a narrow phone",
       "localizations" : {
@@ -5477,67 +5542,67 @@
         }
       }
     },
-    "can get you from the\n%@/month plan" : {
+    "can get you from the\n%@/month iCloud plan" : {
       "comment" : "Savings path, screen 2, after \"Using Cloudfull every day\". %@ = Apple’s price for one month now, e.g. \"$9.99\". A line break may move.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "kommst du vom Tarif\nfür %@/Monat"
+            "value" : "kommst du vom iCloud-Tarif\nfür %@/Monat"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "puede bajarte del\nplan de %@/mes"
+            "value" : "puede bajarte del plan\nde iCloud de %@/mes"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "puede bajarte del\nplan de %@/mes"
+            "value" : "puede bajarte del plan\nde iCloud de %@/mes"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "vous pouvez passer\ndu forfait à %@/mois"
+            "value" : "vous pouvez passer du\nforfait iCloud à %@/mois"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "puoi passare dal\npiano da %@/mese"
+            "value" : "puoi passare dal piano\niCloud da %@/mese"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "月%@の\nプランから"
+            "value" : "月%@の\niCloudプランから"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "월 %@\n요금제에서"
+            "value" : "월 %@\niCloud 요금제에서"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "você pode sair do\nplano de %@/mês"
+            "value" : "você pode sair do plano\ndo iCloud de %@/mês"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "就能从每月\n%@ 的方案"
+            "value" : "就能从每月\n%@ 的 iCloud 方案"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "就能從每月\n%@ 的方案"
+            "value" : "就能從每月\n%@ 的 iCloud 方案"
           }
         }
       }
@@ -9946,67 +10011,67 @@
         }
       }
     },
-    "down to the\n%@/month plan" : {
+    "down to the\n%@/month iCloud plan" : {
       "comment" : "Savings path, screen 2, the end of the sentence. %@ = Apple’s price for one month of the smaller plan, e.g. \"$2.99\". A line break may move.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "runter auf den Tarif\nfür %@/Monat"
+            "value" : "runter auf den iCloud-Tarif\nfür %@/Monat"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "al plan\nde %@/mes"
+            "value" : "al plan de iCloud\nde %@/mes"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "al plan\nde %@/mes"
+            "value" : "al plan de iCloud\nde %@/mes"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "au forfait à\n%@/mois"
+            "value" : "au forfait iCloud\nà %@/mois"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "al piano\nda %@/mese"
+            "value" : "al piano iCloud\nda %@/mese"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "月%@のプランに\n下げられます"
+            "value" : "月%@のiCloudプランに\n下げられます"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "월 %@ 요금제로\n내릴 수 있어요"
+            "value" : "월 %@ iCloud 요금제로\n내릴 수 있어요"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "para o plano\nde %@/mês"
+            "value" : "para o plano do iCloud\nde %@/mês"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "降到每月\n%@ 的方案"
+            "value" : "降到每月\n%@ 的 iCloud 方案"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "降到每月\n%@ 的方案"
+            "value" : "降到每月\n%@ 的 iCloud 方案"
           }
         }
       }
@@ -12075,67 +12140,67 @@
         }
       }
     },
-    "I like overpaying" : {
-      "comment" : "Onboarding, screen 5: button that skips the daily reminder. A joke about paying too much for iCloud: translate the joke, not the words. Keep it short.",
+    "I like overpaying. Skip" : {
+      "comment" : "Onboarding, screen 5: button that skips the daily reminder. A joke about paying too much for iCloud, then the word \"Skip\" (as on the other Skip buttons): translate the joke, not the words. Keep it short.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ich zahle gern drauf"
+            "value" : "Ich zahle gern drauf. Überspringen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Me encanta pagar de más"
+            "value" : "Me encanta pagar de más. Omitir"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Me encanta pagar de más"
+            "value" : "Me encanta pagar de más. Omitir"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "J’adore payer trop cher"
+            "value" : "J’adore payer trop cher. Passer"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adoro pagare troppo"
+            "value" : "Adoro pagare troppo. Salta"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "払いすぎるのが好き"
+            "value" : "払いすぎるのが好き。スキップ"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "돈 더 내는 게 좋아요"
+            "value" : "돈 더 내는 게 좋아요. 건너뛰기"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Adoro pagar mais caro"
+            "value" : "Adoro pagar mais caro. Pular"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "我就爱多花钱"
+            "value" : "我就爱多花钱。跳过"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "我就愛多花錢"
+            "value" : "我就愛多花錢。略過"
           }
         }
       }
@@ -17661,71 +17726,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全景"
-          }
-        }
-      }
-    },
-    "Pay %@ once" : {
-      "comment" : "The pay button. %@ is the price",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einmal %@ zahlen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pagar %@ una sola vez"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pagar %@ una sola vez"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Payer %@ une seule fois"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paga %@ una volta sola"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@を1回だけ支払う"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ 한 번만 결제"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pagar %@ uma vez"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只付一次 %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只付一次 %@"
           }
         }
       }
@@ -27545,73 +27545,73 @@
         }
       }
     },
-    "Using Cloudfull every day can get you from the %@ a month plan down to the %@ a month plan." : {
+    "Using Cloudfull every day can get you from the %@ a month iCloud plan down to the %@ a month iCloud plan." : {
       "comment" : "VoiceOver for savings screen 2, one sentence. The two %@ are Apple’s prices for one month: the plan now, then the smaller plan.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wenn du Cloudfull jeden Tag nutzt, kommst du vom Tarif für %1$@ im Monat runter auf den Tarif für %2$@ im Monat."
+            "value" : "Wenn du Cloudfull jeden Tag nutzt, kommst du vom iCloud-Tarif für %1$@ im Monat runter auf den iCloud-Tarif für %2$@ im Monat."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Using Cloudfull every day can get you from the %1$@ a month plan down to the %2$@ a month plan."
+            "value" : "Using Cloudfull every day can get you from the %1$@ a month iCloud plan down to the %2$@ a month iCloud plan."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usar Cloudfull cada día puede bajarte del plan de %1$@ al mes al plan de %2$@ al mes."
+            "value" : "Usar Cloudfull cada día puede bajarte del plan de iCloud de %1$@ al mes al plan de iCloud de %2$@ al mes."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usar Cloudfull cada día puede bajarte del plan de %1$@ al mes al plan de %2$@ al mes."
+            "value" : "Usar Cloudfull cada día puede bajarte del plan de iCloud de %1$@ al mes al plan de iCloud de %2$@ al mes."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En utilisant Cloudfull chaque jour, vous pouvez passer du forfait à %1$@ par mois au forfait à %2$@ par mois."
+            "value" : "En utilisant Cloudfull chaque jour, vous pouvez passer du forfait iCloud à %1$@ par mois au forfait iCloud à %2$@ par mois."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usando Cloudfull ogni giorno puoi passare dal piano da %1$@ al mese al piano da %2$@ al mese."
+            "value" : "Usando Cloudfull ogni giorno puoi passare dal piano iCloud da %1$@ al mese al piano iCloud da %2$@ al mese."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfullを毎日使えば、月%1$@のプランから月%2$@のプランに下げられます。"
+            "value" : "Cloudfullを毎日使えば、月%1$@のiCloudプランから月%2$@のiCloudプランに下げられます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull을 매일 쓰면 월 %1$@ 요금제에서 월 %2$@ 요금제로 내릴 수 있어요."
+            "value" : "Cloudfull을 매일 쓰면 월 %1$@ iCloud 요금제에서 월 %2$@ iCloud 요금제로 내릴 수 있어요."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Usando o Cloudfull todo dia, você pode sair do plano de %1$@ por mês para o plano de %2$@ por mês."
+            "value" : "Usando o Cloudfull todo dia, você pode sair do plano do iCloud de %1$@ por mês para o plano do iCloud de %2$@ por mês."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每天使用 Cloudfull，就能从每月 %1$@ 的方案降到每月 %2$@ 的方案。"
+            "value" : "每天使用 Cloudfull，就能从每月 %1$@ 的 iCloud 方案降到每月 %2$@ 的 iCloud 方案。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每天使用 Cloudfull，就能從每月 %1$@ 的方案降到每月 %2$@ 的方案。"
+            "value" : "每天使用 Cloudfull，就能從每月 %1$@ 的 iCloud 方案降到每月 %2$@ 的 iCloud 方案。"
           }
         }
       }
@@ -28532,8 +28532,73 @@
         }
       }
     },
+    "What does iCloud cost?" : {
+      "comment" : "Savings path: the button of screen 3 (\"That’s a savings of $240 every year\"). The next screen shows what Apple charges for iCloud.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was kostet iCloud?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cuánto cuesta iCloud?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cuánto cuesta iCloud?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Combien coûte iCloud ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quanto costa iCloud?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloudの料金はいくら？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud는 얼마예요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quanto custa o iCloud?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 要多少钱？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud 要多少錢？"
+          }
+        }
+      }
+    },
     "What does it cost?" : {
-      "comment" : "Savings path: the button of screen 3, and a chat bubble the person asks. \"It\" = Cloudfull.",
+      "comment" : "Savings path, the chat: a bubble the person asks. \"It\" = Cloudfull.",
       "localizations" : {
         "de" : {
           "stringUnit" : {

@@ -146,7 +146,8 @@ struct CloudfullApp: App {
                 defaults.removeObject(forKey: key)
             }
             for key in [OnboardingFlowStore.stageKey, FirstPayment.flowVersionKey, Entitlements.adPaywallShownKey,
-                        AdEvents.firstItemInBinSentKey, AdEvents.firstEmptyBinSentKey, StartPathStore.debugPathKey,
+                        AdEvents.firstItemInBinSentKey, AdEvents.firstEmptyBinSentKey,
+                        AdEvents.notificationsAllowedSentKey, StartPathStore.debugPathKey,
                         Entitlements.hadPlanKey, Entitlements.everPaidKey] {
                 defaults.removeObject(forKey: key)
             }

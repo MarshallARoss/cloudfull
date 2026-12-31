@@ -96,7 +96,8 @@ final class NextPlanStore: ObservableObject {
     /// Gets every finished estimate, after what was emptied is taken off. Live: the plan-size ad events.
     private let onFinalEstimate: @MainActor (Int64) -> Void
     private var waiters = 0
-    /// Empty Bin reads the sizes of what it deletes. The run pauses, so it does not slow those reads.
+    /// Empty Bin reads the sizes of what it deletes, then asks iOS to delete. No new round of the run starts until the
+    /// app is no longer active (the question of iOS is up) or iOS answered. A round that already runs ends first.
     private var readsBinSizes = false
 
     /// `estimator` is a fake in tests; `counter` gives the two exact counts (nil: keep the counts of the run).
@@ -211,7 +212,7 @@ final class NextPlanStore: ObservableObject {
         applyPause()
     }
 
-    /// The run pauses while Empty Bin reads sizes, and while the bin is closed and nobody waits for the answer. The
+    /// The run pauses while Empty Bin reads sizes and asks iOS (`readingBinSizes`), and while the bin is closed and nobody waits for the answer. The
     /// early run goes on with the bin closed while `earlyMayRun`, with one worker; a bin or a screen that waits takes
     /// the normal count from the next round.
     private func applyPause() {
@@ -223,7 +224,7 @@ final class NextPlanStore: ObservableObject {
     /// Somebody uses the sizes of the deleted assets: full access, and an estimate or a run to take them from.
     var wantsEmptiedSizes: Bool { isFullAccess() && (estimate != nil || running != nil) }
 
-    /// Empty Bin starts (true) or ends (false) its size reads.
+    /// Empty Bin starts its size reads (true), or the question of iOS is up or answered (false).
     func readingBinSizes(_ reading: Bool) {
         readsBinSizes = reading
         applyPause()

@@ -153,6 +153,7 @@ final class DailyReminder: ObservableObject {
         let granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
         if wasUndecided { Usage.shared.notificationPermissionAnswered(granted: granted) }
         if granted {
+            AdEvents.shared.notificationsAllowed()
             isEnabled = true
             isDenied = false
             defaults.set(true, forKey: Keys.enabled)

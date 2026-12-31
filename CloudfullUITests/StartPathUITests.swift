@@ -78,7 +78,17 @@ final class StartPathUITests: XCTestCase {
             tapContinue()
         }
         let allow = springboard.buttons["Allow Full Access"]
-        if allow.waitForExistence(timeout: 90) { allow.tap() } else { XCTFail("no Photos question from iOS") }
+        allowPhotos(allow)
+    }
+
+    /// Taps "Allow Full Access". iOS can miss a tap while its question still moves in: tap again, as a person does.
+    private func allowPhotos(_ allow: XCUIElement) {
+        guard allow.waitForExistence(timeout: 90) else { return XCTFail("no Photos question from iOS") }
+        for _ in 0..<4 where allow.exists {
+            allow.tap()
+            if allow.waitForNonExistence(timeout: 5) { return }
+        }
+        XCTAssertFalse(allow.exists, "the Photos question did not go")
     }
 
     /// Notifications (Skip), "Keep the best", the numbers screen if it comes, then the price.
@@ -268,7 +278,7 @@ final class StartPathUITests: XCTestCase {
             tapContinue()
         }
         let allow = springboard.buttons["Allow Full Access"]
-        if allow.waitForExistence(timeout: 90) { allow.tap() } else { XCTFail("no Photos question from iOS") }
+        allowPhotos(allow)
 
         see("rail_trash", 90)
         see("start_tip_swipe")
@@ -557,7 +567,7 @@ final class StartPathUITests: XCTestCase {
         guard element("onboarding_title_allowAccess").waitForExistence(timeout: 5) else { return }
         tapContinue()
         let allow = springboard.buttons["Allow Full Access"]
-        if allow.waitForExistence(timeout: 90) { allow.tap() } else { XCTFail("no Photos question from iOS") }
+        allowPhotos(allow)
     }
 
     private func noPrice(_ seconds: TimeInterval, _ why: String) {
@@ -612,7 +622,7 @@ final class StartPathUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Bin"].waitForNonExistence(timeout: 10), "the bin did not close")
     }
 
-    /// Screen 5: no button before the wheel moved, then "I like overpaying".
+    /// Screen 5: no button before the wheel moved, then "I like overpaying. Skip".
     private func passNotifications(_ name: String) {
         see("onboarding_title_notifications", 60)
         let wheel = app.pickerWheels.element(boundBy: 0)

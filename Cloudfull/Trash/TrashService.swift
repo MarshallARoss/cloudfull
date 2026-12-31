@@ -9,6 +9,7 @@
 import Foundation
 import Photos
 import SwiftData
+import UIKit
 import os
 
 /// The trash queue holds assets the user swiped to delete. The service has
@@ -372,7 +373,7 @@ final class TrashService: ObservableObject {
             DiagnosticsLog.shared.log("EmptyBin", "\(step)_ms_\(Int((now - mark) / .milliseconds(1)))_rows_\(entries.count)")
             mark = now
         }
-        logStep("tap")
+        logStep("tap_measuring_\(estimate?.isEstimating ?? false)")
         #endif
         await ensureResolverPrimedIfNeeded()
         #if DEBUG
@@ -447,7 +448,6 @@ final class TrashService: ObservableObject {
             let sizeIndexes = LibrarySizeEstimator.evenIndexes(count: targets.count, samples: Self.emptiedSizeReads)
             estimate.readingBinSizes(true)
             let sizes = await Self.allResourcesBytes(ids: sizeIndexes.map { targets[$0].liveID })
-            estimate.readingBinSizes(false)
             for index in sizeIndexes { measured[index] = sizes[targets[index].liveID] }
         }
         let filled = Self.libraryBytes(entryBytes: targets.map(\.entry.bytes), measured: measured)
@@ -460,7 +460,17 @@ final class TrashService: ObservableObject {
         logStep("sizes_asks_ios_now")
         defer { logStep("end") }
         #endif
+        // The library estimate starts no new round until the question of iOS is up, so that fewer of its reads run
+        // next to the ask. It goes on while the person reads.
+        let question = DeleteQuestionWatch { isUp in
+            if isUp { estimate?.readingBinSizes(false) }
+            #if DEBUG
+            logStep(isUp ? "question_up" : "question_gone")
+            #endif
+        }
         let answer = await library.deleteAssets(ids: liveIDs)
+        question.stop()
+        estimate?.readingBinSizes(false)
         #if DEBUG
         logStep("ios_answered_\(answer != nil)")
         #endif
@@ -970,4 +980,24 @@ final class BinSizeBox: @unchecked Sendable {
             return sizes
         }
     }
+}
+
+/// Tells when the app stops being active after the ask (iOS shows its delete question, or the person leaves the app)
+/// and when it is active again.
+@MainActor
+private final class DeleteQuestionWatch: NSObject {
+    private let changed: @MainActor (_ isUp: Bool) -> Void
+
+    init(changed: @escaping @MainActor (_ isUp: Bool) -> Void) {
+        self.changed = changed
+        super.init()
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(resigned), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(activated), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    func stop() { NotificationCenter.default.removeObserver(self) }
+
+    @objc private func resigned() { changed(true) }
+    @objc private func activated() { changed(false) }
 }

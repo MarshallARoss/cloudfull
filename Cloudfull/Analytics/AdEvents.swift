@@ -250,6 +250,7 @@ extension AdEvent {
         case .photosAllowed: return "photosAllowed"
         case .firstItemInBin: return "firstItemInBin"
         case .firstEmptyBin: return "firstEmptyBin"
+        case .notificationsAllowed: return "notificationsAllowed"
         }
     }
 }
@@ -342,6 +343,9 @@ enum AdEvent: Equatable, Sendable {
     /// New B: the first Empty Bin that deleted something. Once per install (`AdEvents.firstEmptyBin()`). No value,
     /// no count, no size.
     case firstEmptyBin
+    /// The person allowed notifications in the question of iOS. Once per install (`AdEvents.notificationsAllowed()`).
+    /// Never for a "no". No value, no reminder time.
+    case notificationsAllowed
 }
 
 struct AdPurchase: Equatable, Sendable {
@@ -478,6 +482,8 @@ final class AdEvents {
     static let firstItemInBinSentKey = "ads.firstItemInBinSent"
     /// UserDefaults Bool: the "first Empty Bin" ad event was sent (or tried) for this install.
     static let firstEmptyBinSentKey = "ads.firstEmptyBinSent"
+    /// UserDefaults Bool: the "notifications allowed" ad event was sent (or tried) for this install.
+    static let notificationsAllowedSentKey = "ads.notificationsAllowedSent"
     #if DEBUG
     /// Debug builds only. Clears the first-payment marker and its day and seed keys at launch, so a
     /// second sandbox test can send `Paid` again (`FirstPayment.debugReset`).
@@ -882,6 +888,14 @@ final class AdEvents {
         tutorialCompleted()
     }
 
+    /// The person asked for a reminder and iOS allows notifications (`DailyReminder.enable`, `StreakReminder.enable`).
+    /// Once per install, like `firstItemInBin`.
+    func notificationsAllowed() {
+        guard !defaults.bool(forKey: Self.notificationsAllowedSentKey) else { return }
+        defaults.set(true, forKey: Self.notificationsAllowedSentKey)
+        sendOrHold(.notificationsAllowed)
+    }
+
     /// Reads the library size off the main thread, then sends each new tier. Cheap (a fetch count, no
     /// enumeration), and it runs after the ad launch decision, never on the onboarding path. Safe to
     /// call at every foreground: it ends at once when every tier was sent already.
@@ -1263,8 +1277,8 @@ final class AdEvents {
 /// Which event each network receives for each app event. Pure, so a test pins it. The sinks only
 /// translate these cases to the vendor's own constants.
 enum AdEventMap {
-    enum Meta: Equatable { case libraryTier(AdLibraryTier), planTier(AdPlanTier), photosAllowed, firstItemInBin, firstEmptyBin, viewedContent, initiatedCheckout, subscribeInitiatedCheckout, startTrial, subscribe, purchase, paid, completedTutorial }
-    enum Firebase: Equatable { case libraryTier(AdLibraryTier), planTier(AdPlanTier), photosAllowed, firstItemInBin, firstEmptyBin, viewItem, beginCheckout, trialStarted, transaction, paid, tutorialComplete }
+    enum Meta: Equatable { case libraryTier(AdLibraryTier), planTier(AdPlanTier), photosAllowed, firstItemInBin, firstEmptyBin, notificationsAllowed, viewedContent, initiatedCheckout, subscribeInitiatedCheckout, startTrial, subscribe, purchase, paid, completedTutorial }
+    enum Firebase: Equatable { case libraryTier(AdLibraryTier), planTier(AdPlanTier), photosAllowed, firstItemInBin, firstEmptyBin, notificationsAllowed, viewItem, beginCheckout, trialStarted, transaction, paid, tutorialComplete }
 
     static func meta(_ event: AdEvent) -> Meta {
         switch event {
@@ -1280,6 +1294,7 @@ enum AdEventMap {
         case .photosAllowed: return .photosAllowed
         case .firstItemInBin: return .firstItemInBin
         case .firstEmptyBin: return .firstEmptyBin
+        case .notificationsAllowed: return .notificationsAllowed
         }
     }
 
@@ -1298,6 +1313,7 @@ enum AdEventMap {
         case .photosAllowed: return .photosAllowed
         case .firstItemInBin: return .firstItemInBin
         case .firstEmptyBin: return .firstEmptyBin
+        case .notificationsAllowed: return .notificationsAllowed
         }
     }
 
@@ -1315,6 +1331,7 @@ enum AdEventMap {
         case .photosAllowed: return "PhotosAllowed"
         case .firstItemInBin: return "FirstItemInBin"
         case .firstEmptyBin: return "FirstEmptyBin"
+        case .notificationsAllowed: return "NotificationsAllowed"
         }
     }
 }
@@ -1397,6 +1414,8 @@ private final class MetaAdSink: AdSink {
             AppEvents.shared.logEvent(AppEvents.Name("FirstItemInBin"))
         case (.firstEmptyBin, _):
             AppEvents.shared.logEvent(AppEvents.Name("FirstEmptyBin"))
+        case (.notificationsAllowed, _):
+            AppEvents.shared.logEvent(AppEvents.Name("NotificationsAllowed"))
         default:
             return false
         }
@@ -1495,6 +1514,9 @@ final class FirebaseAdSink: AdSink {
             usage.sent(.google, event)
         case (.firstEmptyBin, _):
             Analytics.logEvent("first_empty_bin", parameters: nil)
+            usage.sent(.google, event)
+        case (.notificationsAllowed, _):
+            Analytics.logEvent("notifications_allowed", parameters: nil)
             usage.sent(.google, event)
         default:
             break
@@ -1692,7 +1714,8 @@ final class TikTokAdSink: AdSink {
         let purchase: AdPurchase?
         switch event {
         // `Paid` carries no value and no currency: the paired `Subscribe` or `Purchase` carries the money.
-        case .paywallShown, .tutorialCompleted, .paid, .libraryTier, .planTier, .photosAllowed, .firstItemInBin, .firstEmptyBin:
+        case .paywallShown, .tutorialCompleted, .paid, .libraryTier, .planTier, .photosAllowed, .firstItemInBin, .firstEmptyBin,
+             .notificationsAllowed:
             purchase = nil
         case .checkoutStarted(let p), .trialStarted(let p), .subscribed(let p), .lifetimePurchased(let p): purchase = p
         }

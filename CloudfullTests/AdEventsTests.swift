@@ -473,6 +473,71 @@ struct AdEventsTests {
         #expect(AdEventMap.firebase(.firstEmptyBin) == .firstEmptyBin)
         #expect(AdEventMap.tiktok(.firstItemInBin) == "FirstItemInBin")
         #expect(AdEventMap.tiktok(.firstEmptyBin) == "FirstEmptyBin")
+
+        #expect(AdEventMap.meta(.notificationsAllowed) == .notificationsAllowed)
+        #expect(AdEventMap.firebase(.notificationsAllowed) == .notificationsAllowed)
+        #expect(AdEventMap.tiktok(.notificationsAllowed) == "NotificationsAllowed")
+    }
+
+    // MARK: - Notifications allowed
+
+    @Test("Notifications allowed: one name for each network, once per install, no value, no conversion step")
+    func notificationsAllowedOnce() throws {
+        let (defaults, name) = makeSuite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let sink = FakeAdSink()
+        let events = sendingEvents(defaults, sink: sink)
+        events.notificationsAllowed()
+        events.notificationsAllowed()
+        #expect(sink.events == [.notificationsAllowed])
+        #expect(sink.events.map(\.usageName) == ["notificationsAllowed"])
+        #expect(AdConversionSchema.fact(for: .notificationsAllowed).isEmpty)
+        #expect(AdEvents.notificationsAllowedSentKey == "ads.notificationsAllowedSent")
+        // The next launch, on the same defaults, does not send it again.
+        let again = FakeAdSink()
+        sendingEvents(defaults, sink: again).notificationsAllowed()
+        #expect(again.events.isEmpty)
+
+        let hooks = TikTokHookLog()
+        let tiktok = TikTokAdSink(hooks: hooks.hooks)
+        tiktok.start(keys: allKeys)
+        tiktok.send(.notificationsAllowed)
+        #expect(hooks.tracked.map(\.0) == ["NotificationsAllowed"])
+        #expect(hooks.tracked.allSatisfy { $0.1.isEmpty })
+
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        func source(_ path: String) throws -> String {
+            try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+        }
+        let ads = try source("Cloudfull/Analytics/AdEvents.swift")
+        #expect(ads.contains("AppEvents.shared.logEvent(AppEvents.Name(\"NotificationsAllowed\"))"))
+        #expect(ads.contains("Analytics.logEvent(\"notifications_allowed\", parameters: nil)"))
+        // Both reminders send it, and only when iOS says yes.
+        #expect(try source("Cloudfull/App/DailyReminder.swift")
+            .contains("if granted {\n            AdEvents.shared.notificationsAllowed()"))
+        #expect(try source("Cloudfull/Streak/StreakReminder.swift")
+            .contains("if granted { AdEvents.shared.notificationsAllowed() }"))
+    }
+
+    @Test("Notifications allowed: a closed gate sends nothing, an unknown region holds it until it is known")
+    func notificationsAllowedGateAndRegion() {
+        let (closed, closedName) = makeSuite()
+        defer { closed.removePersistentDomain(forName: closedName) }
+        let dropped = FakeAdSink()
+        let off = makeEvents(closed, sink: dropped)
+        off.apply(AdGateResult(sdksMayStart: false, appleAdsMayRun: true), keys: allKeys)
+        off.notificationsAllowed()
+        #expect(dropped.events.isEmpty)
+
+        let (waiting, waitingName) = makeSuite()
+        defer { waiting.removePersistentDomain(forName: waitingName) }
+        let held = FakeAdSink()
+        let events = makeEvents(waiting, sink: held)
+        events.apply(AdGateResult(sdksMayStart: false, appleAdsMayRun: true), keys: allKeys, waitingForRegion: true)
+        events.notificationsAllowed()
+        #expect(held.events.isEmpty)
+        events.startAfterRegionKnown(AdGateResult(sdksMayStart: true, appleAdsMayRun: true), keys: allKeys)
+        #expect(held.events == [.notificationsAllowed])
     }
 
     // MARK: - New B: the first item in the bin, the first Empty Bin

@@ -56,7 +56,7 @@ struct SavingsPathScreen: View {
         switch screen {
         case .savingsPay: words.yikes
         case .savingsGoal: words.showSavings
-        case .savingsAmount: words.whatCost
+        case .savingsAmount: words.whatICloudCosts
         default: words.letsDoIt
         }
     }

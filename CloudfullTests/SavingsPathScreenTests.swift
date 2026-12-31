@@ -249,7 +249,7 @@ struct SavingsPathScreenTests {
             #expect(parts.count > 1, "\(parts)")
             #expect(!parts.contains { $0.hasPrefix("の") || $0.hasPrefix("的") || $0.hasPrefix("から") }, "\(parts)")
         }
-        let english = "can get you from the $9.99/month plan"
+        let english = "can get you from the $9.99/month iCloud plan"
         #expect(SavingsText.joiningPhrases(english) == english)
     }
 
@@ -383,7 +383,7 @@ struct SavingsPathScreenTests {
     }
 
     private func plainSentences(_ words: SavingsCopy) -> [String] {
-        [words.showSavings, words.everyDay, words.thatsSaving, words.everyYear, words.whatCost, words.canSave,
+        [words.showSavings, words.everyDay, words.thatsSaving, words.everyYear, words.whatCost, words.whatICloudCosts, words.canSave,
          words.whatCharge, words.oneTime, words.appleCharges, words.weCharge, words.letsDoIt]
     }
 
@@ -429,17 +429,17 @@ struct SavingsPathScreenTests {
     /// Every key of the path and of the price screen's new words.
     private static let keys = [
         "It looks like\nyou’re going\nto pay Apple\n%@ for iCloud\nthis year.", "Yikes", "Using Cloudfull\nevery day",
-        "can get you from the\n%@/month plan", "down to the\n%@/month plan", "Today", "Goal", "Show me the savings",
-        "That’s a savings of", "every year", "What does it cost?", "Cloudfull can save you", "%@ every year",
+        "can get you from the\n%@/month iCloud plan", "down to the\n%@/month iCloud plan", "Today", "Goal", "Show me the savings",
+        "That’s a savings of", "every year", "What does it cost?", "What does iCloud cost?", "Cloudfull can save you", "%@ every year",
         "What does Apple\ncharge you?", "%@ every month", "one time", "Apple charges\nyou 12 times\na year.",
         "We charge you\nonly one time.", "Let’s do it",
-        "Using Cloudfull every day can get you from the %@ a month plan down to the %@ a month plan.",
+        "Using Cloudfull every day can get you from the %@ a month iCloud plan down to the %@ a month iCloud plan.",
         "That’s a savings of %@ every year.", "Cloudfull can save you %@ every year.", "%@ one time",
         "Apple charges you 12 times a year: %@ every month, %@ in a year.", "We charge you only one time: %@.",
         "Buy Cloudfull", "Buy once to delete, keep, share, organize, shrink videos, and more.",
         "Buy once to delete, keep, share, organize,\nshrink videos, and more.",
         "Buy once to delete,\nkeep, share, organize,\nshrink videos, and more.",
-        "Buy once to keep, delete, share, shrink, and more.", "One time", "%@ once", "Pay %@ once",
+        "Buy once to keep, delete, share, shrink, and more.", "One time", "%@ once", "Buy now",
         "One payment. No subscription. Thanks for supporting a small business.",
         "One payment. No subscription.\nThanks for supporting a small business.",
         "Cloudfull can save you **%@** a year",

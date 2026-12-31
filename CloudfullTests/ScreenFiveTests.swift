@@ -101,7 +101,7 @@ struct ScreenFiveTests {
             "Pick a reminder time",
             "People with a daily reminder clean %lldx more storage and pay less for iCloud.",
             "People with a daily reminder\nclean %lldx more storage and\npay less for iCloud.",
-            "I like overpaying",
+            "I like overpaying. Skip",
             "Your bin is full of stuff. Empty it",
         ]
         for key in keys {
@@ -116,7 +116,7 @@ struct ScreenFiveTests {
                 if key.contains("iCloud") { #expect(value.contains("iCloud"), "\(language): iCloud must stay") }
             }
         }
-        for old in ["Tap to keep", "Your bin is full of stuff. Tap it", "Cloudfull can save you **%@ a year**"] {
+        for old in ["I like overpaying", "Tap to keep", "Your bin is full of stuff. Tap it", "Cloudfull can save you **%@ a year**"] {
             #expect(strings[old] == nil, "\(old) is still there")
         }
         #expect(DailyCleanUpScreen.cleanTimes == 10)
