@@ -348,6 +348,19 @@ struct SavingsMathTests {
         #expect(usOffer.money(usOffer.saving(years: 10), locale: german).contains("2400"))
     }
 
+    @Test("No thousands separator: the digits of 1200 stand together, for 1, 5 and 10 years")
+    func noThousandsSeparator() {
+        for (years, yearly) in [(1, Decimal(1_200)), (5, 240), (10, 120)] {
+            let result = SavingsOffer(libraryGB: 2_450, photos: 10, videos: 10, fits: .tb6, smaller: .tb2, deleteGB: 450,
+                                      currency: "USD", digits: 0, pricesKey: "USA", yearlyCost: 2_400, yearlySaving: yearly)
+            #expect(result.money(result.saving(years: years), locale: Locale(identifier: "en_US")) == "$1200")
+            for id in ["en_US", "de_DE", "fr_FR", "pt_BR", "ja_JP", "hi_IN", "es_MX", "de_CH"] {
+                let text = result.money(result.saving(years: years), locale: Locale(identifier: id))
+                #expect(text.contains("1200"), "\(id), \(years) years: \(text)")
+            }
+        }
+    }
+
     @Test("savingText is the saving of the picked years")
     func savingText() throws {
         let result = try offer(85, us)

@@ -57,7 +57,7 @@ struct SavingsScreenTests {
 
     // MARK: Layout fit
 
-    /// The cases of the spec: US 85 GB, US 11,990 GB (a 10 year saving of $3,600), JPY 310 GB, INR 2,450 GB.
+    /// The cases of the spec: US 85 GB, US 11,990 GB (a 10 year saving of $3600), JPY 310 GB, INR 2,450 GB.
     private static let cases: [(gigabytes: Double, storefront: String)] = [
         (87, "USA"), (11_990, "USA"), (310, "JPN"), (2_450, "IND"),
     ]

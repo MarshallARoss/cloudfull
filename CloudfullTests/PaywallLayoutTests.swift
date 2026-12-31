@@ -198,7 +198,7 @@ struct PaywallLayoutTests {
     @Test("The saving band is one line at 402 pt and at most two lines at 375 pt, in USD, JPY, BRL and EUR")
     func savingBandFits() {
         let oneLine = lineHeight(.headline)
-        for amount in ["$24", "$120", "\u{FFE5}3,600", "R$\u{00A0}132", "24\u{00A0}\u{20AC}"] {
+        for amount in ["$24", "$120", "\u{FFE5}3600", "R$\u{00A0}132", "24\u{00A0}\u{20AC}"] {
             // The band spans the whole card: the column's width.
             let wide = size(PaywallSavingBand(amount: amount).frame(width: column), width: column)
             #expect(wide.height < oneLine + 28 + 8, "\(amount) at 402 pt: height \(wide.height)")
