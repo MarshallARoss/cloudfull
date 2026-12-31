@@ -51,9 +51,10 @@ struct SavingsOffer: Equatable, Sendable {
     func saving(years: Int) -> Decimal { yearlySaving * Decimal(years) }
 
     /// An amount in the storefront's currency, in the phone's number style (`locale`). The symbol comes from the
-    /// currency code, never from a hard-coded character.
+    /// currency code, never from a hard-coded character. No thousands separator: "$1200" (owner, 2026-12-30).
     func money(_ amount: Decimal, locale: Locale = .current) -> String {
         let style: Decimal.FormatStyle.Currency = .currency(code: currency)
+            .grouping(.never)
             .precision(.fractionLength(digits))
             .locale(locale)
         return amount.formatted(style)

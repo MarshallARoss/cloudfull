@@ -58,6 +58,17 @@ enum StartTip: String, CaseIterable {
         from != to && [from, to].allSatisfy { $0 == endPage || deck.contains($0) }
     }
 
+    /// What a page says about Shrink, for the tips of the top row. `nil` = the page has no answer, so the top row waits
+    /// for the next video.
+    ///
+    /// A video that is in the bin, kept or being shrunk cannot be shrunk now, but Shrink did not go away: the next video
+    /// may show its tip. Without this the filter tip came up at the tap on Delete (owner, 2026-12-30). A feed with no
+    /// other page has nothing to wait for.
+    static func shrinkAnswer(canShrinkNow: Bool, isShrinkable: Bool, done: Set<StartTip>, canSwipe: Bool) -> Bool? {
+        if !canShrinkNow, isShrinkable, canSwipe, !done.contains(.shrink) { return nil }
+        return canShrinkNow
+    }
+
     /// The tips on the video feed now. Pure, for the tests.
     ///
     /// The swipe comes first, alone. Then the three tools, all at once, and each one goes when it was used (also when

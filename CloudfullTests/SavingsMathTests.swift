@@ -326,25 +326,26 @@ struct SavingsMathTests {
         let jpy = try table("JPN")
         let yen = try offer(310, jpy.entry, key: jpy.key)
         let japanese = Locale(identifier: "ja_JP")
-        let expectedYen = yen.yearlySaving.formatted(.currency(code: "JPY").precision(.fractionLength(0)).locale(japanese))
+        let expectedYen = yen.yearlySaving.formatted(.currency(code: "JPY").grouping(.never).precision(.fractionLength(0)).locale(japanese))
         #expect(yen.money(yen.yearlySaving, locale: japanese) == expectedYen)
         #expect(!yen.money(yen.yearlySaving, locale: japanese).contains("."))
 
         let deu = try table("DEU")
         let euro = try offer(85, deu.entry, key: deu.key)
         let german = Locale(identifier: "de_DE")
-        let expectedEuro = euro.yearlySaving.formatted(.currency(code: "EUR").precision(.fractionLength(0)).locale(german))
+        let expectedEuro = euro.yearlySaving.formatted(.currency(code: "EUR").grouping(.never).precision(.fractionLength(0)).locale(german))
         #expect(euro.money(euro.yearlySaving, locale: german) == expectedEuro)
         #expect(euro.money(euro.yearlySaving, locale: german).contains("€"))
 
         // A US storefront on a German phone: US dollars in the German number style.
         let usOffer = try offer(2_450, us)
-        let expectedDollar = usOffer.saving(years: 5).formatted(.currency(code: "USD").precision(.fractionLength(0)).locale(german))
+        let expectedDollar = usOffer.saving(years: 5).formatted(.currency(code: "USD").grouping(.never).precision(.fractionLength(0)).locale(german))
         #expect(usOffer.money(usOffer.saving(years: 5), locale: german) == expectedDollar)
 
-        // Grouping for large amounts.
+        // No thousands separator, in every number style (owner, 2026-12-30).
         let english = Locale(identifier: "en_US")
-        #expect(usOffer.money(usOffer.saving(years: 10), locale: english) == "$2,400")
+        #expect(usOffer.money(usOffer.saving(years: 10), locale: english) == "$2400")
+        #expect(usOffer.money(usOffer.saving(years: 10), locale: german).contains("2400"))
     }
 
     @Test("savingText is the saving of the picked years")

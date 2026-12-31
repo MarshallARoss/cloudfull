@@ -3714,7 +3714,9 @@ private struct FeedPageContent: View {
     }
 
     private var tipState: Bool? {
-        startPath.isB && isActive && rail.isSettled ? rail.canShrink : nil
+        guard startPath.isB, isActive, rail.isSettled else { return nil }
+        return StartTip.shrinkAnswer(canShrinkNow: rail.canShrink, isShrinkable: meta.isAboveShrinkThreshold,
+                                     done: startPath.done, canSwipe: viewModel.canSwipeForTips)
     }
 
     var body: some View {
