@@ -6748,7 +6748,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfullで年間**%@**節約できます"
+            "value" : "Cloudfullで年間 **%@** 節約できます"
           }
         },
         "ko" : {

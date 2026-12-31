@@ -633,7 +633,8 @@ struct PaywallView: View {
     @ViewBuilder
     private func productCard<S: ProductViewStyle>(id: String, style: S) -> some View {
         if let product = entitlements.products.first(where: { $0.id == id }) {
-            ProductView(product).productViewStyle(style)
+            // Made new when the price changes (a new App Store country): the same id is a new product.
+            ProductView(product).productViewStyle(style).id(product.displayPrice)
         } else {
             ProductView(id: id).productViewStyle(style)
         }
@@ -810,8 +811,8 @@ struct PaywallSavingBand: View {
     static let sizes: [CGFloat] = Array(stride(from: 17.0, through: 14.0, by: -0.5))
 
     /// The localized sentence with the markdown bold part (`**%@**`) set in heavy (800).
-    static func sentence(_ amount: String, size: CGFloat = 17) -> AttributedString {
-        var text = AttributedString(localized: "Cloudfull can save you **\(amount)** a year")
+    static func sentence(_ amount: String, size: CGFloat = 17, bundle: Bundle = .main) -> AttributedString {
+        var text = AttributedString(localized: "Cloudfull can save you **\(amount)** a year", bundle: bundle)
         for run in text.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
             text[run.range].font = .system(size: size, weight: .heavy)
         }

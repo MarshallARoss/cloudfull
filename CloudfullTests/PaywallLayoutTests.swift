@@ -183,4 +183,20 @@ struct PaywallLayoutTests {
         let fonts = text.runs.compactMap { $0.font }
         #expect(fonts.count == 1)
     }
+
+    @Test("Every language: the band sentence shows no markdown marks, with the amount in it")
+    func savingBandSentenceInEveryLanguage() throws {
+        for language in ["en", "de", "es", "es-419", "fr", "it", "ja", "ko", "pt-BR", "zh-Hans", "zh-Hant"] {
+            var bundle = Bundle.main
+            if language != "en" {
+                let path = try #require(Bundle.main.path(forResource: language, ofType: "lproj"), "no \(language).lproj")
+                bundle = try #require(Bundle(path: path))
+            }
+            for amount in ["$84", "\u{00A5}15120", "84 \u{20AC}", "CHF 84", "R$ 84"] {
+                let text = String(PaywallSavingBand.sentence(amount, bundle: bundle).characters)
+                #expect(!text.contains("*"), "\(language) \(amount): \(text)")
+                #expect(text.contains(amount), "\(language) \(amount): \(text)")
+            }
+        }
+    }
 }

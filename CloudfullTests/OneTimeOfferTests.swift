@@ -169,6 +169,23 @@ extension EntitlementsStoreKitTests {
         #expect(other.laterSavingBand == nil)
     }
 
+    @Test("One time: a failed load for a new App Store country is made again at the next refresh, and replaces the list")
+    func storefrontReload() async {
+        defer { tearDown() }
+        let source = FakeStoreFactsSource()
+        let e = await offerStore(source: source)
+        let count = e.products.count
+        source.productsOverride = { [] }
+        await e.storefrontChanged("JPN")
+        await e.refresh()
+        #expect(e.products.count == count, "the old products stay")
+        #expect(!e.productsLoadFailed, "they can still sell")
+        source.productsOverride = { try await LiveStoreFactsSource().products().filter { $0.id == StoreProducts.legacyLifetime } }
+        await e.refresh()
+        #expect(e.products.map(\.id) == [StoreProducts.legacyLifetime], "no old product is merged in")
+        #expect(!e.productsLoadFailed)
+    }
+
     @Test("One time: a purchase of each price unlocks, restores on a new start and counts its tier",
           arguments: [(StoreProducts.legacyLifetime, "999"), (StoreProducts.lifetime2999, "2999"), (StoreProducts.lifetime5999, "5999")])
     func purchaseOfEachTier(id: String, tier: String) async throws {

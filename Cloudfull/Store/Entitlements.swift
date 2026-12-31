@@ -597,12 +597,15 @@ final class Entitlements: ObservableObject {
 
     /// The App Store country changed: the products are loaded once per process, so the shown price would be the old
     /// country's. The answer REPLACES the list (a merge would keep an old-country price for a product it lacks); an
-    /// empty or failed answer keeps what is there.
+    /// empty or failed answer keeps what is there, and the next refresh asks again.
     func storefrontChanged(_ code: String) async {
         if let loaded = try? await source.products(), !loaded.isEmpty {
             products = loaded
             productsLoadFailed = false
             monthlyMissing = !loaded.contains { StoreProducts.isMonthly($0.id) }
+            productsAreFromOldStorefront = false
+        } else {
+            productsAreFromOldStorefront = true
         }
         storefrontCode = code
     }
@@ -874,20 +877,25 @@ final class Entitlements: ObservableObject {
     @Published private(set) var monthlyMissing = false
     private var productRetries = 0
     private var productRetryTask: Task<Void, Never>?
+    /// The products are the old App Store country's: its reload failed. The next good load replaces them.
+    private var productsAreFromOldStorefront = false
 
     private func loadProductsIfNeeded() async {
         let haveMonthly = products.contains { StoreProducts.isMonthly($0.id) }
         let haveLifetime = products.contains { StoreProducts.isLifetime($0.id) }
         // Also while a one-time price of the price screen is missing (1.3.15), until the retries are used up.
-        guard !(haveMonthly && haveLifetime) || (!hasOfferedPrices && productRetries < 6) else { return }
+        guard productsAreFromOldStorefront || !(haveMonthly && haveLifetime)
+                || (!hasOfferedPrices && productRetries < 6) else { return }
         do {
             let loaded = try await source.products()
             if loaded.isEmpty {
                 logger.error("Product.products(for:) returned no unlock products")
                 noteProductsLoadFailure()
             } else {
-                // The new answer wins, and a product that loaded before is never dropped.
-                products = loaded + products.filter { old in !loaded.contains { $0.id == old.id } }
+                // The new answer wins, and a product that loaded before is never dropped, except an old country's.
+                products = productsAreFromOldStorefront
+                    ? loaded : loaded + products.filter { old in !loaded.contains { $0.id == old.id } }
+                productsAreFromOldStorefront = false
                 productsLoadFailed = false
             }
         } catch {
