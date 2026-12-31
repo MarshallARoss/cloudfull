@@ -222,6 +222,8 @@ final class OnboardingFlowStore: ObservableObject {
     private var countToken = 0
     /// True while a video count runs (one at a time).
     private var countInFlight = false
+    /// New B: the count that waits for the filter of the first open. The time limit delivers it and not 0.
+    private var keptCount: (token: Int, videos: Int, ms: Int, recounted: Bool)?
     /// How long a video count may take before the flow goes on with 0.
     private let videoCountTimeout: Duration
     /// How long a count may run before the spinner shows (no flash when fast).
@@ -245,8 +247,19 @@ final class OnboardingFlowStore: ObservableObject {
     private let videoCounter: () async -> Int
     /// The letter of the A/B test, asked right before the video count of a first run is sent. A test store says A.
     private let startPath: () -> StartPath
-    /// Sets the filter of the first open. It runs next to the video count of a first run. A test store does nothing.
+    /// Sets the filter of the first open. A first run of path A or old B runs it next to the video count; new B waits for
+    /// it before the feed opens. A test store does nothing.
     private let firstOpenFilter: () async -> Void
+    /// New B: the first feed opens (`StartPathStore.firstFeedOpened`).
+    private let firstFeedOpened: () -> Void
+    /// New B: asks the store for the facts with no wait on screen.
+    private let quietSettle: () async -> Void
+    private var quietSettleRuns = false
+    /// New B: drops a price that is up, before the screens of the tail.
+    private let clearPrice: () -> Void
+    private let isInBackground: () -> Bool
+    /// The price of the tail that came due in the background: raised when the app is in front again.
+    private var priceWaitsForFront: (() -> Void)?
     /// Raises the paywall for an entry. Tests record it.
     private let presentPaywall: (OnboardingPaywallEntry) -> Void
     /// How long "The money part" waits for the settled facts before the person stays FULL.
@@ -332,9 +345,29 @@ final class OnboardingFlowStore: ObservableObject {
          savingsProductCurrency: (() -> String?)? = nil,
          presentSavingsPaywall: ((OnboardingPaywallEntry, String) -> Void)? = nil,
          startPath: (() -> StartPath)? = nil,
-         firstOpenFilter: (() async -> Void)? = nil) {
+         firstOpenFilter: (() async -> Void)? = nil,
+         isNewB: Bool = false,
+         tailIsOwed: Bool = false,
+         firstFeedOpened: (() -> Void)? = nil,
+         quietSettle: (() async -> Void)? = nil,
+         clearPrice: (() -> Void)? = nil,
+         isInBackground: (() -> Bool)? = nil) {
+        let gate = feedGate ?? (inputs != nil ? FeedStartGate() : FeedStartGate.shared)
         self.startPath = startPath ?? (inputs != nil ? { .a } : { StartPathStore.shared.letterNow() })
-        self.firstOpenFilter = firstOpenFilter ?? (inputs != nil ? {} : { await FirstOpenFilter.apply() })
+        // New B: a filter that comes after the feed opened changes nothing, so the first video stays.
+        self.firstOpenFilter = firstOpenFilter ?? (inputs != nil ? {} : {
+            await FirstOpenFilter.apply(mayApply: { !(StartPathStore.shared.isNewB && gate.isOpen) })
+        })
+        self.firstFeedOpened = firstFeedOpened ?? (inputs != nil ? {} : { StartPathStore.shared.firstFeedOpened() })
+        self.quietSettle = quietSettle ?? (inputs != nil ? {} : {
+            // A saved verdict or a settled unlock: there is nothing to ask.
+            guard !Entitlements.shared.verdictSaved, !Entitlements.shared.access.isUnlockedForOnboarding else { return }
+            await Entitlements.shared.settleNow()
+        })
+        self.clearPrice = clearPrice ?? (inputs != nil ? {} : {
+            if Entitlements.shared.paywallRequest != nil { Entitlements.shared.clearPaywall() }
+        })
+        self.isInBackground = isInBackground ?? (inputs != nil ? { false } : { UIApplication.shared.applicationState == .background })
         self.savingsProductCurrency = savingsProductCurrency ?? (inputs != nil ? { nil } : { OnboardingFlowStore.currentProductCurrency() })
         self.factsCannotSettle = factsCannotSettle ?? (inputs != nil ? { false } : { NetworkPath.shared.hasAnswer && !NetworkPath.shared.isSatisfied })
         self.factsWait = factsWait
@@ -403,7 +436,7 @@ final class OnboardingFlowStore: ObservableObject {
         self.savingsEstimateLimit = savingsEstimateLimit
         self.savingsForcedSkip = inputs != nil ? nil : OnboardingFlowLaunch.savingsForcedSkip
         self.adTutorial = adTutorial ?? { AdEvents.shared.tutorialCompleted() }
-        self.feedGate = feedGate ?? (inputs != nil ? FeedStartGate() : FeedStartGate.shared)
+        self.feedGate = gate
         // A test store never touches the real album list.
         self.candidatesPrefetch = candidatesPrefetch
             ?? (inputs != nil ? {} : { WalkthroughCandidatesPrefetch.shared.start() })
@@ -432,14 +465,19 @@ final class OnboardingFlowStore: ObservableObject {
             walkthroughCounted: Self.loadWalkthroughCounted(defaults))
         // A visit to iOS Settings that a cold launch followed (iOS ended the app meanwhile): the saved flag comes back
         // into the state, so the next read of `allowed` still continues as allowed. Only for an unfinished first run.
-        if savedStage != nil, savedStage != .done, defaults.bool(forKey: Self.notificationSettingsKey) {
+        if savedStage != nil, savedStage != .done, savedStage != .feed, defaults.bool(forKey: Self.notificationSettingsKey) {
             initial.notificationSettingsOpened = true
-        } else if savedStage == .done {
+        } else if savedStage == .done || savedStage == .feed {
             defaults.removeObject(forKey: Self.notificationSettingsKey)
         }
-        // A resumed first run keeps the letter it has. A new one gets it with the video count.
-        if inputs == nil, savedStage != nil, savedStage != .done {
+        // The letter is there before the first frame (`begin` above), so new B never shows "How it works".
+        if inputs == nil {
             initial.startPath = StartPathStore.shared.letter ?? .a
+            initial.isNewB = StartPathStore.shared.isNewB
+            initial.tailIsOwed = StartPathStore.shared.tailIsOwed
+        } else {
+            initial.isNewB = isNewB
+            initial.tailIsOwed = tailIsOwed
         }
         let effects = OnboardingFlow.reduce(&initial, .launched)
         // A saved never-paid verdict at a cold launch of a finished person with full Photos: the onboarding
@@ -457,6 +495,7 @@ final class OnboardingFlowStore: ObservableObject {
                 Self.hardReplayStartedThisProcess = true
                 self.state = initial
                 self.feedGate.set(initial.feedMayStart)
+                if inputs == nil { connectStartPath() }
                 run(effects)
                 run(started)
                 noteStill(initial, oldScreen: nil, wasTransitioning: true)
@@ -469,12 +508,49 @@ final class OnboardingFlowStore: ObservableObject {
         }
         self.state = initial
         self.feedGate.set(initial.feedMayStart)
+        if inputs == nil { connectStartPath() }
         run(effects)
         noteStill(initial, oldScreen: nil, wasTransitioning: true)
         pushContext()
         self.hold.set(initial.holdsFeed)
         if inputs == nil { refreshNotificationStatus() }
         requestVideoCountIfNeeded()
+    }
+
+    /// New B: the first Empty Bin and the end of "You cleared" come from `StartPathStore`.
+    private func connectStartPath() {
+        StartPathStore.shared.onFirstEmpty = { [weak self] in self?.send(.firstBinEmptied) }
+        StartPathStore.shared.onTailDue = { [weak self] in self?.send(.tailDue) }
+    }
+
+    /// New B: the store's facts, asked early and quietly, so the price of a later open is on time. One at a time.
+    func settleFactsQuietly() {
+        guard !quietSettleRuns else { return }
+        quietSettleRuns = true
+        let settle = quietSettle
+        Task { [weak self] in
+            await settle()
+            self?.quietSettleRuns = false
+        }
+    }
+
+    /// The app is in front again: a price of the tail that waited for it is raised now.
+    func appCameToFront() {
+        guard let waiting = priceWaitsForFront else { return }
+        priceWaitsForFront = nil
+        if state.busy == .paywall { waiting() }
+    }
+
+    /// The price at the end of the tail (new B). It is never raised in the background, where the raise can be lost and
+    /// nothing would repair it under the overlay. The saved stage is `done` from here ON DISK ONLY: a kill on the price
+    /// gives the price with no close button at the next open, and a purchase still ends the flow through `finish()`.
+    private func raiseTailPrice(_ raise: @escaping () -> Void) {
+        let now: () -> Void = { [weak self] in
+            raise()
+            self?.analytics.track(.laterStage(.price))
+            self?.defaults.set(OnboardingStage.done.rawValue, forKey: Self.stageKey)
+        }
+        if isInBackground() { priceWaitsForFront = now } else { now() }
     }
 
     // MARK: Events
@@ -557,7 +633,7 @@ final class OnboardingFlowStore: ObservableObject {
             screen: state.screen,
             // A finished person (stage done) who resets Photos privacy sees only
             // Allow access: that is not "left the app during onboarding".
-            isReplay: state.isReplay || state.stage == .done,
+            isReplay: state.isReplay || state.stage == .done || state.stage == .feed,
             isReplayRun: state.isReplay,
             busy: state.busy,
             slideEndedAt: slideEnded.flatMap { $0.screen == state.screen ? $0.at : nil },
@@ -574,6 +650,7 @@ final class OnboardingFlowStore: ObservableObject {
     /// a paywall close or a known count start nothing.
     private func requestVideoCountIfNeeded() {
         guard state.videosFound == nil, !countInFlight else { return }
+        guard !(state.isReplay && state.isNewB) else { return }   // the replay of new B has no walk-through
         // A replay always needs the count (also under the UI-test shortcut:
         // without it the replay would wait on the sky).
         guard state.isReplay
@@ -586,10 +663,12 @@ final class OnboardingFlowStore: ObservableObject {
     /// ignored. A spinner shows if the wait passes `spinnerDelay`.
     private func requestVideoCount() {
         // The walk-through's candidate read starts with the count, in parallel.
-        // Only here: the count is requested for full access only.
-        if state.photos.canReadPhotos { candidatesPrefetch() }
+        // Only here: the count is requested for full access only. New B has no walk-through.
+        let isNewB = state.isNewB
+        if state.photos.canReadPhotos, !isNewB { candidatesPrefetch() }
         countToken += 1
         countInFlight = true
+        keptCount = nil
         let token = countToken
         let counter = videoCounter
         let started = ContinuousClock.now
@@ -614,7 +693,19 @@ final class OnboardingFlowStore: ObservableObject {
                 n = await counter()
                 recounted = true
                 // The first candidate read ran while the library had not loaded and may have cached an empty answer.
-                if n > 0 { me.candidatesRestart() }
+                if n > 0, !isNewB { me.candidatesRestart() }
+            }
+            if isNewB, !isReplay {
+                // New B: the feed opens with its filter. The filter starts only after the count (right after the grant
+                // PhotoKit can answer 0, and the filter would save that for ever). The count is kept, so the time limit
+                // delivers it and not 0.
+                let elapsed = started.duration(to: .now).components
+                let ms = firstMs ?? (Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000))
+                guard let me = self, token == me.countToken, me.countInFlight else { return }
+                me.keptCount = (token, n, ms, recounted)
+                await filter()
+                me.deliverCount(n, token: token, timedOut: false, since: started, isReplay: isReplay, firstCountMs: ms, recounted: recounted)
+                return
             }
             // A first run also sets the filter of the first open. It starts after the count and the flow never waits
             // for it, so path A keeps its times.
@@ -624,6 +715,12 @@ final class OnboardingFlowStore: ObservableObject {
         let timeout = videoCountTimeout
         Task { [weak self] in
             try? await Task.sleep(for: timeout)
+            if let me = self, let kept = me.keptCount, kept.token == token {
+                // Counted, and only the filter is late: the feed opens now.
+                me.deliverCount(kept.videos, token: token, timedOut: false, since: started, isReplay: isReplay,
+                                firstCountMs: kept.ms, recounted: kept.recounted)
+                return
+            }
             self?.deliverCount(0, token: token, timedOut: true, since: started, isReplay: isReplay)
         }
         let delay = spinnerDelay
@@ -966,13 +1063,27 @@ final class OnboardingFlowStore: ObservableObject {
             case .enableReminderAfterSettings:
                 Task { _ = await reminder.enable() }
             case .presentPaywall(let entry):
-                presentPaywall(entry)
+                let present = presentPaywall
+                if state.inTail { raiseTailPrice { present(entry) } } else { present(entry) }
             case .presentSavingsPaywall(let entry, let band):
-                presentSavingsPaywall(entry, band)
+                let present = presentSavingsPaywall
+                if state.inTail { raiseTailPrice { present(entry, band) } } else { present(entry, band) }
             case .startSavingsEstimate:
                 startSavingsEstimate()
-            case .settleFactsQuietly, .clearPrice, .firstPartDone, .tailFinished:
-                break
+            case .settleFactsQuietly:
+                settleFactsQuietly()
+            case .clearPrice:
+                clearPrice()
+            case .firstPartDone:
+                // First: the 48 hours start and this open has had "its price", before anything can raise one.
+                firstFeedOpened()
+                albumPrewarm()
+                if let reading = feedReadiness?() {
+                    Usage.shared.onboardingFeedRevealed(mode: reading.mode, ready: reading.ready)
+                }
+            case .tailFinished:
+                stopSavingsEstimate()
+                albumPrewarm()
             case .waitForFacts:
                 let settle = settleFacts
                 Task { await settle() }

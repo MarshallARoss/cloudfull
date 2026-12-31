@@ -697,4 +697,203 @@ struct NewBTests {
         #expect(all.filter { $0 == .laterDone }.count == 1)
         #expect(all.filter { $0 == .laterStarted }.count == 1)
     }
+
+    // MARK: P3, the flow store
+
+    private final class Sink: OnboardingAnalyticsSink {
+        var events: [OnboardingAnalyticsEvent] = []
+        func track(_ event: OnboardingAnalyticsEvent) { events.append(event) }
+        func contextChanged(_ context: OnboardingUsageContext) {}
+        func flowVersionDecided(_ version: String) {}
+    }
+
+    /// What the store asked of the app.
+    private final class Log {
+        var prices = 0, feeds = 0, clears = 0, settles = 0, prefetches = 0, inBackground = false
+    }
+
+    /// One launch of a new B person, from what `defaults` holds.
+    private func launch(_ defaults: UserDefaults, _ log: Log, sink: Sink? = nil, owed: Bool = false,
+                        photos: PhotosAccess = .full, unlock: UnlockKnowledge = .locked,
+                        factsWait: Duration = .seconds(30)) -> OnboardingFlowStore {
+        OnboardingFlowStore(
+            defaults: defaults, analytics: sink ?? Sink(),
+            inputs: .init(photos: photos, unlock: unlock, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            presentPaywall: { _ in log.prices += 1 }, adTutorial: {}, candidatesPrefetch: { log.prefetches += 1 },
+            factsWait: factsWait,
+            presentSavingsPaywall: { _, _ in log.prices += 1 },
+            startPath: { .b }, isNewB: true, tailIsOwed: owed,
+            firstFeedOpened: { log.feeds += 1 }, quietSettle: { log.settles += 1 }, clearPrice: { log.clears += 1 },
+            isInBackground: { log.inBackground })
+    }
+
+    /// Ends the slide of the screen on top, then taps.
+    private func tap(_ flow: OnboardingFlowStore, _ button: OnboardingButton) {
+        guard let screen = flow.state.screen else { Issue.record("tap \(button) with no screen"); return }
+        flow.send(.slideFinished(screen))
+        flow.send(.tapped(button, on: screen))
+    }
+
+    private func savedStage(_ defaults: UserDefaults) -> String? {
+        defaults.string(forKey: OnboardingFlowStore.stageKey)
+    }
+
+    private func wait(_ done: () -> Bool) async {
+        for _ in 0..<600 where !done() { try? await Task.sleep(for: .milliseconds(5)) }
+    }
+
+    @Test("A kill at each step of the tail resumes on the right screen; a kill on the price gives the price with no X")
+    func killAtEachStep() async {
+        let defaults = freshDefaults(), clock = Clock(), log = Log()
+        let paths = atFeed(defaults, clock: clock)
+        paths.binWasEmptied(bytes: 10, isEstimated: false)   // "You cleared" is up, then the app is killed
+
+        var next = store(defaults, clock: clock)
+        #expect(next.tailIsOwed && next.holdsHardPrice)
+        var flow = launch(defaults, log, owed: next.tailIsOwed)
+        flow.send(.notificationsKnown(.undecided))
+        #expect(flow.state.screen == .notifications && log.prices == 0)
+
+        next = store(defaults, clock: clock)
+        #expect(!next.tailIsOwed && !next.holdsHardPrice)
+        flow = launch(defaults, log)   // killed on Notifications
+        flow.send(.notificationsKnown(.undecided))
+        #expect(flow.state.screen == .notifications)
+        tap(flow, .skip)
+        #expect(flow.state.screen == .subscribe)
+
+        flow = launch(defaults, log)   // killed on Keep the best
+        #expect(flow.state.screen == .subscribe && savedStage(defaults) == "subscribe")
+        flow.send(.savingsDecided(.show(Self.offer)))
+        flow.send(.gateChanged(isHard: true))
+        tap(flow, .continue)
+        #expect(flow.state.screen == .savings && savedStage(defaults) == "subscribe")
+
+        flow = launch(defaults, log)   // killed on Savings: Keep the best again, then Savings
+        #expect(flow.state.screen == .subscribe)
+        flow.send(.savingsDecided(.show(Self.offer)))
+        flow.send(.gateChanged(isHard: true))
+        tap(flow, .continue)
+        tap(flow, .startSaving)
+        #expect(log.prices == 1 && savedStage(defaults) == "done")
+        #expect(flow.state.stage == .subscribe && flow.state.busy == .paywall, "done is on disk only")
+
+        flow = launch(defaults, log)   // killed on the price
+        #expect(flow.state.stage == .done && flow.state.screen == nil)
+        #expect(!flow.state.isPresented(photos: .full))
+        #expect(!store(defaults, clock: clock).holdsHardPrice)
+    }
+
+    @Test("Offline in the tail: the facts never settle, so the person goes in after the wait, with no price")
+    func tailOffline() async {
+        let defaults = freshDefaults(), log = Log(), sink = Sink()
+        saveStage(.subscribe, defaults)
+        let flow = launch(defaults, log, sink: sink, unlock: .unknown, factsWait: .milliseconds(50))
+        tap(flow, .continue)
+        #expect(flow.state.busy == .facts)
+        await wait { flow.state.stage == .done }
+        #expect(flow.state.stage == .done && flow.state.screen == nil && log.prices == 0)
+        #expect(sink.events.filter { $0 == .laterDone }.count == 1)
+        #expect(sink.events.allSatisfy { $0 != .completed })
+    }
+
+    @Test("A price that comes due in the background waits for the front; only then is the stage saved as done")
+    func price8WaitsForTheFront() {
+        let defaults = freshDefaults(), log = Log(), sink = Sink()
+        saveStage(.subscribe, defaults)
+        let flow = launch(defaults, log, sink: sink)
+        tap(flow, .continue)   // waits for the facts
+        log.inBackground = true
+        flow.send(.gateChanged(isHard: true))
+        #expect(flow.state.busy == .paywall && log.prices == 0 && savedStage(defaults) == "subscribe")
+        #expect(sink.events.allSatisfy { $0 != .laterStage(.price) })
+
+        log.inBackground = false
+        flow.appCameToFront()
+        flow.appCameToFront()
+        #expect(log.prices == 1 && savedStage(defaults) == "done")
+        #expect(sink.events.filter { $0 == .laterStage(.price) }.count == 1)
+
+        // Bought: the flow ends as always.
+        flow.send(.paywallClosed)
+        #expect(flow.state.stage == .done && flow.state.screen == nil)
+        #expect(sink.events.filter { $0 == .laterDone }.count == 1)
+    }
+
+    @Test("New B: the feed opens after the filter, and no walk-through video is read")
+    func filterBeforeFeed() async {
+        let defaults = freshDefaults(), log = Log(), sink = Sink(), gate = FeedStartGate()
+        saveStage(.walkthrough, defaults)
+        var openWhenFiltered: [Bool] = []
+        let flow = OnboardingFlowStore(
+            defaults: defaults, analytics: sink,
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero, videoCounter: { 12 }, adTutorial: {},
+            candidatesPrefetch: { log.prefetches += 1 }, feedGate: gate, startPath: { .b },
+            firstOpenFilter: {
+                try? await Task.sleep(for: .milliseconds(100))
+                openWhenFiltered.append(gate.isOpen)
+            },
+            isNewB: true, firstFeedOpened: { log.feeds += 1 })
+        #expect(!gate.isOpen)
+        await wait { flow.state.stage == .feed }
+        #expect(openWhenFiltered == [false] && gate.isOpen)
+        #expect(flow.state.videosFound == 12 && log.feeds == 1 && log.prefetches == 0)
+        #expect(sink.events.filter { $0 == .completed }.count == 1)
+        #expect(sink.events.allSatisfy { $0 != .walkthroughCountTimedOut })
+    }
+
+    @Test("A filter later than the time limit holds nothing up: the count is delivered, not a time-out")
+    func lateFilter() async {
+        let defaults = freshDefaults(), log = Log(), sink = Sink(), gate = FeedStartGate()
+        saveStage(.walkthrough, defaults)
+        var openWhenFiltered: [Bool] = []
+        let flow = OnboardingFlowStore(
+            defaults: defaults, analytics: sink,
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero, videoCounter: { 12 }, adTutorial: {},
+            videoCountTimeout: .milliseconds(100), feedGate: gate, startPath: { .b },
+            firstOpenFilter: {
+                try? await Task.sleep(for: .milliseconds(600))
+                openWhenFiltered.append(gate.isOpen)   // the live filter changes nothing when this is true
+            },
+            isNewB: true, firstFeedOpened: { log.feeds += 1 })
+        await wait { flow.state.stage == .feed }
+        #expect(flow.state.videosFound == 12 && openWhenFiltered.isEmpty)
+        await wait { !openWhenFiltered.isEmpty }
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(openWhenFiltered == [true] && log.feeds == 1)
+        #expect(sink.events.allSatisfy { $0 != .walkthroughCountTimedOut })
+        #expect(sink.events.filter { if case .walkthroughCountMs = $0 { return true } else { return false } }.count == 1)
+    }
+
+    @Test("New B asks for the facts quietly, one look at a time")
+    func quietLook() async {
+        let defaults = freshDefaults(), log = Log()
+        saveStage(.feed, defaults)
+        let flow = launch(defaults, log)
+        flow.settleFactsQuietly()   // one runs already (the launch)
+        await wait { log.settles == 1 }
+        try? await Task.sleep(for: .milliseconds(20))
+        #expect(log.settles == 1 && flow.state.screen == nil && flow.state.busy == nil)
+        flow.settleFactsQuietly()
+        await wait { log.settles == 2 }
+        #expect(log.settles == 2)
+    }
+
+    @Test("The replay of new B counts no videos")
+    func replayAsksForNoCount() async {
+        let defaults = freshDefaults(), log = Log()
+        saveStage(.feed, defaults)
+        var counts = 0
+        let flow = OnboardingFlowStore(
+            defaults: defaults, analytics: Sink(),
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero, videoCounter: { counts += 1; return 12 }, adTutorial: {},
+            candidatesPrefetch: { log.prefetches += 1 }, isNewB: true)
+        flow.startReplay()
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(flow.state.screen == .welcome && counts == 0 && log.prefetches == 0)
+    }
 }
