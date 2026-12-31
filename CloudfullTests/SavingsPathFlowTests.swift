@@ -79,7 +79,7 @@ struct SavingsPathFlowTests {
             #expect(sim.s.screen == screen)
         }
         sim.tap()
-        #expect(sim.last.contains(.presentSavingsPaywall(entry: .onboardingEnd, band: "$84")))
+        #expect(sim.last.contains(.presentSavingsPaywall(entry: .onboardingEnd, band: SavingsPathBand(amount: "$84", currency: "USD"))))
         #expect(sim.shown == Self.path(variant))
         #expect(sim.all.contains(.savingsPathStarted(variant, .tb2)))
         #expect(sim.dues == 1 && sim.paywalls == 1)
@@ -134,7 +134,7 @@ struct SavingsPathFlowTests {
         sim.tap()
         #expect(sim.s.busy == .facts && sim.paywalls == 0)
         sim.send(.gateChanged(isHard: true))
-        #expect(sim.last.contains(.presentSavingsPaywall(entry: .onboardingEnd, band: "$84")))
+        #expect(sim.last.contains(.presentSavingsPaywall(entry: .onboardingEnd, band: SavingsPathBand(amount: "$84", currency: "USD"))))
         #expect(sim.dues == 1)
     }
 

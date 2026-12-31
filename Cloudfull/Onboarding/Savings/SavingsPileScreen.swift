@@ -40,23 +40,25 @@ struct SavingsPileScreen: View {
             SavingsColumn(height: area.height) {
                 SavingsGap(25, stretch: 1)
                 GeometryReader { geo in
-                    canvas(width: geo.size.width, factor: min(1, geo.size.height / Self.canvasHeight))
+                    // On a narrow phone the drawing is also a little smaller, so the bills stay clear of the words.
+                    canvas(width: geo.size.width, factor: min(1, geo.size.height / Self.canvasHeight,
+                                                              1 - max(0, 402 - geo.size.width) / 270))
                 }
                 .savingsPicture(height: Self.canvasHeight, minScale: 0.72)
-                SavingsGap(52, stretch: 1)
+                // The two boxes stay well clear of the button.
+                SavingsGap(52, min: 28, stretch: 1)
             }
         }
     }
 
     /// The drawing, `factor` times its designed height. The words keep their place and size.
     private func canvas(width: CGFloat, factor: CGFloat) -> some View {
-        // Centred on a wide phone. On a narrow one the right column moves half the missing width to the left.
-        let origin = max(0, (width - 402) / 2)
-        let shift = min(0, (width - 402) / 2)
-        let textLeft = origin + shift + 170
+        // On a wide phone the right column takes the extra width. On a narrow one it moves half the missing width left.
+        let shift = width > 402 ? width - 402 : (width - 402) / 2
+        let textLeft = shift + 170
         let textWidth = max(0, width - textLeft - 20)
-        // The left pile keeps its place on the left edge of the column when it shrinks.
-        func left(_ x: CGFloat) -> CGFloat { origin + 28 + (x - 28) * factor }
+        // The left pile keeps its place on the left edge of the column, also when it shrinks.
+        func left(_ x: CGFloat) -> CGFloat { 28 + (x - 28) * factor }
         return ZStack(alignment: .topLeading) {
             bills(factor: factor)
                 .offset(x: left(39), y: 0)
@@ -64,9 +66,9 @@ struct SavingsPileScreen: View {
                 .offset(x: left(28), y: 575 * factor)
             SavingsCloud(width: 180 * factor)
                 .frame(width: 180 * factor, height: SavingsCloud.height(180) * factor)
-                .offset(x: origin + shift + 182, y: 458 * factor)
+                .offset(x: shift + 182, y: 458 * factor)
             priceBox(factor: factor)
-                .offset(x: origin + shift + 196, y: 575 * factor)
+                .offset(x: shift + 196, y: 575 * factor)
             appleWords
                 .frame(width: textWidth, alignment: .leading)
                 .offset(x: textLeft, y: 25 * factor)
@@ -113,9 +115,9 @@ struct SavingsPileScreen: View {
 
     private func words(_ text: String) -> some View {
         SavingsFitted(size: 27 * scale) { size in
-            Text(typeSize.isAccessibilitySize ? SavingsText.flow(text) : text)
+            Text(typeSize.isAccessibilitySize ? SavingsText.wrapped(text) : text)
                 .font(.system(size: size, weight: .black))
-                .tracking(-size * 0.032)
+                .tracking(-size * 0.008)
                 .foregroundStyle(OnboardingStyle.navy)
                 .savingsLines(size, height: size * 33 / 27)
         }
@@ -130,7 +132,7 @@ struct SavingsPileScreen: View {
             ForEach(Array(Self.jitter.enumerated()), id: \.offset) { index, jitter in
                 Text(month)
                     .font(.system(size: text, weight: .black))
-                    .tracking(-text * 0.03)
+                    .tracking(-text * 0.02)
                     .foregroundStyle(OnboardingStyle.navy)
                     .lineLimit(1)
                     .minimumScaleFactor(SavingsMetrics.pileFloor)
@@ -163,7 +165,7 @@ struct SavingsPileScreen: View {
         let text = 33 * factor
         return Text(amount)
             .font(.system(size: text, weight: .black))
-            .tracking(-text * 0.03)
+            .tracking(-text * 0.02)
             .foregroundStyle(.white)
             .lineLimit(1)
             .minimumScaleFactor(SavingsMetrics.pileFloor)

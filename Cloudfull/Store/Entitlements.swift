@@ -259,10 +259,10 @@ final class Entitlements: ObservableObject {
     private var overrideActive = false
     /// The fixed DEBUG token of the running override (`none`, `lapsed`, ...), or nil.
     private var overrideToken: String?
-    /// The saving ("$120") the onboarding paywall shows as a band under the monthly card (1.3.12). Set ONLY by
-    /// `OnboardingFlowStore` for the paywall that "Start saving" raises, and cleared when `paywallRequest` becomes nil.
-    /// The band shows only for the sources `onboardingEnd` and `hardReplay`.
-    @Published var savingBand: String?
+    /// The saving ("$84", with its currency) the price screen shows as a band in its card. Set ONLY by
+    /// `OnboardingFlowStore` for the paywall that the savings path raises, and cleared when `paywallRequest` becomes
+    /// nil. The band shows only for the sources `onboardingEnd` and `hardReplay`.
+    @Published var savingBand: SavingsPathBand?
     /// Set when a paywall is raised for a person the gate keeps out; cleared automatically once the gate
     /// lets the person in (a purchase, a restore, a late entitlement), by `clearPaywall()`, or by the close button
     /// that only path B of the A/B test has (`closePaywallByPerson()`).
@@ -1057,7 +1057,7 @@ final class Entitlements: ObservableObject {
     /// The price screen shows the amount of this product: the person keeps this price or a lower one. A test price is
     /// not the person's own and is not kept.
     func noteShownPrice(_ productID: String) {
-        guard testPlan == nil, testShownPlan == nil else { return }
+        guard !isTestPrice else { return }
         SavingsPlanPrice.noteShown(productID: productID, defaults: defaults)
     }
 
@@ -1078,6 +1078,8 @@ final class Entitlements: ObservableObject {
         isSandbox ? defaults.string(forKey: Self.testPlanKey).flatMap(SavingsPlanPrice.tier(named:)) : nil
     }
     var testPlanChoice: ICloudTier? { testPlan }
+    /// The price of this sandbox install is a test's (a chosen plan, or screens played), not the person's own.
+    var isTestPrice: Bool { testPlan != nil || testShownPlan != nil }
     var testVariantChoice: SavingsVariant? {
         isSandbox ? defaults.string(forKey: Self.testVariantKey).flatMap(SavingsVariant.init(rawValue:)) : nil
     }
@@ -1135,7 +1137,7 @@ final class Entitlements: ObservableObject {
     /// country is not read, the plan is not in the row, or the currency differs from the offered product.
     var laterSavingBand: String? {
         // A test plan tells its own saving, and only after its screens were played.
-        if testPlan != nil || testShownPlan != nil {
+        if isTestPrice {
             return testShownPlan.flatMap { plan in savingText(of: plan) }
         }
         guard defaults.string(forKey: OnboardingFlowStore.savingsVariantKey) != nil,

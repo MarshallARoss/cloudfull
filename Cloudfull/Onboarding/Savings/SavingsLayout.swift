@@ -6,6 +6,7 @@
 //  SPDX-License-Identifier: GPL-3.0-or-later
 //
 
+import NaturalLanguage
 import SwiftUI
 
 /// Sizes shared by the savings screens and their tests. Designed for 402 x 874.
@@ -159,6 +160,8 @@ struct SavingsColumn: Layout {
 struct SavingsFitted<Line: View>: View {
     let size: CGFloat
     var floor: CGFloat = SavingsMetrics.textFloor
+    /// False for an amount: one line at every text size, down to `floor` and never wrapped.
+    var wraps = true
     @ViewBuilder let line: (CGFloat) -> Line
 
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -168,10 +171,15 @@ struct SavingsFitted<Line: View>: View {
     }
 
     var body: some View {
-        let floor = typeSize.isAccessibilitySize ? Swift.max(self.floor, SavingsMetrics.accessibilityFloor) : floor
+        let floor = wraps && typeSize.isAccessibilitySize
+            ? Swift.max(self.floor, SavingsMetrics.accessibilityFloor) : floor
         ViewThatFits(in: .horizontal) {
             ForEach(Self.sizes(size, floor: floor), id: \.self) { line($0).fixedSize() }
-            line(size * floor).fixedSize(horizontal: false, vertical: true)
+            if wraps {
+                line(size * floor).fixedSize(horizontal: false, vertical: true)
+            } else {
+                line(size * floor).lineLimit(1).minimumScaleFactor(0.5).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 }
@@ -188,6 +196,82 @@ enum SavingsText {
         }
     }
 
+    /// The same sentence for drawing at the accessibility sizes: `flow`, and in Japanese and Chinese a word joiner
+    /// between the characters of a phrase, so a line never breaks inside one. Never spoken.
+    static func wrapped(_ text: String) -> String { joiningPhrases(flow(text)) }
+
+    /// Short Japanese particles and endings, and the Chinese particles that must not start a line.
+    private static let attaching: Set<String> = ["の", "は", "が", "を", "に", "で", "と", "も", "へ", "や", "か", "ね",
+                                                 "よ", "ば", "て", "た", "だ", "い", "ます", "です", "だけ", "から",
+                                                 "まで", "たち", "られ", "れ", "まま", "し", "そう", "的", "了", "吗", "嗎"]
+    private static let numerals: Set<Character> = Set("0123456789一二三四五六七八九十")
+
+    static func joiningPhrases(_ text: String) -> String {
+        guard text.unicodeScalars.contains(where: isUnspaced) else { return text }
+        // Where a line may break: before a word, unless it belongs to the word before it.
+        let tokenizer = NLTokenizer(unit: .word)
+        tokenizer.string = text
+        var breaks: Set<String.Index> = []
+        tokenizer.enumerateTokens(in: text.startIndex..<text.endIndex) { range, _ in
+            guard range.lowerBound > text.startIndex else { return true }
+            let before = text[text.index(before: range.lowerBound)]
+            let counts = numerals.contains(before) && text[range].count == 1
+            if !attaching.contains(String(text[range])), !before.isCurrencySymbol, !counts {
+                breaks.insert(range.lowerBound)
+            }
+            return true
+        }
+        var joined = ""
+        var previous: Character?
+        for index in text.indices {
+            let character = text[index]
+            if let previous, !breaks.contains(index), !previous.isWhitespace, !character.isWhitespace,
+               (previous.unicodeScalars.contains(where: isUnspaced) || character.unicodeScalars.contains(where: isUnspaced)) {
+                joined.append("\u{2060}")
+            }
+            joined.append(character)
+            previous = character
+        }
+        return joined
+    }
+
+    /// The parts of `text` that a line cannot break inside: words, and in Japanese and Chinese phrases.
+    static func phrases(_ text: String) -> [String] {
+        var parts: [String] = []
+        var current = String.UnicodeScalarView()
+        var joined = false
+        for scalar in joiningPhrases(text).unicodeScalars {
+            if scalar == "\u{2060}" { joined = true; continue }
+            let space = scalar == " " || scalar == "\n"
+            let free = !joined && current.last.map { isUnspaced($0) || isUnspaced(scalar) } == true
+            if space || free, !current.isEmpty {
+                parts.append(String(current))
+                current = String.UnicodeScalarView()
+            }
+            if !space { current.append(scalar) }
+            joined = false
+        }
+        if !current.isEmpty { parts.append(String(current)) }
+        return parts
+    }
+
+    /// The size to give `SavingsFitted` at the accessibility sizes: `size`, or less, so that its smallest step (which
+    /// wraps) still holds the longest part of `text` on one line of `width`. No word or phrase then breaks in two.
+    static func fitting(_ text: String, size: CGFloat, width: CGFloat) -> CGFloat {
+        let parts = phrases(flow(text))
+        func widest(_ size: CGFloat) -> CGFloat {
+            let font = UIFont.systemFont(ofSize: size, weight: .black)
+            return parts.map { ($0 as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0
+        }
+        let wide = widest(size)
+        let floor = SavingsMetrics.accessibilityFloor
+        guard wide * floor > width else { return size }
+        // The system font spaces small sizes wider, so the first guess may still be too big.
+        var fitted = (size * width / wide).rounded(.down)
+        while fitted > 12, widest(fitted) > width { fitted -= 1 }
+        return Swift.min(size, fitted / floor)
+    }
+
     /// Kana, Han and full-width punctuation. Not Hangul: Korean puts spaces between words.
     private static func isUnspaced(_ scalar: Unicode.Scalar) -> Bool {
         (0x3000...0x30FF).contains(scalar.value) || (0x3400...0x9FFF).contains(scalar.value)
@@ -198,33 +282,56 @@ enum SavingsText {
 // MARK: - The frame of a savings screen
 
 /// The screen under the status bar: the content gets the whole space above the button and scrolls only when it does not
-/// fit. The button sits where every onboarding button sits, and nothing goes under it.
+/// fit. The button sits where every onboarding button sits, and nothing goes under it: a clear strip stays above it,
+/// and content that scrolls fades out before that strip.
 struct SavingsScaffold<Content: View>: View {
     let screen: OnboardingScreen
     let buttonTitle: String
     let isBusy: Bool
     let onButton: (OnboardingButton) -> Void
-    /// The content for a visible area of the given size.
-    @ViewBuilder let content: (CGSize) -> Content
+    /// The content for a visible area of the given size. The proxy scrolls that content.
+    @ViewBuilder let content: (CGSize, ScrollViewProxy) -> Content
+
+    /// The clear space between the scrolling content and the button.
+    static var clearStrip: CGFloat { 14 }
+    /// The height over which scrolling content fades out, above the clear strip.
+    static var fadeHeight: CGFloat { 22 }
 
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(spacing: 0) {
             GeometryReader { geo in
-                ScrollView {
-                    content(CGSize(width: Swift.min(geo.size.width, SavingsMetrics.maxWidth), height: geo.size.height))
-                        .frame(maxWidth: SavingsMetrics.maxWidth)
-                        .frame(maxWidth: .infinity)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        content(CGSize(width: Swift.min(geo.size.width, SavingsMetrics.maxWidth), height: geo.size.height),
+                                proxy)
+                            .frame(maxWidth: SavingsMetrics.maxWidth)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    // The soft edge would blur a cloud that starts near the status bar; large text scrolls and keeps it.
+                    .scrollEdgeEffectHidden(!typeSize.isAccessibilitySize, for: .top)
+                    // Every column ends in a gap at least this high, so a page that fits loses nothing to the fade.
+                    .mask {
+                        VStack(spacing: 0) {
+                            Color.black
+                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                                .frame(height: Self.fadeHeight)
+                        }
+                        // Scrolled content still shows under the status bar.
+                        .padding(.top, -200)
+                    }
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                // The soft edge would blur a cloud that starts near the status bar; large text scrolls and keeps it.
-                .scrollEdgeEffectHidden(!typeSize.isAccessibilitySize, for: .top)
             }
+            .padding(.bottom, Self.clearStrip)
             Button { onButton(.continue) } label: {
-                Text(buttonTitle)
+                Text(typeSize.isAccessibilitySize ? SavingsText.wrapped(buttonTitle) : buttonTitle)
+                    .accessibilityLabel(buttonTitle)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 16)
+                    // A title on two lines has the same air as one line.
+                    .padding(.vertical, 13)
             }
             .buttonStyle(SkyPrimaryButtonStyle())
             .accessibilityIdentifier("onboarding_\(screen.rawValue)_button")

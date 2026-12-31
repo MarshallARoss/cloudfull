@@ -10,6 +10,8 @@ import Testing
 import StoreKit
 import StoreKitTest
 import Foundation
+import SwiftUI
+import UIKit
 @testable import Cloudfull
 
 /// The one-time price of the price screen: which product a saved plan word gives, and the saving band.
@@ -35,16 +37,25 @@ struct OneTimeOfferTests {
 
     @Test("The band: the path's saving for the two onboarding sources, else the later one; none on a dead end")
     func bandRule() {
+        let path = SavingsPathBand(amount: "$84", currency: "USD")
+        func band(_ path: SavingsPathBand?, _ later: String?, _ source: Entitlements.PaywallSource,
+                  priceIn currency: String? = "USD", deadEnd: Bool = false) -> PaywallBand? {
+            PaywallView.savingBand(path: path, priceCurrency: currency, later: later, source: source, hasDeadEnd: deadEnd)
+        }
         for source in [Entitlements.PaywallSource.onboardingEnd, .hardReplay] {
-            #expect(PaywallView.savingBand(path: "$84", later: "$60", source: source, hasDeadEnd: false) == .path("$84"))
-            #expect(PaywallView.savingBand(path: nil, later: "$60", source: source, hasDeadEnd: false) == .later("$60"))
+            #expect(band(path, "$60", source) == .path("$84"))
+            #expect(band(nil, "$60", source) == .later("$60"))
+            // A new App Store country: the price is in another currency than the path's saving.
+            #expect(band(path, "60 €", source, priceIn: "EUR") == .later("60 €"))
+            #expect(band(path, nil, source, priceIn: "EUR") == nil)
+            #expect(band(path, nil, source, priceIn: nil) == nil)
         }
         for source in [Entitlements.PaywallSource.hardGate, .eachOpen, .settings, .keep] {
-            #expect(PaywallView.savingBand(path: "$84", later: nil, source: source, hasDeadEnd: false) == nil)
-            #expect(PaywallView.savingBand(path: nil, later: "$60", source: source, hasDeadEnd: false) == .later("$60"))
+            #expect(band(path, nil, source) == nil)
+            #expect(band(nil, "$60", source) == .later("$60"))
         }
-        #expect(PaywallView.savingBand(path: "$84", later: "$60", source: .onboardingEnd, hasDeadEnd: true) == nil)
-        #expect(PaywallView.savingBand(path: "", later: "", source: .onboardingEnd, hasDeadEnd: false) == nil)
+        #expect(band(path, "$60", .onboardingEnd, deadEnd: true) == nil)
+        #expect(band(SavingsPathBand(amount: "", currency: "USD"), "", .onboardingEnd) == nil)
     }
 }
 
@@ -189,7 +200,7 @@ extension EntitlementsStoreKitTests {
         func count() -> Int { Usage.shared.current.counts["savingsPath.priceShown"] ?? 0 }
         let before = count()
         e.presentOnboardingPaywall()
-        e.savingBand = "$84"
+        e.savingBand = SavingsPathBand(amount: "$84", currency: "USD")
         e.paywallAppeared()
         e.paywallAppeared()
         #expect(count() - before == 1)
@@ -198,6 +209,59 @@ extension EntitlementsStoreKitTests {
         e.presentOnboardingPaywall()
         e.paywallAppeared()
         #expect(count() - before == 1, "a price with no path band counts nothing")
+    }
+
+    @Test("One time: a person who saw 9.99 and now needs 6 or 12 TB sees 9.99 on the path, the price card and the button",
+          arguments: [(4_000.0, "$29.99"), (9_000.0, "$59.99")])
+    func oneShownPriceEverywhere(gigabytes: Double, appleMonth: String) async throws {
+        defer { tearDown() }
+        let defaults = oneTimeDefaults()
+        let e = await offerStore(defaults: defaults)
+        // A price screen before any estimate showed 9.99.
+        e.noteShownPrice(StoreProducts.legacyLifetime)
+        let run = SavingsTest.run(gigabytes)
+        SavingsPlanPrice.note(bytes: try #require(run.estimate?.bytes), defaults: defaults)
+        // The path asks for its product the way the flow store does.
+        let decision = SavingsDecision.make(run: run, storefront: SavingsStorefrontRead(countryCode: "USA"),
+                                            table: SavingsTest.table) { plan in
+            let id = StoreProducts.oneTimeID(
+                forPlan: SavingsPlanPrice.priceTier(for: plan, defaults: defaults).analyticsName)
+            return e.products.first { $0.id == id }.map {
+                SavingsProduct(id: $0.id, price: $0.price, displayPrice: $0.displayPrice, priceFormatStyle: $0.priceFormatStyle)
+            }
+        }
+        guard case .show(let offer) = decision else {
+            Issue.record("expected an offer, got \(decision)")
+            return
+        }
+        SavingsPlanPrice.notePathStarted(fits: offer.fits, defaults: defaults)
+        #expect(offer.month(offer.appleMonth) == appleMonth, "Apple's numbers are the library's own plan")
+        // The chat and the pile draw `ourPrice`; the price card and the pay button draw the offered product.
+        #expect(offer.ourPrice == "$9.99")
+        #expect(e.offeredOneTimeID == StoreProducts.legacyLifetime)
+        let sold = try #require(e.products.first { $0.id == e.offeredOneTimeID })
+        #expect(PriceText.offer(sold.price, style: sold.priceFormatStyle) == offer.ourPrice)
+    }
+
+    @Test("One time: a price screen with payments off shows no amount, so no price is kept")
+    func noAmountKeepsNoPrice() async {
+        defer { tearDown() }
+        for payments in [false, true] {
+            let source = FakeStoreFactsSource()
+            source.canMakePaymentsOverride = payments
+            let defaults = oneTimeDefaults()
+            let e = await offerStore(source: source, defaults: defaults)
+            let host = UIHostingController(rootView: PaywallView(source: .keep, entitlements: e))
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+            window.windowScene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            window.rootViewController = host
+            window.isHidden = false
+            window.layoutIfNeeded()
+            try? await Task.sleep(for: .milliseconds(600))
+            #expect(defaults.bool(forKey: SavingsPlanPrice.shownKey) == payments, "payments \(payments)")
+            window.isHidden = true
+            window.rootViewController = nil
+        }
     }
 
     @Test("One time: a family member's 29.99 purchase unlocks a phone with no saved word")

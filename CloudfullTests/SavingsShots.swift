@@ -82,9 +82,15 @@ enum SavingsShots {
         .environment(\.savingsMotion, false)
     }
 
+    private static func scrollView(in view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView { return scroll }
+        return view.subviews.lazy.compactMap { scrollView(in: $0) }.first
+    }
+
     /// Hosts `content` in a window of the phone's size and writes one PNG at scale 2.
     static func draw<V: View>(_ name: String, phone: Phone, height: CGFloat? = nil, textSize: DynamicTypeSize = .large,
-                              settle: Duration = .milliseconds(250), @ViewBuilder _ content: () -> V) async {
+                              settle: Duration = .milliseconds(250), pages: Bool = false,
+                              @ViewBuilder _ content: () -> V) async {
         guard let directory else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let frame = CGRect(x: 0, y: 0, width: phone.width, height: height ?? phone.height)
@@ -110,11 +116,29 @@ enum SavingsShots {
         window.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 2
-        let image = UIGraphicsImageRenderer(bounds: CGRect(origin: .zero, size: frame.size), format: format).image { _ in
-            window.drawHierarchy(in: CGRect(origin: .zero, size: frame.size), afterScreenUpdates: true)
+        func write(_ file: String) {
+            let image = UIGraphicsImageRenderer(bounds: CGRect(origin: .zero, size: frame.size), format: format).image { _ in
+                window.drawHierarchy(in: CGRect(origin: .zero, size: frame.size), afterScreenUpdates: true)
+            }
+            if let data = image.pngData() {
+                try? data.write(to: directory.appendingPathComponent(file))
+            }
         }
-        if let data = image.pngData() {
-            try? data.write(to: directory.appendingPathComponent(name))
+        write(name)
+        // The rest of a page that scrolls: one more picture for each screenful, as `-p2`, `-p3`.
+        if pages, let scroll = scrollView(in: host.view) {
+            let step = scroll.bounds.height - scroll.adjustedContentInset.top - scroll.adjustedContentInset.bottom
+            let last = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+            var offset = scroll.contentOffset.y
+            var page = 2
+            while step > 80, offset < last - 1, page <= 9 {
+                offset = min(offset + step - 40, last)
+                scroll.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+                window.layoutIfNeeded()
+                try? await Task.sleep(for: .milliseconds(250))
+                write(name.replacingOccurrences(of: ".png", with: "-p\(page).png"))
+                page += 1
+            }
         }
         window.isHidden = true
         window.rootViewController = nil

@@ -353,7 +353,7 @@ final class OnboardingFlowStore: ObservableObject {
     private let forcedVariant: SavingsVariant?
     private var productsWatch: AnyCancellable?
     /// Raises the paywall with the band. Tests record it.
-    private let presentSavingsPaywall: (OnboardingPaywallEntry, String) -> Void
+    private let presentSavingsPaywall: (OnboardingPaywallEntry, SavingsPathBand) -> Void
     private var savingsToken = 0
     /// The estimate task, so the paywall or the safety limit can cancel it.
     private var savingsEstimateTask: Task<Void, Never>?
@@ -365,6 +365,8 @@ final class OnboardingFlowStore: ObservableObject {
     private let savingsProductCurrency: () -> String?
     /// The estimator answer and the storefront read of the current estimate. The decision needs both.
     private var savingsRun: LibraryEstimateRun?
+    /// The run the newest offer came from, kept so that new prices can make the offer again. Memory only.
+    private var offeredRun: LibraryEstimateRun?
     /// `savingsRun` is what an unfinished run had read so far.
     private var savingsRunIsEarly = false
     private var savingsFront: SavingsStorefrontRead?
@@ -403,7 +405,7 @@ final class OnboardingFlowStore: ObservableObject {
          savingsStorefrontWait: Duration = .seconds(4),
          savingsEstimateLimit: Duration = .seconds(30),
          savingsProductCurrency: (() -> String?)? = nil,
-         presentSavingsPaywall: ((OnboardingPaywallEntry, String) -> Void)? = nil,
+         presentSavingsPaywall: ((OnboardingPaywallEntry, SavingsPathBand) -> Void)? = nil,
          savingsProduct: ((ICloudTier) -> SavingsProduct?)? = nil,
          randomVariant: (() -> SavingsVariant)? = nil,
          startPath: (() -> StartPath)? = nil,
@@ -490,7 +492,7 @@ final class OnboardingFlowStore: ObservableObject {
         }
         self.presentPaywall = raisePaywall
         // The band text is set just before the same paywall is raised; `Entitlements` clears it when the paywall closes.
-        let liveSavingsPaywall: (OnboardingPaywallEntry, String) -> Void = inputs != nil
+        let liveSavingsPaywall: (OnboardingPaywallEntry, SavingsPathBand) -> Void = inputs != nil
             ? { entry, _ in raisePaywall(entry) }
             : { entry, band in
                 Entitlements.shared.savingBand = band
@@ -597,9 +599,11 @@ final class OnboardingFlowStore: ObservableObject {
     /// A plan's price that loads while the savings answer waits for it (`noProduct`) decides at once. `@Published`
     /// fires before the value is set, hence the hop.
     private func watchProducts() {
-        productsWatch = Entitlements.shared.$products.dropFirst().sink { [weak self] _ in
-            Task { @MainActor in self?.savingsProductsDidChange() }
-        }
+        productsWatch = Entitlements.shared.$products.dropFirst().map { _ in () }
+            .merge(with: Entitlements.shared.$storefrontCode.dropFirst().map { _ in () })
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.savingsProductsDidChange() }
+            }
     }
 
     /// The saved variant, or nil (also for an unknown word).
@@ -668,6 +672,7 @@ final class OnboardingFlowStore: ObservableObject {
             // Access became known while the estimate ran: the reads stop, and nothing of it is counted.
             savingsHeldFacts = []
             savingsRun = nil
+            offeredRun = nil
             if savingsEstimateTask != nil { stopSavingsEstimate() }
         } else if next.unlock == .locked {
             trackHeldSavingsFacts()
@@ -978,6 +983,7 @@ final class OnboardingFlowStore: ObservableObject {
         savingsToken += 1
         let token = savingsToken
         savingsRun = nil
+        offeredRun = nil
         savingsRunIsEarly = false
         savingsFront = nil
         savingsStorefrontIsLate = false
@@ -1141,10 +1147,47 @@ final class OnboardingFlowStore: ObservableObject {
         held.forEach { analytics.track($0) }
     }
 
-    /// The products changed (they loaded late): a held answer is decided now.
+    /// The products or the App Store country changed. A held answer (the products loaded late) is decided now. An
+    /// offer that exists is made again, so the path never shows one country's amounts before another's price.
     func savingsProductsDidChange() {
-        guard state.savingsDecision == nil, savingsRun != nil else { return }
+        if state.savingsDecision == nil {
+            if savingsRun != nil { decideSavingsIfReady() }
+            return
+        }
+        guard case .show? = state.savingsDecision, offeredRun != nil else { return }
+        let reader = savingsStorefront
+        Task { [weak self] in
+            let front = await reader()
+            self?.savingsPricesRead(front)
+        }
+    }
+
+    private func savingsPricesRead(_ front: SavingsStorefrontRead) {
+        guard case .show(let old)? = state.savingsDecision, let run = offeredRun else { return }
+        let decision = makeSavingsDecision(run: run, front: front)
+        guard decision != .show(old) else { return }
+        if state.screen?.isSavingsPath == true {
+            if case .show(let offer) = decision { send(.savingsOfferChanged(offer)) } else { send(.savingsOfferLost) }
+            return
+        }
+        // Before the path starts: decide again from the same numbers, as for the first answer.
+        send(.savingsDecisionDropped)
+        offeredRun = nil
+        savingsRun = run
+        savingsRunIsEarly = false
+        savingsFront = front
         decideSavingsIfReady()
+    }
+
+    private func makeSavingsDecision(run: LibraryEstimateRun, front: SavingsStorefrontRead) -> SavingsDecision {
+        var front = front
+        // The products may have loaded after the storefront was read: the euro row needs the product currency now.
+        if let currency = savingsProductCurrency() { front.productCurrency = currency }
+        return SavingsDecision.make(run: run, storefront: front,
+                                    table: savingsPricesOverride ?? ICloudPriceTable.shared) { plan in
+            // A person who has seen a lower price keeps it.
+            savingsProduct(SavingsPlanPrice.priceTier(for: plan, defaults: defaults))
+        }
     }
 
     /// Decides once the run and the storefront are there. `noProduct` is held until the price is due (`final`): the
@@ -1156,16 +1199,11 @@ final class OnboardingFlowStore: ObservableObject {
             send(.savingsDecided(.skip(.notReady)))
             return
         }
-        guard var front = savingsFront ?? (savingsStorefrontIsLate ? SavingsStorefrontRead() : nil) else { return }
-        // The products may have loaded after the storefront was read: the euro row needs the product currency now.
-        if let currency = savingsProductCurrency() { front.productCurrency = currency }
-        let decision = SavingsDecision.make(run: run, storefront: front,
-                                            table: savingsPricesOverride ?? ICloudPriceTable.shared) { plan in
-            // A person who has seen a lower price keeps it.
-            savingsProduct(SavingsPlanPrice.priceTier(for: plan, defaults: defaults))
-        }
+        guard let front = savingsFront ?? (savingsStorefrontIsLate ? SavingsStorefrontRead() : nil) else { return }
+        let decision = makeSavingsDecision(run: run, front: front)
         if case .skip(.noProduct) = decision, !final { return }
         savingsToken += 1
+        if case .show = decision { offeredRun = run }
         send(.savingsDecided(decision))
     }
 
@@ -1262,6 +1300,7 @@ final class OnboardingFlowStore: ObservableObject {
                 // A tail that ended offline had no price: it comes at the next open, not in the middle of this one.
                 tailEnded()
                 savingsRun = nil
+                offeredRun = nil
                 stopSavingsEstimate()
                 albumPrewarm()
             case .waitForFacts:
@@ -1289,6 +1328,7 @@ final class OnboardingFlowStore: ObservableObject {
             case .finished(let replay):
                 // No paywall can follow: the reads must not run next to the feed, and nothing is `timedOut`.
                 savingsRun = nil
+                offeredRun = nil
                 stopSavingsEstimate()
                 // The first-run overlay is leaving: the album list may load now.
                 albumPrewarm()

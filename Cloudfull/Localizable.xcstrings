@@ -94,13 +94,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "économiser %@/an"
+            "value" : "%@/an"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "risparmiare %@ l’anno"
+            "value" : "%@ l’anno"
           }
         },
         "ja" : {
@@ -118,7 +118,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "economizar %@/ano"
+            "value" : "%@/ano"
           }
         },
         "zh-Hans" : {
@@ -4252,7 +4252,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple bucht\n12-mal im Jahr\nbei dir ab."
+            "value" : "Apple bucht\n12‑mal im Jahr\nbei dir ab."
           }
         },
         "es" : {
@@ -5531,13 +5531,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "就能从每月 %@\n的方案"
+            "value" : "就能从每月\n%@ 的方案"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "就能從每月 %@\n的方案"
+            "value" : "就能從每月\n%@ 的方案"
           }
         }
       }
@@ -6866,13 +6866,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Avec Cloudfull, vous pouvez"
+            "value" : "Avec Cloudfull,\nvous pouvez économiser"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Con Cloudfull puoi"
+            "value" : "Con Cloudfull puoi risparmiare"
           }
         },
         "ja" : {
@@ -6890,7 +6890,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Com o Cloudfull, você pode"
+            "value" : "Com o Cloudfull,\nvocê pode economizar"
           }
         },
         "zh-Hans" : {
@@ -10000,13 +10000,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "降到每月 %@\n的方案"
+            "value" : "降到每月\n%@ 的方案"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "降到每月 %@\n的方案"
+            "value" : "降到每月\n%@ 的方案"
           }
         }
       }

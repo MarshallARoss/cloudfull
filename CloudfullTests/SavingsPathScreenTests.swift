@@ -125,6 +125,162 @@ struct SavingsPathScreenTests {
         }
     }
 
+    // MARK: The big amount
+
+    /// The first and last row that hold each color, and the rows between that are too close: navy words within `clear`
+    /// points of the red amount.
+    private func amountRows(language: String, storefront: String, gigabytes: Double, width: CGFloat,
+                            textSize: DynamicTypeSize, clear: Int = 6) async throws -> (red: ClosedRange<Int>, navy: [Int]) {
+        let offer = try #require(SavingsShots.offer(gigabytes, storefront: storefront))
+        let words = SavingsShots.words(language)
+        let frame = CGRect(x: 0, y: 0, width: width, height: 2_000)
+        let root = VStack(spacing: 0) {
+            SavingsAmountScreen(offer: offer, words: words, area: CGSize(width: width, height: 700),
+                                amountColor: Color(.sRGB, red: 1, green: 0, blue: 0))
+            Spacer(minLength: 0)
+        }
+        .background(OnboardingStyle.sky)
+        .ignoresSafeArea()
+        .environment(\.dynamicTypeSize, textSize)
+        let host = UIHostingController(rootView: root)
+        host.safeAreaRegions = []
+        let window = UIWindow(frame: frame)
+        window.windowScene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        window.frame = frame
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        window.layoutIfNeeded()
+        try? await Task.sleep(for: .milliseconds(80))
+        window.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let image = UIGraphicsImageRenderer(bounds: frame, format: format).image { _ in
+            window.drawHierarchy(in: frame, afterScreenUpdates: true)
+        }
+        let cg = try #require(image.cgImage)
+        var data = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        data.withUnsafeMutableBytes { buffer in
+            CGContext(data: buffer.baseAddress, width: cg.width, height: cg.height, bitsPerComponent: 8,
+                      bytesPerRow: cg.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+                .draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        }
+        var red: [Int] = [], navy: [Int] = []
+        for y in 0..<cg.height {
+            var isRed = false, isNavy = false
+            for x in 0..<cg.width {
+                let i = (y * cg.width + x) * 4
+                let (r, g, b) = (data[i], data[i + 1], data[i + 2])
+                if r > 180 && g < 90 && b < 90 { isRed = true }
+                if r < 80 && g < 80 && b < 100 { isNavy = true }
+            }
+            if isRed { red.append(y) }
+            if isNavy { navy.append(y) }
+        }
+        return (try #require(red.first)...(try #require(red.last)), navy)
+    }
+
+    @Test("The big amount keeps clear of the lines above and below it, also when it shrinks",
+          arguments: ["USA", "IDN", "VNM", "TZA", "COL", "KOR", "JPN"])
+    func amountKeepsClear(storefront: String) async throws {
+        let language = ["KOR": "ko", "JPN": "ja"][storefront] ?? "en"
+        for gigabytes in [1_000.0, 4_000, 9_000] {
+            for width in [375.0, 402] {
+                for size in [DynamicTypeSize.large, .accessibility5] {
+                    let rows = try await amountRows(language: language, storefront: storefront, gigabytes: gigabytes,
+                                                    width: width, textSize: size)
+                    let near = (rows.red.lowerBound - 6)...(rows.red.upperBound + 6)
+                    let label = "\(storefront) \(Int(gigabytes)) \(Int(width)) \(size): digits in rows \(rows.red)"
+                    #expect(!rows.navy.contains { near.contains($0) },
+                            "\(label), words in \(rows.navy.filter { near.contains($0) })")
+                    #expect(rows.navy.contains { $0 < rows.red.lowerBound }, "\(label), a line above")
+                    #expect(rows.navy.contains { $0 > rows.red.upperBound }, "\(label), a line below")
+                }
+            }
+        }
+    }
+
+    // MARK: Large text
+
+    private func scrollView(in view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView { return scroll }
+        return view.subviews.lazy.compactMap { self.scrollView(in: $0) }.first
+    }
+
+    @Test("At the largest text the chat moves down to our price, with and without motion", arguments: [false, true])
+    func chatShowsThePrice(motion: Bool) async throws {
+        let offer = try #require(SavingsShots.offer(1_000, storefront: "USA"))
+        let phone = SavingsShots.mini
+        let root = SavingsPathScreen(screen: .savingsChat, offer: offer, isBusy: false, words: SavingsShots.words("en"),
+                                     onButton: { _ in })
+            .environment(\.savingsMotion, motion)
+            .environment(\.dynamicTypeSize, .accessibility5)
+        let host = UIHostingController(rootView: root)
+        let frame = CGRect(x: 0, y: 0, width: phone.width, height: phone.height)
+        let window = UIWindow(frame: frame)
+        window.windowScene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        window.frame = frame
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        window.layoutIfNeeded()
+        try? await Task.sleep(for: .milliseconds(motion ? 2_800 : 500))
+        let scroll = try #require(scrollView(in: host.view))
+        #expect(scroll.contentSize.height > scroll.bounds.height, "the chat does not fit at this size")
+        #expect(scroll.contentOffset.y + scroll.adjustedContentInset.top > 40, "it moved: \(scroll.contentOffset.y)")
+    }
+
+    @Test("Large Japanese and Chinese text breaks between phrases only")
+    func japaneseAndChinesePhrases() {
+        #expect(SavingsText.phrases("料金はいくら？") == ["料金は", "いくら？"])
+        #expect(SavingsText.phrases("一回だけ") == ["一回だけ"])
+        #expect(SavingsText.phrases("毎日使えば") == ["毎日", "使えば"])
+        for text in ["月¥1500のプランから", "払うことになりそうです。", "就能从每月¥68.00的套餐", "就能從每月的方案"] {
+            let parts = SavingsText.phrases(text)
+            #expect(parts.joined() == text)
+            #expect(parts.count > 1, "\(parts)")
+            #expect(!parts.contains { $0.hasPrefix("の") || $0.hasPrefix("的") || $0.hasPrefix("から") }, "\(parts)")
+        }
+        let english = "can get you from the $9.99/month plan"
+        #expect(SavingsText.joiningPhrases(english) == english)
+    }
+
+    @Test("Large text is capped so the longest word or phrase fits the width")
+    func largeTextFitsItsLongestPart() {
+        for (text, width) in [("払っていますか？", 280.0), ("iCloud代として", 150),
+                              ("kommst du vom Tarif für 59,99\u{00A0}€/Monat", 280)] {
+            // The smallest step of the fitted text: the one that wraps.
+            let size = SavingsText.fitting(text, size: 60, width: width) * SavingsMetrics.accessibilityFloor
+            #expect(size < 60 * SavingsMetrics.accessibilityFloor, "\(text)")
+            let font = UIFont.systemFont(ofSize: size, weight: .black)
+            for part in SavingsText.phrases(text) {
+                #expect((part as NSString).size(withAttributes: [.font: font]).width <= width, "\(part) at \(size)")
+            }
+        }
+        #expect(SavingsText.fitting("How much is it?", size: 40, width: 300) == 40)
+    }
+
+    @Test("The second plan's words stay right of the falling line")
+    func wordsClearOfTheLine() {
+        for height in [170.0, 260, 358] {
+            let size = CGSize(width: 346, height: height)
+            let textBottom = SavingsGoalCard.toPlanFromBottom
+            let width = SavingsGraph.widthRightOfCurve(in: size, textBottom: textBottom)
+            let left = size.width - SavingsGraph.textTrailing - width
+            let lineAtTextBottom = SavingsGraph.curve(in: size).filter { $0.y <= height - textBottom }.map(\.x).max() ?? 0
+            #expect(left >= lineAtTextBottom + 9, "\(height): words from \(left), line at \(lineAtTextBottom)")
+            #expect(width > 120, "\(height): \(width)")
+        }
+    }
+
     // MARK: Motion
 
     @Test("The motion of a screen ends in the same picture as the screen with no motion",

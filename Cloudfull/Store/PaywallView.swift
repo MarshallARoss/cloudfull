@@ -161,6 +161,10 @@ struct PaywallView: View {
         }
         .onDisappear { entitlements.paywallDisappeared() }
         .onChange(of: offeredNow, initial: true) { _, now in freeze(now) }
+        // A product frozen while nothing showed an amount (payments off) shows it now.
+        .onChange(of: deadEnd) { _, reason in
+            if reason == nil, let frozen { entitlements.noteShownPrice(frozen.id) }
+        }
         #if DEBUG
         // How many times the hard cover was raised in this process: a UI test checks it stays 1. It sits in the
         // paywall itself, because the app under a cover is hidden from accessibility.
@@ -390,7 +394,6 @@ struct PaywallView: View {
                 // not say "free".
                 Text(PaywallCopy.hardTitle)
                     .font(.system(size: headlineSize, weight: .black))
-                    .tracking(-0.8)
                     .foregroundStyle(OnboardingStyle.navy)
                     .multilineTextAlignment(.center)
                     .lineLimit(1)                // one line at every width and text size
@@ -457,42 +460,46 @@ struct PaywallView: View {
     @ViewBuilder
     private func productSectionBody(band: String?) -> some View {
         if let deadEnd {
-            VStack(spacing: 14) {
-                Image(systemName: "icloud.slash")
-                    .font(.system(size: 28, weight: .medium))
-                    .foregroundStyle(OnboardingStyle.navy.opacity(0.6))
-                Text(deadEndText(deadEnd))
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(OnboardingStyle.navy)
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier(deadEndIdentifier(deadEnd))
-                Button(PaywallCopy.tryAgain) {
-                    Usage.shared.paywallLink(.tryAgain)
-                    Task { await entitlements.refresh() }
-                }
-                .buttonStyle(PaywallPlanButtonStyle())
-                .accessibilityIdentifier("paywall_try_again")
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 28)
-            .padding(.horizontal, 20)
-            .background(RoundedRectangle(cornerRadius: PaywallMetrics.cardRadius, style: .continuous).fill(.white))
+            noAnswerCard(text: deadEndText(deadEnd), identifier: deadEndIdentifier(deadEnd),
+                         retryIdentifier: "paywall_try_again")
+        } else if oneTimeMissing {
+            // The monthly plan loaded and the one-time product did not: there is no price to show and nothing to tap.
+            noAnswerCard(text: PaywallCopy.deadEndProductsFailed, identifier: "paywall_dead_end_products",
+                         retryIdentifier: "paywall_lifetime_try_again")
+                .onAppear { reportUnavailable(.lifetime) }
         } else {
             // The card shows only the wording (no button inside). The pay button is a `ProductView` of its own
             // in `bottomBlock`, for the same product.
-            Group {
-                if oneTimeMissing {
-                    PaywallOneTimeCard(price: PaywallCopy.pricePlaceholder, priceSize: headlineSize, savingBand: band,
-                                       unavailable: true, onUnavailable: reportUnavailable, retry: retryProducts)
-                } else {
-                    productCard(id: shownID, style: PaywallOneTimeCardStyle(
-                        priceSize: headlineSize, savingBand: band,
-                        onUnavailable: reportUnavailable, retry: retryProducts))
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("paywall_lifetime")
+            productCard(id: shownID, style: PaywallOneTimeCardStyle(
+                priceSize: headlineSize, savingBand: band,
+                onUnavailable: reportUnavailable, retry: retryProducts))
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("paywall_lifetime")
         }
+    }
+
+    /// A plain message and Try Again, in place of the price card.
+    private func noAnswerCard(text: String, identifier: String, retryIdentifier: String) -> some View {
+        VStack(spacing: 14) {
+            Image(systemName: "icloud.slash")
+                .font(.system(size: 28, weight: .medium))
+                .foregroundStyle(OnboardingStyle.navy.opacity(0.6))
+            Text(text)
+                .font(.body.weight(.medium))
+                .foregroundStyle(OnboardingStyle.navy)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier(identifier)
+            Button(PaywallCopy.tryAgain) {
+                Usage.shared.paywallLink(.tryAgain)
+                retryProducts()
+            }
+            .buttonStyle(PaywallPlanButtonStyle())
+            .accessibilityIdentifier(retryIdentifier)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 28)
+        .padding(.horizontal, 20)
+        .background(RoundedRectangle(cornerRadius: PaywallMetrics.cardRadius, style: .continuous).fill(.white))
     }
 
     private func retryProducts() {
@@ -504,8 +511,8 @@ struct PaywallView: View {
     /// The product id that the card and the pay button sell.
     private var shownID: String { frozen?.id ?? entitlements.offeredOneTimeID }
 
-    /// The app's products are in, and no one-time product is among them: there is nothing to sell. The card says so
-    /// with "Try again" and the pay button is off.
+    /// The app's products are in, and no one-time product is among them: there is nothing to sell. A card says so
+    /// with "Try again" and there is no pay button.
     private var oneTimeMissing: Bool {
         !entitlements.products.isEmpty && !entitlements.products.contains { $0.id == shownID }
     }
@@ -523,7 +530,8 @@ struct PaywallView: View {
            product.priceFormatStyle.currencyCode == frozen.currency { return }
         if let now {
             frozen = now
-            entitlements.noteShownPrice(now.id)
+            // A dead end shows no amount, so this person has seen no price.
+            if deadEnd == nil { entitlements.noteShownPrice(now.id) }
         }
     }
 
@@ -531,18 +539,24 @@ struct PaywallView: View {
 
     /// The saving for the band in the price card, or nil.
     private var band: PaywallBand? {
-        Self.savingBand(path: entitlements.savingBand, later: frozen?.laterBand,
-                        source: entitlements.paywallRequest ?? source, hasDeadEnd: deadEnd != nil)
+        Self.savingBand(path: entitlements.savingBand, priceCurrency: frozen?.currency ?? offeredNow?.currency,
+                        later: frozen?.laterBand, source: entitlements.paywallRequest ?? source,
+                        hasDeadEnd: !canSell)
     }
+
+    /// A price is on the screen or on its way: no dead end, and the one-time product is not missing.
+    private var canSell: Bool { deadEnd == nil && !oneTimeMissing }
 
     /// The rule for the band, pure for the tests. The paywall that the savings path raises (`Entitlements.savingBand`,
     /// the two onboarding sources) shows the path's saving. Every other price screen, also an onboarding one with no
-    /// path this time, shows the later band, which exists only for a person who saw the path once. A dead end shows
+    /// path this time, shows the later band, which exists only for a person who saw the path once. The path's saving
+    /// shows only next to a price in its own currency: after a new App Store country it does not. A dead end shows
     /// no card, so it shows no band.
-    static func savingBand(path: String?, later: String?, source: Entitlements.PaywallSource,
-                           hasDeadEnd: Bool) -> PaywallBand? {
+    static func savingBand(path: SavingsPathBand?, priceCurrency: String?, later: String?,
+                           source: Entitlements.PaywallSource, hasDeadEnd: Bool) -> PaywallBand? {
         if hasDeadEnd { return nil }
-        if let path, !path.isEmpty, source == .onboardingEnd || source == .hardReplay { return .path(path) }
+        if let path, !path.amount.isEmpty, path.currency == priceCurrency,
+           source == .onboardingEnd || source == .hardReplay { return .path(path.amount) }
         if let later, !later.isEmpty { return .later(later) }
         return nil
     }
@@ -551,7 +565,7 @@ struct PaywallView: View {
     /// or `.droppedCompact` when the fixed layout could not hold it. A later band counts `paywall.savingsBand.later`.
     private func reportSavingBand(shown: Bool) {
         // A test price of a sandbox install counts nothing.
-        guard entitlements.testPlan == nil else { return }
+        guard !entitlements.isTestPrice else { return }
         switch band {
         case .path:
             if shown {
@@ -578,7 +592,7 @@ struct PaywallView: View {
     /// The link row goes under the button, in the home-indicator zone, when the phone has one, the bottom block is
     /// pinned, and the four links fit ONE row at this text size and width. Otherwise it is part of `bottomBlock`.
     private var linksBelow: Bool {
-        Self.linksBelow(pinsBottom: pinsBottom, hasDeadEnd: deadEnd != nil, safeBottom: safeBottom,
+        Self.linksBelow(pinsBottom: pinsBottom, hasDeadEnd: !canSell, safeBottom: safeBottom,
                         oneRowWidth: oneRowLinksWidth, columnWidth: min(Self.maxColumnWidth, screenWidth) - 2 * PaywallMetrics.sideInset)
     }
 
@@ -599,27 +613,16 @@ struct PaywallView: View {
     private var bottomBlock: some View {
         VStack(spacing: 0) {
             if !linksBelow, pinsBottom {
-                linkRow.padding(.bottom, deadEnd == nil ? 8 : 0)   // no home-indicator zone: above the button
+                linkRow.padding(.bottom, canSell ? 8 : 0)   // no home-indicator zone: above the button
             }
-            if deadEnd == nil {
-                payButton
+            if canSell {
+                productCard(id: shownID, style: PaywallPayButtonStyle())
                     .padding(.horizontal, OnboardingStyle.columnInset - PaywallMetrics.sideInset)
                     .padding(.bottom, pinsBottom ? 0 : 14)
             }
             if !pinsBottom { linkRow }
         }
         .padding(.horizontal, pinsBottom ? PaywallMetrics.sideInset : 0)
-    }
-
-    @ViewBuilder private var payButton: some View {
-        if oneTimeMissing {
-            Button(PaywallCopy.payOnce(PaywallCopy.pricePlaceholder)) {}
-                .buttonStyle(PaywallPlanButtonStyle())
-                .disabled(true)
-                .accessibilityIdentifier("paywall_lifetime_button")
-        } else {
-            productCard(id: shownID, style: PaywallPayButtonStyle())
-        }
     }
 
     /// K21: one plan card is unavailable. Counted once per plan and visit.
@@ -662,7 +665,7 @@ struct PaywallView: View {
         HStack(spacing: 12) {
             Image(systemName: "creditcard.trianglebadge.exclamationmark")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Color(red: 0.80, green: 0.40, blue: 0.0))   // 3:1 or better on white
+                .foregroundStyle(OnboardingStyle.navy)
             VStack(alignment: .leading, spacing: 6) {
                 Text(PaywallCopy.paymentIssue)
                     .font(.subheadline.weight(.semibold))
@@ -799,29 +802,41 @@ struct PaywallSavingBand: View {
     let amount: String
 
     @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 22
+    /// One point of the designed text, with Dynamic Type.
+    @ScaledMetric(relativeTo: .headline) private var point: CGFloat = 1
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// The text sizes of the one line: 17 down to 14 in half points.
+    static let sizes: [CGFloat] = Array(stride(from: 17.0, through: 14.0, by: -0.5))
 
     /// The localized sentence with the markdown bold part (`**%@**`) set in heavy (800).
-    static func sentence(_ amount: String, font: Font = .headline) -> AttributedString {
+    static func sentence(_ amount: String, size: CGFloat = 17) -> AttributedString {
         var text = AttributedString(localized: "Cloudfull can save you **\(amount)** a year")
         for run in text.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
-            text[run.range].font = font.weight(.heavy)
+            text[run.range].font = .system(size: size, weight: .heavy)
         }
         return text
     }
 
+    private func line(_ size: CGFloat) -> Text {
+        Text(Self.sentence(amount, size: size * point)).font(.system(size: size * point, weight: .semibold))
+    }
+
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "wallet.bifold")
-                .font(.system(size: iconSize))
-                .accessibilityHidden(true)
-            // ONE line on a normal phone: the headline size when it fits, a smaller size when a wide amount
-            // (for example the yen sign) would wrap, two lines of the headline size only on a narrow phone.
+            // At the accessibility sizes the words take the icon's room, so a long word is not cut in two.
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: "wallet.bifold")
+                    .font(.system(size: iconSize))
+                    .accessibilityHidden(true)
+            }
+            // ONE line, the same weights at every size: a long sentence or a wide amount shrinks in small steps, and
+            // wraps only when the smallest step does not fit.
             ViewThatFits(in: .horizontal) {
-                Text(Self.sentence(amount)).font(.headline)
-                    .lineLimit(1).fixedSize(horizontal: true, vertical: true)
-                Text(Self.sentence(amount, font: .subheadline)).font(.subheadline)
-                    .lineLimit(1).fixedSize(horizontal: true, vertical: true)
-                Text(Self.sentence(amount)).font(.headline)
+                ForEach(Self.sizes, id: \.self) { size in
+                    line(size).lineLimit(1).fixedSize(horizontal: true, vertical: true)
+                }
+                line(17)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -901,7 +916,8 @@ private struct PaywallOneTimeCard: View {
                 .tracking(1.2)
                 .foregroundStyle(OnboardingStyle.body)
 
-            PaywallOncePrice(text: PaywallCopy.priceOnce(price), size: priceSize + 2)
+            PaywallOncePrice(text: price == PaywallCopy.pricePlaceholder ? price : PaywallCopy.priceOnce(price),
+                             size: priceSize + 2)
                 .accessibilityIdentifier("paywall_price_line")
 
             if unavailable { unavailableRow }
@@ -974,17 +990,33 @@ struct PaywallOncePrice: View {
 /// The primary button: "Pay $9.99 once".
 private struct PaywallPayButtonStyle: ProductViewStyle {
     func makeBody(configuration: Configuration) -> some View {
+        let price = PaywallOncePrice.price(configuration)
         Button {
             configuration.purchase()
         } label: {
-            Text(PaywallCopy.payOnce(PaywallOncePrice.price(configuration)))
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .padding(.horizontal, 12)
+            // With no price the button is off and names no amount.
+            PaywallPayLabel(text: price == PaywallCopy.pricePlaceholder ? PaywallCopy.hardTitle : PaywallCopy.payOnce(price))
         }
         .buttonStyle(PaywallPlanButtonStyle())
         .disabled(configuration.product == nil)
         .accessibilityIdentifier("paywall_lifetime_button")
+    }
+}
+
+/// The pay button's words: one line, and as many as they need at the accessibility text sizes, never cut.
+private struct PaywallPayLabel: View {
+    let text: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Text(text)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            .minimumScaleFactor(0.6)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: typeSize.isAccessibilitySize)
+            .padding(.horizontal, 12)
+            // Room above and below the words at the largest text sizes.
+            .padding(.vertical, 12)
     }
 }
 
@@ -1041,9 +1073,14 @@ struct PaywallPlanButtonStyle: ButtonStyle {
             .font(.body.weight(.bold))
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity, minHeight: PaywallMetrics.planButtonHeight)
-            .background(Capsule().fill(OnboardingStyle.navy))
-            .contentShape(Capsule())
+            // A capsule at the designed height; words on several lines at large text keep a box's sides.
+            .background(shape.fill(OnboardingStyle.navy))
+            .contentShape(shape)
             .opacity(isEnabled ? (configuration.isPressed ? 0.85 : 1) : 0.5)
+    }
+
+    private var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: PaywallMetrics.planButtonHeight / 2, style: .circular)
     }
 }
 

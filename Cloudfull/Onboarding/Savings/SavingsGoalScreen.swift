@@ -25,10 +25,12 @@ struct SavingsGoalScreen: View {
     var body: some View {
         SavingsColumn(height: area.height) {
             SavingsGap(42)
-            SavingsFitted(size: 42 * scale) { size in
-                Text(typeSize.isAccessibilitySize ? SavingsText.flow(words.everyDay) : words.everyDay)
+            SavingsFitted(size: typeSize.isAccessibilitySize
+                          ? SavingsText.fitting(words.everyDay, size: 42 * scale, width: area.width - 2 * SavingsMetrics.inset)
+                          : 42 * scale) { size in
+                Text(typeSize.isAccessibilitySize ? SavingsText.wrapped(words.everyDay) : words.everyDay)
                     .font(.system(size: size, weight: .black))
-                    .tracking(-size * 0.031)
+                    .tracking(0)
                     .foregroundStyle(OnboardingStyle.navy)
                     .savingsLines(size, height: size * 52 / 42)
             }
@@ -38,13 +40,15 @@ struct SavingsGoalScreen: View {
             .accessibilityLabel(spoken)
             .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("onboarding_savingsGoal_title")
-            SavingsGap(22, stretch: 1)
-            SavingsGoalCard(offer: offer, words: words, shown: shown)
+            // The headline and the card are one sentence: they stay together, spare height goes under the card.
+            SavingsGap(22)
+            SavingsGoalCard(offer: offer, words: words, shown: shown,
+                            width: area.width - 2 * SavingsMetrics.inset)
                 .padding(.horizontal, SavingsMetrics.inset)
                 // Large text scrolls: there is no use in pressing the card together then.
                 .savingsSlot(typeSize.isAccessibilitySize ? .content : .picture(minScale: 0.72))
                 .accessibilityHidden(true)
-            SavingsGap(88)
+            SavingsGap(88, min: 24, stretch: 1)
         }
     }
 }
@@ -54,9 +58,20 @@ struct SavingsGoalCard: View {
     let offer: SavingsOffer
     let words: SavingsCopy
     let shown: Bool
+    /// The card's width.
+    let width: CGFloat
+
+    /// The first plan's text size: at large text no phrase is wider than the card's text.
+    private var fromPlanSize: CGFloat {
+        let size = 28 * bigScale
+        guard typeSize.isAccessibilitySize else { return size }
+        return SavingsText.fitting(words.fromPlan(offer.month(offer.appleMonth)), size: size, width: width - 39)
+    }
 
     /// The graph's height on the designed phone.
     static let graphHeight: CGFloat = 358
+    /// The last line of the second plan ends 60 above the goal.
+    static var toPlanFromBottom: CGFloat { SavingsGraph.goalFromBottom + 60 }
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .title) private var bigScale: CGFloat = 1
@@ -64,10 +79,10 @@ struct SavingsGoalCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SavingsFitted(size: 28 * bigScale) { size in
+            SavingsFitted(size: fromPlanSize) { size in
                 Text(flowing(words.fromPlan(offer.month(offer.appleMonth))))
                     .font(.system(size: size, weight: .black))
-                    .tracking(-size * 0.028)
+                    .tracking(0)
                     .foregroundStyle(OnboardingStyle.navy)
                     .savingsLines(size, height: size * 37 / 28)
             }
@@ -95,12 +110,13 @@ struct SavingsGoalCard: View {
                 if !typeSize.isAccessibilitySize {
                     GeometryReader { geo in
                         toPlan
-                            .frame(maxWidth: geo.size.width * 0.66, alignment: .trailing)
+                            .frame(maxWidth: SavingsGraph.widthRightOfCurve(in: geo.size,
+                                                                            textBottom: Self.toPlanFromBottom),
+                                   alignment: .trailing)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                            .padding(.trailing, SavingsGraph.textTrailing)
+                            .padding(.bottom, Self.toPlanFromBottom)
                     }
-                    .padding(.trailing, 23)
-                    // Its last line ends 60 above the goal.
-                    .padding(.bottom, SavingsGraph.goalFromBottom + 60)
                 }
             }
             .overlay(alignment: .bottom) {
@@ -127,14 +143,14 @@ struct SavingsGoalCard: View {
     }
 
     private func flowing(_ text: String) -> String {
-        typeSize.isAccessibilitySize ? SavingsText.flow(text) : text
+        typeSize.isAccessibilitySize ? SavingsText.wrapped(text) : text
     }
 
     private var toPlan: some View {
         SavingsFitted(size: 16.5 * smallScale) { size in
             Text(flowing(words.toPlan(offer.month(offer.nextMonth))))
                 .font(.system(size: size, weight: .black))
-                .tracking(-size * 0.028)
+                .tracking(-size * 0.01)
                 .foregroundStyle(OnboardingStyle.navy)
                 .multilineTextAlignment(.trailing)
                 .savingsLines(size, height: size * 22 / 16.5)
@@ -172,6 +188,18 @@ struct SavingsGraph: View, Animatable {
         if u <= 0 { return 0 }
         if u >= 1 { return 1 }
         return max(0, 1 + 2 * pow(u - 1, 3) + pow(u - 1, 2))
+    }
+
+    /// The space right of the second plan's words, inside the card.
+    static let textTrailing: CGFloat = 23
+
+    /// The width that words on the right may take so that they stay 10 clear of the line: the line falls, so their
+    /// lowest row, `textBottom` above the graph's bottom, is where it comes furthest to the right.
+    static func widthRightOfCurve(in size: CGSize, textBottom: CGFloat) -> CGFloat {
+        let points = curve(in: size)
+        let y = size.height - textBottom
+        let x = points.first { $0.y >= y }?.x ?? points.last?.x ?? 0
+        return max(0, size.width - textTrailing - x - 10)
     }
 
     /// The points of the line, from the start to the goal.

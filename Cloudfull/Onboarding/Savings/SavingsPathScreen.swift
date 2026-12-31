@@ -28,14 +28,21 @@ struct SavingsPathScreen: View {
     /// The final state of the screen shows: always without motion, else once the motion started.
     private var shown: Bool { started || !motion || reduceMotion || voiceOver }
 
+    private var chatFollow: SavingsChatScreen.Follow {
+        if voiceOver { return .none }
+        return reduceMotion || !motion ? .jump : .bubbles
+    }
+
     var body: some View {
         SavingsScaffold(screen: screen, buttonTitle: Self.buttonTitle(screen, words: words), isBusy: isBusy,
-                        onButton: onButton) { area in
+                        onButton: onButton) { area, scroll in
             switch screen {
             case .savingsPay: SavingsPayScreen(offer: offer, words: words, area: area)
             case .savingsGoal: SavingsGoalScreen(offer: offer, words: words, area: area, shown: shown)
             case .savingsAmount: SavingsAmountScreen(offer: offer, words: words, area: area)
-            case .savingsChat: SavingsChatScreen(offer: offer, words: words, area: area, shown: shown)
+            case .savingsChat:
+                SavingsChatScreen(offer: offer, words: words, area: area, shown: shown, follow: chatFollow,
+                                  scroll: scroll)
             case .savingsPile: SavingsPileScreen(offer: offer, words: words, area: area, shown: shown)
             case .welcome, .whatItDoes, .howItWorks, .allowAccess, .walkthrough, .notifications, .subscribe: EmptyView()
             }

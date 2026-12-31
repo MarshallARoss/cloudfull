@@ -155,7 +155,7 @@ struct SavingsFlowTests {
         var sim = atLastStep()
         sim.tap(.continue)
         #expect(sim.last == [.track(.screenLeft(.savingsChat, via: .continue)),
-                             .presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.savingText)])
+                             .presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.band)])
         #expect(sim.s.busy == .paywall)
         #expect(sim.s.screen == .savingsChat)
         // A second tap while the paywall is up does nothing.
@@ -173,7 +173,7 @@ struct SavingsFlowTests {
         var sim = atLastStep()
         sim.tap(.continue)
         #expect(Self.offer.savingText == "$84")
-        #expect(sim.presentedPaywalls == [.presentSavingsPaywall(entry: .onboardingEnd, band: "$84")])
+        #expect(sim.presentedPaywalls == [.presentSavingsPaywall(entry: .onboardingEnd, band: SavingsPathBand(amount: "$84", currency: "USD"))])
     }
 
     @Test("(c) A hard gate and no decision: the paywall at once, skipped as notReady, no band")
@@ -278,7 +278,7 @@ struct SavingsFlowTests {
         sim.tapAndSettle(.continue)
         sim.tapAndSettle(.continue)
         sim.tap(.continue)
-        #expect(sim.last == [.presentSavingsPaywall(entry: .hardReplay, band: Self.offer.savingText)])
+        #expect(sim.last == [.presentSavingsPaywall(entry: .hardReplay, band: Self.offer.band)])
         #expect(sim.persists.isEmpty, "a restart never writes the stage")
         sim.send(.paywallClosed)
         #expect(!sim.s.isReplay)
@@ -363,7 +363,7 @@ struct SavingsFlowTests {
         #expect(sim.s.busy == .facts)
         sim.send(.gateChanged(isHard: true))
         #expect(sim.s.busy == .paywall)
-        #expect(sim.last.contains(.presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.savingText)))
+        #expect(sim.last.contains(.presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.band)))
         #expect(!sim.last.contains(.presentPaywall(.onboardingEnd)), "not the plain paywall")
         // The numbers screen showed earlier and counted the visit then: the band paywall adds no second count.
         #expect(!sim.lastTracks.contains { if case .savingsDue = $0 { return true } else { return false } })
@@ -558,7 +558,7 @@ struct SavingsFlowTests {
     private final class Calls {
         var estimator = 0
         var paywalls: [OnboardingPaywallEntry] = []
-        var bands: [(OnboardingPaywallEntry, String)] = []
+        var bands: [(OnboardingPaywallEntry, SavingsPathBand)] = []
     }
 
     private var table: ICloudPriceTable { SavingsTest.table }
@@ -627,6 +627,75 @@ struct SavingsFlowTests {
         s.send(.slideFinished(.subscribe))
         s.send(.tapped(.continue, on: .subscribe))
         #expect(s.state.screen == .savingsPay)
+    }
+
+    private static var yen: (ICloudTier) -> SavingsProduct? {
+        { SavingsTest.product($0, price: "1500", currency: "JPY", locale: "ja_JP") }
+    }
+
+    /// The App Store country and its products, which a test changes while the flow is up.
+    private final class AppStore {
+        var country = "USA"
+        var japanHasTheProduct = true
+    }
+
+    private func store(in appStore: AppStore, calls: Calls = Calls()) -> OnboardingFlowStore {
+        store(calls: calls,
+              product: { plan in
+                  guard appStore.country == "JPN" else { return SavingsTest.product(plan) }
+                  return appStore.japanHasTheProduct ? Self.yen(plan) : nil
+              },
+              estimator: { self.readyRun(1_000) },
+              storefront: { SavingsStorefrontRead(countryCode: appStore.country) })
+    }
+
+    @Test("Store: a new App Store country before the path makes the offer again")
+    func storeNewCountryBeforeThePath() async {
+        let appStore = AppStore()
+        let s = store(in: appStore)
+        #expect(await pollUntil { s.state.savingsOffer != nil })
+        #expect(s.state.savingsOffer?.currency == "USD")
+        appStore.country = "JPN"
+        s.savingsProductsDidChange()
+        #expect(await pollUntil { s.state.savingsOffer?.currency == "JPY" })
+        #expect(s.state.savingsOffer?.ourPrice == Self.yen(.tb2).map { PriceText.offer($0.price, style: $0.priceFormatStyle) })
+    }
+
+    @Test("Store: a new App Store country on a path screen shows the new amounts, and the band is in the new currency")
+    func storeNewCountryOnThePath() async {
+        let appStore = AppStore()
+        let calls = Calls()
+        let s = store(in: appStore, calls: calls)
+        #expect(await pollUntil { s.state.savingsOffer != nil })
+        s.send(.gateChanged(isHard: true))
+        s.send(.slideFinished(.subscribe))
+        s.send(.tapped(.continue, on: .subscribe))
+        walkToLastStep(s)
+        appStore.country = "JPN"
+        s.savingsProductsDidChange()
+        #expect(await pollUntil { s.state.savingsOffer?.currency == "JPY" })
+        #expect(s.state.screen == .savingsChat)
+        s.send(.tapped(.continue, on: .savingsChat))
+        #expect(calls.bands.first?.1.currency == "JPY")
+    }
+
+    @Test("Store: a path that cannot show the new country's price goes to the price screen with no band")
+    func storeNewCountryWithNoProduct() async {
+        let appStore = AppStore()
+        let calls = Calls()
+        let s = store(in: appStore, calls: calls)
+        #expect(await pollUntil { s.state.savingsOffer != nil })
+        s.send(.gateChanged(isHard: true))
+        s.send(.slideFinished(.subscribe))
+        s.send(.tapped(.continue, on: .subscribe))
+        s.send(.slideFinished(.savingsPay))
+        appStore.country = "JPN"
+        appStore.japanHasTheProduct = false
+        s.savingsProductsDidChange()
+        #expect(await pollUntil { !calls.paywalls.isEmpty })
+        #expect(calls.paywalls == [.onboardingEnd])
+        #expect(calls.bands.isEmpty)
+        #expect(s.state.busy == .paywall)
     }
 
     @Test("Store: an unknown storefront uses the default row, never a skip")
@@ -900,7 +969,7 @@ struct SavingsFlowTests {
         #expect(calls.paywalls.isEmpty, "the band closure raises the paywall, not the plain one")
         #expect(calls.bands.count == 1)
         #expect(calls.bands.first?.0 == .onboardingEnd)
-        #expect(calls.bands.first?.1 == "$84")
+        #expect(calls.bands.first?.1 == SavingsPathBand(amount: "$84", currency: "USD"))
         #expect(s.state.busy == .paywall)
     }
 

@@ -63,6 +63,12 @@ struct SavingsProduct: Equatable, Sendable {
     let priceFormatStyle: Decimal.FormatStyle.Currency
 }
 
+/// The path's yearly saving as the price screen's band shows it: the amount as text, and the currency it is in.
+struct SavingsPathBand: Equatable, Sendable {
+    let amount: String
+    let currency: String
+}
+
 /// The numbers together with the product that is sold after them. Every text of the path comes from here, in the
 /// product's own number style.
 @dynamicMemberLookup
@@ -72,6 +78,8 @@ struct SavingsOffer: Equatable, Sendable {
 
     subscript<Value>(dynamicMember keyPath: KeyPath<SavingsNumbers, Value>) -> Value { numbers[keyPath: keyPath] }
 
+    /// The saving for the band of the price that follows the path.
+    var band: SavingsPathBand { SavingsPathBand(amount: savingText, currency: product.priceFormatStyle.currencyCode) }
     /// Our one-time price.
     var ourPrice: String { PriceText.offer(product.price, style: product.priceFormatStyle) }
     /// One of Apple's month prices, `appleMonth` or `nextMonth`.

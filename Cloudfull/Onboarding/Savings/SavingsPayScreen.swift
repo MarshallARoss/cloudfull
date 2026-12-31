@@ -32,16 +32,23 @@ struct SavingsPayScreen: View {
             AppleOutline()
                 .frame(maxWidth: Self.appleSize.width)
                 .savingsPicture(height: Self.appleSize.height, minScale: 96 / Self.appleSize.width)
-            SavingsGap(127)
+            SavingsGap(127, min: 24)
         }
     }
 
     private var headline: some View {
         let written = words.payHeadline(Self.marker)
-        let sentence = typeSize.isAccessibilitySize ? SavingsText.flow(written) : written
-        return SavingsFitted(size: Self.textSize * scale, floor: SavingsMetrics.headlineFloor) { size in
+        let sentence = typeSize.isAccessibilitySize ? Self.wrapped(written) : written
+        var full = Self.textSize * scale
+        if typeSize.isAccessibilitySize {
+            // No word or phrase wider than the column, with room for the box around the amount.
+            // A line may break before the amount's box.
+            full = SavingsText.fitting(written.replacingOccurrences(of: Self.marker, with: " " + offer.yearText),
+                                       size: full, width: area.width - 2 * SavingsMetrics.inset - 24)
+        }
+        return SavingsFitted(size: full, floor: SavingsMetrics.headlineFloor) { size in
             let factor = size / Self.textSize
-            Self.text(sentence, amount: offer.yearText, tracking: -1.3 * factor, gap: 10 * factor)
+            Self.text(sentence, amount: offer.yearText, tracking: 0, gap: 10 * factor)
                 .font(.system(size: size, weight: .black))
                 .foregroundStyle(OnboardingStyle.navy)
                 .multilineTextAlignment(.leading)
@@ -49,10 +56,17 @@ struct SavingsPayScreen: View {
                 .savingsLines(size, height: 52 * factor)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(sentence.replacingOccurrences(of: Self.marker, with: offer.yearText)
-            .replacingOccurrences(of: "\n", with: " "))
+        .accessibilityLabel(SavingsText.flow(written).replacingOccurrences(of: Self.marker, with: offer.yearText))
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("onboarding_savingsPay_title")
+    }
+
+    /// `SavingsText.wrapped` for the sentence around the amount: each side on its own, and a Japanese particle after
+    /// the amount stays with it.
+    static func wrapped(_ written: String) -> String {
+        var parts = SavingsText.flow(written).components(separatedBy: marker).map(SavingsText.joiningPhrases)
+        if parts.count > 1, let first = parts[1].first, "をはがの".contains(first) { parts[1] = "\u{2060}" + parts[1] }
+        return parts.joined(separator: marker)
     }
 
     /// True when words follow the amount on its line: the box needs room on that side.

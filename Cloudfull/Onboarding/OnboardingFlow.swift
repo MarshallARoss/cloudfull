@@ -248,6 +248,12 @@ enum OnboardingEvent: Equatable {
     case walkthrough(WalkthroughReport)
     /// The store has the savings path decision: show an offer, or skip with a reason. The first answer wins.
     case savingsDecided(SavingsDecision)
+    /// The App Store country or the products changed while the path was up: the same path with the new prices.
+    case savingsOfferChanged(SavingsOffer)
+    /// The same change, and the path can no longer show its amounts: the price screen, with nothing from the path.
+    case savingsOfferLost
+    /// The same change before the path started: the offer is dropped, and the store decides again.
+    case savingsDecisionDropped
     /// New B: the first Empty Bin deleted something ("You cleared" comes now).
     case firstBinEmptied
     /// New B: "You cleared" was closed (or its sheet went away): the screens after it start.
@@ -359,7 +365,7 @@ enum OnboardingEffect: Equatable {
     /// The savings path is about to show: save its variant (when none is saved) and the plan it needs.
     case savingsPathStarted(SavingsVariant, ICloudTier)
     /// The paywall after the savings path: the same paywall as `presentPaywall`, with the yearly saving as the band text.
-    case presentSavingsPaywall(entry: OnboardingPaywallEntry, band: String)
+    case presentSavingsPaywall(entry: OnboardingPaywallEntry, band: SavingsPathBand)
     /// New B: ask the store for the facts now, with no wait and no spinner.
     case settleFactsQuietly
     /// New B: a price that is still up must not cover the screens of the tail.
@@ -468,7 +474,7 @@ private struct Machine {
         // one. The visit was already counted when the path showed, so this branch does not count it again.
         if s.screen?.isSavingsPath == true, case .show(let offer)? = s.savingsDecision {
             s.busy = .paywall
-            fx.append(.presentSavingsPaywall(entry: entry, band: offer.savingText))
+            fx.append(.presentSavingsPaywall(entry: entry, band: offer.band))
             return
         }
         guard s.screen == .subscribe else {
@@ -506,7 +512,7 @@ private struct Machine {
         let entry = s.pendingPaywall ?? .onboardingEnd
         if s.gateHard {
             s.busy = .paywall
-            fx.append(.presentSavingsPaywall(entry: entry, band: offer.savingText))
+            fx.append(.presentSavingsPaywall(entry: entry, band: offer.band))
         } else {
             s.busy = .facts
             fx.append(.waitForFacts)
@@ -785,6 +791,20 @@ private struct Machine {
             }
         case .walkthrough(let r):
             walkthrough(r)
+        case .savingsOfferChanged(let offer):
+            if case .show? = s.savingsDecision { s.savingsDecision = .show(offer) }
+        case .savingsDecisionDropped:
+            if case .show? = s.savingsDecision, s.screen?.isSavingsPath != true { s.savingsDecision = nil }
+        case .savingsOfferLost:
+            guard s.screen?.isSavingsPath == true, s.busy == nil else { return }
+            let entry = s.pendingPaywall ?? .onboardingEnd
+            if s.gateHard {
+                s.busy = .paywall
+                fx.append(.presentPaywall(entry))
+            } else {
+                s.busy = .facts
+                fx.append(.waitForFacts)
+            }
         case .savingsDecided(let decision):
             // The first answer wins (the store drops a late one as well).
             if s.savingsDecision == nil { s.savingsDecision = decision }

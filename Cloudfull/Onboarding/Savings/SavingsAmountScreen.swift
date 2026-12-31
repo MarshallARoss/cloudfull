@@ -13,11 +13,27 @@ struct SavingsAmountScreen: View {
     let offer: SavingsOffer
     let words: SavingsCopy
     let area: CGSize
+    /// The amount's color: the picture test gives it another one, to tell its digits from the lines around it.
+    var amountColor = OnboardingStyle.navy
 
     static let cloudWidth: CGFloat = 172
 
     /// The amount's size: bigger for a short amount ("$84").
     static func amountSize(_ amount: String) -> CGFloat { amount.count < 4 ? 132 : 116 }
+    /// The drawing's line box of the amount, the same for both designed sizes. Shorter than the font's own.
+    static let amountBox: CGFloat = 120
+    /// The height of the digits and the currency sign, over the font size.
+    static let amountInk: CGFloat = 0.9
+    /// The least space above and below the digits of an amount that shrank.
+    static let amountClear: CGFloat = 6
+
+    /// Above and below the amount drawn at `size`, where `full` is its size before any shrink: the line box is the
+    /// drawing's, and it gets smaller only with the text, never so small that the digits meet the lines around them.
+    static func amountPadding(size: CGFloat, full: CGFloat, designed: CGFloat) -> CGFloat {
+        var box = amountBox * size / designed
+        if size < full - 0.5 { box = max(box, size * amountInk + 2 * amountClear) }
+        return (box - size * SavingsMetrics.systemLine) / 2
+    }
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .largeTitle) private var scale: CGFloat = 1
@@ -35,7 +51,7 @@ struct SavingsAmountScreen: View {
                 SavingsGap(33)
                 cloud
             }
-            SavingsGap(280, stretch: 2.9)
+            SavingsGap(280, min: 24, stretch: 2.9)
         }
     }
 
@@ -60,9 +76,9 @@ struct SavingsAmountScreen: View {
 
     private func line(_ text: String) -> some View {
         SavingsFitted(size: 29 * scale) { size in
-            Text(text)
+            Text(typeSize.isAccessibilitySize ? SavingsText.wrapped(text) : text)
                 .font(.system(size: size, weight: .black))
-                .tracking(-size * 0.021)
+                .tracking(size * 0.01)
                 .foregroundStyle(OnboardingStyle.navy)
                 .multilineTextAlignment(.center)
                 .savingsLines(size, height: size * 36 / 29)
@@ -70,22 +86,23 @@ struct SavingsAmountScreen: View {
     }
 
     private var amount: some View {
-        let size = Self.amountSize(offer.savingText) * scale
-        return Text(offer.savingText)
-            .font(.system(size: size, weight: .black))
-            .tracking(-size * 0.045)
-            .foregroundStyle(OnboardingStyle.navy)
-            .lineLimit(1)
-            .minimumScaleFactor(SavingsMetrics.amountFloor)
-            .fixedSize(horizontal: false, vertical: true)
-            // The line box of the drawing (120 for 132) is shorter than the font's own.
-            .padding(.vertical, size * (120.0 / 132 - SavingsMetrics.systemLine) / 2)
+        let designed = Self.amountSize(offer.savingText)
+        let full = designed * scale
+        // Font, tracking and line box all come from the size that is really drawn.
+        return SavingsFitted(size: full, floor: SavingsMetrics.amountFloor, wraps: false) { size in
+            Text(offer.savingText)
+                .font(.system(size: size, weight: .black))
+                .tracking(-size * 0.031)
+                .foregroundStyle(amountColor)
+                .padding(.vertical, Self.amountPadding(size: size, full: full, designed: designed))
+        }
     }
 }
 
-/// The smiling cloud at the width it is offered, up to `width`.
+/// The smiling cloud at the width it is offered, up to `width`. When it gets smaller it keeps to `alignment`.
 struct SavingsCloud: View {
     let width: CGFloat
+    var alignment: Alignment = .center
 
     static func height(_ width: CGFloat) -> CGFloat { width * 1039 / 1603 }
 
@@ -93,7 +110,7 @@ struct SavingsCloud: View {
         Image("OnboardingMascot")
             .resizable()
             .scaledToFit()
-            .frame(maxWidth: width)
+            .frame(maxWidth: width, alignment: alignment)
             .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 6)
             .accessibilityHidden(true)
     }

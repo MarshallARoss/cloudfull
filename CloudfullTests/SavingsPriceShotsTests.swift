@@ -15,7 +15,8 @@ import SwiftUI
 extension EntitlementsStoreKitTests {
 
     private func priceShot(_ name: String, library: Double, storefront: String, phone: SavingsShots.Phone,
-                           textSize: DynamicTypeSize = .large, band: Bool = true) async throws {
+                           textSize: DynamicTypeSize = .large, band: Bool = true,
+                           pages: Bool = false) async throws {
         let offer = try #require(SavingsShots.offer(library, storefront: storefront))
         let defaults = UserDefaults(suiteName: "SavingsPriceShots.\(UUID().uuidString)")!
         defaults.set(offer.fits.analyticsName, forKey: SavingsPlanPrice.planKey)
@@ -29,10 +30,11 @@ extension EntitlementsStoreKitTests {
         await entitlements.settleNow()   // a settled never-paid person, so the price has its close button
         entitlements.presentOnboardingPaywall()
         #expect(entitlements.paywallCanClose)
-        if band { entitlements.savingBand = offer.savingText }
+        // The simulated store sells in US dollars, also when the picture shows another country's money.
+        if band { entitlements.savingBand = SavingsPathBand(amount: offer.savingText, currency: "USD") }
         PaywallOncePrice.picturePrice = (offer.product.price, offer.product.priceFormatStyle)
         defer { PaywallOncePrice.picturePrice = nil }
-        await SavingsShots.draw(name, phone: phone, textSize: textSize, settle: .milliseconds(1_800)) {
+        await SavingsShots.draw(name, phone: phone, textSize: textSize, settle: .milliseconds(1_800), pages: pages) {
             PaywallView(source: .onboardingEnd, entitlements: entitlements)
         }
     }
@@ -55,6 +57,16 @@ extension EntitlementsStoreKitTests {
                             storefront: storefront, phone: SavingsShots.designed, band: false)
         try await priceShot("\(language)-\(storefront)-5-price-2tb-375x667-default.png", library: 1_000,
                             storefront: storefront, phone: SavingsShots.se)
+    }
+
+    @Test("Shot: the whole price screen at the largest text size, page by page, in the run's language")
+    func shotWholePrice() async throws {
+        defer { tearDown() }
+        guard SavingsShots.directory != nil else { return }
+        let language = Bundle.main.preferredLocalizations.first ?? "en"
+        let storefront = SavingsShots.storefronts[language] ?? "USA"
+        try await priceShot("\(language)-\(storefront)-5-price-full-12tb-375x812-largest.png", library: 9_000,
+                            storefront: storefront, phone: SavingsShots.mini, textSize: .accessibility5, pages: true)
     }
 
     @Test("Shot: the price screen with local prices")

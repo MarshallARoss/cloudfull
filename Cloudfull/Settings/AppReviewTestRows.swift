@@ -63,7 +63,7 @@ struct AppReviewTestRows: View {
             priceIsNext = false
             entitlements.raiseSettingsPrice()
         }) { run in
-            TestSavingsScreens(run: run) {
+            TestSavingsScreens(run: run, onClose: { self.run = nil }) {
                 entitlements.testScreensPlayed(run.offer.fits)
                 priceIsNext = true
                 self.run = nil
@@ -75,6 +75,8 @@ struct AppReviewTestRows: View {
 /// The screens of one version, from the first one, as the onboarding shows them. Nothing is counted or saved.
 private struct TestSavingsScreens: View {
     let run: AppReviewTestRows.Run
+    /// Leaves without the price. A full-screen cover has no swipe.
+    let onClose: () -> Void
     let onDone: () -> Void
 
     @State private var screen: OnboardingScreen = .savingsPay
@@ -88,6 +90,23 @@ private struct TestSavingsScreens: View {
                                onSlideFinished: { _ in isTransitioning = false },
                                onWalkthrough: { _ in },
                                savingsOffer: run.offer)
+        }
+        .overlay(alignment: .topTrailing) {
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(OnboardingStyle.navy)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .padding(.trailing, 8)
+            .accessibilityLabel(Text(verbatim: "Close"))
+            .accessibilityIdentifier("settings_test_close")
+        }
+        // A slide may never report its end (Reduce Motion): the buttons work again after the flow's own wait.
+        .task(id: screen) {
+            try? await Task.sleep(for: .milliseconds(800))
+            if !Task.isCancelled { isTransitioning = false }
         }
         .preferredColorScheme(.light)
     }

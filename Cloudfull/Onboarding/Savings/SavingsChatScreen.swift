@@ -14,6 +14,20 @@ struct SavingsChatScreen: View {
     let words: SavingsCopy
     let area: CGSize
     let shown: Bool
+    /// How the page follows the bubbles when they do not all fit (large text).
+    var follow = Follow.none
+    var scroll: ScrollViewProxy?
+
+    enum Follow {
+        /// The page never moves (VoiceOver moves it by its own focus).
+        case none
+        /// Straight to our price (no motion).
+        case jump
+        /// To each bubble as it comes in.
+        case bubbles
+    }
+
+    static func bubbleID(_ index: Int) -> String { "savings_chat_bubble_\(index)" }
 
     static let delays = [0.10, 0.50, 0.90, 1.30, 1.70]
     static let cloudWidth: CGFloat = 116
@@ -37,12 +51,35 @@ struct SavingsChatScreen: View {
             myBubble(words.everyMonth(offer.month(offer.appleMonth)), index: 3)
             SavingsGap(16)
             priceBubble
-            SavingsGap(18, stretch: 1)
-            SavingsCloud(width: Self.cloudWidth)
+            // The cloud speaks: it stays right under the last bubble.
+            SavingsGap(18)
+            SavingsCloud(width: Self.cloudWidth, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, SavingsMetrics.inset)
                 .savingsPicture(height: SavingsCloud.height(Self.cloudWidth), minScale: 0.6)
-            SavingsGap(71)
+            SavingsGap(71, min: 24, stretch: 1)
+        }
+        .task(id: shown) { await followBubbles() }
+    }
+
+    private func followBubbles() async {
+        guard shown, let scroll else { return }
+        switch follow {
+        case .none:
+            return
+        case .jump:
+            // After the first layout.
+            try? await Task.sleep(for: .milliseconds(50))
+            scroll.scrollTo(Self.bubbleID(Self.delays.count - 1))
+        case .bubbles:
+            var waited = 0.0
+            for (index, delay) in Self.delays.enumerated() {
+                try? await Task.sleep(for: .seconds(delay - waited))
+                waited = delay
+                if Task.isCancelled { return }
+                // With no anchor a bubble that shows in full does not move the page.
+                withAnimation(.easeInOut(duration: 0.3)) { scroll.scrollTo(Self.bubbleID(index)) }
+            }
         }
     }
 
@@ -50,51 +87,57 @@ struct SavingsChatScreen: View {
         bubble(index: 0, mine: false, radius: 30, padding: EdgeInsets(top: 15, leading: 24, bottom: 17, trailing: 24),
                spoken: words.canSaveSpoken(offer.savingText), identifier: "onboarding_savingsChat_title") {
             VStack(alignment: .leading, spacing: 0) {
-                line(words.canSave, size: 22 * bigScale, height: 28.0 / 22, tracking: -0.023)
-                line(words.savingEveryYear(offer.savingText), size: 35 * bigScale, height: 41.0 / 35, tracking: -0.031)
+                line(words.canSave, size: 22 * bigScale, height: 28.0 / 22, tracking: 0.008)
+                // The amount's line shrinks further than the others before it wraps: in German the verb is on it too.
+                line(words.savingEveryYear(offer.savingText), size: 35 * bigScale, height: 41.0 / 35, tracking: 0,
+                     floor: 0.62)
             }
         }
     }
 
     private var askBubble: some View {
         bubble(index: 2, mine: false, radius: 26, padding: EdgeInsets(top: 13, leading: 21, bottom: 15, trailing: 21),
-               spoken: words.whatCharge.replacingOccurrences(of: "\n", with: " ")) {
-            line(words.whatCharge, size: 24 * bigScale, height: 30.0 / 24, tracking: -0.022)
+               spoken: SavingsText.flow(words.whatCharge)) {
+            line(words.whatCharge, size: 24 * bigScale, height: 30.0 / 24, tracking: 0.01)
         }
     }
 
     private func myBubble(_ text: String, index: Int) -> some View {
         bubble(index: index, mine: true, radius: 26, padding: EdgeInsets(top: 14, leading: 22, bottom: 14, trailing: 22),
                spoken: text) {
-            line(text, size: 20 * smallScale, height: 26.0 / 20, tracking: -0.022, weight: .semibold, color: .white)
+            line(text, size: 20 * smallScale, height: 26.0 / 20, tracking: 0.008, weight: .semibold, color: .white)
         }
     }
 
     private var priceBubble: some View {
-        let size = Self.priceSize(offer.ourPrice) * bigScale
+        let full = Self.priceSize(offer.ourPrice) * bigScale
         return bubble(index: 4, mine: false, radius: 36,
                       padding: EdgeInsets(top: 17, leading: 24, bottom: 21, trailing: 28),
                       spoken: words.oneTimeSpoken(offer.ourPrice)) {
             VStack(spacing: 2) {
-                Text(offer.ourPrice)
-                    .font(.system(size: size, weight: .black))
-                    .tracking(-size * 0.045)
-                    .foregroundStyle(OnboardingStyle.navy)
-                    .lineLimit(1)
-                    .minimumScaleFactor(SavingsMetrics.chatPriceFloor)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, size * (1.02 - SavingsMetrics.systemLine) / 2)
-                    .padding(.trailing, 4)
-                line(words.oneTime, size: 34 * bigScale, height: 40.0 / 34, tracking: -0.029)
+                SavingsFitted(size: full, floor: SavingsMetrics.chatPriceFloor, wraps: false) { size in
+                    Text(offer.ourPrice)
+                        .font(.system(size: size, weight: .black))
+                        .tracking(-size * 0.022)
+                        .foregroundStyle(OnboardingStyle.navy)
+                        .padding(.vertical, size * (1.02 - SavingsMetrics.systemLine) / 2)
+                        .padding(.trailing, 4)
+                }
+                line(words.oneTime, size: 34 * bigScale, height: 40.0 / 34, tracking: 0)
+                    .multilineTextAlignment(.center)
             }
         }
     }
 
     /// Lines that hug their words, so the bubble is as wide as they are. `height` is the line box over the size.
     private func line(_ text: String, size: CGFloat, height: CGFloat, tracking: CGFloat, weight: Font.Weight = .black,
-                      color: Color = OnboardingStyle.navy) -> some View {
-        SavingsFitted(size: size) { size in
-            Text(typeSize.isAccessibilitySize ? SavingsText.flow(text) : text)
+                      color: Color = OnboardingStyle.navy,
+                      floor: CGFloat = SavingsMetrics.textFloor) -> some View {
+        // Large text: no word or phrase wider than the widest bubble.
+        let size = typeSize.isAccessibilitySize
+            ? SavingsText.fitting(text, size: size, width: area.width - 2 * SavingsMetrics.inset - 48) : size
+        return SavingsFitted(size: size, floor: floor) { size in
+            Text(typeSize.isAccessibilitySize ? SavingsText.wrapped(text) : text)
                 .font(.system(size: size, weight: weight))
                 .tracking(size * tracking)
                 .foregroundStyle(color)
@@ -112,6 +155,8 @@ struct SavingsChatScreen: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(spoken)
             .optionalIdentifier(identifier)
+            // What a scroll to this bubble shows: the bubble and the space under it that the page's fade takes.
+            .background(alignment: .top) { Color.clear.padding(.bottom, -24).id(Self.bubbleID(index)) }
             .savingsAppear(shown, delay: Self.delays[index], duration: 0.26, scale: 0.94,
                            anchor: mine ? .bottomTrailing : .bottomLeading)
             .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)

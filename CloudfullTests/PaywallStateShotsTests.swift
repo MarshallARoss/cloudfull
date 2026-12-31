@@ -100,7 +100,7 @@ extension EntitlementsStoreKitTests {
         guard Self.shotsDirectory != nil else { return }
         let entitlements = Entitlements(source: FakeStoreFactsSource())
         await entitlements.refresh()
-        entitlements.savingBand = "$84"
+        entitlements.savingBand = SavingsPathBand(amount: "$84", currency: "USD")
         // The path raises the price from an onboarding source; `.keep` would take the later band.
         await shoot("band", entitlements: entitlements, source: .onboardingEnd)
     }

@@ -74,6 +74,16 @@ struct SavingsPathShotsTests {
         }
     }
 
+    @Test("Shots: the two text sizes between the default and the largest")
+    func shotMiddleSizes() async throws {
+        guard SavingsShots.directory != nil else { return }
+        for language in ["en", "de", "ja"] {
+            try await shoot(language, storefront: SavingsShots.storefronts[language] ?? "USA", plans: ["2tb", "12tb"],
+                            phones: [SavingsShots.mini, SavingsShots.designed],
+                            sizes: [("xxxl", .xxxLarge), ("ax1", .accessibility1)])
+        }
+    }
+
     @Test("Shots: local prices")
     func shotLocalPrices() async throws {
         guard SavingsShots.directory != nil else { return }

@@ -478,7 +478,7 @@ user event, and none adds a CloudKit field.
 | Key | Description | Type / format |
 |---|---|---|
 | `savingsPath.variant` | The variant of this install. Written once, when the first screen shows for the first time. An install fact. | `chat` or `pile`. |
-| `savingsPath.plan` | The iCloud plan of the last path that showed. It also picks the one-time price of the price screen. An install fact. | `2TB`, `6TB` or `12TB`. |
+| `savingsPath.plan` | The iCloud plan the last path showed: the plan the library needs. It is not the price sold: a person who saw a lower price before keeps it (the saved word `savings.path.plan.v1`), so a `6TB` or `12TB` path can sell the lower product. Read the price sold, and money, from `purchase.lifetime.<999\|2999\|5999\|1000>.success`. An install fact. | `2TB`, `6TB` or `12TB`. |
 | `savingsPath.prices` | The price-table row of that path (as `savings.prices`). An install fact. | A storefront code, `euro` or `default`. |
 | `savingsPath.outcome` | What this install met. `shown` replaces a skip; a skip never replaces `shown`. An install fact. | `shown` or `skip.<reason>`. |
 | `savingsPath.due` | The price was due from "Keep the best". First run and hard replay. | Exact integer, running total. |
@@ -503,9 +503,10 @@ These keys stop in 1.3.15 and are never used again: `savings.paywallDue`,
 monthly plan on the price screen are gone, so `purchase.monthly.started`,
 `.success`, `.cancelled`, `.trialStart` and `trial.started` go quiet for new
 people and stay in the app for those who have a plan. Old installs keep
-sending the facts they already hold. `savings.estimateMs` (not written for an
-early run that only the ad events asked for), `savings.estimate.timedOut` and
-`savings.estimate.fewSamples` go on.
+sending the facts they already hold. `savings.estimateMs`,
+`savings.estimate.timedOut` and `savings.estimate.fewSamples` go on.
+`savings.estimateMs` is not written for a run that began as the early run,
+which the ad events or the one-time price of a person with no plan ask for.
 
 
 ### Streak, next plan and bin tip
@@ -565,7 +566,8 @@ These keys stay on the phone and are never sent: `usage.firstPayment`,
 `start.newB.v1`, `start.firstFeedAt.v1`, `start.binPriceAt.v1`,
 `start.freeTimeOver.v1`,
 `ads.firstItemInBinSent`, `ads.firstEmptyBinSent`, `ads.planTiersSent`,
-`ads.planSizeRead`, `savings.path.variant.v1` and `savings.path.plan.v1`.
+`ads.planSizeRead`, `savings.path.variant.v1`, `savings.path.plan.v1`,
+`savings.price.shown.v1` and `savings.path.seenPlan.v1`.
 No CloudKit field is added, so the schema value stays `4`.
 
 ### Compare the start paths A and B
