@@ -259,7 +259,7 @@ class SourcesMatch(unittest.TestCase):
         self.assertTrue(ur and ud)
         self.assertEqual(ast.literal_eval(ur.group(1)), ast.literal_eval(ud.group(1)))
         self.assertIn("onboardingEnd", ast.literal_eval(ur.group(1)))
-        self.assertIn("eachOpen", ast.literal_eval(ur.group(1)))   # from 1.3.15 the first price of a new install
+        self.assertIn("eachOpen", ast.literal_eval(ur.group(1)))   # from 1.3.15 new B: only after the price behind the bin
         self.assertEqual(ast.literal_eval(ur.group(1)), U.ALL_SOURCES)
 
     def test_dashboard_labels_onboarding_end(self):

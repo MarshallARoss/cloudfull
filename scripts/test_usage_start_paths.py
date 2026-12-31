@@ -228,7 +228,7 @@ class Buys(unittest.TestCase):
                              "purchase.monthly.from.eachOpen": 1, "purchase.monthly.from.hardGate": 1})]
         for _, label in U.START_BUY_ROWS:
             self.assertEqual(buys(S, label), [0] * 6, label)
-        self.assertIn("price at each open (B): a monthly sale that the keys cannot call trial or paid: A 0, B 1", text(S))
+        self.assertIn("price at each open (old B; new B after price 8): a monthly sale that the keys cannot call trial or paid: A 0, B 1", text(S))
 
     def test_a_trial_and_a_later_paid_month_in_two_sessions(self):
         S = [inst("b", "B", trial_from("eachOpen")), inst("b", "B", monthly_from("hardGate"), day="2027-01-19", dsi=15)]
@@ -357,8 +357,13 @@ class NewBSteps(unittest.TestCase):
          "notifications": (bin_done(**{"start.later.started": 1}), {"start.later.stage": "notifications"}),
          "keepBest": (bin_done(), {"start.later.stage": "subscribe"}),
          "savings": (bin_done(), {"start.later.stage": "savings"}),
+         "tailDone": (bin_done(**{"start.later.done": 1}), {"start.later.stage": "done"}),
          "price8": (bin_done(**{"paywall.shown.onboardingEnd": 1}), {"start.later.stage": "price"}),
-         "tailDone": (bin_done(**{"start.later.done": 1, "paywall.shown.onboardingEnd": 1}), {"start.later.stage": "done"}),
+         "closed8": (bin_done(**{"start.later.done": 1, "paywall.shown.onboardingEnd": 1}),
+                     {"start.later.stage": "done", "onboardingPaywallResult": "dismissed"}),
+         "priceAgain": (bin_done(**{"paywall.shown.onboardingEnd": 1, "paywall.shown.eachOpen": 2}), {"start.later.stage": "price"}),
+         "hardAfterBin": (bin_done(**{"paywall.shown.onboardingEnd": 1, "paywall.shown.eachOpen": 1, "paywall.shown.hardGate": 1,
+                                      "start.afterBin.over": 1}), {"start.later.stage": "done", "onboardingPaywallResult": "dismissed"}),
          "hadPlan": (bin_done(), {"onboardingPaywallResult": "autoSkipped"}),
          "bought": ({**bin_done(), **TRIAL}, {})}
 
@@ -385,13 +390,12 @@ class NewBSteps(unittest.TestCase):
         T["newB"][0]["newStep"] = "bogus"
         with self.assertRaises(ValueError): U.new_b_step_table(T, ASOF)
 
-    def test_the_48_hour_row_is_split_and_a_later_price_is_counted(self):
+    def test_the_48_hour_row_is_split(self):
         S = [nb("x", {**FEED, "start.tip.share": 1, "start.noBin.hardPrice.shown": 1}),
-             nb("y", {**FEED, "paywall.shown.eachOpen": 2})]
+             nb("y", FEED)]
         rows = {label.strip(): cells[-1] for label, cells, part in
                 U.new_b_step_table(U.start_path_counts(S, ASOF), ASOF)["rows"] if part}
-        self.assertEqual(rows, {"in the feed rows, saw the price with an X at a later open": 1,
-                                "of these: used 1 to 3 tools": 1})
+        self.assertEqual(rows, {"of these: used 1 to 3 tools": 1})
 
     def test_restored_and_a_plan(self):
         for counts, facts in (({"restore.restored.from.hardGate": 1}, {}), ({}, {"onboardingPaywallResult": "restored"}),
@@ -416,13 +420,14 @@ class NewBBuys(unittest.TestCase):
     def test_three_sources_and_the_price_that_lost_its_x(self):
         S = [nb("open", trial_from("eachOpen")), nb("tail", lifetime_from("onboardingEnd")),
              nb("hard", monthly_from("hardGate")),
-             nb("turned", {**lifetime_from("eachOpen"), "start.noBin.hardPrice.shown": 1}),
-             nb("both", {**monthly_from("eachOpen"), "start.noBin.hardPrice.shown": 1, "paywall.shown.hardGate": 1})]
+             nb("turned", {**lifetime_from("eachOpen"), "start.afterBin.over": 1}),
+             nb("turned8", {**monthly_from("onboardingEnd"), "start.afterBin.over": 1}),
+             nb("both", {**monthly_from("eachOpen"), "start.afterBin.over": 1, "paywall.shown.hardGate": 1})]
         labels = dict(U.START_BUY_ROWS)
         self.assertEqual(nb_buys(S, labels["onboardingEnd"]), [0, 0, 1])
         self.assertEqual(nb_buys(S, labels["eachOpen"]), [1, 1, 0])
         self.assertEqual(nb_buys(S, labels["hardGate"]), [0, 1, 0])
-        self.assertEqual(nb_buys(S, U.TURNED_BUY_ROW[1]), [0, 0, 1])
+        self.assertEqual(nb_buys(S, U.TURNED_BUY_ROW[1]), [0, 1, 1])
         # the old table has no such row, and it does not hold new B
         self.assertNotIn(U.TURNED_BUY_ROW[1], text(S + [inst("a", "A")]))
 
@@ -469,8 +474,10 @@ class NewBMainLines(unittest.TestCase):
 
 class NewBElsewhere(unittest.TestCase):
     def test_new_b_only_lines(self):
-        S = [nb("x", {**FEED, "paywall.shown.eachOpen": 1, "start.freeTime.over": 1, "start.noBin.hardPrice.shown": 1}),
-             nb("y", bin_done(**{"start.later.started": 1, "start.later.resumedAt.subscribe": 2, "savings.paywallDue": 1,
+        S = [nb("x", {**FEED, "start.freeTime.over": 1, "start.noBin.hardPrice.shown": 1}),
+             nb("y", bin_done(**{"paywall.shown.onboardingEnd": 1, "paywall.dismissed.from.onboardingEnd": 1,
+                                 "paywall.shown.eachOpen": 1, "start.afterBin.over": 1, "paywall.shown.hardGate": 1,
+                                 "start.later.started": 1, "start.later.resumedAt.subscribe": 2, "savings.paywallDue": 1,
                                  "savings.skip.notReady": 1, "onboarding.screen.notifications.shown": 1,
                                  "onboarding.notifications.timePicked": 1, "ads.sent.meta.firstItemInBin": 1,
                                  "ads.sent.google.firstEmptyBin": 1, **lifetime_from("onboardingEnd"),
@@ -478,7 +485,8 @@ class NewBElsewhere(unittest.TestCase):
                 {"start.later.stage": "price", "savings.outcome": "skip.notReady", "savings.estimateMs": "900",
                  "daysToFirst.purchase": "3"})]
         t = "\n".join(U.new_b_lines(S, ASOF))
-        for part in ("saw a price with an X at a later open: 1 (50%)", "48 h over, bin not emptied: 1 (50%)",
+        for part in ("saw a price with an X at a later open (after price 8): 1 (50%)",
+                     "price 8 shown to 1, closed 1; 48 h after price 8 over 1; saw the no-X price for that reason 1", "48 h over, bin not emptied: 1 (50%)",
                      "saw the price with no X for that reason: 1 (50%)", "tail started: 1 (50%)", "price=1  done=0",
                      "tail continued after a relaunch: 1 installs (times: notifications=0  subscribe=2)",
                      "shown to 1, moved the time wheel 1", "savings: due 1  shown 0", "notReady=1", "estimate median 900 ms (n=1)",
@@ -517,12 +525,12 @@ class NewBElsewhere(unittest.TestCase):
         self.assertEqual(sorted(g["path"] for g in U.streak_installs(S)), ["B", "new B"])
 
     def test_new_keys_are_read_and_a_wrong_spelling_is_not(self):
-        keys = ["start.freeTime.over", "start.noBin.hardPrice.shown", "start.later.started", "start.later.done",
+        keys = ["start.freeTime.over", "start.afterBin.over", "start.noBin.hardPrice.shown", "start.later.started", "start.later.done",
                 "start.later.resumedAt.notifications", "start.later.resumedAt.subscribe", "onboarding.notifications.timePicked"]
         keys += [f"ads.sent.{n}.{e}" for n in U.AD_NETWORKS for e in ("firstItemInBin", "firstEmptyBin")]
         for k in keys:
             self.assertTrue(U.count_is_read(k, set(), []), k)
-        for k in ("start.freetime.over", "start.noBin.hardPrice.show", "start.later.begun", "start.later.resumedAt.savings",
+        for k in ("start.freetime.over", "start.afterBin.done", "start.noBin.hardPrice.show", "start.later.begun", "start.later.resumedAt.savings",
                   "onboarding.notifications.timepicked"):
             self.assertFalse(U.count_is_read(k, set(), []), k)
         self.assertIn('"start.later.stage"', source_of("usage_report.py"))     # the fact counts as read

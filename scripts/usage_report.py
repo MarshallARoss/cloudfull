@@ -518,7 +518,8 @@ def _alt(xs): return "(?:" + "|".join(re.escape(x) for x in xs) + ")"
 # that print_onboarding_change() and print_onboarding_funnel() print. main()'s
 # unread check counts a key as read only when it matches one of these, so a
 # misspelled value (a step, a source, a reason) still shows as unread.
-# `eachOpen` is the path B price at each open (start test); from 1.3.15 it is the first price of a new install.
+# `eachOpen` is the path B price at each open (start test); from 1.3.15 on new B it comes only after price 8, the
+# price behind the first Empty Bin.
 _SRC, _P = _alt(ALL_SOURCES), _alt(PLAN_NAMES)
 _SCR = _alt(ONBOARDING_SCREENS)
 ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
@@ -567,6 +568,7 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"purchase\.monthly\.(?:\d+\.)?trialStart",
     # New B (1.3.15), read by new_b_lines()
     r"start\.freeTime\.over",
+    r"start\.afterBin\.over",
     r"start\.noBin\.hardPrice\.shown",
     r"start\.later\.(started|done)",
     r"start\.later\.resumedAt\." + _alt(("notifications", "subscribe")),
@@ -1653,19 +1655,19 @@ def start_stop(rs, bought=False):
     return "early"
 
 # "Where they started a trial or bought": (price screen = paywall source, label). Every other source, and a sale
-# with no source, is "other". Path B's price after Empty Bin is `hardGate`: StartPathStore.holdsHardPrice turns
+# with no source, is "other". Old B's price after Empty Bin is `hardGate`: StartPathStore.holdsHardPrice turns
 # false, so Entitlements.gate is hardPaywall; PermissionGateView skips the onboarding restart for B and calls
 # Entitlements.enforceHardGate, which sets paywallRequest = .hardGate.
 START_BUY_ROWS = (
     ("onboardingEnd", "first price (A, old B); price 8 after the bin (new B)"),
-    ("eachOpen", "price at each open (B)"),
-    ("hardGate", "no-close price (after Empty Bin, or after 48 h)"),
+    ("eachOpen", "price at each open (old B; new B after price 8)"),
+    ("hardGate", "no-close price (old B: after the bin; new B: after 48 h)"),
     ("hardReplay", "price after a restart"),
     ("settings", "Settings"),
     ("other", "other or unknown"),
 )
 # The extra row of the new B table: the price with the X was still up when its X went away.
-TURNED_BUY_ROW = ("turned", "price at an open, after the X went away")
+TURNED_BUY_ROW = ("turned", "price that was still up when its X went away")
 _BUY_WIDTH = max(len(label) for _, label in START_BUY_ROWS) + 1
 
 def start_buys(rs, trial, paid, lifetime, turned=False):
@@ -1678,18 +1680,18 @@ def start_buys(rs, trial, paid, lifetime, turned=False):
     there, each monthly sale was paid; with as many trial starts as monthly successes, each was a trial; else
     it is not known.
 
-    `turned` (new B): an `eachOpen` sale in a session with `start.noBin.hardPrice.shown` and no
+    `turned` (new B): an `eachOpen` or `onboardingEnd` sale in a session with `start.afterBin.over` and no
     `paywall.shown.hardGate` goes to the row TURNED_BUY_ROW: the price lost its X while it was up."""
     named = {k for k, _ in START_BUY_ROWS} - {"other"}
     sold, unsure = set(), set()
     for r in rs:
         c = r["counts"]
-        lost_x = turned and c.get("start.noBin.hardPrice.shown", 0) > 0 and not c.get("paywall.shown.hardGate", 0)
+        lost_x = turned and c.get("start.afterBin.over", 0) > 0 and not c.get("paywall.shown.hardGate", 0)
         for plan in PLAN_NAMES:
             prefix = f"purchase.{plan}.from."
             sources = {k[len(prefix):]: n for k, n in c.items() if k.startswith(prefix) and n > 0}
             total = c.get(f"purchase.{plan}.success", 0)
-            rows = {"turned" if lost_x and src == "eachOpen" else src if src in named else "other" for src in sources}
+            rows = {"turned" if lost_x and src in ("eachOpen", "onboardingEnd") else src if src in named else "other" for src in sources}
             if total > sum(sources.values()): rows.add("other")
             if plan == "lifetime": kind = "lifetime"
             else:
@@ -1981,19 +1983,24 @@ NEW_B_STEPS = (
     ("allTools", "used all tools (Share, Shrink, Delete)"),
     ("filter", "used the filter"),
     ("bin", "opened the bin, did not empty it"),
-    ("noPrice48", "met the no-X price after 48 h, did not buy"),
+    ("noPrice48", "met the no-X price 48 h after the first feed, bin never emptied, did not buy"),
     ("noPricePlan", "ended plan or trial, met the no-X price, did not buy"),
     ("cleared", "emptied the bin, stopped on You cleared"),
     ("notifications", "stopped at Notifications"),
     ("keepBest", "stopped at Keep the best"),
     ("savings", "stopped at Savings"),
-    ("price8", "stopped at price 8"),
-    ("tailDone", "tail done, no purchase"),
+    ("tailDone", "tail done, no price (the store did not answer)"),
+    ("price8", "left the app at price 8, did not come back to a price"),
+    ("closed8", "closed price 8, did not come back to a price"),
+    ("priceAgain", "saw the price with an X at a later open, did not buy"),
+    ("hardAfterBin", "met the no-X price 48 h after price 8, did not buy"),
     ("hadPlan", "restored, or already had a plan"),
     ("bought", "STARTED A TRIAL OR BOUGHT"),
 )
 # The rows of the feed, up to the bin. The 48 h row is split by them.
 NEW_B_FEED_STEPS = ("noSwipe", "swiped", "someTools", "allTools", "filter", "bin")
+# The label column of the step table. A part row has 4 spaces in front.
+_STEP_WIDTH = max(len(label) for _, label in NEW_B_STEPS) + 2
 
 def _new_b_feed_step(rs):
     """Pure. How far one new B install came at the start and in the feed (the first rows of NEW_B_STEPS),
@@ -2025,6 +2032,10 @@ def new_b_step(rs, bought=False):
     stage = install_fact(rs, "start.later.stage")
     if stage is not None or has("bin.emptiedCount", "start.tip.emptyBin", "start.cleared.shown", "start.later.started", "start.later.done"):
         def at(word, *keys): return stage == word or has(*keys)
+        # The prices after the bin, the last one a person can meet first.
+        if has("paywall.shown.hardGate"): return "hardAfterBin"
+        if has("paywall.shown.eachOpen"): return "priceAgain"
+        if install_fact(rs, "onboardingPaywallResult") == "dismissed" or has("paywall.dismissed.from.onboardingEnd"): return "closed8"
         if at("done", "start.later.done"): return "tailDone"
         if at("price", "paywall.shown.onboardingEnd"): return "price8"
         if at("savings", "onboarding.screen.savings.shown"): return "savings"
@@ -2051,9 +2062,6 @@ def new_b_step_table(T, today=None, closed=False):
         cells = count(lambda g: g["newStep"] == step)
         sums = [a + b for a, b in zip(sums, cells)]
         rows.append((label, cells, False))
-        if step == NEW_B_FEED_STEPS[-1]:
-            rows.append(("in the feed rows, saw the price with an X at a later open",
-                         count(lambda g: g["newStep"] in NEW_B_FEED_STEPS and g["eachOpen"]), True))
         if step == "noPrice48":
             for feed in ("allowed",) + NEW_B_FEED_STEPS:
                 part = count(lambda g: g["newStep"] == step and g["feedStep"] == feed)
@@ -2065,7 +2073,7 @@ def new_b_step_table(T, today=None, closed=False):
 def new_b_step_lines(T, today=None, closed=False):
     """Pure. The text lines of new_b_step_table()."""
     B = new_b_step_table(T, today, closed)
-    def row(label, cells): return f"  {label:<60}" + "".join(f"{c:>15}" for c in cells)
+    def row(label, cells): return f"  {label:<{_STEP_WIDTH}}" + "".join(f"{c:>15}" for c in cells)
     days = "  ".join(f"{name} = {lo.isoformat() if lo == hi else lo.isoformat() + '..' + hi.isoformat()}"
                      for name, (lo, hi) in B["ranges"].items())
     lines = ["  New B, the furthest step of each install (each install is in one row)",
@@ -2084,7 +2092,7 @@ def new_b_buy_lines(G):
     for where, label in START_BUY_ROWS[:2] + (TURNED_BUY_ROW,) + START_BUY_ROWS[2:]:
         lines.append(row(label, [f"{n} ({pct(n, len(G))})" for n in (sum(1 for g in G if (where, k) in g["soldNew"]) for k in kinds)]))
     lines.append('  "monthly" = paid with no trial. One install can be in two cells. A sale in the row "after the X went away"')
-    lines.append('  has the source eachOpen; it is not counted again in "price at each open".')
+    lines.append('  has the source eachOpen or onboardingEnd; it is not counted again in that row.')
     for where, label in START_BUY_ROWS + (TURNED_BUY_ROW,):
         n = sum(1 for g in G if where in g["unsureNew"])
         if n: lines.append(f"  NOT IN THE TABLE, {label}: a monthly sale that the keys cannot call trial or paid: {n}")
@@ -2110,10 +2118,15 @@ def new_b_only_lines(T, today=None, closed=False):
         found = {k.split(".from.", 1)[1] for r in g["rs"] for k, v in r["counts"].items()
                  if k.startswith("firstPaid.") and ".from." in k and v > 0}
         screens.update(found or {"unknown"})
+    closed8 = sum(1 for g in G if install_fact(g["rs"], "onboardingPaywallResult") == "dismissed"
+                  or has_in(g["rs"], "paywall.dismissed.from.onboardingEnd"))
+    no_x_after_bin = sum(1 for g in G if has_in(g["rs"], "start.afterBin.over") and has_in(g["rs"], "paywall.shown.hardGate"))
     lines = [f"  New B only ({len(G)} installs; each number counts installs)",
-             f"    saw a price with an X at a later open: {share(who('paywall.shown.eachOpen'))}",
+             f"    saw a price with an X at a later open (after price 8): {share(who('paywall.shown.eachOpen'))}",
              f"    48 h over, bin not emptied: {share(who('start.freeTime.over'))}   "
              f"saw the price with no X for that reason: {share(who('start.noBin.hardPrice.shown'))}",
+             f"    price 8 shown to {who('paywall.shown.onboardingEnd')}, closed {closed8}; "
+             f"48 h after price 8 over {who('start.afterBin.over')}; saw the no-X price for that reason {no_x_after_bin}",
              f"    tail started: {share(who('start.later.started'))}   furthest step of the tail: "
              + "  ".join(f"{s}={stages.get(s, 0)}" for s in ("notifications", "subscribe", "savings", "price", "done")),
              f"    tail continued after a relaunch: {who('start.later.resumedAt.notifications', 'start.later.resumedAt.subscribe')} installs "
