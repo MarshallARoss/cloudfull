@@ -199,7 +199,7 @@ extension EntitlementsStoreKitTests {
         e.presentOnboardingPaywall()
         e.purchaseStarted(product)
         _ = try await session.buyProduct(identifier: id)
-        let verification = try #require(await Transaction.latest(for: id))
+        let verification = try #require(await verificationResult(for: id))
         let outcome = await e.handlePurchase(product, .success(.success(verification)))
         #expect(outcome == .success)
         #expect(e.access == .lifetime)

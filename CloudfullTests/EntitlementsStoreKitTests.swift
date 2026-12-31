@@ -135,7 +135,7 @@ struct EntitlementsStoreKitTests {
     /// `Transaction.latest(for:)` is the more direct lookup for "the most
     /// recent transaction for this product," polled since StoreKit Test
     /// can still be catching up right after `buyProduct` returns.
-    private func verificationResult(for productID: String, timeout: TimeInterval = 5) async -> VerificationResult<Transaction>? {
+    func verificationResult(for productID: String, timeout: TimeInterval = 5) async -> VerificationResult<Transaction>? {
         let deadline = Date().addingTimeInterval(timeout)
         while true {
             if let result = await Transaction.latest(for: productID) { return result }
