@@ -55,7 +55,9 @@ class FeedUITestCase: XCTestCase {
 
             let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             let allowButton = springboard.buttons["Allow Full Access"]
-            if allowButton.waitForExistence(timeout: 5) {
+            // On a busy Mac the question can need more than 5 s. With no
+            // answer, iOS saves "denied" and every later launch fails.
+            if allowButton.waitForExistence(timeout: 20) {
                 allowButton.tap()
             }
         }
@@ -147,6 +149,14 @@ class FeedUITestCase: XCTestCase {
         XCTAssertTrue(waitFor(timeout: 10) { !self.app.navigationBars["Bin"].exists }, "the empty bin did not close")
         dismissReminderAskIfShown()
         app.buttons["bin_open"].tap()
+    }
+
+    /// Taps Restore on a cell of the bin, on the round arrow in its top
+    /// right corner. iOS reports the frame of the whole cell for this
+    /// button, so `tap()` hits the middle of the cell. That opens the
+    /// preview. A person taps the arrow they see.
+    func tapRestore(_ restore: XCUIElement) {
+        restore.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: 0.11)).tap()
     }
 
     /// Polls `condition` until it is true or `timeout` elapses. A
@@ -331,8 +341,9 @@ class FeedUITestCase: XCTestCase {
             action()
             // The card shows once per install, after the first delete. Wait for it only after a delete,
             // and only until it has been checked once; the no-wait check above stays free.
+            // The app shows it 1.2 s after the delete (`DailyReminder.noteFirstDelete`), so 0.8 s is too short.
             if mayShowReminderAsk, !reminderAskChecked {
-                dismissReminderAskIfShown()
+                dismissReminderAskIfShown(wait: 4)
                 reminderAskChecked = true
             }
             var candidate = centeredPage(timeout: timeout)
