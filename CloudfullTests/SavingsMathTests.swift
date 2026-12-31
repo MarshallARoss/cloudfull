@@ -347,10 +347,12 @@ struct SavingsMathTests {
         #expect(usOffer.money(usOffer.saving(years: 10), locale: english) == "$2,400")
     }
 
-    @Test("bandText is the one-year saving")
-    func bandText() throws {
+    @Test("savingText is the saving of the picked years")
+    func savingText() throws {
         let result = try offer(85, us)
-        #expect(result.bandText == result.money(result.saving(years: 1)))
+        for years in [1, 5, 10] {
+            #expect(result.savingText(years: years) == result.money(result.saving(years: years)))
+        }
         #expect(result.money(24, locale: Locale(identifier: "en_US")) == "$24")
     }
 

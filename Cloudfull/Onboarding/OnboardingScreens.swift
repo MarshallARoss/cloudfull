@@ -196,46 +196,189 @@ struct AllowAccessScreen: View {
 
 // MARK: 5 Daily clean up
 
+/// The time wheel of screen 5: the time on it, and whether the person moved it. A value, so a test can drive it.
+struct ReminderWheel: Equatable {
+    /// 9:00 each time the screen comes, not the saved 9:02 (owner, 2026-12-30). The system shows 12 or 24 hours.
+    private(set) var time = Calendar.current.date(from: DateComponents(hour: 9, minute: 0)) ?? Date()
+    private(set) var moved = false
+
+    /// The wheel set a time, or a drag touched it (nil: also a move that lands on 9:00 again). The first move brings
+    /// the buttons and is counted, once per showing.
+    @MainActor
+    mutating func move(to newTime: Date? = nil,
+                       counted: @MainActor () -> Void = { Usage.shared.notificationsTimePicked() }) {
+        if let newTime { time = newTime }
+        guard !moved else { return }
+        moved = true
+        counted()
+    }
+
+    /// Both buttons save the picked time first, so Settings shows it. Only the flow turns the reminder on.
+    @MainActor
+    func press(_ button: OnboardingButton, reminder: DailyReminder = .shared,
+               onButton: (OnboardingButton) -> Void) {
+        reminder.time = time
+        onButton(button)
+    }
+}
+
 struct DailyCleanUpScreen: View {
+    /// The "10x" of the band. Read the number again before each release and change it if it is not 10 any more.
+    static let cleanTimes = 10
+
     let isBusy: Bool
     let onButton: (OnboardingButton) -> Void
 
+    @State private var wheel = ReminderWheel()
+
     var body: some View {
-        OnboardingScaffold(layout: .top) { Self.content } buttons: {
-            Self.buttons(isBusy: isBusy, onButton: onButton)
+        OnboardingScaffold(layout: .top) { Self.content(wheel: $wheel) } buttons: {
+            Self.buttons(isBusy: isBusy, wheel: wheel, onButton: onButton)
         }
     }
 
-    static var content: some View { Content() }
+    /// The words of the screen. A layout test reads them from each language's bundle.
+    struct Words {
+        let title, text, textBreaks, header, band, bandBreaks, skip, enable: String
+
+        init(bundle: Bundle = .main, locale: Locale = .current) {
+            title = String(localized: "Daily clean up", bundle: bundle, locale: locale)
+            text = String(localized: "Set a daily notification to sort what you shot on this date.",
+                          bundle: bundle, locale: locale)
+            textBreaks = String(localized: "Set a daily notification to sort\nwhat you shot on this date.",
+                                bundle: bundle, locale: locale)
+            header = String(localized: "Pick a reminder time", bundle: bundle, locale: locale)
+            band = String(localized: "People with a daily reminder clean \(DailyCleanUpScreen.cleanTimes)x more storage and pay less for iCloud.",
+                          bundle: bundle, locale: locale)
+            bandBreaks = String(localized: "People with a daily reminder\nclean \(DailyCleanUpScreen.cleanTimes)x more storage and\npay less for iCloud.",
+                                bundle: bundle, locale: locale)
+            skip = String(localized: "I like overpaying", bundle: bundle, locale: locale)
+            enable = String(localized: "Enable notifications", bundle: bundle, locale: locale)
+        }
+    }
+
+    static func content(wheel: Binding<ReminderWheel>, words: Words = Words()) -> some View {
+        Content(wheel: wheel, words: words)
+    }
 
     private struct Content: View {
+        @Binding var wheel: ReminderWheel
+        let words: Words
         @Environment(\.onboardingCompact) private var compact
+
         var body: some View {
-            CloudMascot(width: smallCloud(compact))
-                .padding(.bottom, 16)
-            SkyTitle(text: String(localized: "Daily clean up"), size: .medium,
-                     identifier: "onboarding_title_notifications")
+            // A short phone has a smaller cloud, tighter gaps and a lower wheel, so that nothing scrolls.
+            CloudMascot(width: compact ? 64 : smallCloud(false))
+                .padding(.bottom, compact ? 8 : 16)
+            SkyTitle(text: words.title, size: .medium, identifier: "onboarding_title_notifications")
                 .padding(.bottom, 8)
-            SkyBodyText(
-                text: String(localized: "Want a daily notification to sort what you shot on this date?"),
-                forcedBreaks: String(localized: "Want a daily notification to sort\nwhat you shot on this date?"))
-                .padding(.bottom, 22)
+            SkyBodyText(text: words.text, forcedBreaks: words.textBreaks)
+                .padding(.bottom, compact ? 12 : 22)
             NotificationDrawing()
+            ReminderWheelCard(wheel: $wheel, words: words)
+                .padding(.top, compact ? 10 : 16)
         }
     }
 
-    static func buttons(isBusy: Bool, onButton: @escaping (OnboardingButton) -> Void) -> some View {
+    static func buttons(isBusy: Bool, wheel: ReminderWheel, words: Words = Words(),
+                        onButton: @escaping (OnboardingButton) -> Void) -> some View {
         // Skip sits above Enable (owner, 2026-12-13); each keeps its own style.
+        // No button before the wheel moved (owner, 2026-12-30). Their space stays, so nothing moves when they come.
         VStack(spacing: 8) {
-            Button("Skip") { onButton(.skip) }
+            Button(words.skip) { wheel.press(.skip, onButton: onButton) }
                 .buttonStyle(SkySecondaryButtonStyle())
                 .accessibilityIdentifier("onboarding_skip")
-                .disabled(isBusy)
-            Button("Enable notifications") { onButton(.enableNotifications) }
+                .disabled(isBusy || !wheel.moved)
+            Button(words.enable) { wheel.press(.enableNotifications, onButton: onButton) }
                 .buttonStyle(SkyPrimaryButtonStyle())
                 .accessibilityIdentifier("onboarding_enable_notifications")
-                .disabled(isBusy)
+                .disabled(isBusy || !wheel.moved)
         }
+        .opacity(wheel.moved ? 1 : 0)
+        .allowsHitTesting(wheel.moved)
+        .accessibilityHidden(!wheel.moved)
+        .animation(.easeIn(duration: 0.25), value: wheel.moved)
+    }
+}
+
+/// The white box of screen 5: a header, the time wheel, and the navy band at the bottom.
+private struct ReminderWheelCard: View {
+    @Binding var wheel: ReminderWheel
+    let words: DailyCleanUpScreen.Words
+
+    @Environment(\.onboardingCompact) private var compact
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 22
+
+    private var radius: CGFloat { OnboardingStyle.notificationRadius }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(words.header)
+                .font(.headline)
+                .foregroundStyle(OnboardingStyle.navy)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 16)
+                .padding(.top, compact ? 10 : 18)
+                .padding(.bottom, compact ? 2 : 6)
+            DatePicker(words.header,
+                       selection: Binding(get: { wheel.time }, set: { wheel.move(to: $0) }),
+                       displayedComponents: .hourAndMinute)
+                .datePickerStyle(.wheel)
+                .labelsHidden()
+                // The box is white in dark mode too, so the wheel keeps black digits.
+                .environment(\.colorScheme, .light)
+                .frame(maxWidth: .infinity)
+                .frame(height: compact ? 100 : 156)
+                .clipped()
+                // A drag that ends on the same time may set nothing: it is a move too.
+                .simultaneousGesture(DragGesture(minimumDistance: 4).onChanged { _ in
+                    if !wheel.moved { wheel.move() }
+                })
+            band
+        }
+        .frame(maxWidth: 322)
+        .background(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Color.white)
+                .shadow(color: .black.opacity(0.14), radius: 16, x: 0, y: 8)
+        )
+    }
+
+    private var band: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "wallet.bifold")
+                .font(.system(size: iconSize))
+                .accessibilityHidden(true)
+            // The mock-up lines when they fit and the text size is at most Large, as `SkyBodyText` does.
+            Group {
+                if typeSize <= .large {
+                    ViewThatFits(in: .horizontal) {
+                        line(words.bandBreaks)
+                        line(words.band)
+                    }
+                } else {
+                    line(words.band)
+                }
+            }
+            .font(.subheadline.weight(.semibold))
+            .multilineTextAlignment(.leading)
+        }
+        .foregroundStyle(Color.white)
+        .padding(.leading, 16)
+        .padding(.trailing, 10)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(OnboardingStyle.navy,
+                    in: UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius,
+                                               style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("onboarding_reminder_band")
+    }
+
+    private func line(_ s: String) -> some View {
+        Text(s).fixedSize(horizontal: false, vertical: true)
     }
 }
 

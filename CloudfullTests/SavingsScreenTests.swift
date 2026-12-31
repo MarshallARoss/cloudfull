@@ -157,7 +157,7 @@ struct SavingsScreenTests {
         "Cloudfull can save you", "%@.", "1 year", "5 years", "10 years", "Years", "Your library",
         "From %lld videos", "And %lld photos", "Cheapest iCloud tier", "%@ fits your library",
         "%lld GB", "%lld TB", "Delete with Cloudfull", "You can save", "Start saving",
-        "Cloudfull can save you **%@ a year**", "%@ a year", "%@ in %lld years",
+        "Cloudfull can save you **%@**", "%@ a year", "%@ in %lld years",
         "Cheapest iCloud tier, %@ fits your library, %@", "You can save %@",
     ]
 
@@ -308,8 +308,8 @@ struct SavingsScreenTests {
         for language in Self.languages + ["en"] {
             let locale = Locale(identifier: language)
             let b = language == "en" ? Bundle.main : try bundle(language)
-            for amount in ["$24", "24\u{00A0}€", "R$\u{00A0}132"] {
-                let sentence = String(localized: "Cloudfull can save you **\(amount) a year**", bundle: b, locale: locale)
+            for amount in ["$24", "$120", "$240", "24\u{00A0}€", "R$\u{00A0}132"] {
+                let sentence = String(localized: "Cloudfull can save you **\(amount)**", bundle: b, locale: locale)
                     .replacingOccurrences(of: "**", with: "")
                 for available in [CGFloat(314), 287] {
                     let broken = lines(sentence, available: available)

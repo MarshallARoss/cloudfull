@@ -233,7 +233,7 @@ final class Entitlements: ObservableObject {
     private var overrideActive = false
     /// The fixed DEBUG token of the running override (`none`, `lapsed`, ...), or nil.
     private var overrideToken: String?
-    /// The yearly saving ("$24") the onboarding paywall shows as a band under the monthly card (1.3.12). Set ONLY by
+    /// The saving ("$120") the onboarding paywall shows as a band under the monthly card (1.3.12). Set ONLY by
     /// `OnboardingFlowStore` for the paywall that "Start saving" raises, and cleared when `paywallRequest` becomes nil.
     /// The band shows only for the sources `onboardingEnd` and `hardReplay`.
     @Published var savingBand: String?

@@ -104,7 +104,7 @@ private struct SavingsContent: View {
     @AccessibilityFocusState private var headlineFocused: Bool
 
     private var animation: Animation? { reduceMotion ? nil : .easeOut(duration: 0.26) }
-    private var saving: String { offer.money(offer.saving(years: years)) }
+    private var saving: String { offer.savingText(years: years) }
     private var cost: String { offer.money(offer.cost(years: years)) }
     /// What VoiceOver reads for the headline: line 1 and the saving with its period.
     private var headlineSpoken: String { SavingsCopy.headlineLine1 + " " + SavingsCopy.spoken(saving, years: years) }

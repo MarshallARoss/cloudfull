@@ -59,8 +59,8 @@ struct SavingsOffer: Equatable, Sendable {
         return amount.formatted(style)
     }
 
-    /// The yearly saving as text, for the paywall band: `money(saving(years: 1))`.
-    var bandText: String { money(saving(years: 1)) }
+    /// The saving of the picked years as text: the headline of the numbers screen, and the band of the price after it.
+    func savingText(years: Int) -> String { money(saving(years: years)) }
 }
 
 /// The pure money math of the numbers screen (spec section 3). Foundation only.

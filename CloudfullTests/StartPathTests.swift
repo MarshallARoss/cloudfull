@@ -240,14 +240,15 @@ struct StartPathTests {
         #expect(StartTip.onFeed(done: [.keep, .delete, .filter], canShrinkHere: true, binCount: 1) == [.swipe])
     }
 
-    @Test("After the first swipe all four tools show at once")
+    @Test("After the first swipe all three tools show at once; Keep has no tip")
     func allTools() {
-        #expect(StartTip.onFeed(done: [.swipe], canShrinkHere: true, binCount: 0) == [.keep, .share, .shrink, .delete])
+        #expect(StartTip.onFeed(done: [.swipe], canShrinkHere: true, binCount: 0) == [.share, .shrink, .delete])
+        #expect(!StartTip.tools.contains(.keep))
     }
 
     @Test("No shrink tip on a video that cannot be shrunk")
     func noShrinkTip() {
-        #expect(StartTip.onFeed(done: [.swipe], canShrinkHere: false, binCount: 0) == [.keep, .share, .delete])
+        #expect(StartTip.onFeed(done: [.swipe], canShrinkHere: false, binCount: 0) == [.share, .delete])
     }
 
     @Test("Each used tool goes, also one that was used before the first swipe")
@@ -272,7 +273,7 @@ struct StartPathTests {
     @Test("One video and no end page: nothing to swipe to, so the tools come at once")
     func onePage() {
         #expect(!StartTip.canSwipe(deckCount: 1, hasEndPage: false))
-        #expect(StartTip.onFeed(done: [], canShrinkHere: true, binCount: 0, canSwipe: false) == [.keep, .share, .shrink, .delete])
+        #expect(StartTip.onFeed(done: [], canShrinkHere: true, binCount: 0, canSwipe: false) == [.share, .shrink, .delete])
     }
 
     @Test("Two videos, or one video and the end page: the swipe comes first")
@@ -284,14 +285,14 @@ struct StartPathTests {
 
     @Test("One video with the tools used: the filter, then the bin, with no swipe")
     func onePageUpToTheFilter() {
-        let done: Set<StartTip> = [.keep, .share, .shrink, .delete]
+        let done: Set<StartTip> = [.share, .shrink, .delete]
         #expect(StartTip.onFeed(done: done, canShrinkHere: false, binCount: 1, canSwipe: false) == [.filter])
         #expect(StartTip.onFeed(done: done.union([.filter]), canShrinkHere: false, binCount: 1, canSwipe: false) == [.bin])
     }
 
     @Test("With no video, the swipe and the tools do not hold up the filter and the bin")
     func noVideos() {
-        for done in [Set<StartTip>(), [.swipe], [.keep]] {
+        for done in [Set<StartTip>(), [.swipe], [.share]] {
             #expect(StartTip.onFeed(done: done, canShrinkHere: false, binCount: 0, hasVideos: false) == [.filter])
         }
         #expect(StartTip.onFeed(done: [.filter], canShrinkHere: false, binCount: 2, hasVideos: false) == [.bin])
@@ -301,7 +302,7 @@ struct StartPathTests {
     @Test("Closing the filter at its tip brings the bin tip, or Delete with an empty bin")
     func filterClosedAtTip() {
         let (_, paths) = savedB()
-        for tool in [StartTip.swipe, .keep, .share, .delete] { paths.did(tool) }
+        for tool in [StartTip.swipe, .share, .delete] { paths.did(tool) }
         #expect(paths.tips(canShrinkHere: false, binCount: 1) == [.filter])
         paths.filterMenuClosed(openedAtTip: false)
         #expect(paths.tips(canShrinkHere: false, binCount: 1) == [.filter])
@@ -313,7 +314,7 @@ struct StartPathTests {
 
     @Test("Shrink alone does not hold up the filter; then the bin, or Delete again with an empty bin")
     func filterThenBin() {
-        let done: Set<StartTip> = [.swipe, .keep, .share, .delete]
+        let done: Set<StartTip> = [.swipe, .share, .delete]
         #expect(StartTip.onFeed(done: done, canShrinkHere: true, binCount: 1) == [.shrink])
         #expect(StartTip.onFeed(done: done, canShrinkHere: false, binCount: 1) == [.filter])
         let filtered = done.union([.filter])

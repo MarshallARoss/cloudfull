@@ -152,7 +152,7 @@ struct SavingsFlowTests {
         sim.tap(.startSaving)
         #expect(sim.last == [.track(.screenLeft(.savings, via: .startSaving)),
                              .track(.savingsStartSaving(years: 5, replay: false)),
-                             .presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.bandText)])
+                             .presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.savingText(years: 5))])
         #expect(sim.s.busy == .paywall)
         #expect(sim.s.screen == .savings)
         // A second tap while the paywall is up does nothing.
@@ -163,6 +163,20 @@ struct SavingsFlowTests {
         #expect(sim.s.stage == .done)
         #expect(sim.s.screen == nil)
         #expect(sim.last.contains(.finished(replay: false)))
+    }
+
+    @Test("The price band has the amount of the numbers screen for 1, 5 and 10 years; 5 is the default")
+    func bandIsTheHeadlineAmount() {
+        for (years, amount) in [(1, Decimal(24)), (5, Decimal(120)), (10, Decimal(240))] {
+            var sim = atSavings()
+            #expect(sim.s.savingsYears == 5)
+            if years != 5 { sim.send(.savingsYearsChanged(years)) }
+            sim.tap(.startSaving)
+            // `savingText(years:)` is what the headline of the numbers screen draws.
+            #expect(Self.offer.savingText(years: years) == Self.offer.money(amount))
+            #expect(sim.presentedPaywalls == [.presentSavingsPaywall(entry: .onboardingEnd,
+                                                                     band: Self.offer.savingText(years: years))])
+        }
     }
 
     @Test("(b) Start saving reports the selected years")
@@ -276,7 +290,7 @@ struct SavingsFlowTests {
         sim.send(.slideFinished(.savings))
         sim.tap(.startSaving)
         #expect(sim.last == [.track(.savingsStartSaving(years: 5, replay: true)),
-                             .presentSavingsPaywall(entry: .hardReplay, band: Self.offer.bandText)])
+                             .presentSavingsPaywall(entry: .hardReplay, band: Self.offer.savingText(years: 5))])
         #expect(sim.persists.isEmpty, "a restart never writes the stage")
         sim.send(.paywallClosed)
         #expect(!sim.s.isReplay)
@@ -391,7 +405,7 @@ struct SavingsFlowTests {
         #expect(sim.s.busy == .facts)
         sim.send(.gateChanged(isHard: true))
         #expect(sim.s.busy == .paywall)
-        #expect(sim.last.contains(.presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.bandText)))
+        #expect(sim.last.contains(.presentSavingsPaywall(entry: .onboardingEnd, band: Self.offer.savingText(years: 5))))
         #expect(!sim.last.contains(.presentPaywall(.onboardingEnd)), "not the plain paywall")
         // The numbers screen showed earlier and counted the visit then: the band paywall adds no second count.
         #expect(!sim.lastTracks.contains { if case .savingsDue = $0 { return true } else { return false } })
@@ -920,7 +934,7 @@ struct SavingsFlowTests {
         #expect(calls.paywalls.isEmpty, "the band closure raises the paywall, not the plain one")
         #expect(calls.bands.count == 1)
         #expect(calls.bands.first?.0 == .onboardingEnd)
-        if case .show(let offer)? = s.state.savingsDecision { #expect(calls.bands.first?.1 == offer.bandText) }
+        if case .show(let offer)? = s.state.savingsDecision { #expect(calls.bands.first?.1 == offer.savingText(years: 5)) }
         #expect(s.state.busy == .paywall)
     }
 

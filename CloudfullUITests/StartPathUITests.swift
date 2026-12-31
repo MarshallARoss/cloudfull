@@ -83,8 +83,16 @@ final class StartPathUITests: XCTestCase {
             picture(String(format: "%@-%02d-%@", p, n, name))
             n += 1
         }
-        see("onboarding_skip", 120)
+        // Screen 5 shows no button until the time wheel moved.
+        let wheel = app.pickerWheels.firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: 120), "no time wheel")
         next("notifications")
+        for _ in 0..<4 where !element("onboarding_skip").exists {
+            wheel.swipeUp()
+            _ = element("onboarding_skip").waitForExistence(timeout: 5)
+        }
+        see("onboarding_skip")
+        next("notifications-time-picked")
         // The app ignores a tap while a screen slides in (seen on a very slow computer): tap again, as a person does.
         for _ in 0..<4 where !element("onboarding_subscribe_continue").exists {
             if element("onboarding_skip").exists { element("onboarding_skip").tap() }
@@ -154,15 +162,16 @@ final class StartPathUITests: XCTestCase {
             print("START-NOTE first swipe lost")
             app.swipeUp()
         }
-        see("start_tip_keep")
         see("start_tip_share")
+        see("start_tip_delete")
+        noTip("keep")
         noTip("swipe")
         noTip("filter")
         picture("B-10c-rail-tips", after: 2)
 
         // An opening of the filter before its tip is up must not use the tip up (checked below).
         openAndCloseFilter("B-10d-early-filter-menu")
-        see("start_tip_keep")
+        see("start_tip_share")
 
         tap("rail_like")
         picture("B-11-after-keep")

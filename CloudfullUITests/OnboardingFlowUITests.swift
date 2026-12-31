@@ -74,6 +74,14 @@ final class OnboardingFlowUITests: FeedUITestCase {
         button.tap()
     }
 
+    /// Screen 5 shows no button until the time wheel moved: moves it, as a person does.
+    private func moveReminderWheel(file: StaticString = #filePath, line: UInt = #line) {
+        let wheel = app.pickerWheels.firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5), "no time wheel", file: file, line: line)
+        XCTAssertFalse(app.buttons["onboarding_skip"].exists, "a button shows before the wheel moved", file: file, line: line)
+        wheel.swipeUp()
+    }
+
     /// True while the app's real share sheet (the walk-through's last beat)
     /// is up.
     private var shareSheetIsUp: Bool {
@@ -195,6 +203,7 @@ final class OnboardingFlowUITests: FeedUITestCase {
         }
         waitForScreen("onboarding_title_notifications")
         shot("5-daily-clean-up")
+        moveReminderWheel()
         let skip = app.buttons["onboarding_skip"]
         let enable = app.buttons["onboarding_enable_notifications"]
         XCTAssertTrue(skip.waitForExistence(timeout: 5) && enable.exists)
@@ -277,6 +286,7 @@ final class OnboardingFlowUITests: FeedUITestCase {
         XCTAssertTrue(playWalkthroughIfShown(), "the replay did not play the walk-through")
         waitForScreen("onboarding_title_notifications")
         // Skip sits above Enable notifications.
+        moveReminderWheel()
         let skip = app.buttons["onboarding_skip"]
         let enable = app.buttons["onboarding_enable_notifications"]
         XCTAssertTrue(skip.waitForExistence(timeout: 5) && enable.exists)
@@ -320,7 +330,10 @@ final class OnboardingFlowUITests: FeedUITestCase {
         waitForScreen("onboarding_title_notifications")
         XCTAssertFalse(shareSheetIsUp, "Skip must not open the share sheet")
         shot("c2-after-skip")
-        app.buttons["onboarding_skip"].tap()
+        moveReminderWheel()
+        let skip5 = app.buttons["onboarding_skip"]
+        XCTAssertTrue(skip5.waitForExistence(timeout: 5), "no button after the wheel moved")
+        skip5.tap()
         waitForScreen("onboarding_title_subscribe")
         tapSubscribeContinue()
         if element("paywall_root").waitForExistence(timeout: 3) {
