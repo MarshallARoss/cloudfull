@@ -91,7 +91,7 @@ extension PhotosAccess {
 /// DEBUG launch arguments that change the flow. Always inert in Release.
 enum OnboardingFlowLaunch {
     #if DEBUG
-    /// `-cloudfull-onboarding-stage=<photos|walkthrough|notifications|subscribe|done>`
+    /// `-cloudfull-onboarding-stage=<photos|walkthrough|feed|notifications|subscribe|done>`
     /// overwrites the persisted stage before the flow starts.
     static let stageArgument = "-cloudfull-onboarding-stage="
     #endif
@@ -414,7 +414,7 @@ final class OnboardingFlowStore: ObservableObject {
         // saves a stage.
         if inputs == nil {
             StartPathStore.shared.begin(isNewInstall: savedStage == nil && facts.photos == .notDetermined
-                                        && !facts.testShortcut)
+                                        && !facts.testShortcut, savedStage: savedStage)
         }
         // F3, once per install, BEFORE the first launch step: the first-payment
         // seed waits for this key (`FirstPayment.seedIfNeeded`).
@@ -538,7 +538,7 @@ final class OnboardingFlowStore: ObservableObject {
         switch stage {
         case .notifications?, .subscribe?: return "1.5"
         case .done?: return "1"
-        case .photos?, .walkthrough?: return "2"
+        case .photos?, .walkthrough?, .feed?: return "2"
         case nil: return photos == .notDetermined ? "2" : "1"
         }
     }

@@ -18,9 +18,10 @@ import Foundation
 /// person with a missing value never sees a screen once Photos is answered.
 /// `walkthrough` sits between `photos` and `notifications`; no older raw
 /// value changed, so a stage saved by an earlier build still resumes on a
-/// valid screen.
+/// valid screen. `feed` (1.3.15, new B only): the first part is done, the
+/// screens after the first Empty Bin (the "tail") did not start yet.
 enum OnboardingStage: String {
-    case photos, walkthrough, notifications, subscribe, done
+    case photos, walkthrough, feed, notifications, subscribe, done
 }
 
 /// The once-per-install walk-through analytics already sent on a first run:
@@ -158,7 +159,7 @@ struct OnboardingFlowState: Equatable {
         case .full, .limited:
             switch stage {
             case .photos?, .walkthrough?, .notifications?, .subscribe?: return true
-            case .done?, nil: return false
+            case .feed?, .done?, nil: return false
             }
         case .denied: return false
         }
@@ -178,7 +179,7 @@ struct OnboardingFlowState: Equatable {
         if isReplay || testShortcut { return true }
         switch stage {
         case .photos?, .walkthrough?: return false
-        case .notifications?, .subscribe?, .done?, nil: return true
+        case .feed?, .notifications?, .subscribe?, .done?, nil: return true
         }
     }
 
@@ -187,7 +188,7 @@ struct OnboardingFlowState: Equatable {
     var albumsMayPrewarm: Bool {
         if testShortcut { return true }
         switch stage {
-        case .done?, nil: return true
+        case .feed?, .done?, nil: return true
         case .photos?, .walkthrough?, .notifications?, .subscribe?: return false
         }
     }
@@ -197,7 +198,7 @@ struct OnboardingFlowState: Equatable {
         if isReplay { return true }
         switch stage {
         case .photos?, .walkthrough?, .notifications?, .subscribe?: return true
-        case .done?, nil: return false
+        case .feed?, .done?, nil: return false
         }
     }
 }
@@ -526,7 +527,7 @@ private struct Machine {
         case .subscribe?:
             startSavingsEstimate()   // a launch that resumes here has not started it yet
             routeSubscribe()
-        case .photos?, .done?, nil:
+        case .photos?, .feed?, .done?, nil:
             break
         }
     }
@@ -930,7 +931,7 @@ private struct Machine {
                 routePostPhotos()
             case .walkthrough?, .notifications?, .subscribe?:
                 routePostPhotos()
-            case .done?, nil:
+            case .feed?, .done?, nil:
                 clearScreen()
             }
         case .denied:

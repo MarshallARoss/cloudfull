@@ -10,22 +10,6 @@ import Testing
 import Foundation
 @testable import Cloudfull
 
-/// Stands in for Apple's number: counts the asks and can hold the answer back.
-@MainActor
-private final class FakeApple {
-    var id: String
-    var asks = 0
-    var isHeld = false
-
-    init(_ id: String) { self.id = id }
-
-    func read() async -> String? {
-        asks += 1
-        while isHeld { try? await Task.sleep(for: .milliseconds(5)) }
-        return id
-    }
-}
-
 @Suite("StartPathTests")
 @MainActor
 struct StartPathTests {
@@ -37,21 +21,20 @@ struct StartPathTests {
         return defaults
     }
 
-    private func store(_ defaults: UserDefaults, apple: FakeApple, coin: @escaping () -> Bool = { true },
-                       debugLetter: StartPath? = nil) -> StartPathStore {
-        StartPathStore(defaults: defaults, takesPart: true, debugLetter: debugLetter,
-                       readID: { await apple.read() }, coin: coin, usage: nil)
+    private func store(_ defaults: UserDefaults, debugLetter: StartPath? = nil) -> StartPathStore {
+        StartPathStore(defaults: defaults, takesPart: true, debugLetter: debugLetter, adFirstItem: {}, adFirstEmpty: {},
+                       usage: nil)
     }
 
     private func storeB(_ defaults: UserDefaults) -> StartPathStore {
-        store(defaults, apple: FakeApple("1"), debugLetter: .b)
+        store(defaults, debugLetter: .b)
     }
 
     /// A store that reads the saved letter, as the app does at the next launch.
     private func savedB() -> (UserDefaults, StartPathStore) {
         let defaults = freshDefaults()
         defaults.set("B", forKey: StartPathStore.letterKey)
-        return (defaults, store(defaults, apple: FakeApple("1")))
+        return (defaults, store(defaults))
     }
 
     /// Waits at most 2 seconds for work that runs in the store's own task.
@@ -59,29 +42,11 @@ struct StartPathTests {
         for _ in 0..<400 where !done() { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
-    private func id(withLetter letter: StartPath) -> String {
-        (0..<1_000).map { "id-\($0)" }.first { StartPath.letter(forAppTransactionID: $0) == letter }!
-    }
-
     // MARK: The letter
-
-    @Test("The same Apple number always gives the same letter")
-    func stable() {
-        for number in 0..<100 {
-            let id = "70\(number)"
-            #expect(StartPath.letter(forAppTransactionID: id) == StartPath.letter(forAppTransactionID: id))
-        }
-    }
-
-    @Test("Each letter gets between 48% and 52% of 10,000 numbers")
-    func evenSplit() {
-        let a = (0..<10_000).filter { StartPath.letter(forAppTransactionID: "\(700_000_000_000_000_000 + $0)") == .a }.count
-        #expect((4_800...5_200).contains(a))
-    }
 
     @Test("The price is due once for each time the app opens")
     func priceOncePerOpen() {
-        let paths = store(freshDefaults(), apple: FakeApple(id(withLetter: .b)))
+        let paths = storeB(freshDefaults())
         #expect(paths.priceIsDue)
         paths.priceCameUp()
         #expect(!paths.priceIsDue)
@@ -183,53 +148,25 @@ struct StartPathTests {
     @Test("An old install gets no letter and nothing is saved")
     func oldInstall() {
         let defaults = freshDefaults()
-        let apple = FakeApple(id(withLetter: .b))
-        let paths = store(defaults, apple: apple)
-        paths.begin(isNewInstall: false)
+        let paths = store(defaults)
+        paths.begin(isNewInstall: false, savedStage: nil)
         #expect(paths.letterNow() == .a)
         #expect(paths.letter == nil)
-        #expect(apple.asks == 0)
         #expect(defaults.string(forKey: StartPathStore.letterKey) == nil)
         #expect(defaults.object(forKey: StartPathStore.newInstallKey) == nil)
     }
 
-    @Test("A new install gets the letter of its Apple number, keeps it and does not ask again")
-    func newInstall() async {
-        for letter in [StartPath.a, .b] {
-            let defaults = freshDefaults()
-            let apple = FakeApple(id(withLetter: letter))
-            let first = store(defaults, apple: apple)
-            first.begin(isNewInstall: true)
-            await wait { first.letter != nil }
-            #expect(first.letter == letter)
-            #expect(defaults.string(forKey: StartPathStore.letterKey) == letter.rawValue)
-
-            let second = store(defaults, apple: apple)
-            second.begin(isNewInstall: false)
-            #expect(second.letterNow() == letter)
-            try? await Task.sleep(for: .milliseconds(50))
-            #expect(apple.asks == 1)
-        }
-    }
-
-    @Test("With no Apple number in time the coin decides once, and a late answer changes nothing")
-    func coinWhenAppleIsLate() async {
+    @Test("A new install always gets B and keeps it")
+    func newInstall() {
         let defaults = freshDefaults()
-        let apple = FakeApple(id(withLetter: .a))
-        apple.isHeld = true
-        var tosses = 0
-        let paths = store(defaults, apple: apple, coin: { tosses += 1; return true })
-        paths.begin(isNewInstall: true)
-        await wait { apple.asks == 1 }
-        #expect(paths.letterNow() == .b)
-        #expect(paths.letterNow() == .b)
-        #expect(tosses == 1)
+        let first = store(defaults)
+        first.begin(isNewInstall: true, savedStage: nil)
+        #expect(first.letter == .b)
         #expect(defaults.string(forKey: StartPathStore.letterKey) == "B")
 
-        apple.isHeld = false
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(paths.letter == .b)
-        #expect(defaults.string(forKey: StartPathStore.letterKey) == "B")
+        let second = store(defaults)
+        second.begin(isNewInstall: false, savedStage: .done)
+        #expect(second.letterNow() == .b)
     }
 
     // MARK: The tips on the feed
@@ -323,7 +260,7 @@ struct StartPathTests {
 
     // MARK: The store on path B
 
-    @Test("B holds the hard price until the You cleared screen is closed")
+    @Test("Old B holds the hard price until the You cleared screen is closed")
     func hardPriceOnB() {
         let (_, paths) = savedB()
         #expect(paths.holdsHardPrice)
@@ -335,11 +272,11 @@ struct StartPathTests {
         #expect(!paths.holdsHardPrice)
     }
 
-    @Test("After a relaunch on the You cleared screen the hard price is not held")
+    @Test("Old B: after a relaunch on the You cleared screen the hard price is not held")
     func hardPriceAfterRelaunch() {
         let (defaults, paths) = savedB()
         paths.binWasEmptied(bytes: 10, isEstimated: true)
-        let next = store(defaults, apple: FakeApple("1"))
+        let next = store(defaults)
         #expect(next.binEmptied)
         #expect(!next.holdsHardPrice)
     }
@@ -347,7 +284,7 @@ struct StartPathTests {
     @Test("A never holds the hard price, shows no cleared screen and counts no tip")
     func nothingOnA() {
         let defaults = freshDefaults()
-        let paths = store(defaults, apple: FakeApple("1"), debugLetter: .a)
+        let paths = store(defaults, debugLetter: .a)
         #expect(!paths.holdsHardPrice)
         paths.did(.keep)
         #expect(paths.done.isEmpty)

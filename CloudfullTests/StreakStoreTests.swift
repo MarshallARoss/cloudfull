@@ -387,7 +387,7 @@ struct StreakStoreTests {
         let name = "GateReturn.\(UUID().uuidString)"
         let d = UserDefaults(suiteName: name)!
         d.removePersistentDomain(forName: name)
-        let paths = StartPathStore(defaults: d, takesPart: false, debugLetter: path, readID: { nil }, usage: nil)
+        let paths = StartPathStore(defaults: d, takesPart: false, debugLetter: path, usage: nil)
         func settled(returnReadPending: Bool = false) -> Bool {
             MessageGate.accessReadSettled(firstReadDone: true, startPath: paths, returnReadPending: returnReadPending)
         }

@@ -5,27 +5,24 @@
 //  SPDX-License-Identifier: GPL-3.0-or-later
 //
 
-import CryptoKit
+import Combine
 import Foundation
-import StoreKit
 
-/// The A/B test of the first minutes (owner, 2026-12-27). Every new install gets one letter, once.
+/// The start of an install. It began as the A/B test of the first minutes (owner, 2026-12-27). From 1.3.15 every new
+/// install gets B, in its new form ("new B").
 ///
 /// A: the start as it was: the tutorial, then the price with no close button.
 /// B: no tutorial. The same price screen has a close button. A tip arrow shows the swipe first, then one points at each
-/// tool until the person used it, then at the filter, then at the bin. After the first Empty Bin the person sees what was cleared, and then the
-/// price with no close button.
+/// tool until the person used it, then at the filter, then at the bin. After the first Empty Bin the person sees what was
+/// cleared, and then the price with no close button.
 ///
-/// An install that is older than this build gets no letter: it sees path A and is not in the test.
+/// New B is B with another order: no price on the first feed; a price with a close button at later opens for 48 hours,
+/// then a price with none; and after the first Empty Bin the screens Notifications, Keep the best, Savings and the price
+/// (the "tail"). A B install from 1.3.14 stays as it was ("old B").
+///
+/// An install that is older than 1.3.14 gets no letter: it sees path A.
 enum StartPath: String {
     case a = "A", b = "B"
-
-    /// The letter for Apple's number of this download (`AppTransaction.appTransactionID`). Apple gives one number
-    /// per Apple Account and app, so a person who deletes the app and gets it again keeps the letter.
-    static func letter(forAppTransactionID id: String) -> StartPath {
-        let digest = Array(SHA256.hash(data: Data("cloudfull.start.1|\(id)".utf8)))
-        return digest[0] % 2 == 0 ? .a : .b
-    }
 }
 
 /// What path B points at.
@@ -89,16 +86,26 @@ enum StartTip: String, CaseIterable {
 final class StartPathStore: ObservableObject {
     static let shared = StartPathStore()
 
-    /// The one switch of the test. `false`: no new install gets a letter and sees path A. An install that has a letter
-    /// keeps it, so nobody changes path in the middle.
+    /// `false` gives new installs no letter, so they see path A. It is NOT a way to "end the test" (every new install
+    /// gets B). An install that has a letter keeps it, so nobody changes path in the middle.
     nonisolated static let testIsOn = true
 
     nonisolated static let newInstallKey = "start.newInstall.v1"
     nonisolated static let letterKey = "start.letter.v1"
     nonisolated static let doneKey = "start.tipsDone.v1"
     nonisolated static let emptiedKey = "start.binEmptied.v1"
-    /// DEBUG only: `-cloudfull-start-path=A` or `=B`. A Debug build has no letter without it, so every older test
-    /// sees path A.
+    /// New B. A mark of its own, never "the letter is B": old B people have the letter too.
+    nonisolated static let newBKey = "start.newB.v1"
+    /// New B: when the first feed opened. The 48 hours start here.
+    nonisolated static let firstFeedKey = "start.firstFeedAt.v1"
+    /// New B: the 48 hours ended with the bin never emptied. Only ever goes from false to true.
+    nonisolated static let freeTimeOverKey = "start.freeTimeOver.v1"
+    /// New B: how long after the first feed the price still has a close button.
+    nonisolated static let freeTime: TimeInterval = 48 * 3600
+    /// DEBUG only: the word `newBKeep`, saved so a start from the icon stays new B.
+    nonisolated static let debugPathKey = "debug.startPath.v1"
+    /// DEBUG only: `-cloudfull-start-path=A`, `=B` (old B), `=newB` or `=newBKeep`. A Debug build has no letter without
+    /// it, so every older test sees path A.
     nonisolated static let launchArgument = "-cloudfull-start-path="
 
     /// What the first Empty Bin freed, while the "You cleared" screen is up.
@@ -111,86 +118,98 @@ final class StartPathStore: ObservableObject {
     @Published private(set) var done: Set<StartTip> = []
     @Published private(set) var binEmptied = false
     @Published private(set) var cleared: Cleared?
+    /// New B: the price has no close button any more, because 48 hours passed with the bin never emptied.
+    @Published private(set) var freeTimeOver = false
+    /// New B. `begin` sets it together with the letter, so it is there before the first frame.
+    private(set) var isNewB = false
 
     private let defaults: UserDefaults
     private let takesPart: Bool
     /// DEBUG only: the letter came from the launch argument, so this phone counts as a new install.
     private let isForced: Bool
-    private let readID: () async -> String?
-    private let coin: () -> Bool
+    private let now: () -> Date
+    /// The saved stage of the onboarding flow (`OnboardingFlowStore.stageKey`).
+    private let savedStage: () -> String?
+    /// The two ad events of new B. `AdEvents` sends each one once per install.
+    private let adFirstItem: @MainActor () -> Void
+    private let adFirstEmpty: @MainActor () -> Void
     private let usage: Usage?
-    private var reading: Task<Void, Never>?
+    /// Set by the live `OnboardingFlowStore`: the first Empty Bin, and the moment the screens after it are due.
+    var onFirstEmpty: (() -> Void)?
+    var onTailDue: (() -> Void)?
+    /// True from the tap on Empty Bin until the delete ended (also when the person cancels). Set by `TrashView`.
+    var binIsEmptying = false
 
     /// The defaults of the parameters are the app. A test passes its own.
     init(defaults: UserDefaults = .standard,
          takesPart: Bool? = nil,
          debugLetter: StartPath? = nil,
-         readID: (() async -> String?)? = nil,
-         coin: @escaping () -> Bool = { Bool.random() },
+         debugNewB: Bool = false,
+         now: @escaping () -> Date = Date.init,
+         savedStage: (() -> String?)? = nil,
+         adFirstItem: @escaping @MainActor () -> Void = { AdEvents.shared.firstItemInBin() },
+         adFirstEmpty: @escaping @MainActor () -> Void = { AdEvents.shared.firstEmptyBin() },
          usage: Usage? = .shared) {
         self.defaults = defaults
-        self.readID = readID ?? { await StartPathStore.appleNumber() }
-        self.coin = coin
+        self.now = now
+        self.savedStage = savedStage ?? { defaults.string(forKey: OnboardingFlowStore.stageKey) }
+        self.adFirstItem = adFirstItem
+        self.adFirstEmpty = adFirstEmpty
         self.usage = usage
         #if DEBUG
-        let forced = debugLetter ?? ProcessInfo.processInfo.arguments
+        // An argument wins over the saved word.
+        let word = ProcessInfo.processInfo.arguments
             .first { $0.hasPrefix(Self.launchArgument) }
-            .flatMap { StartPath(rawValue: String($0.dropFirst(Self.launchArgument.count))) }
+            .map { String($0.dropFirst(Self.launchArgument.count)) }
+            ?? defaults.string(forKey: Self.debugPathKey)
+        let wordIsNewB = word == "newB" || word == "newBKeep"
+        let forced: StartPath?
+        let forcedNewB: Bool
+        if debugNewB {
+            (forced, forcedNewB) = (.b, true)
+        } else if let debugLetter {
+            (forced, forcedNewB) = (debugLetter, false)
+        } else {
+            forced = wordIsNewB ? .b : word.flatMap(StartPath.init(rawValue:))
+            forcedNewB = wordIsNewB
+        }
         self.takesPart = takesPart ?? false
         #else
         let forced: StartPath? = nil
+        let forcedNewB = false
         self.takesPart = takesPart ?? (Self.testIsOn && StoreProducts.isOfficialBuild)
         #endif
         isForced = forced != nil
         letter = forced ?? defaults.string(forKey: Self.letterKey).flatMap(StartPath.init(rawValue:))
+        isNewB = forced != nil ? forcedNewB : defaults.bool(forKey: Self.newBKey)
         done = Set((defaults.stringArray(forKey: Self.doneKey) ?? []).compactMap(StartTip.init(rawValue:)))
         binEmptied = defaults.bool(forKey: Self.emptiedKey)
+        freeTimeOver = defaults.bool(forKey: Self.freeTimeOverKey)
+        decideFreeTime()
     }
 
     // MARK: The letter
 
-    /// Called once per launch, before the first screen. A new install starts to read Apple's number at once, so the
-    /// answer is there long before the first screen that is different (after "Allow access").
-    func begin(isNewInstall: Bool) {
-        // Saved for every new install, also when the test is off: the filter of the first open needs it.
+    /// Called once per launch, before the first screen. A new install gets B at once: no network, no wait. So does an
+    /// install that began with 1.3.14 and stopped before it had a letter.
+    func begin(isNewInstall: Bool, savedStage: OnboardingStage?) {
+        // Saved for every new install, also when the letters are off: the filter of the first open needs it.
         if isNewInstall { defaults.set(true, forKey: Self.newInstallKey) }
-        guard takesPart, letter == nil else { return }
-        guard defaults.bool(forKey: Self.newInstallKey), reading == nil else { return }
-        reading = Task { [weak self] in
-            for wait in [0, 1, 2, 4] {
-                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-                guard let self, self.letter == nil else { return }
-                if let id = await self.readID() {
-                    if self.letter == nil { self.assign(.letter(forAppTransactionID: id), source: "apple") }
-                    return
-                }
-            }
-        }
+        guard takesPart, letter == nil, defaults.bool(forKey: Self.newInstallKey) else { return }
+        guard savedStage == nil || savedStage == .photos || savedStage == .walkthrough else { return }
+        // The mark first, then the letter: a letter with no mark would be old B.
+        defaults.set(true, forKey: Self.newBKey)
+        isNewB = true
+        assign(.b, source: "all")
     }
 
-    /// The letter at the moment the flow needs it. When Apple's number is not there yet, a coin decides. The record
-    /// says `coin`, so the report can leave these people out.
-    func letterNow() -> StartPath {
-        if let letter { return letter }
-        guard takesPart, defaults.bool(forKey: Self.newInstallKey) else { return .a }
-        let tossed: StartPath = coin() ? .b : .a
-        assign(tossed, source: "coin")
-        return tossed
-    }
+    /// The letter at the moment the flow needs it. No letter is path A.
+    func letterNow() -> StartPath { letter ?? .a }
 
     private func assign(_ new: StartPath, source: String) {
         letter = new
         defaults.set(new.rawValue, forKey: Self.letterKey)
         usage?.startPathDecided(new, source: source)
-    }
-
-    private static func appleNumber() async -> String? {
-        guard let result = try? await AppTransaction.shared else { return nil }
-        switch result {
-        case .verified(let transaction), .unverified(let transaction, _):
-            let id = transaction.appTransactionID
-            return id.isEmpty ? nil : id
-        }
     }
 
     /// True for an install that began with a version that has the start test.
@@ -200,7 +219,7 @@ final class StartPathStore: ObservableObject {
 
     var isB: Bool { letter == .b }
 
-    /// Path B, before the first Empty Bin: the price that can close comes each time the person opens the app. True from a
+    /// Path B while `holdsHardPrice`: the price that can close comes each time the person opens the app. True from a
     /// start or a return from the background until a price screen came up.
     private(set) var priceIsDue = true
     /// From the moment the app leaves until the store was read after the return. A plan that came in the meantime (an
@@ -213,19 +232,61 @@ final class StartPathStore: ObservableObject {
         waitsForStoreRead = true
         departures += 1
     }
-    /// The store was read after the return (or the read took too long).
+    /// The store was read after the return (or the read took too long). Only the FIRST answer of a return counts, so
+    /// the 5 second limit decides nothing in the middle of the use.
     func storeWasRead(after departure: Int) {
-        if departure == departures { waitsForStoreRead = false }
+        guard departure == departures, waitsForStoreRead else { return }
+        waitsForStoreRead = false
+        decideFreeTime()
     }
     func priceIsDueAgain() { priceIsDue = true }
     func priceCameUp() { priceIsDue = false }
 
+    /// New B: ends the 48 hours. Runs once per open: at the end of `init` (a cold start) and at the store read of a
+    /// return, so a plan that came while the app was away is known first. Never from `gate`, never from a ticker: the
+    /// close button must not go away in the middle of the use.
+    private func decideFreeTime() {
+        guard isNewB, !binEmptied, !freeTimeOver, !binIsEmptying else { return }
+        guard let start = defaults.object(forKey: Self.firstFeedKey) as? Date else {
+            // Repairs a missing date: the feed opened, so the 48 hours start now.
+            if savedStage() == OnboardingStage.feed.rawValue { defaults.set(now(), forKey: Self.firstFeedKey) }
+            return
+        }
+        // The clock was ahead that day: the 48 hours start again now.
+        guard start <= now() else { defaults.set(now(), forKey: Self.firstFeedKey); return }
+        guard now().timeIntervalSince(start) >= Self.freeTime else { return }
+        freeTimeOver = true
+        defaults.set(true, forKey: Self.freeTimeOverKey)
+        usage?.startFreeTimeOver()
+    }
+
+    /// New B, the end of the first part: the feed opens. The 48 hours start, and this open does not show a price.
+    func firstFeedOpened() {
+        guard isNewB else { return }
+        if defaults.object(forKey: Self.firstFeedKey) == nil { defaults.set(now(), forKey: Self.firstFeedKey) }
+        priceCameUp()
+    }
+
     /// The bin sheet is on screen. Without it nobody can press Continue on "You cleared".
     var binSheetIsUp = false
 
-    /// Path B before the first Empty Bin, and while the "You cleared" screen is up: a person who never had a plan can
-    /// close the price screen and use every tool. `Entitlements.gate` reads it.
-    var holdsHardPrice: Bool { isB && (!binEmptied || cleared != nil) }
+    /// New B: the bin was emptied and the screens after it did not start yet. Not a saved flag of its own: the first
+    /// Empty Bin saves `emptiedKey`, and that one write makes the tail owed.
+    var tailIsOwed: Bool { isNewB && binEmptied && savedStage() == OnboardingStage.feed.rawValue }
+
+    /// True while a person who never had a plan can close the price screen and use every tool. `Entitlements.gate`
+    /// reads it. Old B: before the first Empty Bin, and while the "You cleared" screen is up. New B: the 48 hours with
+    /// the bin not emptied, then the "You cleared" screen until the tail starts.
+    var holdsHardPrice: Bool {
+        guard isB else { return false }
+        if cleared != nil { return true }
+        guard isNewB else { return !binEmptied }
+        return binEmptied ? tailIsOwed : !freeTimeOver
+    }
+
+    /// For the in-app reminder card only. Not the same question as the hold: after 48 hours the hold ends, but a
+    /// person with a plan must still not get the card before the Notifications screen of the tail.
+    var tipsAreUp: Bool { isB && (!binEmptied || cleared != nil || tailIsOwed) }
 
     /// The tips on the video feed for the page on screen. None on path A, and none after the first Empty Bin.
     func tips(canShrinkHere: Bool, binCount: Int, hasVideos: Bool = true, canSwipe: Bool = true) -> Set<StartTip> {
@@ -261,13 +322,30 @@ final class StartPathStore: ObservableObject {
         binEmptied = true
         defaults.set(true, forKey: Self.emptiedKey)
         usage?.startClearedShown()
+        if isNewB {
+            adFirstEmpty()
+            onFirstEmpty?()
+        }
         return true
     }
 
-    /// Continue on "You cleared" (or its sheet went away): the price with no close button may come now.
+    /// New B: an item was put in the bin.
+    func itemWasQueued() {
+        if isNewB { adFirstItem() }
+    }
+
+    /// New B: the price with no close button is on screen because the 48 hours ended.
+    func hardPriceAppeared() {
+        guard isNewB, freeTimeOver, !binEmptied else { return }
+        usage?.startNoBinHardPriceShown()
+    }
+
+    /// Continue on "You cleared" (or its sheet went away). Old B: the price with no close button may come now. New B:
+    /// the tail starts, and the hold stays until it did.
     func clearedClosed() {
         guard cleared != nil else { return }
         cleared = nil
         usage?.startClearedClosed()
+        if isNewB { onTailDue?() }   // same turn: the tail is up before SwiftUI reads the gate
     }
 }
