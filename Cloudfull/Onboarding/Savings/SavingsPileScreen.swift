@@ -50,9 +50,11 @@ struct SavingsPileScreen: View {
 
     /// The drawing, `factor` times its designed height. The words keep their place and size.
     private func canvas(width: CGFloat, factor: CGFloat) -> some View {
-        // Centred on a wide phone.
+        // Centred on a wide phone. On a narrow one the right column moves half the missing width to the left.
         let origin = max(0, (width - 402) / 2)
-        let textLeft = origin + 170
+        let shift = min(0, (width - 402) / 2)
+        let textLeft = origin + shift + 170
+        let textWidth = max(0, width - textLeft - 20)
         // The left pile keeps its place on the left edge of the column when it shrinks.
         func left(_ x: CGFloat) -> CGFloat { origin + 28 + (x - 28) * factor }
         return ZStack(alignment: .topLeading) {
@@ -62,15 +64,15 @@ struct SavingsPileScreen: View {
                 .offset(x: left(28), y: 575 * factor)
             SavingsCloud(width: 180 * factor)
                 .frame(width: 180 * factor, height: SavingsCloud.height(180) * factor)
-                .offset(x: origin + 182, y: 458 * factor)
+                .offset(x: origin + shift + 182, y: 458 * factor)
             priceBox(factor: factor)
-                .offset(x: origin + 196, y: 575 * factor)
+                .offset(x: origin + shift + 196, y: 575 * factor)
             appleWords
-                .frame(width: max(0, width - textLeft - 8), alignment: .leading)
+                .frame(width: textWidth, alignment: .leading)
                 .offset(x: textLeft, y: 25 * factor)
             // Its last line stays above the cloud, however many lines it has.
             ourWords
-                .frame(width: max(0, width - textLeft - 8), alignment: .leading)
+                .frame(width: textWidth, alignment: .leading)
                 .frame(height: 442 * factor, alignment: .bottom)
                 .offset(x: textLeft)
         }

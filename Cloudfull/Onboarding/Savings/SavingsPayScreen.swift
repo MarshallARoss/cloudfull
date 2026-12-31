@@ -102,8 +102,9 @@ struct SavingsBoxRenderer: TextRenderer {
             }
             if var box {
                 box.size.width -= trailing
+                // At most 12 to a side, so that large text keeps the box clear of the screen's edge.
                 context.fill(RoundedRectangle(cornerRadius: 14 * factor, style: .continuous)
-                    .path(in: box.insetBy(dx: -10 * factor, dy: 0)), with: .color(.white))
+                    .path(in: box.insetBy(dx: -min(10 * factor, 12), dy: 0)), with: .color(.white))
             }
             context.draw(line)
         }
