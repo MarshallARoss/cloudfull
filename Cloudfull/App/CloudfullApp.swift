@@ -125,8 +125,9 @@ struct CloudfullApp: App {
 
     // New B (1.3.15). `-cloudfull-start-path=newB` or `=newBKeep` goes with them, see `StartPathStore`.
 
-    /// Forgets the start of this install: the letter, the tips, the bin, the 48 hours, the saved flow stage and the two
-    /// ad events. With Photos allowed, the app then runs the rest of the first part again.
+    /// Forgets the start of this install: the letter, the tips, the bin, the 48 hours, the saved flow stage, the two
+    /// ad events, and that this phone ever had a plan (a phone that had one is a past payer, who gets no new B price
+    /// with a close button). With Photos allowed, the app then runs the rest of the first part again.
     static let startResetArgument = "-cloudfull-start-reset"
     /// The bin was emptied and the screens after it are owed: the app starts at Notifications. First launch only.
     static let startTailArgument = "-cloudfull-start-tail"
@@ -141,7 +142,8 @@ struct CloudfullApp: App {
                 defaults.removeObject(forKey: key)
             }
             for key in [OnboardingFlowStore.stageKey, FirstPayment.flowVersionKey, Entitlements.adPaywallShownKey,
-                        AdEvents.firstItemInBinSentKey, AdEvents.firstEmptyBinSentKey, StartPathStore.debugPathKey] {
+                        AdEvents.firstItemInBinSentKey, AdEvents.firstEmptyBinSentKey, StartPathStore.debugPathKey,
+                        Entitlements.hadPlanKey, Entitlements.everPaidKey] {
                 defaults.removeObject(forKey: key)
             }
             Usage.debugRemoveInstallFacts(["start.firstFilter", "start.later.stage"], defaults: defaults)
