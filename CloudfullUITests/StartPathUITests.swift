@@ -15,7 +15,7 @@ import XCTest
 /// Pictures go to `START_SHOTS_DIR` (default: the temporary folder).
 /// `testPathB` needs a library with 10 or more videos that can be shrunk (shorter side 2160 px or more): with fewer,
 /// the first open has no Shrinkable filter. Each run deletes one such video, so add more to the simulator in time
-/// (`xcrun simctl addmedia`).
+/// (`xcrun simctl addmedia`). `testNewBFilterTipWaitsForShrink` needs such videos too and puts one in the bin.
 final class StartPathUITests: XCTestCase {
 
     private var app: XCUIApplication!
@@ -239,8 +239,8 @@ final class StartPathUITests: XCTestCase {
 
     // MARK: - New B (1.3.15)
 
-    /// New B is Welcome, What it does, Allow access, then the feed. No price on the first feed, a price that can close
-    /// at the next open, and after the first Empty Bin: You cleared, 5, 6, 7 and the price with no close button.
+    /// New B is Welcome, What it does, Allow access, then the feed. No price before the first Empty Bin. After it: You
+    /// cleared, 5, 6, 7 and a price with a close button, which comes again at each open for 48 hours, then has none.
     func testNewB() {
         app.resetAuthorizationStatus(for: .photos)
         launchNewB(first: ["-cloudfull-onboarding-stage=photos"])
@@ -261,10 +261,8 @@ final class StartPathUITests: XCTestCase {
         noPrice(40, "a price on the first feed")
 
         leaveAndReturn()
-        see("paywall_root", 20)
-        picture("N-05-price-on-open", after: 3)
-        XCTAssertTrue(element("paywall_close").exists, "the price at a later open has no close button")
-        closePrice()
+        noPrice(8, "a price at a later open before the bin")
+        picture("N-05-return-no-price")
 
         putAVideoInTheBin()
         emptyTheBin("N-06")
@@ -272,14 +270,26 @@ final class StartPathUITests: XCTestCase {
         keepGoing("N-08")
         passNotifications("N-09")
         walkTailToPrice("N-10")
-        XCTAssertFalse(element("paywall_close").exists, "the price after the bin has a close button")
+        XCTAssertTrue(element("paywall_close").exists, "the price after the bin has no close button")
+        closePrice()
+        see("rail_trash", 30)
+        noPrice(3, "a second price in the same open")
+        leaveAndReturn()
+        see("paywall_close", 30)
+        picture("N-12-price-on-open", after: 3)
+        closePrice()
 
         app.terminate()
         launchNewB()
-        see("paywall_root", 90)
+        see("paywall_close", 90)
         picture("N-13-relaunch-price", after: 3)
-        XCTAssertFalse(element("paywall_close").exists, "after relaunch the price has a close button")
         XCTAssertFalse(element("onboarding_title_notifications").exists, "the screens after the bin came again")
+
+        app.terminate()
+        launchNewB(more: ["-cloudfull-start-48h-over"])
+        see("paywall_root", 90)
+        picture("N-14-after-48h", after: 3)
+        XCTAssertFalse(element("paywall_close").exists, "after 48 hours the price has a close button")
     }
 
     /// The app is ended on each screen after the first Empty Bin: the next start is on the same screen, and at the
@@ -316,17 +326,17 @@ final class StartPathUITests: XCTestCase {
         picture("K-07-back-to-6")
         noPrice(3, "a price over screen 6 after a kill on screen 7")
         walkTailToPrice("K")
-        XCTAssertFalse(element("paywall_close").exists, "the price at the end has a close button")
+        XCTAssertTrue(element("paywall_close").exists, "the price at the end has no close button")
 
         relaunchNewB()
         see("paywall_root", 90)
         picture("K-08-again", after: 3)
-        XCTAssertFalse(element("paywall_close").exists, "after a kill on the price it has a close button")
+        XCTAssertTrue(element("paywall_close").exists, "after a kill on the price it has no close button")
         XCTAssertFalse(element("onboarding_title_subscribe").exists, "screen 6 came again")
     }
 
     /// After 48 hours with the bin not emptied, the price has no close button: at a start, and at a return with the bin
-    /// open.
+    /// open. After the price behind the bin, its close button goes 48 hours later.
     func testNewB48h() {
         launchNewB(first: ["-cloudfull-onboarding-stage=feed", "-cloudfull-start-48h-over"])
         allowPhotosIfAsked()
@@ -344,8 +354,8 @@ final class StartPathUITests: XCTestCase {
         // Taken after the launch: the app counts the 60 seconds from its own start, which can be late on a busy Mac.
         let started = Date()
         allowPhotosIfAsked()
-        see("paywall_close", 90)
-        closePrice()
+        see("rail_trash", 90)
+        noPrice(3, "a price before the 48 hours ended")
         putAVideoInTheBin()
         tap("bin_open")
         see("trash_empty")
@@ -357,6 +367,25 @@ final class StartPathUITests: XCTestCase {
         picture("H-02-price-at-return", after: 3)
         XCTAssertFalse(element("paywall_close").exists, "after 48 hours the price has a close button")
         XCTAssertTrue(element("trash_empty").waitForNonExistence(timeout: 10), "the bin is still under the price")
+        app.terminate()
+
+        // The same after the price behind the bin.
+        launchNewB(first: ["-cloudfull-start-tail", "-cloudfull-onboarding-stage=done", "-cloudfull-start-48h-in=60"])
+        let priced = Date()
+        allowPhotosIfAsked()
+        see("paywall_close", 90)
+        picture("H-03-price-with-close", after: 3)
+        closePrice()
+        XCUIDevice.shared.press(.home)
+        Thread.sleep(forTimeInterval: max(2, 65 - Date().timeIntervalSince(priced)))
+        app.activate()
+        see("paywall_root", 30)
+        picture("H-04-price-after-48h", after: 3)
+        XCTAssertFalse(element("paywall_close").exists, "48 hours after the price behind the bin it has a close button")
+
+        relaunchNewB()
+        see("paywall_root", 90)
+        XCTAssertFalse(element("paywall_close").exists, "the close button came back at the next start")
     }
 
     /// The Photos tab: one photo in the bin is enough for its Bin tip, so this is a short way to the screens after the
@@ -364,9 +393,7 @@ final class StartPathUITests: XCTestCase {
     func testNewBPhotosTab() {
         launchNewB(first: ["-cloudfull-onboarding-stage=feed"])
         allowPhotosIfAsked()
-        see("paywall_close", 90)
-        closePrice()
-        see("rail_trash", 60)
+        see("rail_trash", 90)
         tap("chin_nav_button")
         tap("chin_nav_photos", 10)
         let delete = element("photo_rail_trash")
@@ -439,10 +466,44 @@ final class StartPathUITests: XCTestCase {
         app.resetAuthorizationStatus(for: .photos)   // the next test can be asked again
     }
 
+    /// Delete with Shrink not used yet does not bring the filter tip: the video in the bin cannot be shrunk, and the
+    /// next one still has its Shrink tip.
+    func testNewBFilterTipWaitsForShrink() {
+        launchNewB(first: ["-cloudfull-onboarding-stage=feed"])
+        allowPhotosIfAsked()
+        see("rail_trash", 90)
+        see("start_tip_swipe")
+        swipeToAVideoWithAllTools()
+        see("start_tip_share")
+        see("start_tip_shrink")
+        see("start_tip_delete")
+
+        tap("rail_share")
+        XCTAssertTrue(element("ActivityListView").waitForExistence(timeout: 30), "no share sheet")
+        picture("F-01-share-sheet", after: 2)
+        closeShareSheet()
+        XCTAssertTrue(element("ActivityListView").waitForNonExistence(timeout: 10), "the share sheet did not close")
+        noTip("share")
+        see("start_tip_shrink")
+
+        let delete = element("rail_trash")
+        let deadline = Date().addingTimeInterval(8)
+        while Date() < deadline, !delete.isEnabled { Thread.sleep(forTimeInterval: 0.5) }
+        XCTAssertTrue(delete.isEnabled, "no video with Delete on")
+        delete.tap()
+        XCTAssertFalse(element("start_tip_filter").waitForExistence(timeout: 3), "the filter tip came before Shrink's turn")
+        picture("F-02-after-delete", after: 0)
+        closeDailyCard()
+        see("start_tip_shrink")
+        noTip("filter")
+        picture("F-03-shrink-tip")
+    }
+
     /// `first`: the first launch of a test. It forgets the start of this install, then these arguments set it up.
-    private func launchNewB(access: String = "none", first: [String]? = nil) {
+    /// `more`: arguments for a start that forgets nothing.
+    private func launchNewB(access: String = "none", first: [String]? = nil, more: [String] = []) {
         app.launchArguments = ["-cloudfull-start-path=newB", "-cloudfull-access=\(access)", "-cloudfull-savings=187",
-                               "-cloudfull-streak-off"] + (first.map { ["-cloudfull-start-reset"] + $0 } ?? [])
+                               "-cloudfull-streak-off"] + (first.map { ["-cloudfull-start-reset"] + $0 } ?? []) + more
         app.launch()
     }
 

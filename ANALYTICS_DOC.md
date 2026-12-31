@@ -415,7 +415,7 @@ on a change of shape/mode or at the end of a session.
 | `ads.paid.missed.<outcome>` | The first payment's ad fact was skipped or dropped, so `Paid` can never be sent for this install (`outcome` = `off`, `stale`, `droppedFull`, `droppedAfterWait`, `otherSkip`). New after 1.2 (item K29). | Exact integer, running total. |
 | `trial.started` | A free trial of the monthly plan was started by this install and reported to the ad code: a verified monthly transaction whose offer is a free trial, bought here, fresh, not shared through Family Sharing. Counted one time for each original transaction, also across launches. Counted only where the ad code runs (a production App Store build, any region). Never the transaction id, price, or currency. | Exact integer, running total. |
 | `trial.converted` | The first payment after a free trial this install started was reported to the ad code (a monthly renewal with no offer, not revoked, not shared, no later than 35 days after its purchase date). Counted one time for each original transaction. Never the transaction id, price, or currency. | Exact integer, running total. |
-| `daysToFirst.paywall` / `daysToFirst.purchase` | Days from install to the first paywall raise, and to the first successful purchase, each written once ever. `daysToFirst.paywall` is usually `0` when the first paywall came from the onboarding (after 1.1); a screen 6 that is resumed on a later day gives that day. After 1.2: `daysToFirst.paywall` is `0` for each new person (the onboarding paywall). From 1.3.15 the sentence "`0` for each new person" is not true for new B: the first price comes at a later open, or after the first Empty Bin, so the value is often above `0`, or missing. | Exact integer, written once per phone. |
+| `daysToFirst.paywall` / `daysToFirst.purchase` | Days from install to the first paywall raise, and to the first successful purchase, each written once ever. `daysToFirst.paywall` is usually `0` when the first paywall came from the onboarding (after 1.1); a screen 6 that is resumed on a later day gives that day. After 1.2: `daysToFirst.paywall` is `0` for each new person (the onboarding paywall). From 1.3.15 the sentence "`0` for each new person" is not true for new B: the first price comes after the first Empty Bin, or at an open 48 h or more after the first feed, so the value is often above `0`, or missing. | Exact integer, written once per phone. |
 | `mainThreadStallsOver250ms` | Main-thread stalls longer than 250ms this session. Written only in DEBUG builds, never in the App Store build. | Exact integer. |
 | `install.kind` | Whether this Apple Account had the app before. `new` = first download of this Apple Account. `back` = the account had the app before (deleted and downloaded again, or a second device set up without a copy). Missing = not known (not the App Store, not verified, or no date). Written once per install from the fresh purchase record, as a word only: never the Apple date, the transaction id or a hash of them. An install fact. **Rule: new people of a period = `install.kind` = `new` AND the first day of the install is inside that period.** A person who updates also gets the word, and it describes the original install. **Limits:** a delete and a new download inside 1 hour of the first download shows `new`. A download that takes more than 1 hour, or a phone clock more than 1 hour ahead, can show `back` for a new person. Early buyers are left out of the report line. No CloudKit field is added. | `new` or `back`. |
 | `start.path` | The letter of this new install in the start test (`A`: tutorial, then the price with no close button; `B`: price with a close button, tips, then the price with no close button after the first Empty Bin). An install fact. From 1.3.15 `B` has two meanings, told apart by `start.pathSource`: old B (`apple` or `coin`, 1.3.14, as above) and new B (`all`: see New B below). | `A` or `B`. |
@@ -424,25 +424,28 @@ on a change of shape/mode or at the end of a session.
 | `start.tip.<swipe\|keep\|share\|shrink\|delete\|filter\|bin\|emptyBin>` | Path B: the person used what the tip pointed at, so the tip went away. `start.tip.swipe` shows alone, first, and also counts a drag to the end page. `start.tip.filter` also counts a person who opened the filter menu at its tip and closed it without a choice (also a tap on the button with no menu seen after 3 s, and a seen menu that ends at the next touch in the app or at an app switch); a change is still visible in the older filter keys. | Exact integer, once per install. |
 | `start.cleared.shown` | Path B: the "You cleared" screen showed after the first Empty Bin. | Exact integer, once per install. |
 | `start.cleared.closed` | Path B: the person left the "You cleared" screen. | Exact integer, once per install. |
-| `paywall.shown.eachOpen`, `purchase.<product>.from.eachOpen` | Path B, before the first Empty Bin: the price with the close button that a person who has not paid sees each time the app opens (a start or a return from the background). The first price stays `onboardingEnd`. From 1.3.15 also new B, for at most 48 h after the first feed; there it is the first price. If the X goes while the price is up (the 48 h passed), the visit keeps the source `eachOpen`. | Exact integer. |
+| `paywall.shown.eachOpen`, `purchase.<product>.from.eachOpen` | Path B, before the first Empty Bin: the price with the close button that a person who has not paid sees each time the app opens (a start or a return from the background). The first price stays `onboardingEnd`. From 1.3.15 on new B only after the price behind the first Empty Bin, for at most 48 h; the first price there is `onboardingEnd` or `hardGate`. If the X goes while a price is up, the visit keeps its source. | Exact integer. |
 | `start.firstFilter.dropped` | The app took its own Shrinkable filter off again because no video matched. | Exact integer, running total. |
 | `onboarding.trail` words `tip.<name>` and `cleared` | Path B trail words: `tip.<name>` goes with `start.tip.<name>`, and `cleared` goes with `start.cleared.shown`. | A word inside the `onboarding.trail` string. |
 
 ### New B: the price comes later (1.3.15)
 
 New B (`start.path` = `B` and `start.pathSource` = `all`) has three start
-screens, then the feed. The free use ends at the first Empty Bin, or at an open
-48 h or more after the first feed. After the first Empty Bin comes the tail:
-You cleared, Notifications, Keep the best, the savings screen and the price. All
-keys below are new in 1.3.15. They add no CloudKit field.
+screens, then the feed. The app shows no price until the first Empty Bin. After
+it comes the tail: You cleared, Notifications, Keep the best, the savings screen
+and a price with a close button. That button stays for 48 h from that price,
+also at each later open; then the price has none. A person who never empties the
+bin gets the price with no close button at the first open 48 h or more after the
+first feed. All keys below are new in 1.3.15. They add no CloudKit field.
 
 | Key | Description | Type / format |
 |---|---|---|
-| `start.freeTime.over` | New B: an open came 48 h or more after the first feed, and the bin was never emptied. The X is gone from here. A person who has a plan by then counts too; `paywall.shown.hardGate` tells them apart. Not a user event. | Exact integer, once per install. |
-| `start.noBin.hardPrice.shown` | The price with no close button was on screen for that reason. Normally `paywall.shown.hardGate` counts in the same session. If it does not, the price with an X was still up from the last visit and lost its X; a sale there keeps the source `eachOpen`. Not a user event. | Exact integer, each time. |
+| `start.freeTime.over` | New B: an open came 48 h or more after the first feed, and the bin was never emptied. From here the price shows, with no close button. Before it this person saw no price. A person who has a plan by then counts too; `paywall.shown.hardGate` tells them apart. Not a user event. | Exact integer, once per install. |
+| `start.afterBin.over` | New B: an open came 48 h or more after the first price behind the bin, so no price has a close button from here. A person who has a plan by then counts too. Not a user event. | Exact integer, once per install. |
+| `start.noBin.hardPrice.shown` | The price with no close button was on screen for that reason. Not a user event. | Exact integer, each time. |
 | `start.later.started` | The tail began (Notifications due after You cleared). Not a user event. | Exact integer, once per install. |
 | `start.later.resumedAt.<notifications\|subscribe>` | A launch continued an unfinished tail, and where. The tail does not write `onboarding.resumed` or `onboarding.resumedAt.*`. Not a user event. | Exact integer, running total. |
-| `start.later.done` | The tail ended in the app: bought, already has a plan, or the store never answered. A person who leaves at the price of the tail does NOT get it. Not a user event. | Exact integer, once per install. |
+| `start.later.done` | The tail ended in the app: the price of the tail was closed or bought, the person already has a plan, or the store never answered. A person who leaves the app at the price of the tail does NOT get it. Not a user event. | Exact integer, once per install. |
 | `start.later.stage` | The furthest step of the tail. It only moves forward. An install fact. | `notifications`, `subscribe`, `savings`, `price` or `done`. |
 | `onboarding.notifications.timePicked` | "Daily clean up": the person moved the time wheel, so the two buttons came. `onboarding.screen.notifications.shown` minus this is the people who stop at the wheel. Not counted in a replay from Settings. | Exact integer, once per showing. |
 | `onboarding.trail` words `later` and `later.<stage>` | `later` goes with `start.later.started`, `later.<stage>` with `start.later.stage` and with a resumed tail. The trail normally stopped before the tail, so they are rare. | A word inside the `onboarding.trail` string. |
@@ -457,7 +460,7 @@ From 1.3.15, new installs:
 | `onboarding.screen.notifications.*`, `notificationPermission.*`, `onboarding.autoSkip.notifications`, `onboarding.notifications.*` | Moves after the first Empty Bin. |
 | `onboarding.screen.subscribe.*`, `onboarding.autoSkip.subscribe` | Moves after the first Empty Bin. |
 | `onboarding.screen.savings.*`, `savings.*`, `paywall.savingsBand.*`, `...afterSavings` | Moves after the first Empty Bin. The library is measured after that Empty Bin. |
-| `paywall.shown.onboardingEnd`, `purchase.*.from.onboardingEnd`, `onboardingPaywallResult`, `paywall.hard.*` | Moves to the price of the tail. The source name stays `onboardingEnd`. |
+| `paywall.shown.onboardingEnd`, `purchase.*.from.onboardingEnd`, `onboardingPaywallResult`, `paywall.hard.*` | Moves to the price of the tail, which has a close button. The source name stays `onboardingEnd`. `paywall.hard.*` does not count at this price for a person who never paid, because it has a close button. |
 
 ### Streak, next plan and bin tip
 
@@ -513,7 +516,8 @@ These keys stay on the phone and are never sent: `usage.firstPayment`,
 `usage.firstPaymentPending`, `ads.paid.noted`, `ads.tutorialSent`,
 `onboarding.flowVersion`, `onboarding.walkthrough.countedSteps`,
 `onboarding.walkthrough.startWritten`, `onboarding.walkthrough.endWritten`,
-`start.newB.v1`, `start.firstFeedAt.v1`, `start.freeTimeOver.v1`,
+`start.newB.v1`, `start.firstFeedAt.v1`, `start.binPriceAt.v1`,
+`start.freeTimeOver.v1`,
 `ads.firstItemInBinSent` and `ads.firstEmptyBinSent`.
 No CloudKit field is added, so the schema value stays `4`.
 
@@ -562,8 +566,8 @@ peak. Each goes one time for each install.
 
 View content (Meta `ViewContent`, Google `view_item`, TikTok `ViewContent`,
 conversion value 10) keeps its meaning, "a price was shown". From 1.3.15 it
-goes at the first price that shows: often never in the first open, and never for
-a person who opens once and does not empty the bin.
+goes at the price behind the first Empty Bin, or at the first open 48 h or more
+after the first feed. Never for a person who does neither.
 
 ### Ad events `Paid` and `Complete Tutorial`
 
