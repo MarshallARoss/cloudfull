@@ -64,7 +64,11 @@ final class LibraryEstimateProgress: @unchecked Sendable {
     private var latest: LibraryEstimate?
     private let onFirst: (@Sendable (LibraryEstimate) -> Void)?
 
-    init(onFirst: (@Sendable (LibraryEstimate) -> Void)? = nil) {
+    /// A run that stays paused longer than this ends without an answer.
+    let pauseLimit: Duration
+
+    init(pauseLimit: Duration = .seconds(600), onFirst: (@Sendable (LibraryEstimate) -> Void)? = nil) {
+        self.pauseLimit = pauseLimit
         self.onFirst = onFirst
     }
 
@@ -73,7 +77,8 @@ final class LibraryEstimateProgress: @unchecked Sendable {
     private var pausedByCaller = false
 
     /// The caller asks the run to wait between two rounds (the bin closed and nobody waits for the answer). A paused
-    /// run keeps what it has read and goes on when this is false again.
+    /// run keeps what it has read and goes on when this is false again. It looks once a second, and ends as cancelled
+    /// after `pauseLimit`.
     var isPaused: Bool {
         get { lock.withLock { pausedByCaller } }
         set { lock.withLock { pausedByCaller = newValue } }
@@ -377,11 +382,12 @@ enum LibrarySizeEstimator {
         var queue = [firstRound(counts: allCounts)].filter { !$0.isEmpty }
         var isFirstRound = true
         while !queue.isEmpty {
-            // The caller paused the run: wait between two rounds, with what is read kept.
-            while progress?.isPaused == true {
-                if Task.isCancelled { return nil }
+            // The caller paused the run: wait between two rounds, with what is read kept. A long pause ends the run.
+            let pauseStarted = clock.now
+            while let progress, progress.isPaused {
+                if Task.isCancelled || pauseStarted.duration(to: clock.now) >= progress.pauseLimit { return nil }
                 let started = clock.now
-                try? await Task.sleep(for: .milliseconds(100))
+                try? await Task.sleep(for: min(.seconds(1), progress.pauseLimit))
                 gathered.pausedMilliseconds += milliseconds(since: started)
             }
             if Task.isCancelled { return nil }

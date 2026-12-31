@@ -18,7 +18,7 @@ import Foundation
 /// - `C`: the bytes freed just now.
 enum NextPlanScreen: Equatable {
     /// Screen 3: the next stop is an iCloud plan. `toGoBytes` is at least 1 GB, or 0 when the library already fits the
-    /// plan (the bar is full then).
+    /// plan (the bar is full then). The screen shows it through `SavingsMath.deleteGB(excess:)`.
     case plan(tier: ICloudTier, toGoBytes: Int64, fraction: Double)
     /// Screen 4: the plan is far away, so the goal is a near one (25, 50, 100, 200, 300 ... GB cleared).
     case near(goalGB: Int, toGoBytes: Int64, fraction: Double)

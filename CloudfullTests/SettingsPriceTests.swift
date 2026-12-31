@@ -144,6 +144,22 @@ struct SettingsPriceTests {
         #expect(e.dropLostSettingsPrice(sheetOpen: false))
     }
 
+    @Test("The restore alert and the manage sheet close the price only for a person who has access now")
+    func alertKeepsThePriceForNoPlan() async {
+        #expect(!PaywallView.alertClosesPrice(.locked))
+        #expect(!PaywallView.alertClosesPrice(.unknown))
+        let bought: [Access] = [.lifetime, .legacy, .fork,
+                                .monthly(expiresAt: nil, isTrial: true, willAutoRenew: true, inGracePeriod: false)]
+        for access in bought { #expect(PaywallView.alertClosesPrice(access), "\(access)") }
+
+        // Before the facts settle the gate is full for a person with no plan: the gate must not decide.
+        let defaults = freshDefaults()
+        let e = await entitlements(defaults, atFeed(defaults))
+        e.raiseSettingsPrice()
+        #expect(e.paywallRequest == .settings)
+        #expect(!PaywallView.alertClosesPrice(e.access))
+    }
+
     @Test("The row is off during a restore, and the gate looks for a lost price each second")
     func wiring() throws {
         let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()

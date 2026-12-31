@@ -132,13 +132,17 @@ final class StreakReminder: ObservableObject {
     // MARK: Pure parts, for the tests
 
     /// The date parts of the one notification: TOMORROW (a calendar day) at the set time. The parts are Gregorian and
-    /// carry their calendar, so a phone with a Buddhist or Japanese calendar still gets the right day.
+    /// carry their calendar, so a phone with a Buddhist or Japanese calendar still gets the right day. The calendar in
+    /// the parts follows the phone's time zone: after a flight with no open, it still fires at the set hour there. The
+    /// fixed zone of `calendar` only says which day is tomorrow.
     nonisolated static func fireDate(now: Date, hour: Int, minute: Int, calendar: Calendar) -> DateComponents {
         var gregorian = Calendar(identifier: .gregorian)
         gregorian.timeZone = calendar.timeZone
         let tomorrow = gregorian.date(byAdding: .day, value: 1, to: now) ?? now.addingTimeInterval(86_400)
         var parts = gregorian.dateComponents([.year, .month, .day], from: tomorrow)
-        parts.calendar = gregorian
+        var followsPhone = gregorian
+        followsPhone.timeZone = .autoupdatingCurrent
+        parts.calendar = followsPhone
         parts.hour = hour
         parts.minute = minute
         return parts

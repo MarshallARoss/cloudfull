@@ -282,6 +282,21 @@ struct LibrarySizeEstimatorTests {
         box.progress = nil
     }
 
+    @Test("run: a run that stays paused past its limit ends as cancelled, and reads nothing more")
+    func longPauseEndsTheRun() async {
+        #expect(LibraryEstimateProgress().pauseLimit == .seconds(600))
+        let source = FakeLibrarySource(photos: 900_000, stratumCounts: [20_000, 30_000, 5_000, 800]) { _, _ in 3_000_000 }
+        final class Box: @unchecked Sendable { var progress: LibraryEstimateProgress? }
+        let box = Box()
+        let progress = LibraryEstimateProgress(pauseLimit: .milliseconds(200)) { _ in box.progress?.isPaused = true }
+        box.progress = progress
+        let run = await LibrarySizeEstimator.run(using: source, progress: progress)
+        #expect(run.failure == .cancelled)
+        #expect(run.estimate == nil)
+        #expect(source.readCount == 72)
+        box.progress = nil
+    }
+
     // MARK: run (with a fake library)
 
     @Test("run: the estimate matches the combine of the same samples, with exact counts")

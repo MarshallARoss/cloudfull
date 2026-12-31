@@ -171,7 +171,7 @@ final class DailyReminder: ObservableObject {
         center.removePendingNotificationRequests(withIdentifiers: [Self.notificationIdentifier])
     }
 
-    /// Re-reads iOS's permission answer at launch. The user may have turned
+    /// Re-reads iOS's permission answer at launch and at each open (`StreakOpen.noted`). The user may have turned
     /// notifications off, or back on, in iOS Settings while the app was
     /// closed. This reschedules an enabled reminder, which is idempotent.
     func refreshAuthorization() async {

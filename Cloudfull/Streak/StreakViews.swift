@@ -552,9 +552,10 @@ enum StreakEvaluation {
     static var lastUsable: Bool?
 
     /// Tells the reminder only when the answer changed, so a call each second costs nothing and draws nothing.
+    /// While the store read is open the last answer stays: a person who leaves in that time keeps the reminder.
     static func syncReminder(appState: UIApplication.State, gate: MessageGate, reminder: StreakReminder,
                              lastUsable: inout Bool?) {
-        guard ForegroundRule.mayRun(appState) else { return }
+        guard ForegroundRule.mayRun(appState), !gate.storeReadOpen else { return }
         let usable = gate.personCanUseApp
         guard lastUsable != usable else { return }
         lastUsable = usable
