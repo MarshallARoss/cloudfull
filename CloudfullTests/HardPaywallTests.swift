@@ -193,8 +193,12 @@ struct AccessGateTests {
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!.compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
         for file in files {
             let text = try String(contentsOf: file, encoding: .utf8)
-            for banned in ["softPaywall", "dismissPaywall", "presentPaywall(from", "settings_unlock"] {
+            for banned in ["softPaywall", "dismissPaywall", "presentPaywall(from"] {
                 #expect(!text.contains(banned), "\(banned) found in \(file.lastPathComponent)")
+            }
+            // The one row that raises the price on request is in Settings (owner, 2026-12-30).
+            if file.lastPathComponent != "SettingsView.swift" {
+                #expect(!text.contains("settings_unlock"), "settings_unlock found in \(file.lastPathComponent)")
             }
             // The start test (owner, 2026-12-27): on path B the price has a close button (old B before the
             // first Empty Bin; new B for 48 hours after the price behind the bin).

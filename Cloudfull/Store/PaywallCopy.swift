@@ -144,6 +144,7 @@ enum PaywallCopy {
 
     // MARK: - Settings rows
 
+    static let settingsRowUnlock = String(localized: "Unlock Cloudfull…")
     static let settingsRowManageSubscription = String(localized: "Manage subscription")
     static let settingsRowBuyLifetime = String(localized: "Buy Lifetime instead…")
     static let settingsRowRestore = String(localized: "Restore Purchases")
