@@ -472,7 +472,7 @@ final class Entitlements: ObservableObject {
     private var lastAppTx: AppTransactionFacts?
     /// This install's App Store environment is sandbox (App Review, TestFlight, a development install), read from a
     /// verified `AppTransaction`. Not known: false. Only then do the test rows of Settings exist and count.
-    @Published private(set) var isSandbox = false
+    @Published private(set) var isSandbox = Entitlements.forcesSandbox
     /// The plan whose screens the test rows played last, for the band of the price after them. Memory only.
     private var testShownPlan: ICloudTier?
     private var loggedInstallFacts = false
@@ -1074,9 +1074,18 @@ final class Entitlements: ObservableObject {
     static let testPlanKey = "test.savings.plan"
     static let testVariantKey = "test.savings.variant"
 
+    /// `-cloudfull-sandbox` (DEBUG): the test rows on a simulator, for the UI test that walks App Review's steps.
+    private static var forcesSandbox: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-cloudfull-sandbox")
+        #else
+        false
+        #endif
+    }
+
     private func noteEnvironment(_ appTx: AppTransactionFacts?) {
         // The environment of an install never changes, so a failed read takes nothing back.
-        guard let appTx, appTx.isVerified else { return }
+        guard !Self.forcesSandbox, let appTx, appTx.isVerified else { return }
         let sandbox = appTx.environment == .sandbox
         if sandbox != isSandbox { isSandbox = sandbox }
     }
