@@ -223,7 +223,7 @@ struct PaywallOneTimeCopyTests {
         #expect(PaywallCopy.oneTimeEyebrow.uppercased() == "ONE TIME")
         #expect(PaywallCopy.priceOnce("$9.99") == "$9.99 once")
         #expect(PaywallCopy.buyNow == "Buy now")
-        #expect(PaywallCopy.onceCaption == "One payment. No subscription. Thanks for supporting a small business.")
+        #expect(PaywallCopy.onceCaption == "Thanks for supporting a small business.")
         #expect(PaywallCopy.settingsStatusNone == "Buy once to keep, delete, share, shrink, and more.")
     }
 }

@@ -33,8 +33,6 @@ enum PaywallMetrics {
     static let bodyNarrowBreaks = String(localized: "Buy once to delete,\nkeep, share, organize,\nshrink videos, and more.")
     /// The support sentence in two lines, for a narrow screen.
     static let supportBreaks = String(localized: "Questions about Cloudfull\nor pricing? Message me.")
-    /// The price card's caption in two lines.
-    static let captionBreaks = String(localized: "One payment. No subscription.\nThanks for supporting a small business.")
 }
 
 /// Shown as a `.fullScreenCover(item:)` from `PermissionGateView` for a person who has no current plan
@@ -1037,25 +1035,10 @@ struct PaywallLinksProbe: View {
     }
 }
 
-/// The price card's caption: two lines, never an orphan word. Above `.large` type it wraps naturally. Internal for
-/// the layout tests.
+/// The price card's caption: one line, more only at the large text sizes. Internal for the layout tests.
 struct PaywallCaptionText: View {
-    @Environment(\.dynamicTypeSize) private var typeSize
-
     var body: some View {
-        if typeSize <= .large {
-            ViewThatFits(in: .horizontal) {
-                line(PaywallMetrics.captionBreaks)
-                line(PaywallCopy.onceCaption)
-            }
-        } else {
-            line(PaywallCopy.onceCaption)
-        }
-    }
-
-    private func line(_ s: String) -> some View {
-        Text(s)
-            .accessibilityLabel(PaywallCopy.onceCaption)
+        Text(PaywallCopy.onceCaption)
             .font(.caption2)
             .foregroundStyle(OnboardingStyle.body)
             .multilineTextAlignment(.leading)

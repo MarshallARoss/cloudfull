@@ -321,8 +321,8 @@ struct SavingsPathScreenTests {
                     ("headline box", offer.yearText, SavingsPayScreen.textSize * SavingsMetrics.headlineFloor, column - 20),
                     ("big saving", offer.savingText,
                      SavingsAmountScreen.amountSize(offer.savingText) * SavingsMetrics.amountFloor, column),
-                    ("chat price", offer.ourPrice,
-                     SavingsChatScreen.priceSize(offer.ourPrice) * SavingsMetrics.chatPriceFloor, column - 52),
+                    ("chat price", SavingsShots.words("en").onlyPrice(offer.ourPrice),
+                     SavingsChatScreen.priceLineSize * SavingsChatScreen.priceLineFloor, column - 48),
                     ("bill", month, SavingsPileScreen.billTextSize(month) * SavingsMetrics.pileFloor,
                      SavingsPileScreen.billSize.width - 8),
                     ("year box", offer.yearText, 33 * SavingsMetrics.pileFloor, SavingsPileScreen.yearBox.width - 16),
@@ -379,7 +379,7 @@ struct SavingsPathScreenTests {
     private func oneValueSentences(_ words: SavingsCopy) -> [String] {
         [words.payHeadline("A111"), words.fromPlan("A111"), words.toPlan("A111"), words.savingEveryYear("A111"),
          words.everyMonth("A111"), words.savingSpoken("A111"), words.canSaveSpoken("A111"),
-         words.oneTimeSpoken("A111"), words.weChargeSpoken("A111")]
+         words.onlyPrice("A111"), words.oneTimeSpoken("A111"), words.weChargeSpoken("A111")]
     }
 
     private func plainSentences(_ words: SavingsCopy) -> [String] {
@@ -434,14 +434,13 @@ struct SavingsPathScreenTests {
         "What does Apple\ncharge you?", "%@ every month", "one time", "Apple charges\nyou 12 times\na year.",
         "We charge you\nonly one time.", "Let’s do it",
         "Using Cloudfull every day can get you from the %@ a month iCloud plan down to the %@ a month iCloud plan.",
-        "That’s a savings of %@ every year.", "Cloudfull can save you %@ every year.", "%@ one time",
+        "That’s a savings of %@ every year.", "Cloudfull can save you %@ every year.", "Cloudfull is only %@", "Cloudfull is only %@ one time.",
         "Apple charges you 12 times a year: %@ every month, %@ in a year.", "We charge you only one time: %@.",
         "Buy Cloudfull", "Buy once to delete, keep, share, organize, shrink videos, and more.",
         "Buy once to delete, keep, share, organize,\nshrink videos, and more.",
         "Buy once to delete,\nkeep, share, organize,\nshrink videos, and more.",
         "Buy once to keep, delete, share, shrink, and more.", "One time", "%@ once", "Buy now",
-        "One payment. No subscription. Thanks for supporting a small business.",
-        "One payment. No subscription.\nThanks for supporting a small business.",
+        "Thanks for supporting a small business.",
         "Cloudfull can save you **%@** a year",
     ]
 

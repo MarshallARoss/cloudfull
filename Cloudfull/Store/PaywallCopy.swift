@@ -29,7 +29,7 @@ enum PaywallCopy {
     /// The pay button.
     static let buyNow = String(localized: "Buy now")
     /// Under the price.
-    static let onceCaption = String(localized: "One payment. No subscription. Thanks for supporting a small business.")
+    static let onceCaption = String(localized: "Thanks for supporting a small business.")
     /// While the product has not loaded.
     static let pricePlaceholder = "—"
 

@@ -20,12 +20,16 @@ struct SavingsPathShotsTests {
         ("4-pile", .savingsPile),
     ]
 
+    /// `CLOUDFULL_SHOTS_SCREENS=3-chat,2-goal` draws only these screens.
+    private static let only = ProcessInfo.processInfo.environment["CLOUDFULL_SHOTS_SCREENS"]
+        .map { $0.split(separator: ",").map(String.init) }
+
     private func shoot(_ language: String, storefront: String, plans: [String], phones: [SavingsShots.Phone],
                        sizes: [(name: String, size: DynamicTypeSize)], screens: [String]? = nil) async throws {
         for library in SavingsShots.libraries where plans.contains(library.name) {
             let offer = try #require(SavingsShots.offer(library.gigabytes, storefront: storefront))
             let words = SavingsShots.words(language)
-            for item in Self.screens where screens?.contains(item.name) != false {
+            for item in Self.screens where screens?.contains(item.name) != false && Self.only?.contains(item.name) != false {
                 for phone in phones {
                     for size in sizes {
                         let name = "\(language)-\(storefront)-\(item.name)-\(library.name)-\(phone.label)-\(size.name).png"

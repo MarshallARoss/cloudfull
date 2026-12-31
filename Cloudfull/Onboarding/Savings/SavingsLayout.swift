@@ -20,7 +20,6 @@ enum SavingsMetrics {
     /// The floor of screen 1's headline, whose amount must stay on one line.
     static let headlineFloor: CGFloat = 0.5
     static let amountFloor: CGFloat = 0.25
-    static let chatPriceFloor: CGFloat = 0.4
     static let pileFloor: CGFloat = 0.5
     /// From the accessibility text sizes a text wraps sooner than it shrinks: it must stay large.
     static let accessibilityFloor: CGFloat = 0.8

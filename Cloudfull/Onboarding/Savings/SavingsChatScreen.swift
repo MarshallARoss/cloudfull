@@ -32,8 +32,12 @@ struct SavingsChatScreen: View {
     static let delays = [0.10, 0.50, 0.90, 1.30, 1.70]
     static let cloudWidth: CGFloat = 116
 
-    /// Our price's size: smaller from 6 characters ("$29.99").
-    static func priceSize(_ price: String) -> CGFloat { price.count < 6 ? 84 : 71 }
+    /// "Cloudfull is only $29.99", and how far it shrinks for a long amount before it wraps.
+    static let priceLineSize: CGFloat = 22
+    static let priceLineFloor: CGFloat = 0.62
+    /// "one time". A longer language ("une seule fois") shrinks to stay on one line.
+    static let oneTimeSize: CGFloat = 64
+    static let oneTimeFloor: CGFloat = 0.5
 
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .title) private var bigScale: CGFloat = 1
@@ -109,22 +113,16 @@ struct SavingsChatScreen: View {
         }
     }
 
+    /// The first bubble's form: a small line, then the words that count. "One time" is the message (owner,
+    /// 2026-12-31), so it is large and the price is not.
     private var priceBubble: some View {
-        let full = Self.priceSize(offer.ourPrice) * bigScale
-        return bubble(index: 4, mine: false, radius: 36,
-                      padding: EdgeInsets(top: 17, leading: 24, bottom: 21, trailing: 28),
-                      spoken: words.oneTimeSpoken(offer.ourPrice)) {
-            VStack(spacing: 2) {
-                SavingsFitted(size: full, floor: SavingsMetrics.chatPriceFloor, wraps: false) { size in
-                    Text(offer.ourPrice)
-                        .font(.system(size: size, weight: .black))
-                        .tracking(-size * 0.022)
-                        .foregroundStyle(OnboardingStyle.navy)
-                        .padding(.vertical, size * (1.02 - SavingsMetrics.systemLine) / 2)
-                        .padding(.trailing, 4)
-                }
-                line(words.oneTime, size: 34 * bigScale, height: 40.0 / 34, tracking: 0)
-                    .multilineTextAlignment(.center)
+        bubble(index: 4, mine: false, radius: 36, padding: EdgeInsets(top: 19, leading: 24, bottom: 19, trailing: 24),
+               spoken: words.oneTimeSpoken(offer.ourPrice)) {
+            VStack(alignment: .leading, spacing: 0) {
+                line(words.onlyPrice(offer.ourPrice), size: Self.priceLineSize * bigScale, height: 28.0 / 22,
+                     tracking: 0.008, floor: Self.priceLineFloor)
+                line(words.oneTime, size: Self.oneTimeSize * bigScale, height: 1.1, tracking: -0.02,
+                     floor: Self.oneTimeFloor)
             }
         }
     }

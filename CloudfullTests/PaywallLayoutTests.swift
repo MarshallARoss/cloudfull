@@ -117,22 +117,15 @@ struct PaywallLayoutTests {
         #expect(whole.height < lineHeight(.body.leading(.tight)) * 2.5)
     }
 
-    @Test("The caption: the broken version equals the copy and no line holds 1 or 2 words")
-    func captionBreaksEqualCopy() {
-        let broken = PaywallMetrics.captionBreaks
-        #expect(broken.replacingOccurrences(of: "\n", with: " ") == PaywallCopy.onceCaption)
-        for line in broken.components(separatedBy: "\n") { #expect(line.split(separator: " ").count > 2) }
-    }
-
-    @Test("402 and 375 pt: the caption takes two lines, none cut")
-    func captionTwoLines() {
+    @Test("402 and 375 pt: the caption is one line in every language")
+    func captionOneLine() throws {
         for width in [column - 2 * PaywallMetrics.cardPadding, narrowColumn - 2 * PaywallMetrics.cardPadding] {
-            let s = size(PaywallCaptionText().frame(width: width), width: width)
             let one = lineHeight(.caption2)
-            #expect(s.height > one * 1.5, "\(width) pt")
-            #expect(s.height < one * 2.5, "\(width) pt")
-            for line in PaywallMetrics.captionBreaks.components(separatedBy: "\n") {
-                #expect(size(Text(line).font(.caption2).fixedSize(), width: nil).width <= width)
+            #expect(size(PaywallCaptionText().frame(width: width), width: width).height < one * 1.5, "\(width) pt")
+            for language in SavingsShots.languages {
+                let words = String(localized: "Thanks for supporting a small business.",
+                                   bundle: SavingsShots.words(language).bundle, locale: Locale(identifier: language))
+                #expect(size(Text(words).font(.caption2).fixedSize(), width: nil).width <= width, "\(language) at \(width) pt")
             }
         }
     }

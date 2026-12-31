@@ -60,12 +60,15 @@ struct SavingsCopy: Sendable {
     func everyMonth(_ month: String) -> String {
         String(localized: "\(month) every month", bundle: bundle, locale: locale)
     }
+    func onlyPrice(_ price: String) -> String {
+        String(localized: "Cloudfull is only \(price)", bundle: bundle, locale: locale)
+    }
     var oneTime: String { String(localized: "one time", bundle: bundle, locale: locale) }
     func canSaveSpoken(_ saving: String) -> String {
         String(localized: "Cloudfull can save you \(saving) every year.", bundle: bundle, locale: locale)
     }
     func oneTimeSpoken(_ price: String) -> String {
-        String(localized: "\(price) one time", bundle: bundle, locale: locale)
+        String(localized: "Cloudfull is only \(price) one time.", bundle: bundle, locale: locale)
     }
 
     // The pile.

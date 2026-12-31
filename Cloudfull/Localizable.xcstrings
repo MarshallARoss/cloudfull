@@ -596,71 +596,6 @@
         }
       }
     },
-    "%@ one time" : {
-      "comment" : "VoiceOver for the chat bubble with our price. %@ = our price, e.g. \"$9.99\".",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ einmalig"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ en un solo pago"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ en un solo pago"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ une seule fois"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ una volta sola"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "1回だけ%@"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "한 번만 %@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ uma única vez"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只付一次 %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只付一次 %@"
-          }
-        }
-      }
-    },
     "%@ pending" : {
       "comment" : "Video and photo feed: space counter. %@ = size. Short.",
       "localizations" : {
@@ -6968,6 +6903,136 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cloudfull 能幫你"
+          }
+        }
+      }
+    },
+    "Cloudfull is only %@" : {
+      "comment" : "Savings path, chat, last bubble, first part. %@ = our price, e.g. \"$9.99\". The sentence goes on with \"one time\" in large letters. Keep Cloudfull as it is.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull kostet nur %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull cuesta solo %@"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull cuesta solo %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull ne coûte que %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull costa solo %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfullはたったの%@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull은 단 %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Cloudfull custa só %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 只要 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 只要 %@"
+          }
+        }
+      }
+    },
+    "Cloudfull is only %@ one time." : {
+      "comment" : "VoiceOver for the chat bubble with our price. %@ = our price, e.g. \"$9.99\".",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull kostet nur %@, einmalig."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull cuesta solo %@, en un pago único."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull cuesta solo %@, en un pago único."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull ne coûte que %@, une seule fois."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull costa solo %@, una volta sola."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfullはたったの%@、1回だけです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull은 단 %@, 한 번만 내면 돼요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Cloudfull custa só %@, uma única vez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 只要 %@，只付一次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 只要 %@，只付一次。"
           }
         }
       }
@@ -16170,138 +16235,8 @@
         }
       }
     },
-    "One payment. No subscription.\nThanks for supporting a small business." : {
-      "comment" : "Under the price, two lines",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eine Zahlung. Kein Abo.\nDanke, dass du ein kleines Unternehmen unterstützt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un solo pago. Sin suscripción.\nGracias por apoyar a un pequeño negocio."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un solo pago. Sin suscripción.\nGracias por apoyar a un pequeño negocio."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un seul paiement. Aucun abonnement.\nMerci de soutenir une petite entreprise."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un solo pagamento. Nessun abbonamento.\nGrazie per il sostegno a una piccola impresa."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "支払いは1回だけ。サブスクではありません。\n小さなビジネスへの応援に感謝します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "한 번만 결제해요. 구독이 아니에요.\n작은 비즈니스를 응원해 주셔서 고마워요."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Um pagamento só. Sem assinatura.\nObrigado por apoiar um pequeno negócio."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一次付款，无需订阅。\n感谢你支持我的小本生意。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一次付款，無需訂閱。\n感謝你支持我的小本生意。"
-          }
-        }
-      }
-    },
-    "One payment. No subscription. Thanks for supporting a small business." : {
-      "comment" : "Under the price",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eine Zahlung. Kein Abo. Danke, dass du ein kleines Unternehmen unterstützt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un solo pago. Sin suscripción. Gracias por apoyar a un pequeño negocio."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un solo pago. Sin suscripción. Gracias por apoyar a un pequeño negocio."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un seul paiement. Aucun abonnement. Merci de soutenir une petite entreprise."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un solo pagamento. Nessun abbonamento. Grazie per il sostegno a una piccola impresa."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "支払いは1回だけ。サブスクではありません。小さなビジネスへの応援に感謝します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "한 번만 결제해요. 구독이 아니에요. 작은 비즈니스를 응원해 주셔서 고마워요."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Um pagamento só. Sem assinatura. Obrigado por apoiar um pequeno negócio."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一次付款，无需订阅。感谢你支持我的小本生意。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一次付款，無需訂閱。感謝你支持我的小本生意。"
-          }
-        }
-      }
-    },
     "one time" : {
-      "comment" : "Savings path, chat bubble, after our price: paid once, never again.",
+      "comment" : "Savings path, chat, last bubble, second part, in very large letters: paid once, never again. The sentence starts with \"Cloudfull is only %@\". Keep it very short.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -16312,13 +16247,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "un solo pago"
+            "value" : "pago único"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "un solo pago"
+            "value" : "pago único"
           }
         },
         "fr" : {
@@ -25006,6 +24941,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "謝謝你！"
+          }
+        }
+      }
+    },
+    "Thanks for supporting a small business." : {
+      "comment" : "Price screen: under the price, one line.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Danke, dass du ein kleines Unternehmen unterstützt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gracias por apoyar a un pequeño negocio."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gracias por apoyar a un pequeño negocio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merci de soutenir une petite entreprise."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grazie per il sostegno a una piccola impresa."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小さなビジネスへの応援に感謝します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "작은 비즈니스를 응원해 주셔서 고마워요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obrigado por apoiar um pequeno negócio."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "感谢你支持我的小本生意。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "感謝你支持我的小本生意。"
           }
         }
       }

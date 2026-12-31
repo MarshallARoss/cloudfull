@@ -81,6 +81,16 @@ final class StartPathUITests: XCTestCase {
         allowPhotos(allow)
     }
 
+    /// The simulator has no Apple Account: StoreKit can put its sign-in box over the app, and the app waits behind it.
+    private func closeAppleSignIn() {
+        let box = springboard.alerts["Sign in to Apple Account"]
+        for _ in 0..<4 {
+            guard box.waitForExistence(timeout: 8) else { return }
+            box.buttons["Cancel"].tap()
+            _ = box.waitForNonExistence(timeout: 5)
+        }
+    }
+
     /// Taps "Allow Full Access". iOS can miss a tap while its question still moves in: tap again, as a person does.
     private func allowPhotos(_ allow: XCUIElement) {
         guard allow.waitForExistence(timeout: 90) else { return XCTFail("no Photos question from iOS") }
@@ -359,6 +369,7 @@ final class StartPathUITests: XCTestCase {
         XCTAssertTrue(element("paywall_close").exists, "the price at the end has no close button")
 
         relaunchNewB()
+        closeAppleSignIn()
         see("paywall_root", 90)
         picture("K-08-again", after: 3)
         XCTAssertTrue(element("paywall_close").exists, "after a kill on the price it has no close button")
