@@ -298,7 +298,7 @@ enum AdEvent: Equatable, Sendable {
     /// `subscribed` or `lifetimePurchased`. Never for a trial start, never for a person who paid
     /// before this event existed (`FirstPayment`).
     case paid(AdPurchase)
-    /// The first-run walk-through ended. Once per install (`AdEvents.tutorialCompleted()`).
+    /// The first-run walk-through ended, or on new B the first Empty Bin. Once per install (`AdEvents.tutorialCompleted()`).
     case tutorialCompleted
     /// The photo library is at least this big (`AdLibraryTier`). Once per tier per install
     /// (`AdEvents.checkLibraryTiers`). No value, no price, no count: the tier is the whole message.
@@ -821,7 +821,8 @@ final class AdEvents {
         sendOrHold(.paywallShown)
     }
 
-    /// The first-run walk-through ended. Sent once per install; a replay from Settings never calls this.
+    /// The first-run walk-through ended (new B: the first Empty Bin, see `firstEmptyBin`). Sent once per install; a replay
+    /// from Settings never calls this.
     /// The flag is set first, so a second call (or a held send that is lost) never sends twice.
     func tutorialCompleted() {
         guard !defaults.bool(forKey: Self.tutorialSentKey) else { return }
@@ -838,10 +839,13 @@ final class AdEvents {
     }
 
     /// The first Empty Bin of this install deleted something (new B only). Once per install, like `firstItemInBin`.
+    /// It also sends `tutorialCompleted` (owner, 2026-12-30: "complete tutorial is first empty bin. Have both"): new B has
+    /// no walk-through, and the first Empty Bin is the end of its tips. That event keeps its own once-per-install flag.
     func firstEmptyBin() {
         guard !defaults.bool(forKey: Self.firstEmptyBinSentKey) else { return }
         defaults.set(true, forKey: Self.firstEmptyBinSentKey)
         sendOrHold(.firstEmptyBin)
+        tutorialCompleted()
     }
 
     /// Reads the library size off the main thread, then sends each new tier. Cheap (a fetch count, no

@@ -487,9 +487,9 @@ struct AdEventsTests {
         events.firstItemInBin()
         events.firstEmptyBin()
         events.firstEmptyBin()
-        // The cases carry nothing: no count, no size, no item type.
-        #expect(sink.events == [.firstItemInBin, .firstEmptyBin])
-        #expect(sink.events.map(\.usageName) == ["firstItemInBin", "firstEmptyBin"])
+        // The cases carry nothing: no count, no size, no item type. The first Empty Bin is also the end of the tutorial.
+        #expect(sink.events == [.firstItemInBin, .firstEmptyBin, .tutorialCompleted])
+        #expect(sink.events.map(\.usageName) == ["firstItemInBin", "firstEmptyBin", "tutorialCompleted"])
         #expect(sink.events.allSatisfy { AdConversionSchema.fact(for: $0).isEmpty })
         #expect(AdEvents.firstItemInBinSentKey == "ads.firstItemInBinSent")
         #expect(AdEvents.firstEmptyBinSentKey == "ads.firstEmptyBinSent")
@@ -501,6 +501,15 @@ struct AdEventsTests {
         next.firstItemInBin()
         next.firstEmptyBin()
         #expect(again.events.isEmpty)
+
+        // A person who finished the walk-through before (an older start) sends Complete Tutorial only that one time.
+        let (older, olderName) = makeSuite()
+        defer { older.removePersistentDomain(forName: olderName) }
+        let olderSink = FakeAdSink()
+        let olderEvents = sendingEvents(older, sink: olderSink)
+        olderEvents.tutorialCompleted()
+        olderEvents.firstEmptyBin()
+        #expect(olderSink.events == [.tutorialCompleted, .firstEmptyBin])
 
         // TikTok gets the two names with no properties.
         let hooks = TikTokHookLog()
@@ -543,7 +552,7 @@ struct AdEventsTests {
         events.firstEmptyBin()
         #expect(held.events.isEmpty)
         events.startAfterRegionKnown(AdGateResult(sdksMayStart: true, appleAdsMayRun: true), keys: allKeys)
-        #expect(held.events == [.firstItemInBin, .firstEmptyBin])
+        #expect(held.events == [.firstItemInBin, .firstEmptyBin, .tutorialCompleted])
     }
 
     // MARK: - TikTok sink
