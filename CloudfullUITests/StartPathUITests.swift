@@ -473,7 +473,7 @@ final class StartPathUITests: XCTestCase {
         allowPhotosIfAsked()
         see("rail_trash", 90)
         see("start_tip_swipe")
-        swipeToAVideoWithAllTools()
+        swipeToTwoVideosWithAllTools()   // the one to delete, and the one that follows it
         see("start_tip_share")
         see("start_tip_shrink")
         see("start_tip_delete")
@@ -632,6 +632,33 @@ final class StartPathUITests: XCTestCase {
             }
         }
         XCTFail("no video with Shrink and Delete on after 6 swipes")
+    }
+
+    /// Stops on a video with all tools whose next video has them too. A video that is too small to shrink does not
+    /// hold up the filter tip, so the video that comes after a Delete must be one that can be shrunk.
+    private func swipeToTwoVideosWithAllTools() {
+        let delete = element("rail_trash")
+        let shrink = element("rail_shrink")
+        var before = false
+        for _ in 0..<20 {
+            app.swipeUp()
+            Thread.sleep(forTimeInterval: 2)
+            closeDailyCard()
+            var all = false
+            let deadline = Date().addingTimeInterval(8)   // the buttons stay off until the video is loaded
+            while !all, Date() < deadline {
+                all = delete.exists && delete.isEnabled && shrink.exists && shrink.isEnabled
+                if !all { Thread.sleep(forTimeInterval: 0.5) }
+            }
+            if all, before {
+                app.swipeDown()
+                Thread.sleep(forTimeInterval: 2)
+                closeDailyCard()
+                return
+            }
+            before = all
+        }
+        XCTFail("no two videos with Shrink and Delete on, one after the other, in 20 swipes")
     }
 
     /// Opens the filter menu and closes it with a tap outside, with no choice.
