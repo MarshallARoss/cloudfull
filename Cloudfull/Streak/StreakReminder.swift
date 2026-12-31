@@ -61,9 +61,11 @@ final class StreakReminder: ObservableObject {
     @Published private(set) var storedChoice: Bool?
     /// True when iOS denies permission. Settings then shows the same hint as the daily reminder.
     @Published private(set) var isDenied = false
-    /// The time of day as a `Date`, for the `DatePicker`. Only hour and minute are kept.
+    /// The time of day as a `Date`, for the `DatePicker`. Only hour and minute are kept. The saved hour and minute
+    /// are the truth: this `Date` is made again from them when the time zone changes.
     @Published var time: Date {
         didSet {
+            guard !remakingTime else { return }
             let parts = calendarNow().dateComponents([.hour, .minute], from: time)
             defaults.set(parts.hour ?? Self.defaultHour, forKey: Self.hourKey)
             defaults.set(parts.minute ?? 0, forKey: Self.minuteKey)
@@ -71,6 +73,8 @@ final class StreakReminder: ObservableObject {
         }
     }
 
+    /// True while `time` is made again from the saved values, so `didSet` writes nothing.
+    private var remakingTime = false
     private let defaults: UserDefaults
     private let notifier: StreakNotifying
     private let now: () -> Date
@@ -87,9 +91,36 @@ final class StreakReminder: ObservableObject {
         self.calendarNow = calendar
         self.streak = streak ?? StreakStore.shared
         storedChoice = defaults.object(forKey: Self.enabledKey) as? Bool
-        let hour = defaults.object(forKey: Self.hourKey) as? Int ?? Self.defaultHour
-        let minute = defaults.object(forKey: Self.minuteKey) as? Int ?? Self.defaultMinute
-        time = calendar().date(from: DateComponents(hour: hour, minute: minute)) ?? Date()
+        let clock = Self.savedClock(defaults)
+        time = calendar().date(from: DateComponents(hour: clock.hour, minute: clock.minute)) ?? Date()
+    }
+
+    private static func savedClock(_ defaults: UserDefaults) -> (hour: Int, minute: Int) {
+        (defaults.object(forKey: hourKey) as? Int ?? defaultHour, defaults.object(forKey: minuteKey) as? Int ?? defaultMinute)
+    }
+
+    /// The saved time of day in minutes. It changes only when the person changes it.
+    var clockMinutes: Int {
+        let clock = Self.savedClock(defaults)
+        return clock.hour * 60 + clock.minute
+    }
+
+    /// After a flight the old `Date` reads as another hour. Makes it again from the saved values, for the Settings row.
+    private func remakeTimeIfNeeded() {
+        let clock = Self.savedClock(defaults)
+        let cal = calendarNow()
+        let shown = cal.dateComponents([.hour, .minute], from: time)
+        guard shown.hour != clock.hour || shown.minute != clock.minute,
+              let fresh = cal.date(from: DateComponents(hour: clock.hour, minute: clock.minute)) else { return }
+        remakingTime = true
+        time = fresh
+        remakingTime = false
+    }
+
+    /// The time zone changed while the app is in front.
+    func timeZoneChanged() {
+        remakeTimeIfNeeded()
+        reschedule()
     }
 
     /// The switch: the person's own choice, else ON only when iOS already says `.authorized`.
@@ -122,6 +153,7 @@ final class StreakReminder: ObservableObject {
 
     /// Re-reads iOS's answer. Never asks.
     func refreshAuthorization() async {
+        remakeTimeIfNeeded()
         // An open: the reminder that already arrived (and still sits in the lock screen or the list) goes too.
         notifier.removeDelivered(identifier: Self.notificationIdentifier)
         authorization = await notifier.authorizationStatus()
@@ -177,9 +209,8 @@ final class StreakReminder: ObservableObject {
     func reschedule() {
         notifier.removePending(identifier: Self.notificationIdentifier)
         guard isEnabled, authorization == .authorized, usable, streak.current > 0 else { return }
-        let cal = calendarNow()
-        let parts = cal.dateComponents([.hour, .minute], from: time)
-        let fire = Self.fireDate(now: now(), hour: parts.hour ?? Self.defaultHour, minute: parts.minute ?? 0, calendar: cal)
+        let clock = Self.savedClock(defaults)
+        let fire = Self.fireDate(now: now(), hour: clock.hour, minute: clock.minute, calendar: calendarNow())
         notifier.add(identifier: Self.notificationIdentifier,
                      title: Self.title(days: streak.current),
                      body: Self.body(),

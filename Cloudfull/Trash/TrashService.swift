@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import Photos
 import SwiftData
 import os
 
@@ -105,6 +106,13 @@ final class TrashService: ObservableObject {
     /// "total bytes": a shrunk original's replacement permanently occupies
     /// part of that space. Not every byte in the queue is reclaimable.
     @Published private(set) var pendingBytes: Int64 = 0
+    /// What the last successful `emptyBin()` took from the library, for the library estimate.
+    private(set) var lastEmptied: [EmptiedAsset] = []
+
+    /// The most assets whose size is read before a delete. A bigger bin is scaled from an even sample, so the system
+    /// question never waits long.
+    nonisolated static let emptiedSizeReads = 300
+
     /// The all-time total of bytes freed by completed `emptyBin()` passes.
     /// Each pass adds the same `max(bytes - replacementBytes, 0)`
     /// expression used by `pendingBytes`, evaluated from the pre-delete
@@ -350,6 +358,7 @@ final class TrashService: ObservableObject {
     /// queue can never report a delete that never happened.
     @discardableResult
     func emptyBin() async -> Set<String>? {
+        lastEmptied = []
         await ensureResolverPrimedIfNeeded()
         guard PhotosAccess(library.authStatus).canReadPhotos, resolver.isDestructiveActionSafe else { return nil }
 
@@ -411,6 +420,17 @@ final class TrashService: ObservableObject {
         pendingEmptyIDs = Set(liveIDs).union(targets.map { $0.entry.assetKey })
         defer { pendingEmptyIDs = [] }
 
+        // Read before the delete: a deleted asset can no longer be read.
+        let sizeIndexes = LibrarySizeEstimator.evenIndexes(count: targets.count, samples: Self.emptiedSizeReads)
+        let sizes = await Self.allResourcesBytes(ids: sizeIndexes.map { targets[$0].liveID })
+        var measured: [Int: Int64] = [:]
+        for index in sizeIndexes { measured[index] = sizes[targets[index].liveID] }
+        let filled = Self.libraryBytes(entryBytes: targets.map(\.entry.bytes), measured: measured)
+        let asTheLibraryLosesThem = zip(targets, filled).map { target, bytes in
+            (liveID: target.liveID, asset: EmptiedAsset(libraryBytes: bytes, replacementBytes: target.entry.replacementBytes,
+                                                        queuedAt: target.entry.queuedAt))
+        }
+
         guard let deletedLiveIDs = await library.deleteAssets(ids: liveIDs) else {
             // Cancelled or errored. Nothing changed. The queue stays
             // exactly as it was.
@@ -425,6 +445,7 @@ final class TrashService: ObservableObject {
         }
 
         let deletedEntries = targets.filter { deletedLiveIDs.contains($0.liveID) }
+        lastEmptied = asTheLibraryLosesThem.filter { deletedLiveIDs.contains($0.liveID) }.map(\.asset)
         // Snapshot each deleted entry's contribution before the delete,
         // using the same `max(bytes - replacementBytes, 0)` expression
         // `load()` uses for `pendingBytes`. Every byte leaves
@@ -485,6 +506,45 @@ final class TrashService: ObservableObject {
             Usage.shared.binEmptied(mode: raw == TrashMediaKind.photo.rawValue ? .photos : .videos, items: all.count, sizedItems: sized.count, bytes: sized.reduce(Int64(0)) { $0 + $1.bytes })
         }
         return deletedAssetKeys
+    }
+
+    // MARK: - What the library loses
+
+    /// The bytes of all the resources of each asset, by local id, read off the main actor on 4 tasks. An asset with no
+    /// readable size has no entry.
+    private nonisolated static func allResourcesBytes(ids: [String]) async -> [String: Int64] {
+        await withTaskGroup(of: [String: Int64].self) { group in
+            for worker in 0..<LibrarySizeEstimator.workerCount {
+                let part = stride(from: worker, to: ids.count, by: LibrarySizeEstimator.workerCount).map { ids[$0] }
+                if part.isEmpty { continue }
+                group.addTask {
+                    var sizes: [String: Int64] = [:]
+                    PHAsset.fetchAssets(withLocalIdentifiers: part, options: nil).enumerateObjects { asset, _, _ in
+                        sizes[asset.localIdentifier] = PhotoLibraryService.allResourcesBytes(for: asset)
+                    }
+                    return sizes
+                }
+            }
+            var all: [String: Int64] = [:]
+            for await part in group { all.merge(part) { first, _ in first } }
+            return all
+        }
+    }
+
+    /// The library bytes of each bin entry: the measured ones as they are. An entry with no measure gets its own size
+    /// (one resource) times the ratio of the measured ones, or their mean when it has no size yet.
+    nonisolated static func libraryBytes(entryBytes: [Int64], measured: [Int: Int64]) -> [Int64] {
+        var all = 0.0, one = 0.0, count = 0.0
+        for (index, bytes) in measured where entryBytes.indices.contains(index) && entryBytes[index] > 0 {
+            all += Double(bytes)
+            one += Double(entryBytes[index])
+            count += 1
+        }
+        return entryBytes.enumerated().map { index, bytes in
+            if let bytes = measured[index] { return bytes }
+            guard one > 0 else { return bytes }
+            return Int64(bytes > 0 ? Double(bytes) * all / one : all / count)
+        }
     }
 
     // MARK: - Bin liveness

@@ -1069,6 +1069,24 @@ struct SavingsFlowTests {
         #expect(timedOutCount(sink) == 0)
     }
 
+    @Test("Store: an early answer is shown but not kept, so the bin makes its own full run")
+    func storeEarlyAnswerIsNotShared() async {
+        var runs = 0
+        let plan = NextPlanStore(defaults: throwawayDefaults(), estimator: { _ in runs += 1; return self.readyRun(300) },
+                                 isFullAccess: { true })
+        let early = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: 87 * ICloudTier.bytesPerGB)
+        let s = store(limit: .milliseconds(150), progress: { $0.publish(early) }, shared: plan, estimator: {
+            try? await Task.sleep(for: .seconds(5))
+            return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0)
+        })
+        #expect(await pollUntil { s.state.savingsDecision != nil })
+        #expect(s.state.savingsOffer?.libraryGB == 85)
+        #expect(plan.estimate == nil)
+        plan.startEstimate()
+        #expect(await pollUntil { plan.estimate == 300 * ICloudTier.bytesPerGB })
+        #expect(runs == 1)
+    }
+
     @Test("Store: the bin and the numbers screen share one run, minus what was emptied, with the counts taken again")
     func storeSharesTheBinRun() async {
         var runs = 0

@@ -231,8 +231,8 @@ struct SettingsView: View {
             .onChange(of: openMode) { _, _ in Usage.shared.settingChanged("defaultTab") }
             .onChange(of: openMuted) { _, _ in Usage.shared.settingChanged("openMuted") }
             .onChange(of: reminder.isEnabled) { _, _ in Usage.shared.settingChanged("dailyReminder") }
-            .onChange(of: reminder.time) { _, _ in Usage.shared.settingChanged("dailyReminderHour") }
-            .onChange(of: streakReminder.time) { _, _ in Usage.shared.settingChanged("streakReminderTime") }
+            .onChange(of: reminder.clockMinutes) { _, _ in Usage.shared.settingChanged("dailyReminderHour") }
+            .onChange(of: streakReminder.clockMinutes) { _, _ in Usage.shared.settingChanged("streakReminderTime") }
             // Analytics only — see `FeedView`'s identical `onChange`.
             // Known limit: this screen passes `hinge: nil` to
             // `resolvedDuoLayout`. Tent is only detected on the Videos

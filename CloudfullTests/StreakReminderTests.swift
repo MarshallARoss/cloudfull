@@ -263,4 +263,83 @@ struct StreakReminderTests {
         _ = StreakEvaluation.step(appState: .active, gate: hardPrice, streak: streak, reminder: reminder, lastUsable: &last)
         #expect(last == false)
     }
+
+    // MARK: After a flight, and after the price or the onboarding
+
+    @Test("A time zone change between two opens keeps the hour at 19:00, and writes nothing")
+    func zoneChangeKeepsTheHour() async {
+        let d = defaults()
+        let notifier = FakeStreakNotifier(status: .authorized)
+        var zone = cal.timeZone
+        let calendar: () -> Calendar = {
+            var c = Calendar(identifier: .gregorian)
+            c.timeZone = zone
+            return c
+        }
+        let world = StreakStoreTests.World(2026, 12, 20)
+        let streak = StreakStore(defaults: defaults(), now: { world.now }, calendar: { world.calendar })
+        streak.noteOpen()
+        let reminder = StreakReminder(defaults: d, notifier: notifier, now: { world.now }, calendar: calendar, streak: streak)
+        reminder.setUsable(true)
+        await reminder.refreshAuthorization()
+        #expect(notifier.added.last?.fire.hour == 19)
+        zone = TimeZone(identifier: "Asia/Tokyo")!
+        await reminder.refreshAuthorization()
+        #expect(notifier.added.last?.fire.hour == 19 && notifier.added.last?.fire.minute == 0)
+        let shown = calendar().dateComponents([.hour, .minute], from: reminder.time)
+        #expect(shown.hour == 19 && shown.minute == 0, "the Settings row shows the saved hour too")
+        #expect(d.object(forKey: StreakReminder.hourKey) == nil, "no write: the person chose nothing")
+        #expect(d.object(forKey: StreakReminder.minuteKey) == nil)
+        #expect(reminder.clockMinutes == 19 * 60)
+    }
+
+    @Test("The daily reminder keeps its hour after a time zone change too")
+    func dailyZoneChangeKeepsTheHour() {
+        let d = defaults()
+        var zone = cal.timeZone
+        let calendar: () -> Calendar = {
+            var c = Calendar(identifier: .gregorian)
+            c.timeZone = zone
+            return c
+        }
+        let reminder = DailyReminder(defaults: d, calendar: calendar)
+        zone = TimeZone(identifier: "Asia/Tokyo")!
+        reminder.timeZoneChanged()
+        let shown = calendar().dateComponents([.hour, .minute], from: reminder.time)
+        #expect(shown.hour == 9 && shown.minute == 2)
+        #expect(d.object(forKey: "reminder.hour") == nil, "no write: the person chose nothing")
+    }
+
+    @Test("The reminder that the price or the onboarding removed comes back on a later tick, and a quiet tick does nothing")
+    func comesBackAfterPriceAndOnboarding() async {
+        let (reminder, notifier, _, _) = make(.authorized)
+        await reminder.refreshAuthorization()
+        var last: Bool?
+        func tick(_ gate: MessageGate) {
+            StreakEvaluation.syncReminder(appState: .active, gate: gate, reminder: reminder, lastUsable: &last)
+        }
+        var price = MessageGate()
+        price.priceWaits = true
+        var onboarding = MessageGate()
+        onboarding.onboardingUp = true
+        for blocked in [price, onboarding] {
+            tick(blocked)
+            let added = notifier.added.count
+            #expect(notifier.removed.last == "cloudfull.streak.keep")
+            tick(MessageGate())
+            #expect(notifier.added.count == added + 1, "set again")
+            let removed = notifier.removed.count
+            tick(MessageGate())
+            tick(MessageGate())
+            #expect(notifier.added.count == added + 1 && notifier.removed.count == removed, "no work when nothing changed")
+        }
+    }
+
+    @Test("French has a no-break space before the colon and the exclamation mark")
+    func frenchSpaces() throws {
+        let path = try #require(Bundle.main.path(forResource: "fr", ofType: "lproj"))
+        let french = try #require(Bundle(path: path))
+        #expect(french.localizedString(forKey: "Best streak: %@", value: nil, table: nil) == "Meilleure série\u{00A0}: %@")
+        #expect(french.localizedString(forKey: "Your best streak yet!", value: nil, table: nil).hasSuffix("jour\u{00A0}!"))
+    }
 }

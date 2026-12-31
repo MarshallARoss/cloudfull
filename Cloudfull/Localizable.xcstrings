@@ -6325,67 +6325,73 @@
         }
       }
     },
-    "Best streak" : {
-      "comment" : "Settings: row label. Value is like \"30 days\".",
+    "Best streak: %@" : {
+      "comment" : "Settings top card: the longest streak. The value is like '30 days'.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beste Serie"
+            "value" : "Beste Serie: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Best streak: %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mejor racha"
+            "value" : "Mejor racha: %@"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mejor racha"
+            "value" : "Mejor racha: %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Meilleure série"
+            "value" : "Meilleure série : %@"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Serie migliore"
+            "value" : "Serie migliore: %@"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最長記録"
+            "value" : "最長記録: %@"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "최장 기록"
+            "value" : "최장 기록: %@"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Melhor sequência"
+            "value" : "Melhor sequência: %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最佳记录"
+            "value" : "最佳记录: %@"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最佳紀錄"
+            "value" : "最佳紀錄: %@"
           }
         }
       }
@@ -32387,7 +32393,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre meilleure série à ce jour !"
+            "value" : "Votre meilleure série à ce jour !"
           }
         },
         "it" : {

@@ -24,14 +24,14 @@ struct SavingsUsdCase: Sendable, CustomTestStringConvertible {
 let savingsUsdCases: [SavingsUsdCase] = [
     SavingsUsdCase(gigabytes: 53, library: 55, fits: .gb200, smaller: .gb50, delete: 10, cost: [36, 180, 360], save: [24, 120, 240]),
     SavingsUsdCase(gigabytes: 87, library: 85, fits: .gb200, smaller: .gb50, delete: 40, cost: [36, 180, 360], save: [24, 120, 240]),
-    SavingsUsdCase(gigabytes: 150, library: 150, fits: .gb200, smaller: .gb50, delete: 105, cost: [36, 180, 360], save: [24, 120, 240]),
-    SavingsUsdCase(gigabytes: 200, library: 200, fits: .gb200, smaller: .gb50, delete: 155, cost: [36, 180, 360], save: [24, 120, 240]),
+    SavingsUsdCase(gigabytes: 150, library: 150, fits: .gb200, smaller: .gb50, delete: 110, cost: [36, 180, 360], save: [24, 120, 240]),
+    SavingsUsdCase(gigabytes: 200, library: 200, fits: .gb200, smaller: .gb50, delete: 165, cost: [36, 180, 360], save: [24, 120, 240]),
     SavingsUsdCase(gigabytes: 208, library: 210, fits: .tb2, smaller: .gb200, delete: 15, cost: [120, 600, 1_200], save: [84, 420, 840]),
-    SavingsUsdCase(gigabytes: 310, library: 310, fits: .tb2, smaller: .gb200, delete: 115, cost: [120, 600, 1_200], save: [84, 420, 840]),
-    SavingsUsdCase(gigabytes: 2_450, library: 2_450, fits: .tb6, smaller: .tb2, delete: 405, cost: [360, 1_800, 3_600], save: [240, 1_200, 2_400]),
-    SavingsUsdCase(gigabytes: 6_050, library: 6_050, fits: .tb6, smaller: .tb2, delete: 4_005, cost: [360, 1_800, 3_600], save: [240, 1_200, 2_400]),
+    SavingsUsdCase(gigabytes: 310, library: 310, fits: .tb2, smaller: .gb200, delete: 120, cost: [120, 600, 1_200], save: [84, 420, 840]),
+    SavingsUsdCase(gigabytes: 2_450, library: 2_450, fits: .tb6, smaller: .tb2, delete: 435, cost: [360, 1_800, 3_600], save: [240, 1_200, 2_400]),
+    SavingsUsdCase(gigabytes: 6_050, library: 6_050, fits: .tb6, smaller: .tb2, delete: 4_300, cost: [360, 1_800, 3_600], save: [240, 1_200, 2_400]),
     SavingsUsdCase(gigabytes: 6_150, library: 6_150, fits: .tb12, smaller: .tb6, delete: 10, cost: [720, 3_600, 7_200], save: [360, 1_800, 3_600]),
-    SavingsUsdCase(gigabytes: 12_000, library: 12_000, fits: .tb12, smaller: .tb6, delete: 5_860, cost: [720, 3_600, 7_200], save: [360, 1_800, 3_600]),
+    SavingsUsdCase(gigabytes: 12_000, library: 12_000, fits: .tb12, smaller: .tb6, delete: 6_290, cost: [720, 3_600, 7_200], save: [360, 1_800, 3_600]),
 ]
 
 /// The money math of the numbers screen (1.3.12): the shown library size, the tier, the delete amount, the rounded
@@ -90,17 +90,17 @@ struct SavingsMathTests {
         #expect(SavingsMath.shownGB(bytes: gib(52.5)) == 55)
     }
 
-    @Test("deleteGB: the next multiple of 5 strictly above the excess")
+    @Test("deleteGB: in file GB (decimal), the next multiple of 5 strictly above the excess")
     func deleteGB() {
         #expect(SavingsMath.deleteGB(library: 55, smallerCapacity: 50) == 10)
         #expect(SavingsMath.deleteGB(library: 85, smallerCapacity: 50) == 40)
-        #expect(SavingsMath.deleteGB(library: 150, smallerCapacity: 50) == 105)
-        #expect(SavingsMath.deleteGB(library: 200, smallerCapacity: 50) == 155)
+        #expect(SavingsMath.deleteGB(library: 150, smallerCapacity: 50) == 110)
+        #expect(SavingsMath.deleteGB(library: 200, smallerCapacity: 50) == 165)
         #expect(SavingsMath.deleteGB(library: 210, smallerCapacity: 200) == 15)
-        #expect(SavingsMath.deleteGB(library: 310, smallerCapacity: 200) == 115)
-        #expect(SavingsMath.deleteGB(library: 2_450, smallerCapacity: 2_000) == 455)
+        #expect(SavingsMath.deleteGB(library: 310, smallerCapacity: 200) == 120)
+        #expect(SavingsMath.deleteGB(library: 2_450, smallerCapacity: 2_000) == 485)
         #expect(SavingsMath.deleteGB(library: 6_050, smallerCapacity: 6_000) == 55)
-        #expect(SavingsMath.deleteGB(library: 12_000, smallerCapacity: 6_000) == 6_005)
+        #expect(SavingsMath.deleteGB(library: 12_000, smallerCapacity: 6_000) == 6_445)
         // Never negative, even for a library below the smaller tier.
         #expect(SavingsMath.deleteGB(library: 40, smallerCapacity: 50) == 5)
     }
@@ -353,6 +353,26 @@ struct SavingsMathTests {
             #expect(result.libraryGB - result.deleteGB < result.smaller.capacity, "\(gigabytes) delete, shown")
             #expect(gib(gigabytes) - Int64(result.deleteGB) * ICloudTier.bytesPerGB < result.smaller.capacityBytes,
                     "\(gigabytes) delete, exact")
+            gigabytes += 0.7
+        }
+    }
+
+    @Test("Delete is in the unit the app counts with: 1,000 GB says 860, 500 says 325, 300 says 110")
+    func deleteInFileGigabytes() throws {
+        #expect(try offer(1_000, us).deleteGB == 860)
+        #expect(try offer(500, us).deleteGB == 325)
+        #expect(try offer(300, us).deleteGB == 110)
+    }
+
+    @Test("A person who clears as many file GB as the screen says fits the smaller plan, at every size")
+    func clearingWhatItSaysFits() throws {
+        var gigabytes = 51.0
+        while gigabytes <= 12_288 {
+            let result = try offer(gigabytes, us)
+            let left = gib(gigabytes) - Int64(result.deleteGB) * 1_000_000_000
+            #expect(left < result.smaller.capacityBytes, "\(gigabytes) exact")
+            let shownLeft = Int64(result.libraryGB) * ICloudTier.bytesPerGB - Int64(result.deleteGB) * 1_000_000_000
+            #expect(shownLeft < result.smaller.capacityBytes, "\(gigabytes) shown")
             gigabytes += 0.7
         }
     }

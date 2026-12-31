@@ -179,6 +179,7 @@ struct TrashView: View {
         }
         .onDisappear {
             startPath.binSheetIsUp = false
+            nextPlan.binClosed()
             restoreFailed = false
             // Safety net: the sheet went away without Continue on "You cleared". No effect on path A.
             startPath.clearedClosed()
@@ -523,8 +524,10 @@ struct TrashView: View {
         // ids.
         let entriesBeingFreed = trashService.entries
         let deletedIDs = await trashService.emptyBin()
-        isEmptying = false
-        guard let deletedIDs, !deletedIDs.isEmpty else { return }
+        guard let deletedIDs, !deletedIDs.isEmpty else {
+            isEmptying = false
+            return
+        }
 
         let freedEntries = entriesBeingFreed.filter { deletedIDs.contains($0.assetKey) }
         // Uses the same `max(bytes - replacementBytes, 0)` expression as
@@ -533,8 +536,11 @@ struct TrashView: View {
         let freedBytes = freedEntries.reduce(Int64(0)) { $0 + max($1.bytes - $1.replacementBytes, 0) }
         freedBytesThisVisit += freedBytes
         let isEstimated = freedEntries.contains { $0.isEstimatedBytes }
-        // The library is the estimate minus what was freed. The estimate is not made again on this screen.
-        nextPlan.binWasEmptied(freed: freedBytes)
+        // The library is the estimate minus what it lost. The estimate is not made again on this screen.
+        nextPlan.binWasEmptied(freed: freedBytes, gone: trashService.lastEmptied)
+        // A run that is still on its way gets a short time to end. The sheet stays busy.
+        await nextPlan.waitForRun()
+        isEmptying = false
         // Path B, first Empty Bin: the "You cleared" screen shows, so no rating question on this visit.
         let firstOfPathB = startPath.binWasEmptied(bytes: freedBytes, isEstimated: isEstimated)
         if firstOfPathB {

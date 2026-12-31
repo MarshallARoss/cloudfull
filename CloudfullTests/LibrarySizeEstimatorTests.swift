@@ -170,55 +170,73 @@ struct LibrarySizeEstimatorTests {
         #expect(LibrarySizeEstimator.evenIndexes(count: 10, samples: 0).isEmpty)
     }
 
-    @Test("samplePlan: up to 400 photos and 100, 200, 300 and 400 videos, 1400 reads in all")
-    func samplePlan() {
-        let plan = LibrarySizeEstimator.samplePlan(photoCount: 44_801, stratumCounts: [1_000, 2_000, 3_000, 900])
-        #expect(plan.count == 5)
-        #expect(plan[0].group == .photos)
-        #expect(plan.map { $0.indexes.count } == [400, 100, 200, 300, 400])
-        #expect(plan.dropFirst().map { $0.group } == [.videos(stratum: 0), .videos(stratum: 1), .videos(stratum: 2), .videos(stratum: 3)])
+    /// A plan of 1,400 reads, for the parts that only move reads about.
+    private var bigPlan: [(group: LibrarySampleGroup, indexes: [Int])] {
+        zip(LibrarySizeEstimator.groups, [400, 100, 200, 300, 400]).map { (group: $0, indexes: Array(0..<$1)) }
     }
 
-    @Test("samplePlan: every video of 10 minutes and over is read, up to 400")
-    func longestReadInFull() {
-        for count in [1, 37, 399, 400] {
-            let plan = LibrarySizeEstimator.samplePlan(photoCount: 0, stratumCounts: [0, 0, 0, count])
-            #expect(plan.first?.indexes == Array(0..<count))
-        }
-        #expect(LibrarySizeEstimator.samplePlan(photoCount: 0, stratumCounts: [0, 0, 0, 5_000]).first?.indexes.count == 400)
+    @Test("firstRound: an even plan of 72; a group with no assets adds no reads")
+    func firstRound() {
+        let first = LibrarySizeEstimator.firstRound(counts: [44_801, 1_000, 2_000, 3_000, 900])
+        #expect(first.map { $0.group } == LibrarySizeEstimator.groups)
+        #expect(first.map { $0.indexes.count } == [40, 8, 8, 8, 8])
+        let one = LibrarySizeEstimator.firstRound(counts: [0, 0, 5, 0, 0])
+        #expect(one.count == 1)
+        #expect(one[0].group == .videos(stratum: 1))
+        #expect(one[0].indexes == [0, 1, 2, 3, 4])
+        #expect(LibrarySizeEstimator.firstRound(counts: [0, 0, 0, 0, 0]).isEmpty)
     }
 
-    @Test("rounds: the first is an even plan of 72; together they hold every read once")
-    func rounds() {
-        let plan = LibrarySizeEstimator.samplePlan(photoCount: 44_801, stratumCounts: [1_000, 2_000, 3_000, 900])
-        let rounds = LibrarySizeEstimator.rounds(plan)
-        #expect(rounds.count == 9)
-        #expect(rounds[0].map { $0.indexes.count } == [40, 8, 8, 8, 8])
+    @Test("allocation: 1,400 reads follow count times mean size, so a group with more bytes gets more")
+    func allocationFollowsBytes() {
+        let counts = [50_000, 3_000, 1_000, 300, 500]
+        let reads = LibrarySizeEstimator.allocation(counts: counts, means: [2e6, 2e7, 8e7, 4e8, 1e9])
+        #expect(reads.reduce(0, +) == 1_400)
+        // Bytes: 100, 60, 80, 120 and 500 GB.
+        #expect(reads[4] > reads[3] && reads[3] >= reads[0] && reads[0] >= reads[2] && reads[2] >= reads[1])
+        #expect(reads.allSatisfy { $0 >= 120 })
+        for (read, count) in zip(reads, counts) { #expect(read <= count) }
+    }
+
+    @Test("allocation: many short videos get more reads than a few long ones of the same size each")
+    func allocationShortVideos() {
+        let reads = LibrarySizeEstimator.allocation(counts: [0, 9_000, 3_000, 0, 0], means: [0, 3e7, 3e7, 0, 0])
+        #expect(reads.reduce(0, +) == 1_400)
+        #expect(reads[1] > 2 * reads[2])
+    }
+
+    @Test("allocation: a small group is read whole and its share goes to the others")
+    func allocationSmallGroups() {
+        let reads = LibrarySizeEstimator.allocation(counts: [50_000, 30, 0, 0, 3], means: [2e6, 2e7, 0, 0, 1e12])
+        #expect(reads == [1_367, 30, 0, 0, 3])
+        #expect(LibrarySizeEstimator.allocation(counts: [10, 20, 0, 0, 0], means: [1, 1, 0, 0, 0]) == [10, 20, 0, 0, 0])
+        // A group with no readable size keeps the floor.
+        #expect(LibrarySizeEstimator.allocation(counts: [50_000, 5_000, 0, 0, 0], means: [2e6, 0, 0, 0, 0]) == [1_280, 120, 0, 0, 0])
+    }
+
+    @Test("restPlan and rounds: with the first round, no read twice, at most 1,400, in 8 even rounds")
+    func restPlanAndRounds() {
+        let counts = [44_801, 1_000, 2_000, 3_000, 90]
+        let reads = LibrarySizeEstimator.allocation(counts: counts, means: [3e6, 2e7, 7e7, 3e8, 1e9])
+        let rest = LibrarySizeEstimator.restPlan(counts: counts, reads: reads)
+        let rounds = LibrarySizeEstimator.rounds(rest)
+        #expect(rounds.count == 8)
         var seen = Set<String>()
-        var reads = 0
-        for round in rounds {
+        var total = 0
+        for round in [LibrarySizeEstimator.firstRound(counts: counts)] + rounds {
             for item in round {
-                reads += item.indexes.count
+                total += item.indexes.count
                 for index in item.indexes { seen.insert("\(item.group)-\(index)") }
             }
         }
-        #expect(reads == 1_400)
-        #expect(seen.count == 1_400)
-    }
-
-    @Test("samplePlan: a stratum with no assets and a library with no photos add no reads")
-    func samplePlanEmpty() {
-        let plan = LibrarySizeEstimator.samplePlan(photoCount: 0, stratumCounts: [0, 5, 0, 0])
-        #expect(plan.count == 1)
-        #expect(plan[0].group == .videos(stratum: 1))
-        #expect(plan[0].indexes == [0, 1, 2, 3, 4])
-        #expect(LibrarySizeEstimator.samplePlan(photoCount: 0, stratumCounts: []).isEmpty)
+        #expect(seen.count == total, "none twice")
+        #expect(total <= 1_400 && total >= 1_370)
+        #expect(seen.filter { $0.hasPrefix("videos(stratum: 3)") }.count == 90, "the small group is read whole")
     }
 
     @Test("distribute: every read goes to exactly one worker, and the workers carry about the same load")
     func distribute() {
-        let plan = LibrarySizeEstimator.samplePlan(photoCount: 44_801, stratumCounts: [1_000, 2_000, 3_000, 900])
-        let buckets = LibrarySizeEstimator.distribute(plan, workers: 4)
+        let buckets = LibrarySizeEstimator.distribute(bigPlan, workers: 4)
         #expect(buckets.count == 4)
         let loads = buckets.map { $0.map { $0.indexes.count }.reduce(0, +) }
         #expect(loads.reduce(0, +) == 1_400)
@@ -238,12 +256,30 @@ struct LibrarySizeEstimatorTests {
 
     @Test("distribute: zero or one worker gives one bucket with every read")
     func distributeOneWorker() {
-        let plan = LibrarySizeEstimator.samplePlan(photoCount: 100, stratumCounts: [3, 0, 0, 0])
+        let plan = LibrarySizeEstimator.firstRound(counts: [100, 3, 0, 0, 0])
         for workers in [0, 1] {
             let buckets = LibrarySizeEstimator.distribute(plan, workers: workers)
             #expect(buckets.count == 1)
-            #expect(buckets[0].map { $0.indexes.count }.reduce(0, +) == 103)
+            #expect(buckets[0].map { $0.indexes.count }.reduce(0, +) == 43)
         }
+    }
+
+    @Test("run: a paused run reads nothing more, goes on when resumed, and does not count the pause as its time")
+    func runPauses() async {
+        let source = FakeLibrarySource(photos: 900_000, stratumCounts: [20_000, 30_000, 5_000, 800]) { _, _ in 3_000_000 }
+        final class Box: @unchecked Sendable { var progress: LibraryEstimateProgress? }
+        let box = Box()
+        let progress = LibraryEstimateProgress { _ in box.progress?.isPaused = true }
+        box.progress = progress
+        let task = Task { await LibrarySizeEstimator.run(using: source, progress: progress) }
+        try? await Task.sleep(for: .milliseconds(1_500))
+        #expect(source.readCount == 72)
+        progress.isPaused = false
+        let run = await task.value
+        #expect(source.readCount > 1_300)
+        #expect(run.estimate != nil)
+        #expect(run.milliseconds < 1_200)
+        box.progress = nil
     }
 
     // MARK: run (with a fake library)
@@ -261,7 +297,7 @@ struct LibrarySizeEstimatorTests {
         #expect(run.failure == nil)
         #expect(run.estimate == LibraryEstimate(photos: 2_000, videos: 60, bytes: 8_000_000_000 + 5_000_000_000 + 8_000_000_000))
         #expect(run.milliseconds >= 0)
-        #expect(source.readCount == 400 + 50 + 10)
+        #expect(source.readCount <= 1_400 && source.readCount >= 1_300, "the small groups whole, the rest photos")
         #expect(source.distinctReadCount == source.readCount)
     }
 
@@ -270,8 +306,8 @@ struct LibrarySizeEstimatorTests {
         let source = FakeLibrarySource(photos: 900_000, stratumCounts: [20_000, 30_000, 5_000, 800]) { _, _ in 3_000_000 }
         let run = await LibrarySizeEstimator.run(using: source)
         #expect(run.estimate != nil)
-        #expect(source.readCount == 1_400)
-        #expect(source.distinctReadCount == 1_400)
+        #expect(source.readCount <= 1_400 && source.readCount >= 1_370)
+        #expect(source.distinctReadCount == source.readCount)
     }
 
     @Test("run: the first answer is there after 72 reads, long before the end")
@@ -337,7 +373,8 @@ struct LibrarySizeEstimatorTests {
         let run = await LibrarySizeEstimator.run(using: source)
         #expect(source.fetches == [.photos, .videos(stratum: 0), .videos(stratum: 1), .videos(stratum: 2), .videos(stratum: 3)])
         #expect(run.estimate?.videos == 83, "the video count is the sum of the strata")
-        #expect(source.readCount == 400 + 50 + 20 + 10 + 3)
+        #expect(source.readCount <= 1_400 && source.readCount >= 1_300)
+        #expect(source.distinctReadCount == source.readCount)
     }
 
     @Test("run: the time shows in milliseconds, and a slow source is reported as slow")

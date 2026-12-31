@@ -245,9 +245,9 @@ struct BinTipTests {
         #expect(d.string(forKey: NextPlanStore.aimKey) == "50GB", "the aim is the tier name, never a size")
         store.binWasEmptied(freed: gib(2))                                   // S = 49
         guard case .plan(.gb50, let second, _) = store.screen(clearedNow: gib(2), reclaimedTotal: gib(4)) else {
-            Issue.record("second empty is still About 1 GB to go"); return
+            Issue.record("second empty is a full bar"); return
         }
-        #expect(second == gib(1))
+        #expect(second == 0, "the library fits the plan: nothing to go")
         store.binWasEmptied(freed: gib(2))                                   // S = 47
         guard case .reached(.gb50, .gb200) = store.screen(clearedNow: gib(2), reclaimedTotal: gib(6)) else {
             Issue.record("third empty reaches the plan"); return
@@ -260,6 +260,115 @@ struct BinTipTests {
         for key in d.dictionaryRepresentation().keys where key.hasPrefix("nextPlan") {
             #expect(["nextPlan.reached", "nextPlan.aim"].contains(key))
         }
+    }
+
+    // MARK: One answer for the two screens
+
+    @Test("While the run goes on, \"You cleared\" shows the total only: no plan, no You did it, no aim from an early round")
+    func noClaimFromAnUnfinishedRun() async throws {
+        let d = defaults()
+        let store = NextPlanStore(defaults: d, estimator: { progress in
+            progress.publish(LibraryEstimate(photos: 10, videos: 5, bytes: Self.gib(52)))   // an early round, too low
+            try? await Task.sleep(for: .milliseconds(300))
+            return Self.run(58)
+        }, isFullAccess: { true })
+        store.startEstimate()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(store.estimate == gib(52), "the bin card may show it")
+        store.binWasEmptied(freed: gib(5))
+        #expect(store.screen(clearedNow: gib(5), reclaimedTotal: gib(5)) == .total)
+        #expect(store.aim == nil)
+        await store.waitForRun()
+        #expect(store.estimate == gib(53))
+        #expect(store.aim == .gb50, "the finished answer saves the aim")
+        #expect(store.reachedTiers.isEmpty)
+    }
+
+    @Test("\"You cleared\" and the savings screen name the same plan: both use the finished run")
+    func theTwoScreensAgree() async throws {
+        let store = NextPlanStore(defaults: defaults(), estimator: { progress in
+            progress.publish(LibraryEstimate(photos: 10, videos: 5, bytes: Self.gib(206)))
+            try? await Task.sleep(for: .milliseconds(200))
+            return Self.run(199)
+        }, isFullAccess: { true })
+        store.startEstimate()
+        try await Task.sleep(for: .milliseconds(50))
+        store.binWasEmptied(freed: gib(4))
+        await store.waitForRun()
+        guard case .plan(let tier, _, _) = store.screen(clearedNow: gib(4), reclaimedTotal: gib(4)) else {
+            Issue.record("a plan screen"); return
+        }
+        let shared = await store.sharedRun()
+        #expect(tier == .gb50, "195 GB: the next stop is under the 200 GB plan that holds it")
+        #expect(shared?.estimate?.bytes == gib(195))
+    }
+
+    @Test("The wait for a run ends at its limit")
+    func waitHasALimit() async {
+        let store = NextPlanStore(defaults: defaults(), estimator: { _ in
+            try? await Task.sleep(for: .seconds(2))
+            return Self.run(80)
+        }, isFullAccess: { true })
+        store.startEstimate()
+        let clock = ContinuousClock()
+        let started = clock.now
+        await store.waitForRun(upTo: .milliseconds(100))
+        #expect(started.duration(to: clock.now) < .seconds(1))
+        #expect(store.estimate == nil)
+    }
+
+    @Test("The bin closes: the run pauses, until the bin opens again or a screen waits for the answer")
+    func closedBinPausesTheRun() async throws {
+        var seen: LibraryEstimateProgress?
+        let store = NextPlanStore(defaults: defaults(), estimator: { progress in
+            seen = progress
+            try? await Task.sleep(for: .milliseconds(400))
+            return Self.run(80)
+        }, isFullAccess: { true })
+        store.startEstimate()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(seen?.isPaused == false)
+        store.binClosed()
+        #expect(seen?.isPaused == true)
+        store.startEstimate()
+        #expect(seen?.isPaused == false)
+        store.binClosed()
+        let waiter = Task { await store.sharedRun() }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(seen?.isPaused == false, "a screen waits for the answer")
+        waiter.cancel()
+        let cancelled = await waiter.value
+        #expect(cancelled == nil)
+        #expect(seen?.isPaused == true, "nobody waits any more")
+    }
+
+    @Test("The library loses every resource of a deleted asset; a copy made before the run is in the estimate already")
+    func libraryLoss() {
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let live = EmptiedAsset(libraryBytes: gib(7), replacementBytes: 0, queuedAt: start.addingTimeInterval(-100))
+        let shrunkBefore = EmptiedAsset(libraryBytes: gib(24), replacementBytes: gib(6), queuedAt: start.addingTimeInterval(-100))
+        let shrunkDuring = EmptiedAsset(libraryBytes: gib(24), replacementBytes: gib(6), queuedAt: start.addingTimeInterval(100))
+        #expect(NextPlanStore.libraryLoss([live, shrunkBefore], runStarted: start) == gib(31))
+        #expect(NextPlanStore.libraryLoss([shrunkDuring], runStarted: start) == gib(18))
+        #expect(NextPlanStore.libraryLoss([shrunkBefore], runStarted: nil) == gib(18))
+    }
+
+    @Test("Empty Bin takes what the library lost from the estimate, not the number the screen says")
+    func emptyTakesTheLibraryBytes() async throws {
+        let store = NextPlanStore(defaults: defaults(), estimator: { _ in Self.run(240) }, isFullAccess: { true })
+        store.startEstimate()
+        try await Task.sleep(for: .milliseconds(100))
+        let shrunk = EmptiedAsset(libraryBytes: gib(24), replacementBytes: gib(6), queuedAt: .distantPast)
+        store.binWasEmptied(freed: gib(18), gone: [shrunk])
+        #expect(store.estimate == gib(216))
+    }
+
+    @Test("The sizes read before a delete: measured ones as they are, the others scaled by their ratio")
+    func binSizesAreFilled() {
+        #expect(TrashService.libraryBytes(entryBytes: [10, 20], measured: [0: 25, 1: 40]) == [25, 40])
+        // Twice the one-resource size in the sample: the others too, and an entry with no size gets the mean.
+        #expect(TrashService.libraryBytes(entryBytes: [10, 30, 0], measured: [0: 20]) == [20, 60, 20])
+        #expect(TrashService.libraryBytes(entryBytes: [10, 30], measured: [:]) == [10, 30])
     }
 
     @Test("Fix 1: the computed target wins when it is larger than the aim, and the aim holds when it is not")

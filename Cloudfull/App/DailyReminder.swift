@@ -52,10 +52,12 @@ final class DailyReminder: ObservableObject {
     @Published private(set) var isEnabled: Bool
     /// The time of day, as a `Date` for `DatePicker`. Only the hour and
     /// minute are kept. A change to this value reschedules the notification
-    /// at once.
+    /// at once. The saved hour and minute are the truth: this `Date` is made
+    /// again from them when the time zone changes.
     @Published var time: Date {
         didSet {
-            let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
+            guard !remakingTime else { return }
+            let parts = calendarNow().dateComponents([.hour, .minute], from: time)
             defaults.set(parts.hour ?? 9, forKey: Keys.hour)
             defaults.set(parts.minute ?? 0, forKey: Keys.minute)
             if isEnabled { schedule() }
@@ -69,7 +71,10 @@ final class DailyReminder: ObservableObject {
     @Published private(set) var isAskVisible = false
 
     private(set) var askStage: AskStage
+    /// True while `time` is made again from the saved values, so `didSet` writes nothing.
+    private var remakingTime = false
     private let defaults: UserDefaults
+    private let calendarNow: () -> Calendar
     /// Path B before the first Empty Bin; new B also until the screens after it started.
     private let tipsAreUp: @MainActor () -> Bool
     private let center = UNUserNotificationCenter.current()
@@ -84,9 +89,11 @@ final class DailyReminder: ObservableObject {
     /// Internal, not private, so a unit test can use throwaway defaults.
     /// `shared` is the only instance the app builds.
     init(defaults: UserDefaults = .standard,
+         calendar: @escaping () -> Calendar = { Calendar.current },
          tipsAreUp: @escaping @MainActor () -> Bool = { StartPathStore.shared.tipsAreUp }) {
         self.defaults = defaults
         self.tipsAreUp = tipsAreUp
+        calendarNow = calendar
         isEnabled = defaults.bool(forKey: Keys.enabled)
         #if DEBUG
         if CommandLine.arguments.contains(Self.resetAskArgument) {
@@ -94,14 +101,41 @@ final class DailyReminder: ObservableObject {
         }
         #endif
         askStage = AskStage(rawValue: defaults.integer(forKey: Keys.askStage)) ?? .never
-        let hour = defaults.object(forKey: Keys.hour) as? Int ?? 9
-        // The default time is 9:02, not 9:00. An off-the-hour time avoids
-        // the notification burst that alarms and calendar alerts fire on
-        // the hour. The `?? 0` default on the write path above is
-        // different: it decomposes a `Date` the user picked, so it must
-        // not invent minutes.
-        let minute = defaults.object(forKey: Keys.minute) as? Int ?? 2
-        time = Calendar.current.date(from: DateComponents(hour: hour, minute: minute)) ?? Date()
+        let clock = Self.savedClock(defaults)
+        time = calendar().date(from: DateComponents(hour: clock.hour, minute: clock.minute)) ?? Date()
+    }
+
+    /// The default time is 9:02, not 9:00. An off-the-hour time avoids the
+    /// notification burst that alarms and calendar alerts fire on the hour.
+    /// The `?? 0` default on the write path of `time` is different: it
+    /// decomposes a `Date` the user picked, so it must not invent minutes.
+    private static func savedClock(_ defaults: UserDefaults) -> (hour: Int, minute: Int) {
+        (defaults.object(forKey: Keys.hour) as? Int ?? 9, defaults.object(forKey: Keys.minute) as? Int ?? 2)
+    }
+
+    /// The saved time of day in minutes. It changes only when the person changes it.
+    var clockMinutes: Int {
+        let clock = Self.savedClock(defaults)
+        return clock.hour * 60 + clock.minute
+    }
+
+    /// After a flight the old `Date` reads as another hour. Makes it again
+    /// from the saved values, for the Settings row.
+    private func remakeTimeIfNeeded() {
+        let clock = Self.savedClock(defaults)
+        let cal = calendarNow()
+        let shown = cal.dateComponents([.hour, .minute], from: time)
+        guard shown.hour != clock.hour || shown.minute != clock.minute,
+              let fresh = cal.date(from: DateComponents(hour: clock.hour, minute: clock.minute)) else { return }
+        remakingTime = true
+        time = fresh
+        remakingTime = false
+    }
+
+    /// The time zone changed while the app is in front.
+    func timeZoneChanged() {
+        remakeTimeIfNeeded()
+        if isEnabled, !isDenied { schedule() }
     }
 
     // MARK: - Enable / disable
@@ -141,6 +175,7 @@ final class DailyReminder: ObservableObject {
     /// notifications off, or back on, in iOS Settings while the app was
     /// closed. This reschedules an enabled reminder, which is idempotent.
     func refreshAuthorization() async {
+        remakeTimeIfNeeded()
         let status = await center.notificationSettings().authorizationStatus
         isDenied = status == .denied
         if isEnabled, status == .authorized { schedule() }
@@ -153,7 +188,8 @@ final class DailyReminder: ObservableObject {
         content.sound = .default
         content.userInfo = [Self.actionKey: Self.actionOnThisDate]
 
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: time)
+        let clock = Self.savedClock(defaults)
+        let parts = DateComponents(hour: clock.hour, minute: clock.minute)
         let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: true)
         let request = UNNotificationRequest(identifier: Self.notificationIdentifier, content: content, trigger: trigger)
         center.removePendingNotificationRequests(withIdentifiers: [Self.notificationIdentifier])
