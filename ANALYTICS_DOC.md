@@ -504,8 +504,7 @@ Some facts are about the install, not the session: `onboardingFlowVersion`,
 `skip.<reason>`; `shown` replaces a skip, a skip never replaces `shown`),
 `savings.tier` (`200GB`, `2TB`, `6TB` or `12TB`: the iCloud tier that holds the
 library), `savings.prices` (the price-table row: a storefront code, `euro` or
-`default`), `savings.libraryGB` and `savings.deleteGB` (whole GB, rounded to 5
-or 10 GB steps, as the person sees them). From 1.3.15, `savings.libraryGB` is in iCloud GB (binary, 1 GB = 1,073,741,824 bytes) and `savings.deleteGB` is in the GB of file sizes (decimal, 1 GB = 1,000,000,000 bytes), the unit the app counts cleared space in. (1.3.12) `paywall.messageSheet` = `1`: this install saw the "Message me" sheet (written when it first shows; it joins later records such as `firstPaid.monthly` and `purchase.lifetime.success` to "saw the sheet"). No money amount is recorded. The app stores them in a dictionary in `UserDefaults`
+`default`), `savings.libraryGB` (whole GB, rounded to 5 or 10 GB steps) and `savings.deleteGB`. From 1.3.15, `savings.libraryGB` is in iCloud GB (binary, 1 GB = 1,073,741,824 bytes) and `savings.deleteGB` is in the GB of file sizes (decimal, 1 GB = 1,000,000,000 bytes), the unit the app counts cleared space in, rounded UP to the next 5. Both facts stop in 1.3.15 (the savings path records no size). (1.3.12) `paywall.messageSheet` = `1`: this install saw the "Message me" sheet (written when it first shows; it joins later records such as `firstPaid.monthly` and `purchase.lifetime.success` to "saw the sheet"). No money amount is recorded. The app stores them in a dictionary in `UserDefaults`
 (`usage.installFacts`) and writes the whole dictionary into every session
 record when the session opens, next to the facts the ad gate sets. A report
 reads an install fact from any session of the install, newest first. The

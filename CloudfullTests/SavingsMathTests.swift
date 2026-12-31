@@ -346,11 +346,12 @@ struct SavingsMathTests {
             #expect(gib(gigabytes) <= result.fits.capacityBytes, "\(gigabytes) fits")
             #expect(gib(gigabytes) > result.smaller.capacityBytes, "\(gigabytes) needs no smaller plan")
             #expect(result.libraryGB <= result.fits.capacity && result.libraryGB > result.smaller.capacity, "\(gigabytes) shown")
-            // The 2 TB and 6 TB plans may show 2 GB over: a plan size is binary, the delete amount is decimal
-            // file GB, and both shown numbers are rounded. The exact check below still holds.
+            // The two shown numbers mix two units (the library in binary iCloud GB, the delete amount in decimal file
+            // GB) and both are rounded, so this is only a rough check: the 2 TB and 6 TB plans may show 2 GB over.
+            // The exact check below is the real one.
             let over = result.smaller == .tb2 || result.smaller == .tb6 ? 2 : 0
             #expect(result.libraryGB - result.deleteGB <= result.smaller.capacity + over, "\(gigabytes) delete, shown")
-            #expect(gib(gigabytes) - Int64(result.deleteGB) * ICloudTier.bytesPerGB < result.smaller.capacityBytes,
+            #expect(gib(gigabytes) - Int64(result.deleteGB) * 1_000_000_000 <= result.smaller.capacityBytes,
                     "\(gigabytes) delete, exact")
             gigabytes += 0.7
         }
