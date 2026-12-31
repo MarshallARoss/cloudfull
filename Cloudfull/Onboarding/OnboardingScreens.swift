@@ -295,20 +295,24 @@ struct DailyCleanUpScreen: View {
                         onButton: @escaping (OnboardingButton) -> Void) -> some View {
         // Skip sits above Enable (owner, 2026-12-13); each keeps its own style.
         // No button before the wheel moved (owner, 2026-12-30). Their space stays, so nothing moves when they come.
-        VStack(spacing: 8) {
+        // `hidden()` keeps the space; the buttons that can be seen, tapped and read exist only after the move.
+        // Opacity 0 with `accessibilityHidden` left both buttons in the accessibility tree.
+        let stack = VStack(spacing: 8) {
             Button(words.skip) { wheel.press(.skip, onButton: onButton) }
                 .buttonStyle(SkySecondaryButtonStyle())
                 .accessibilityIdentifier("onboarding_skip")
-                .disabled(isBusy || !wheel.moved)
+                .disabled(isBusy)
             Button(words.enable) { wheel.press(.enableNotifications, onButton: onButton) }
                 .buttonStyle(SkyPrimaryButtonStyle())
                 .accessibilityIdentifier("onboarding_enable_notifications")
-                .disabled(isBusy || !wheel.moved)
+                .disabled(isBusy)
         }
-        .opacity(wheel.moved ? 1 : 0)
-        .allowsHitTesting(wheel.moved)
-        .accessibilityHidden(!wheel.moved)
-        .animation(.easeIn(duration: 0.25), value: wheel.moved)
+        return stack
+            .hidden()
+            .overlay {
+                if wheel.moved { stack.transition(.opacity) }
+            }
+            .animation(.easeIn(duration: 0.25), value: wheel.moved)
     }
 }
 

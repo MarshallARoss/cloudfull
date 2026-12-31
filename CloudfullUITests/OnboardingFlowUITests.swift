@@ -79,7 +79,13 @@ final class OnboardingFlowUITests: FeedUITestCase {
         let wheel = app.pickerWheels.firstMatch
         XCTAssertTrue(wheel.waitForExistence(timeout: 5), "no time wheel", file: file, line: line)
         XCTAssertFalse(app.buttons["onboarding_skip"].exists, "a button shows before the wheel moved", file: file, line: line)
-        wheel.swipeUp()
+        // A drag from the middle of the wheel, as a finger does: `swipeUp()` on the wheel element does not reach it.
+        let before = wheel.value as? String
+        let middle = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -90)),
+                     withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(waitFor(timeout: 10) { (wheel.value as? String) != before }, "the time wheel did not move",
+                      file: file, line: line)
     }
 
     /// True while the app's real share sheet (the walk-through's last beat)

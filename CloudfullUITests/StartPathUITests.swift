@@ -89,10 +89,7 @@ final class StartPathUITests: XCTestCase {
         let wheel = app.pickerWheels.firstMatch
         XCTAssertTrue(wheel.waitForExistence(timeout: 120), "no time wheel")
         next("notifications")
-        for _ in 0..<4 where !element("onboarding_skip").exists {
-            wheel.swipeUp()
-            _ = element("onboarding_skip").waitForExistence(timeout: 5)
-        }
+        moveWheel(wheel)
         see("onboarding_skip")
         next("notifications-time-picked")
         // The app ignores a tap while a screen slides in (seen on a very slow computer): tap again, as a person does.
@@ -521,10 +518,7 @@ final class StartPathUITests: XCTestCase {
         XCTAssertTrue(wheel.waitForExistence(timeout: 30), "no time wheel")
         XCTAssertFalse(element("onboarding_skip").exists, "a button before the wheel moved")
         picture("\(name)-notifications")
-        for _ in 0..<4 where !element("onboarding_skip").exists {
-            wheel.swipeUp()
-            _ = element("onboarding_skip").waitForExistence(timeout: 5)
-        }
+        moveWheel(wheel)
         see("onboarding_skip")
         picture("\(name)-notifications-time-picked")
         // The app ignores a tap while a screen slides in: tap again, as a person does.
@@ -533,6 +527,17 @@ final class StartPathUITests: XCTestCase {
             _ = element("onboarding_skip").waitForNonExistence(timeout: 10)
         }
         XCTAssertFalse(element("onboarding_skip").exists, "screen 5 did not go")
+    }
+
+    /// Drags the hour wheel from its middle, as a finger does, and proves that the time changed. (`swipeUp()` on the
+    /// wheel element does not reach the wheel of this screen: the time and the buttons stayed as before.)
+    private func moveWheel(_ wheel: XCUIElement) {
+        let before = wheel.value as? String
+        let middle = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -90)),
+                     withVelocity: .slow, thenHoldForDuration: 0.1)
+        let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value != %@", before ?? ""), object: wheel)
+        XCTAssertEqual(XCTWaiter().wait(for: [changed], timeout: 10), .completed, "the time wheel did not move: \(before ?? "?")")
     }
 
     /// From "Keep the best": the numbers screen, then the price.
