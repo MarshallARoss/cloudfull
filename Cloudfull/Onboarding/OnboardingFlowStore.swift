@@ -437,7 +437,7 @@ final class OnboardingFlowStore: ObservableObject {
         self.forcedVariant = inputs != nil ? nil : OnboardingFlowLaunch.savingsVariant
         if inputs == nil, OnboardingFlowLaunch.resetsSavings {
             defaults.removeObject(forKey: Self.savingsVariantKey)
-            defaults.removeObject(forKey: Self.savingsPlanKey)
+            SavingsPlanPrice.reset(defaults)
         }
         let draw = randomVariant ?? (inputs != nil ? { .chat } : { OnboardingFlowStore.randomSavingsVariant() })
         self.factsCannotSettle = factsCannotSettle ?? (inputs != nil ? { false } : { NetworkPath.shared.hasAnswer && !NetworkPath.shared.isSatisfied })
@@ -1040,7 +1040,10 @@ final class OnboardingFlowStore: ObservableObject {
         savingsRun = run
         savingsRunIsEarly = false
         // Only a finished answer is shared: an early one is coarse, and the bin makes its own full run.
-        if let library = run.estimate { sharedEstimate?.adopt(library) }
+        if let library = run.estimate {
+            SavingsPlanPrice.note(bytes: library.bytes, defaults: defaults)
+            sharedEstimate?.adopt(library)
+        }
         decideSavingsIfReady()
     }
 
@@ -1157,7 +1160,10 @@ final class OnboardingFlowStore: ObservableObject {
         // The products may have loaded after the storefront was read: the euro row needs the product currency now.
         if let currency = savingsProductCurrency() { front.productCurrency = currency }
         let decision = SavingsDecision.make(run: run, storefront: front,
-                                            table: savingsPricesOverride ?? ICloudPriceTable.shared, product: savingsProduct)
+                                            table: savingsPricesOverride ?? ICloudPriceTable.shared) { plan in
+            // A person who has seen a lower price keeps it.
+            savingsProduct(SavingsPlanPrice.priceTier(for: plan, defaults: defaults))
+        }
         if case .skip(.noProduct) = decision, !final { return }
         savingsToken += 1
         send(.savingsDecided(decision))
@@ -1240,7 +1246,7 @@ final class OnboardingFlowStore: ObservableObject {
                 if forcedVariant == nil, Self.savedVariant(defaults) == nil {
                     defaults.set(variant.rawValue, forKey: Self.savingsVariantKey)
                 }
-                defaults.set(plan.analyticsName, forKey: Self.savingsPlanKey)
+                SavingsPlanPrice.notePathStarted(fits: plan, defaults: defaults)
             case .settleFactsQuietly:
                 settleFactsQuietly()
             case .clearPrice:

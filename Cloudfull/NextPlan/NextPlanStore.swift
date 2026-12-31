@@ -40,6 +40,8 @@ enum AfterEmptyBin {
 @MainActor
 final class NextPlanStore: ObservableObject {
     static let shared = NextPlanStore(onFinalEstimate: { bytes in
+        // The price of this person follows the plan the library needs.
+        SavingsPlanPrice.note(bytes: bytes, defaults: .standard)
         #if DEBUG
         // A made-up size from a debug argument must not go out as real.
         if OnboardingFlowLaunch.usesDebugSavings { return }

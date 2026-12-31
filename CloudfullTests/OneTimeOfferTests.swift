@@ -137,7 +137,9 @@ extension EntitlementsStoreKitTests {
     func storefrontChange() async {
         defer { tearDown() }
         let source = FakeStoreFactsSource()
-        let e = await offerStore(word: "2TB", source: source)
+        let seen = oneTimeDefaults(word: "2TB")
+        seen.set("chat", forKey: OnboardingFlowStore.savingsVariantKey)
+        let e = await offerStore(source: source, defaults: seen)
         #expect(e.laterSavingBand == nil, "no country read, no band")
         await e.storefrontChanged("USA")
         #expect(e.laterSavingBand != nil)
@@ -150,8 +152,8 @@ extension EntitlementsStoreKitTests {
         #expect(e.products.map(\.id) == [StoreProducts.legacyLifetime])
         // The band is about Apple's price, so it also shows next to the fallback price.
         #expect(e.laterSavingBand != nil)
-        // No saved word: a person who never saw the path gets no band.
-        let other = await offerStore(source: FakeStoreFactsSource())
+        // A saved word alone: a person who never saw the path gets no band.
+        let other = await offerStore(word: "6TB", source: FakeStoreFactsSource())
         await other.storefrontChanged("USA")
         #expect(other.laterSavingBand == nil)
     }

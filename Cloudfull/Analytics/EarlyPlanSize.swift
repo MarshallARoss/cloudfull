@@ -8,14 +8,15 @@
 
 import Foundation
 
-/// Reads the library size once per install for the plan-size ad events (1.3.15), for people who never open the bin and
-/// never meet the savings path. It waits until the feed is up and quiet, runs at low priority with one worker, and
+/// Reads the library size once per install for the plan-size ad events and for the person's one-time price (1.3.15,
+/// `SavingsPlanPrice`), for people who never open the bin and never meet the savings path. It waits until the feed is up and quiet, runs at low priority with one worker, and
 /// pauses while the person scrolls. `PermissionGateView` calls `tick` once a second.
 @MainActor
 final class EarlyPlanSize {
     /// What `tick` needs to know now.
     struct Conditions: Equatable {
-        /// The gate is open and no finished estimate was handed over yet (`AdEvents.wantsPlanSize`).
+        /// No finished estimate was handed over yet to the ad events (`AdEvents.wantsPlanSize`), or a person with no
+        /// plan has no saved plan word yet.
         var wantsPlanSize: Bool
         /// The app is in front with full Photos access, the first deck is dealt, and nothing is on top of the feed or
         /// reads the library for a screen.

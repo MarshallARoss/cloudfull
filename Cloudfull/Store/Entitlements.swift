@@ -1026,11 +1026,11 @@ final class Entitlements: ObservableObject {
     var offeredMonthlyID: String {
         StoreProducts.monthlyFallbackChain.first { id in products.contains { $0.id == id } } ?? StoreProducts.monthly
     }
-    /// The plan word of the last savings path that showed (`2TB`, `6TB`, `12TB`). No size and no money is saved.
+    /// The plan word that prices this person (`2TB`, `6TB`, `12TB`, `SavingsPlanPrice`). No size and no money is saved.
     private var savedPlanWord: String? { defaults.string(forKey: OnboardingFlowStore.savingsPlanKey) }
 
     /// The one-time product the price screen sells (1.3.15): the price of the saved plan word; `lifetime.999` when that
-    /// one did not load or no path showed; else the first earlier lifetime that loaded. Never a product the app cannot
+    /// one did not load or no word is saved; else the first earlier lifetime that loaded. Never a product the app cannot
     /// sell, unless nothing is loaded yet.
     var offeredOneTimeID: String {
         let wanted = StoreProducts.oneTimeID(forPlan: savedPlanWord)
@@ -1044,11 +1044,18 @@ final class Entitlements: ObservableObject {
         return product?.priceFormatStyle.currencyCode
     }
 
+    /// The price screen shows the amount of this product: the person keeps this price or a lower one.
+    func noteShownPrice(_ productID: String) {
+        SavingsPlanPrice.noteShown(productID: productID, defaults: defaults)
+    }
+
     /// The saving for the band of a price screen that no savings path raised: only for a person who saw the path once
-    /// (a saved plan word). Computed from the word, the iCloud price table and the App Store country. Nil when the
+    /// (a saved variant), never because of the plan word alone. Computed from the plan the path showed, the iCloud price table and the App Store country. Nil when the
     /// country is not read, the plan is not in the row, or the currency differs from the offered product.
     var laterSavingBand: String? {
-        guard let word = savedPlanWord, let plan = ICloudTier.allCases.first(where: { $0.analyticsName == word }),
+        guard defaults.string(forKey: OnboardingFlowStore.savingsVariantKey) != nil,
+              let word = defaults.string(forKey: SavingsPlanPrice.seenPlanKey) ?? savedPlanWord,
+              let plan = ICloudTier.allCases.first(where: { $0.analyticsName == word }),
               let code = storefrontCode, let product = products.first(where: { $0.id == offeredOneTimeID }) else { return nil }
         return Self.savingText(plan: plan, storefront: code, table: .shared, style: product.priceFormatStyle)
     }

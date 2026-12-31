@@ -521,7 +521,10 @@ struct PaywallView: View {
     private func freeze(_ now: PaywallOffered?) {
         if let frozen, let product = entitlements.products.first(where: { $0.id == frozen.id }),
            product.priceFormatStyle.currencyCode == frozen.currency { return }
-        if let now { frozen = now }
+        if let now {
+            frozen = now
+            entitlements.noteShownPrice(now.id)
+        }
     }
 
     // MARK: - The saving band

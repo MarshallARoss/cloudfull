@@ -185,7 +185,9 @@ struct SavingsPathFlowTests {
         let first = store(d, variant: .pile)
         await decided(first)
         #expect(d.string(forKey: OnboardingFlowStore.savingsVariantKey) == nil)
-        #expect(d.string(forKey: OnboardingFlowStore.savingsPlanKey) == nil)
+        // The finished estimate alone names the plan, so the price is right also with no path.
+        #expect(d.string(forKey: OnboardingFlowStore.savingsPlanKey) == "2TB")
+        #expect(!d.bool(forKey: SavingsPlanPrice.shownKey))
         due(first)
         #expect(first.state.screen == .savingsPay)
         #expect(d.string(forKey: OnboardingFlowStore.savingsVariantKey) == "pile")
@@ -196,7 +198,12 @@ struct SavingsPathFlowTests {
         await decided(again)
         due(again)
         #expect(d.string(forKey: OnboardingFlowStore.savingsVariantKey) == "pile")
-        #expect(d.string(forKey: OnboardingFlowStore.savingsPlanKey) == "6TB", "the last path that showed")
+        #expect(d.string(forKey: OnboardingFlowStore.savingsPlanKey) == "2TB", "a shown price never goes up")
+        #expect(d.string(forKey: SavingsPlanPrice.seenPlanKey) == "6TB", "the band tells what the path showed")
+        #expect(again.state.savingsDecision.map { decision in
+            guard case .show(let offer) = decision else { return false }
+            return offer.fits == .tb6 && offer.product.id == StoreProducts.legacyLifetime
+        } == true, "the words are about the 6 TB plan, the price is the one already shown")
     }
 
     @Test("A skipped person saves nothing; a path seen before and then skipped keeps the saved plan")
@@ -207,7 +214,7 @@ struct SavingsPathFlowTests {
         due(small)
         #expect(small.state.savingsDecision == .skip(.underTwoTB))
         #expect(d.string(forKey: OnboardingFlowStore.savingsVariantKey) == nil)
-        #expect(d.string(forKey: OnboardingFlowStore.savingsPlanKey) == nil)
+        #expect(d.string(forKey: OnboardingFlowStore.savingsPlanKey) == "2TB", "9.99 up to 2 TB")
 
         d.set("6TB", forKey: OnboardingFlowStore.savingsPlanKey)
         let later = store(d, run: LibraryEstimateRun(estimate: nil, failure: .fewSamples, milliseconds: 1))

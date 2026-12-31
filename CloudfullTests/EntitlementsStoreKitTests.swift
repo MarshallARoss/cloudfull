@@ -72,6 +72,7 @@ struct EntitlementsStoreKitTests {
         AccessOverride.shared.value = .auto
         UserDefaults.standard.removeObject(forKey: "usage.installFacts")   // F4/F6 facts of one test must not reach the next
         FirstPayment.debugReset(defaults: .standard)   // a purchase test must not leave a first-payment marker behind
+        SavingsPlanPrice.reset(.standard)   // a price screen on screen saves the price it showed
     }
 
     /// Polls `condition` on the main actor until it is true or `timeout`

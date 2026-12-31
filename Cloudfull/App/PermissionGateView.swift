@@ -338,6 +338,7 @@ struct PermissionGateView: View {
         // Not with a made-up size, nor under the UI-test shortcut.
         guard !OnboardingFlowLaunch.usesDebugSavings, !OnboardingFlowLaunch.isTestShortcut else { return }
         let wants = AdEvents.shared.wantsPlanSize
+            || (entitlements.access == .locked && SavingsPlanPrice.savedPlan(.standard) == nil)
         guard wants || planSize.started else { return }
         let allowed = wants
             && scenePhase == .active
