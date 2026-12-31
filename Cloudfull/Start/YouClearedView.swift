@@ -18,13 +18,34 @@ struct ClearedContent: Equatable, Identifiable {
     let isEstimated: Bool
     /// T: all the bytes Empty Bin ever freed (includes `bytes`).
     let total: Int64
-    let screen: NextPlanScreen
+    var screen: NextPlanScreen
     /// False for path B's first empty: no Share there.
     let showsShare: Bool
     /// The plan that screen 6 shows. It is used up (saved by name) only when the screen is on screen.
     var reachedTier: ICloudTier? = nil
     /// `cleared.gbToGo`, a band only, counted when the screen is on screen.
     var toGoBand: String? = nil
+    var planBar: PlanBar = .known
+
+    /// Whether the size of the library was there when the screen was made.
+    enum PlanBar: Equatable {
+        case known
+        /// Still on its way: the screen shows with an empty bar.
+        case waiting
+        /// It came (or did not come) while the screen was up. The screen keeps the layout it started with.
+        case late
+    }
+
+    /// The screen that is up takes the late answer. "You did it!" does not replace a screen that somebody reads: the
+    /// plan stays saved, and the next Empty Bin shows it.
+    func filled(with answer: ClearedContent) -> ClearedContent {
+        var content = self
+        content.planBar = .late
+        if case .reached = answer.screen { return content }
+        content.screen = answer.screen
+        content.toGoBand = answer.toGoBand
+        return content
+    }
 }
 
 /// What counts when the screen after Empty Bin is really on screen. A screen that was never made (the sheet closed
@@ -39,6 +60,39 @@ enum ClearedCounting {
         }
         if let band = content.toGoBand { usage.clearedGBToGo(band: band) }
         usage.clearedShown(kind: content.screen.kind)
+    }
+}
+
+/// Counts one screen after Empty Bin one time: when it is on screen and its bar is settled, or when it closes first.
+@MainActor
+final class ClearedCounter {
+    private var isUp = false
+    private var isCounted = false
+
+    /// A new screen is made.
+    func start() {
+        isUp = false
+        isCounted = false
+    }
+
+    func shown(_ content: ClearedContent?, nextPlan: NextPlanStore, usage: Usage) {
+        isUp = true
+        changed(content, nextPlan: nextPlan, usage: usage)
+    }
+
+    func changed(_ content: ClearedContent?, nextPlan: NextPlanStore, usage: Usage) {
+        guard content?.planBar != .waiting else { return }
+        count(content, nextPlan: nextPlan, usage: usage)
+    }
+
+    func closes(_ content: ClearedContent?, nextPlan: NextPlanStore, usage: Usage) {
+        count(content, nextPlan: nextPlan, usage: usage)
+    }
+
+    private func count(_ content: ClearedContent?, nextPlan: NextPlanStore, usage: Usage) {
+        guard isUp, !isCounted, content != nil else { return }
+        isCounted = true
+        ClearedCounting.shown(content, nextPlan: nextPlan, usage: usage)
     }
 }
 
@@ -151,6 +205,7 @@ struct YouClearedView: View {
                 .accessibilityIdentifier("share_sheet_host")
         }
         .animation(.easeInOut(duration: 0.2), value: showsSteps)
+        .animation(.easeInOut(duration: 0.3), value: content.planBar)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(OnboardingStyle.sky.ignoresSafeArea())
         .environment(\.colorScheme, .light)
@@ -165,6 +220,7 @@ struct YouClearedView: View {
     }
 
     private var layout: OnboardingLayout {
+        guard content.planBar == .known else { return .top }
         switch content.screen {
         case .plan, .near: return .top
         case .total, .reached: return .hero
@@ -172,6 +228,7 @@ struct YouClearedView: View {
     }
 
     private var cloudWidth: CGFloat {
+        guard content.planBar == .known else { return compact ? 90 : 118 }
         switch content.screen {
         case .plan, .near: return compact ? 90 : 118
         case .total, .reached: return compact ? 120 : 150
@@ -193,6 +250,12 @@ struct YouClearedView: View {
         case .near(let goal, _, let fraction):
             ClearedBarCard(title: ClearedCopy.nextStopCleared(SavingsCopy.gb(goal)), fraction: fraction,
                            left: leftLabel, right: SavingsCopy.gb(goal))
+                .padding(.top, 8)
+            streakCard.padding(.top, 12)
+            note(ClearedCopy.estimatedNote)
+        case .total where content.planBar == .waiting:
+            ClearedBarCard(title: ClearedCopy.nextStopPlan(ICloudTier.gb200.displaySize), fraction: 0,
+                           left: leftLabel, right: "", isWaiting: true)
                 .padding(.top, 8)
             streakCard.padding(.top, 12)
             note(ClearedCopy.estimatedNote)
@@ -314,12 +377,15 @@ private struct ClearedBarCard: View {
     let fraction: Double
     let left: String
     let right: String
+    /// The plan is not known yet: the title is a gray line (its text only gives the line its length).
+    var isWaiting = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.footnote.weight(.bold))
                 .foregroundStyle(OnboardingStyle.navy)
+                .redacted(reason: isWaiting ? .placeholder : [])
                 .fixedSize(horizontal: false, vertical: true)
             ClearedBar(fraction: fraction, track: Color.black.opacity(0.1), fill: OnboardingStyle.sky)
                 .frame(height: 8)
@@ -336,8 +402,8 @@ private struct ClearedBarCard: View {
         .background(RoundedRectangle(cornerRadius: OnboardingStyle.listCardRadius, style: .continuous).fill(Color.white))
         .overlay(RoundedRectangle(cornerRadius: OnboardingStyle.listCardRadius, style: .continuous).stroke(Color.black.opacity(0.12), lineWidth: 1))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(title). \(left). \(right)")
-        .accessibilityIdentifier("cleared_bar")
+        .accessibilityLabel(isWaiting ? left : "\(title). \(left). \(right)")
+        .accessibilityIdentifier(isWaiting ? "cleared_bar_waiting" : "cleared_bar")
     }
 }
 

@@ -321,13 +321,8 @@ struct BinTipTests {
         #expect(store.estimate == nil)
     }
 
-    @Test("After Empty Bin the wait for a run is 3 seconds at most")
-    func emptyWaitLimit() {
-        #expect(NextPlanStore.emptyWaitLimit == .seconds(3))
-    }
-
-    @Test("The first Empty Bin is saved before the wait for the run, so an app that ends in the wait keeps it")
-    func emptyIsSavedBeforeTheWait() async throws {
+    @Test("The first Empty Bin is saved at once, also while a run is on its way, and the late answer loses what was emptied")
+    func emptyIsSavedAtOnce() async throws {
         let d = defaults()
         let paths = StartPathStore(defaults: d, takesPart: true, adFirstItem: {}, adFirstEmpty: {}, usage: nil)
         paths.begin(isNewInstall: true, savedStage: nil)
@@ -336,20 +331,60 @@ struct BinTipTests {
             return Self.run(80)
         }, isFullAccess: { true })
         store.startEstimate()
-        final class Seen { var first: Bool?; var waited = false }
-        let seen = Seen()
-        let task = Task { @MainActor in
-            await AfterEmptyBin.saveThenWait(freed: Self.gib(2), gone: [], isEstimated: false, nextPlan: store,
-                                             startPath: paths) { seen.first = $0 }
-            seen.waited = true
-        }
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(!seen.waited, "the run is still on its way")
-        #expect(seen.first == true)
+        let isFirst = AfterEmptyBin.save(freed: Self.gib(2), gone: [], isEstimated: false, nextPlan: store, startPath: paths)
+        #expect(isFirst)
+        #expect(store.isEstimating, "nothing waited for the run")
         #expect(d.bool(forKey: StartPathStore.emptiedKey))
         #expect(paths.cleared != nil, "the price is held")
-        await task.value
+        await store.waitForRun()
         #expect(store.estimate == gib(78), "the answer minus what was emptied")
+    }
+
+    private func cleared(_ screen: NextPlanScreen, bar: ClearedContent.PlanBar = .known, reached: ICloudTier? = nil,
+                         band: String? = nil) -> ClearedContent {
+        ClearedContent(bytes: 2_000_000_000, isEstimated: false, total: 2_000_000_000, screen: screen, showsShare: false,
+                       reachedTier: reached, toGoBand: band, planBar: bar)
+    }
+
+    @Test("A late plan fills the bar of the screen that is up; a late \"You did it!\" does not replace it")
+    func latePlanFillsTheBar() {
+        let waiting = cleared(.total, bar: .waiting)
+        let plan = NextPlanScreen.plan(tier: .gb50, toGoBytes: 5_000_000_000, fraction: 0.3)
+        #expect(waiting.filled(with: cleared(plan, band: "0-10")) == cleared(plan, bar: .late, band: "0-10"))
+        #expect(waiting.filled(with: cleared(.total)) == cleared(.total, bar: .late), "no answer: the bar goes away")
+        let reached = cleared(.reached(tier: .gb50, fitsBefore: .gb200), reached: .gb50)
+        #expect(waiting.filled(with: reached) == cleared(.total, bar: .late), "the plan is not used up")
+        #expect(waiting.filled(with: cleared(plan)).id == waiting.id, "the same screen, not a new one")
+    }
+
+    @Test("A screen that waits for its plan counts one time: with the plan, or as the total when it closes first")
+    func waitingScreenCountsOnce() {
+        let d = defaults()
+        let plan = NextPlanStore(defaults: d, estimator: { _ in Self.run(80) }, isFullAccess: { true })
+        let waiting = cleared(.total, bar: .waiting)
+        let filled = waiting.filled(with: cleared(.plan(tier: .gb50, toGoBytes: 5_000_000_000, fraction: 0.3), band: "0-10"))
+        func counts(_ steps: (ClearedCounter, Usage) -> Void) -> [String: Int] {
+            let usage = Usage(defaults: defaults())
+            let counter = ClearedCounter()
+            counter.start()
+            steps(counter, usage)
+            return usage.current.counts.filter { $0.key.hasPrefix("cleared.shown.") }
+        }
+        #expect(counts { c, u in
+            c.shown(waiting, nextPlan: plan, usage: u)
+            c.changed(filled, nextPlan: plan, usage: u)
+            c.closes(filled, nextPlan: plan, usage: u)
+            c.closes(filled, nextPlan: plan, usage: u)
+        } == ["cleared.shown.plan": 1])
+        #expect(counts { c, u in
+            c.shown(waiting, nextPlan: plan, usage: u)
+            c.closes(waiting, nextPlan: plan, usage: u)
+        } == ["cleared.shown.total": 1])
+        #expect(counts { c, u in   // the plan came before the screen was up
+            c.changed(filled, nextPlan: plan, usage: u)
+            c.shown(filled, nextPlan: plan, usage: u)
+        } == ["cleared.shown.plan": 1])
+        #expect(counts { c, u in c.closes(nil, nextPlan: plan, usage: u) }.isEmpty, "a screen that nobody saw")
     }
 
     @Test("While Empty Bin works the bin never shows as empty")

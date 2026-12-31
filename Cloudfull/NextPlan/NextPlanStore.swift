@@ -23,15 +23,13 @@ struct EmptiedAsset: Equatable, Sendable {
 /// What an Empty Bin that deleted something does before "You cleared".
 @MainActor
 enum AfterEmptyBin {
-    /// The library loses what was deleted, and path B saves that its bin was emptied. BOTH happen before the wait for a
-    /// run that is still on its way: the app can end during that wait, and the first Empty Bin must not be lost.
-    /// `saved` runs before the wait too; true means path B's first Empty Bin.
-    static func saveThenWait(freed: Int64, gone: [EmptiedAsset], isEstimated: Bool, nextPlan: NextPlanStore,
-                             startPath: StartPathStore, saved: (Bool) -> Void) async {
+    /// The library loses what was deleted, and path B saves that its bin was emptied. Nothing waits here: the app can
+    /// end at any moment, and the first Empty Bin must not be lost. True: path B's first Empty Bin.
+    static func save(freed: Int64, gone: [EmptiedAsset], isEstimated: Bool, nextPlan: NextPlanStore,
+                     startPath: StartPathStore) -> Bool {
         // The estimate is not made again on this screen. First: the savings screen that path B starts needs it.
         nextPlan.binWasEmptied(freed: freed, gone: gone)
-        saved(startPath.binWasEmptied(bytes: freed, isEstimated: isEstimated))
-        await nextPlan.waitForRun()
+        return startPath.binWasEmptied(bytes: freed, isEstimated: isEstimated)
     }
 }
 
@@ -56,8 +54,8 @@ final class NextPlanStore: ObservableObject {
     static let aimKey = "nextPlan.aim"
     /// One estimate is kept this long in memory (1 hour), minus what was emptied.
     static let keepSeconds: TimeInterval = 3_600
-    /// The longest "You cleared" waits for a run that is still on its way.
-    nonisolated static let emptyWaitLimit: Duration = .seconds(3)
+    /// "You cleared" shows at once. The longest its plan bar waits for a run that is still on its way.
+    nonisolated static let planBarWaitLimit: Duration = .seconds(10)
 
     /// S: the estimated library now, in bytes. Includes the bin until it is emptied. Nil: not ready, limited access, or
     /// the estimate failed.
@@ -244,9 +242,8 @@ final class NextPlanStore: ObservableObject {
         applyPause()
     }
 
-    /// After an Empty Bin, before "You cleared": that screen shows a library number only from a finished run, so it
-    /// waits a short time for one.
-    func waitForRun(upTo limit: Duration = NextPlanStore.emptyWaitLimit) async {
+    /// The plan bar of "You cleared" shows a library number only from a finished run, so it waits for one.
+    func waitForRun(upTo limit: Duration = NextPlanStore.planBarWaitLimit) async {
         guard running != nil else { return }
         await waitForRunToEnd(upTo: limit)
     }
