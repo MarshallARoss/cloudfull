@@ -7,10 +7,11 @@
 //
 
 import Foundation
+import Photos
 import StoreKit
 
-/// The estimated library, for the bin card and the screen after Empty Bin. The numbers live in memory only: a
-/// person's library size never goes to disk. Only the names of the plans already shown on screen 6 are saved.
+/// The estimated library, for the bin card, the screen after Empty Bin and the savings screen: one shared run, so the
+/// screens agree. The numbers live in memory only: a person's library size never goes to disk. Only the names of the plans already shown on screen 6 are saved.
 @MainActor
 final class NextPlanStore: ObservableObject {
     static let shared = NextPlanStore()
@@ -29,66 +30,160 @@ final class NextPlanStore: ObservableObject {
     private var estimateDate: Date?
 
     private let defaults: UserDefaults
-    private let estimator: () async -> Int64?
+    private let estimator: (LibraryEstimateProgress) async -> LibraryEstimateRun
+    private let counter: () async -> (photos: Int, videos: Int)?
     private let isFullAccess: @MainActor () -> Bool
     private let now: () -> Date
     private var running: Task<Void, Never>?
-    /// What Empty Bin freed while the estimate still ran. The answer counts those bytes (it started before the empty),
-    /// so the library now is the answer minus them, and the plan the person crossed is known from the answer.
-    private var freedWhileRunning: Int64 = 0
+    private var progress: LibraryEstimateProgress?
+    private var runNumber = 0
+    /// What Empty Bin freed since the run started. Its answers count those bytes (it started before the empty), so the
+    /// library now is the answer minus them, and the plan the person crossed is known from the answer.
+    private var freedSinceStart: Int64 = 0
+    /// The counts of the run, and the counts taken again after an empty.
+    private var runCounts: (photos: Int, videos: Int)?
+    private var recounted: (photos: Int, videos: Int)?
+    private var recount: Task<Void, Never>?
+    private var runMilliseconds = 0
 
+    /// `estimator` is a fake in tests; `counter` gives the two exact counts (nil: keep the counts of the run).
     init(defaults: UserDefaults = .standard,
-         estimator: (() async -> Int64?)? = nil,
+         estimator: ((LibraryEstimateProgress) async -> LibraryEstimateRun)? = nil,
+         counter: (() async -> (photos: Int, videos: Int)?)? = nil,
          isFullAccess: @escaping @MainActor () -> Bool = { PhotoLibraryService.shared.authStatus == .authorized },
          now: @escaping () -> Date = { Date() }) {
         self.defaults = defaults
         self.isFullAccess = isFullAccess
         self.now = now
-        self.estimator = estimator ?? {
+        self.counter = counter ?? (estimator != nil ? { nil } : { await NextPlanStore.libraryCounts() })
+        self.estimator = estimator ?? { progress in
             #if DEBUG
-            if let gigabytes = OnboardingFlowLaunch.savingsGigabytes { return Int64(gigabytes * 1e9) }
+            if let gigabytes = OnboardingFlowLaunch.savingsGigabytes {
+                let library = LibraryEstimate(photos: 44_801, videos: 3_412,
+                                              bytes: Int64(gigabytes * Double(ICloudTier.bytesPerGB)))
+                return LibraryEstimateRun(estimate: library, failure: nil, milliseconds: 0)
+            }
             #endif
-            return await LibrarySizeEstimator.run().estimate?.bytes
+            return await LibrarySizeEstimator.run(progress: progress)
         }
+    }
+
+    /// The two exact counts, off the main actor. A lazy fetch: `count` does not walk the library.
+    private nonisolated static func libraryCounts() async -> (photos: Int, videos: Int)? {
+        #if DEBUG
+        if OnboardingFlowLaunch.savingsGigabytes != nil { return nil }
+        #endif
+        return await Task.detached(priority: .utility) {
+            (photos: PHAsset.fetchAssets(with: .image, options: nil).count,
+             videos: PHAsset.fetchAssets(with: .video, options: nil).count)
+        }.value
     }
 
     // MARK: The estimate
 
     /// Starts the estimate when the bin opens. It runs in the background (the estimator is a utility task, off the main
-    /// thread) and the screen never waits for it. An estimate under an hour old stays, so a new bin open does not make
-    /// a new one. A start while one runs does nothing.
+    /// thread) and the screen never waits for it. The first answer shows after the first round; the full answer
+    /// replaces it. An estimate under an hour old stays, so a new bin open does not make a new one. A start while one
+    /// runs does nothing.
     func startEstimate() {
         guard isFullAccess() else {
             estimate = nil
             estimateDate = nil
             return
         }
-        if estimate != nil, let date = estimateDate, now().timeIntervalSince(date) < Self.keepSeconds { return }
+        if isFresh { return }
         guard running == nil else { return }
         if estimate != nil { estimate = nil; estimateDate = nil }   // older than an hour
-        freedWhileRunning = 0
+        resetRunFacts()
+        runNumber += 1
+        let number = runNumber
+        let progress = LibraryEstimateProgress { [weak self] first in
+            Task { @MainActor [weak self] in self?.firstAnswer(first, run: number) }
+        }
+        self.progress = progress
         running = Task { [weak self, estimator] in
-            let bytes = await estimator()
-            guard let self else { return }
-            self.running = nil
-            let freed = self.freedWhileRunning
-            self.freedWhileRunning = 0
-            guard let bytes else { return }
-            if freed > 0 {
-                // An empty happened while the estimate ran: the answer is S + C of that empty. Keep the crossing.
-                if let tier = NextPlanMath.target(below: Double(bytes) / NextPlanMath.gb) { self.saveAimIfLarger(tier) }
-                self.estimate = max(bytes - freed, 0)
-            } else {
-                self.estimate = bytes
-            }
-            self.estimateDate = self.now()
+            let run = await estimator(progress)
+            self?.finished(run)
         }
     }
 
-    /// An Empty Bin freed `bytes`. The library is the estimate minus them. The estimate is NOT made again on that screen.
+    private var isFresh: Bool {
+        guard estimate != nil, let date = estimateDate else { return false }
+        return now().timeIntervalSince(date) < Self.keepSeconds
+    }
+
+    private func resetRunFacts() {
+        freedSinceStart = 0
+        runCounts = nil
+        recounted = nil
+        recount = nil
+        runMilliseconds = 0
+    }
+
+    private func firstAnswer(_ library: LibraryEstimate, run number: Int) {
+        guard number == runNumber, running != nil, estimate == nil else { return }
+        take(library)
+    }
+
+    private func finished(_ run: LibraryEstimateRun) {
+        running = nil
+        progress = nil
+        runMilliseconds = run.milliseconds
+        if let library = run.estimate { take(library) }
+    }
+
+    /// Takes an answer of the run: what it says, minus what was emptied since it started.
+    private func take(_ library: LibraryEstimate) {
+        if freedSinceStart > 0 {
+            // An empty happened while the estimate ran: the answer is S + C of that empty. Keep the crossing.
+            if let tier = NextPlanMath.target(below: Double(library.bytes) / NextPlanMath.gb) { saveAimIfLarger(tier) }
+        }
+        runCounts = (library.photos, library.videos)
+        estimate = max(library.bytes - freedSinceStart, 0)
+        estimateDate = now()
+    }
+
+    /// The newest round of a run that still runs.
+    private func takeLatest() {
+        if running != nil, let latest = progress?.estimate { take(latest) }
+    }
+
+    /// An Empty Bin freed `bytes`. The library is the estimate minus them. The estimate is NOT made again on that
+    /// screen; only the two counts are taken again.
     func binWasEmptied(freed bytes: Int64) {
+        guard estimate != nil || running != nil else { return }
         if let estimate { self.estimate = max(estimate - bytes, 0) }
-        if running != nil { freedWhileRunning += max(bytes, 0) }
+        if running != nil { freedSinceStart += max(bytes, 0) }
+        recount = Task { [weak self, counter] in
+            if let counts = await counter() { self?.recounted = counts }
+        }
+    }
+
+    // MARK: The shared answer (the savings screen)
+
+    /// The library as this store knows it now, or nil: no run yet, no round done, or older than an hour.
+    var sharedEstimate: LibraryEstimate? {
+        guard isFullAccess() else { return nil }
+        takeLatest()
+        guard isFresh, let estimate, let counts = recounted ?? runCounts else { return nil }
+        return LibraryEstimate(photos: counts.photos, videos: counts.videos, bytes: estimate)
+    }
+
+    /// The answer of the shared run, waiting for its end when it still runs. Nil: there is no answer and no run on its
+    /// way, so the caller may start its own. It never starts a run.
+    func sharedRun() async -> LibraryEstimateRun? {
+        guard isFullAccess(), running != nil || isFresh else { return nil }
+        if let running { await running.value }
+        if let recount { await recount.value }
+        guard let library = sharedEstimate else { return nil }
+        return LibraryEstimateRun(estimate: library, failure: nil, milliseconds: runMilliseconds)
+    }
+
+    /// The savings screen made its own run: keep its answer, so the bin shows the same library.
+    func adopt(_ library: LibraryEstimate) {
+        guard isFullAccess(), running == nil, !isFresh else { return }
+        resetRunFacts()
+        take(library)
     }
 
     #if DEBUG
@@ -126,6 +221,7 @@ final class NextPlanStore: ObservableObject {
     /// The screen to show after an Empty Bin that freed `clearedNow`. `reclaimedTotal` already includes it. The plan
     /// that the screen aims at is remembered, until it is reached.
     func screen(clearedNow: Int64, reclaimedTotal: Int64) -> NextPlanScreen {
+        takeLatest()
         let result = NextPlanMath.resolve(librarySize: estimate, clearedTotal: reclaimedTotal, clearedNow: clearedNow,
                                           reachedBefore: reachedTiers, aim: aim)
         if case .reached = result.screen {} else if let target = result.target { saveAim(target) }

@@ -614,7 +614,7 @@ struct SavingsFlowTests {
     }
 
     private func readyRun(_ gigabytes: Double, ms: Int = 1200) -> LibraryEstimateRun {
-        LibraryEstimateRun(estimate: LibraryEstimate(photos: 44_801, videos: 3_412, bytes: Int64(gigabytes * 1e9)),
+        LibraryEstimateRun(estimate: LibraryEstimate(photos: 44_801, videos: 3_412, bytes: Int64(gigabytes * Double(ICloudTier.bytesPerGB))),
                            failure: nil, milliseconds: ms)
     }
 
@@ -623,6 +623,8 @@ struct SavingsFlowTests {
                        unlock: UnlockKnowledge = .locked, recount: Duration? = nil,
                        factsWait: Duration = .seconds(10),
                        prices: ICloudPriceTable? = nil, productCurrency: (() -> String?)? = nil,
+                       progress: ((LibraryEstimateProgress) -> Void)? = nil,
+                       shared: NextPlanStore? = nil,
                        estimator: @escaping () async -> LibraryEstimateRun,
                        storefront: @escaping () async -> SavingsStorefrontRead = { SavingsStorefrontRead(countryCode: "USA") }) -> OnboardingFlowStore {
         let d = throwawayDefaults()
@@ -637,7 +639,8 @@ struct SavingsFlowTests {
             recountDelay: recount,
             candidatesPrefetch: {},
             factsWait: factsWait,
-            savingsEstimator: { calls.estimator += 1; return await estimator() },
+            savingsEstimator: { read in calls.estimator += 1; progress?(read); return await estimator() },
+            sharedEstimate: shared,
             savingsStorefront: storefront,
             savingsPrices: prices ?? table,
             savingsStorefrontWait: storefrontWait,
@@ -1028,5 +1031,72 @@ struct SavingsFlowTests {
         try? await Task.sleep(for: .milliseconds(100))
         #expect(calls.estimator == 1)
         if case .show? = s.state.savingsDecision {} else { Issue.record("the offer must stay") }
+    }
+
+    @Test("Store: a paywall due before the end of the run shows the numbers screen from what is read so far")
+    func storeEarlyAnswer() async {
+        final class Box { var cancelled = false }
+        let box = Box()
+        let sink = RecordingSink()
+        let early = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: 87 * ICloudTier.bytesPerGB)
+        let s = store(sink: sink, progress: { $0.publish(early) }, estimator: {
+            do { try await Task.sleep(for: .seconds(5)) } catch { box.cancelled = true }
+            return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0)
+        })
+        try? await Task.sleep(for: .milliseconds(100))   // the storefront read
+        #expect(s.state.savingsDecision == nil, "no decision before it is needed")
+        makePaywallDue(s)
+        #expect(s.state.screen == .savings)
+        #expect(s.state.savingsOffer?.libraryGB == 85)
+        #expect(timedOutCount(sink) == 0)
+        #expect(await pollUntil { box.cancelled })
+    }
+
+    @Test("Store: at the safety limit what is read so far is the answer")
+    func storeEarlyAnswerAtLimit() async {
+        let sink = RecordingSink()
+        let early = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: 87 * ICloudTier.bytesPerGB)
+        let s = store(sink: sink, limit: .milliseconds(150), progress: { $0.publish(early) }, estimator: {
+            try? await Task.sleep(for: .seconds(5))
+            return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0)
+        })
+        #expect(await pollUntil { s.state.savingsDecision != nil })
+        #expect(s.state.savingsOffer?.libraryGB == 85)
+        #expect(timedOutCount(sink) == 0)
+    }
+
+    @Test("Store: the bin and the numbers screen share one run, minus what was emptied, with the counts taken again")
+    func storeSharesTheBinRun() async {
+        var runs = 0
+        let plan = NextPlanStore(defaults: throwawayDefaults(), estimator: { _ in
+            runs += 1
+            try? await Task.sleep(for: .milliseconds(100))
+            return self.readyRun(300)
+        }, counter: { (photos: 100, videos: 7) }, isFullAccess: { true })
+        plan.startEstimate()
+        plan.binWasEmptied(freed: 100 * ICloudTier.bytesPerGB)     // the run is still on its way
+        let calls = Calls()
+        let s = store(calls: calls, shared: plan, estimator: { self.readyRun(87) })
+        #expect(await pollUntil { s.state.savingsDecision != nil })
+        #expect(runs == 1)
+        #expect(calls.estimator == 0, "no second run")
+        #expect(s.state.savingsOffer?.libraryGB == 200)
+        #expect(s.state.savingsOffer?.photos == 100)
+        #expect(s.state.savingsOffer?.videos == 7)
+        #expect(plan.estimate == 200 * ICloudTier.bytesPerGB)
+    }
+
+    @Test("Store: with no bin run, the store reads once and the bin then shows the same library")
+    func storeOwnRunIsShared() async {
+        var runs = 0
+        let plan = NextPlanStore(defaults: throwawayDefaults(), estimator: { _ in runs += 1; return self.readyRun(300) },
+                                 isFullAccess: { true })
+        let calls = Calls()
+        let s = store(calls: calls, shared: plan, estimator: { self.readyRun(87) })
+        #expect(await pollUntil { s.state.savingsDecision != nil })
+        #expect(calls.estimator == 1)
+        plan.startEstimate()
+        #expect(runs == 0)
+        #expect(plan.estimate == 87 * ICloudTier.bytesPerGB)
     }
 }

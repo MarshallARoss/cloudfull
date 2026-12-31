@@ -8,20 +8,27 @@
 
 import Foundation
 
-/// The iCloud+ storage tiers the numbers screen compares. `capacity` is in decimal GB, the way Apple names the plans.
+/// The iCloud+ storage tiers the numbers screen compares. `capacity` is in iCloud GB, which Apple counts in binary:
+/// "iCloud storage tiers are counted in binary, base 2 where 1 GB = 1,073,741,824 bytes". So 2 TB is 2048 GB.
 /// `free` is the 5 GB plan that every Apple Account has. Its price is 0 everywhere.
 enum ICloudTier: CaseIterable, Sendable {
     case free, gb50, gb200, tb2, tb6, tb12
 
-    /// Capacity in decimal GB: 5, 50, 200, 2000, 6000, 12000.
+    /// One iCloud GB. Every comparison of a library with a plan uses it. A size of single files (the bin, "You
+    /// cleared") stays in decimal GB, as iOS shows it.
+    static let bytesPerGB: Int64 = 1_073_741_824
+
+    var capacityBytes: Int64 { Int64(capacity) * Self.bytesPerGB }
+
+    /// Capacity in iCloud GB: 5, 50, 200, 2048, 6144, 12288.
     var capacity: Int {
         switch self {
         case .free: return 5
         case .gb50: return 50
         case .gb200: return 200
-        case .tb2: return 2_000
-        case .tb6: return 6_000
-        case .tb12: return 12_000
+        case .tb2: return 2_048
+        case .tb6: return 6_144
+        case .tb12: return 12_288
         }
     }
 
@@ -40,8 +47,8 @@ enum ICloudTier: CaseIterable, Sendable {
 
     /// The size as the person reads it: "200 GB", "2 TB". The two format strings are in the string catalog.
     var displaySize: String {
-        if capacity >= 1_000 {
-            let terabytes = capacity / 1_000
+        if capacity >= 1_024 {
+            let terabytes = capacity / 1_024
             return String(localized: "\(terabytes) TB")
         }
         return String(localized: "\(capacity) GB")

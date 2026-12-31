@@ -38,7 +38,7 @@ struct SavingsScreenTests {
     /// An offer built the way the app builds it: the bundled price table, then `SavingsMath.offer`.
     private func offer(gigabytes: Double, storefront: String?) throws -> SavingsOffer {
         let row = ICloudPriceTable.shared.entry(forStorefront: storefront)
-        let estimate = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: Int64(gigabytes * 1e9))
+        let estimate = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: Int64(gigabytes * Double(ICloudTier.bytesPerGB)))
         return try SavingsMath.offer(estimate: estimate, prices: row.entry, pricesKey: row.key).get()
     }
 

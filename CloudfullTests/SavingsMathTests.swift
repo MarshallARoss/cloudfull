@@ -28,9 +28,10 @@ let savingsUsdCases: [SavingsUsdCase] = [
     SavingsUsdCase(gigabytes: 200, library: 200, fits: .gb200, smaller: .gb50, delete: 155, cost: [36, 180, 360], save: [24, 120, 240]),
     SavingsUsdCase(gigabytes: 208, library: 210, fits: .tb2, smaller: .gb200, delete: 15, cost: [120, 600, 1_200], save: [84, 420, 840]),
     SavingsUsdCase(gigabytes: 310, library: 310, fits: .tb2, smaller: .gb200, delete: 115, cost: [120, 600, 1_200], save: [84, 420, 840]),
-    SavingsUsdCase(gigabytes: 2_450, library: 2_450, fits: .tb6, smaller: .tb2, delete: 455, cost: [360, 1_800, 3_600], save: [240, 1_200, 2_400]),
-    SavingsUsdCase(gigabytes: 6_050, library: 6_050, fits: .tb12, smaller: .tb6, delete: 55, cost: [720, 3_600, 7_200], save: [360, 1_800, 3_600]),
-    SavingsUsdCase(gigabytes: 12_000, library: 12_000, fits: .tb12, smaller: .tb6, delete: 6_005, cost: [720, 3_600, 7_200], save: [360, 1_800, 3_600]),
+    SavingsUsdCase(gigabytes: 2_450, library: 2_450, fits: .tb6, smaller: .tb2, delete: 405, cost: [360, 1_800, 3_600], save: [240, 1_200, 2_400]),
+    SavingsUsdCase(gigabytes: 6_050, library: 6_050, fits: .tb6, smaller: .tb2, delete: 4_005, cost: [360, 1_800, 3_600], save: [240, 1_200, 2_400]),
+    SavingsUsdCase(gigabytes: 6_150, library: 6_150, fits: .tb12, smaller: .tb6, delete: 10, cost: [720, 3_600, 7_200], save: [360, 1_800, 3_600]),
+    SavingsUsdCase(gigabytes: 12_000, library: 12_000, fits: .tb12, smaller: .tb6, delete: 5_860, cost: [720, 3_600, 7_200], save: [360, 1_800, 3_600]),
 ]
 
 /// The money math of the numbers screen (1.3.12): the shown library size, the tier, the delete amount, the rounded
@@ -52,8 +53,11 @@ struct SavingsMathTests {
         entry("USD", [.gb50: "0.99", .gb200: "2.99", .tb2: "9.99", .tb6: "29.99", .tb12: "59.99"])
     }
 
+    /// iCloud GB (binary) as bytes: the unit of the numbers screen.
+    private func gib(_ gigabytes: Double) -> Int64 { Int64(gigabytes * Double(ICloudTier.bytesPerGB)) }
+
     private func estimate(_ gigabytes: Double) -> LibraryEstimate {
-        LibraryEstimate(photos: 44_801, videos: 3_412, bytes: Int64(gigabytes * 1e9))
+        LibraryEstimate(photos: 44_801, videos: 3_412, bytes: gib(gigabytes))
     }
 
     private func offer(_ gigabytes: Double, _ prices: ICloudPriceEntry, key: String = "USA") throws -> SavingsOffer {
@@ -72,18 +76,18 @@ struct SavingsMathTests {
     func shownGB() {
         #expect(SavingsMath.shownGB(bytes: 0) == 0)
         #expect(SavingsMath.shownGB(bytes: -5) == 0)
-        #expect(SavingsMath.shownGB(bytes: 4_000_000_000) == 5)
-        #expect(SavingsMath.shownGB(bytes: 86_900_000_000) == 85)
-        #expect(SavingsMath.shownGB(bytes: 87_600_000_000) == 90)
-        #expect(SavingsMath.shownGB(bytes: 312_400_000_000) == 310)
+        #expect(SavingsMath.shownGB(bytes: gib(4)) == 5)
+        #expect(SavingsMath.shownGB(bytes: gib(86.9)) == 85)
+        #expect(SavingsMath.shownGB(bytes: gib(87.6)) == 90)
+        #expect(SavingsMath.shownGB(bytes: gib(312.4)) == 310)
         // The edges.
-        #expect(SavingsMath.shownGB(bytes: 97_490_000_000) == 95)
-        #expect(SavingsMath.shownGB(bytes: 97_500_000_000) == 100)
-        #expect(SavingsMath.shownGB(bytes: 97_600_000_000) == 100)
-        #expect(SavingsMath.shownGB(bytes: 104_990_000_000) == 100)
-        #expect(SavingsMath.shownGB(bytes: 105_000_000_000) == 110)
-        #expect(SavingsMath.shownGB(bytes: 52_400_000_000) == 50)
-        #expect(SavingsMath.shownGB(bytes: 52_500_000_000) == 55)
+        #expect(SavingsMath.shownGB(bytes: gib(97.49)) == 95)
+        #expect(SavingsMath.shownGB(bytes: gib(97.5)) == 100)
+        #expect(SavingsMath.shownGB(bytes: gib(97.6)) == 100)
+        #expect(SavingsMath.shownGB(bytes: gib(104.99)) == 100)
+        #expect(SavingsMath.shownGB(bytes: gib(105)) == 110)
+        #expect(SavingsMath.shownGB(bytes: gib(52.4)) == 50)
+        #expect(SavingsMath.shownGB(bytes: gib(52.5)) == 55)
     }
 
     @Test("deleteGB: the next multiple of 5 strictly above the excess")
@@ -155,10 +159,9 @@ struct SavingsMathTests {
     @Test("Skips: under 50 GB, 50 GB itself, and above 12 TB")
     func skips() {
         #expect(SavingsMath.offer(estimate: estimate(4), prices: us, pricesKey: "USA") == .failure(.underFifty))
-        #expect(SavingsMath.offer(estimate: estimate(52.4), prices: us, pricesKey: "USA") == .failure(.underFifty))
         #expect(SavingsMath.offer(estimate: estimate(50), prices: us, pricesKey: "USA") == .failure(.underFifty))
         #expect(SavingsMath.offer(estimate: estimate(0), prices: us, pricesKey: "USA") == .failure(.underFifty))
-        #expect(SavingsMath.offer(estimate: estimate(12_050), prices: us, pricesKey: "USA") == .failure(.overMax))
+        #expect(SavingsMath.offer(estimate: estimate(12_300), prices: us, pricesKey: "USA") == .failure(.overMax))
         #expect(SavingsMath.offer(estimate: estimate(50_000), prices: us, pricesKey: "USA") == .failure(.overMax))
     }
 
@@ -282,27 +285,27 @@ struct SavingsMathTests {
         #expect(result.smaller == .tb2)
         #expect(result.yearlyCost == 720)
         #expect(result.yearlySaving == 600)
-        #expect(result.deleteGB == SavingsMath.deleteGB(library: 2_450, smallerCapacity: 2_000))
+        #expect(result.deleteGB == SavingsMath.deleteGB(library: 2_450, smallerCapacity: 2_048))
     }
 
     @Test("A storefront with no 12 TB tier skips above 6 TB")
     func missingTopTier() {
         let noTop = entry("USD", [.gb50: "0.99", .gb200: "2.99", .tb2: "9.99", .tb6: "29.99"])
-        #expect(SavingsMath.offer(estimate: estimate(6_050), prices: noTop, pricesKey: "T") == .failure(.overMax))
+        #expect(SavingsMath.offer(estimate: estimate(6_150), prices: noTop, pricesKey: "T") == .failure(.overMax))
     }
 
     // MARK: Consistency sweep
 
     private var shownValues: [Int] {
-        Array(stride(from: 55, through: 95, by: 5)) + Array(stride(from: 100, through: 12_000, by: 10))
+        Array(stride(from: 55, through: 95, by: 5)) + Array(stride(from: 100, through: 12_280, by: 10))
     }
 
-    @Test("Every shown size from 55 to 12,000 GB is consistent in the US and Japan tables")
+    @Test("Every shown size from 55 to 12,280 GB is consistent in the US and Japan tables")
     func consistencySweep() throws {
         let tables = [try table("USA"), try table("JPN")]
         for row in tables {
             for shown in shownValues {
-                let bytes = Int64(shown) * 1_000_000_000
+                let bytes = Int64(shown) * ICloudTier.bytesPerGB
                 let estimate = LibraryEstimate(photos: 10, videos: 10, bytes: bytes)
                 let result = try SavingsMath.offer(estimate: estimate, prices: row.entry, pricesKey: row.key).get()
                 #expect(result.libraryGB == shown, "\(row.key) \(shown)")
@@ -316,6 +319,41 @@ struct SavingsMathTests {
                             "\(row.key) \(shown) \(years) years")
                 }
             }
+        }
+    }
+
+    // MARK: Binary plans
+
+    @Test("A library of 2,100 decimal GB fits the 2 TB plan")
+    func decimal2100FitsTwoTerabytes() throws {
+        let estimate = LibraryEstimate(photos: 10, videos: 10, bytes: 2_100_000_000_000)
+        let result = try SavingsMath.offer(estimate: estimate, prices: us, pricesKey: "USA").get()
+        #expect(result.fits == .tb2)
+        #expect(result.libraryGB == 1_960)
+    }
+
+    @Test("The exact bytes pick the plan, and the shown numbers agree with it")
+    func exactBytesPickThePlan() throws {
+        #expect(try offer(200.4, us).fits == .tb2)
+        #expect(try offer(200.4, us).libraryGB == 205)
+        #expect(try offer(2_047, us).fits == .tb2)
+        #expect(try offer(2_047, us).libraryGB == 2_045)
+        #expect(try offer(52.4, us).fits == .gb200)
+        #expect(try offer(52.4, us).libraryGB == 55)
+    }
+
+    @Test("Library minus delete always fits the smaller plan, for the shown and the exact size, 51 GB to 12 TB")
+    func deleteAlwaysFits() throws {
+        var gigabytes = 51.0
+        while gigabytes <= 12_288 {
+            let result = try offer(gigabytes, us)
+            #expect(gib(gigabytes) <= result.fits.capacityBytes, "\(gigabytes) fits")
+            #expect(gib(gigabytes) > result.smaller.capacityBytes, "\(gigabytes) needs no smaller plan")
+            #expect(result.libraryGB <= result.fits.capacity && result.libraryGB > result.smaller.capacity, "\(gigabytes) shown")
+            #expect(result.libraryGB - result.deleteGB < result.smaller.capacity, "\(gigabytes) delete, shown")
+            #expect(gib(gigabytes) - Int64(result.deleteGB) * ICloudTier.bytesPerGB < result.smaller.capacityBytes,
+                    "\(gigabytes) delete, exact")
+            gigabytes += 0.7
         }
     }
 
@@ -374,7 +412,7 @@ struct SavingsMathTests {
 
     @Test("Tier capacity and analytics words")
     func tiers() {
-        #expect(ICloudTier.allCases.map(\.capacity) == [5, 50, 200, 2_000, 6_000, 12_000])
+        #expect(ICloudTier.allCases.map(\.capacity) == [5, 50, 200, 2_048, 6_144, 12_288])
         #expect(ICloudTier.allCases.map(\.analyticsName) == ["5GB", "50GB", "200GB", "2TB", "6TB", "12TB"])
         #expect(ICloudTier.allCases.map(\.capacity) == ICloudTier.allCases.map(\.capacity).sorted())
     }
@@ -383,7 +421,7 @@ struct SavingsMathTests {
     func displaySize() {
         #expect(ICloudTier.gb200.displaySize.contains("200"))
         #expect(ICloudTier.tb2.displaySize.contains("2"))
-        #expect(!ICloudTier.tb2.displaySize.contains("2000"))
+        #expect(!ICloudTier.tb2.displaySize.contains("2048"))
         #expect(ICloudTier.tb12.displaySize.contains("12"))
     }
 }

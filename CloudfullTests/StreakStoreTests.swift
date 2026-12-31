@@ -405,7 +405,8 @@ struct StreakStoreTests {
         let d = UserDefaults(suiteName: name)!
         d.removePersistentDomain(forName: name)
         let usage = Usage(defaults: d)
-        let plan = NextPlanStore(defaults: d, estimator: { nil }, isFullAccess: { true })
+        let plan = NextPlanStore(defaults: d, estimator: { _ in LibraryEstimateRun(estimate: nil, failure: .fewSamples, milliseconds: 0) },
+                                 isFullAccess: { true })
         let content = ClearedContent(bytes: 2_000_000_000, isEstimated: false, total: 2_000_000_000,
                                      screen: .plan(tier: .gb50, toGoBytes: 5_000_000_000, fraction: 0.3), showsShare: true,
                                      reachedTier: nil, toGoBand: "0-10")

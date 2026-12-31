@@ -148,14 +148,14 @@ struct LibrarySizeEstimatorTests {
 
     // MARK: Sample plan
 
-    @Test("evenIndexes: i x count / samples, in range, ascending and distinct")
+    @Test("evenIndexes: the middle of each step, in range, ascending and distinct")
     func evenIndexes() {
-        #expect(LibrarySizeEstimator.evenIndexes(count: 400, samples: 40) == (0..<40).map { $0 * 10 })
-        #expect(LibrarySizeEstimator.evenIndexes(count: 1_000, samples: 8) == [0, 125, 250, 375, 500, 625, 750, 875])
+        #expect(LibrarySizeEstimator.evenIndexes(count: 400, samples: 40) == (0..<40).map { $0 * 10 + 5 })
+        #expect(LibrarySizeEstimator.evenIndexes(count: 1_000, samples: 8) == [62, 187, 312, 437, 562, 687, 812, 937])
         #expect(LibrarySizeEstimator.evenIndexes(count: 41, samples: 40).count == 40)
         let many = LibrarySizeEstimator.evenIndexes(count: 123_457, samples: 40)
         #expect(many.count == 40)
-        #expect(many.first == 0)
+        #expect(many.first == 123_457 / 80)
         #expect(many.allSatisfy { $0 >= 0 && $0 < 123_457 })
         #expect(many == many.sorted())
         #expect(Set(many).count == 40)
@@ -170,15 +170,40 @@ struct LibrarySizeEstimatorTests {
         #expect(LibrarySizeEstimator.evenIndexes(count: 10, samples: 0).isEmpty)
     }
 
-    @Test("samplePlan: at most 40 photo reads and 8 per stratum that has assets, 72 in all")
+    @Test("samplePlan: up to 400 photos and 100, 200, 300 and 400 videos, 1400 reads in all")
     func samplePlan() {
-        let plan = LibrarySizeEstimator.samplePlan(photoCount: 44_801, stratumCounts: [1_000, 2_000, 300, 12])
+        let plan = LibrarySizeEstimator.samplePlan(photoCount: 44_801, stratumCounts: [1_000, 2_000, 3_000, 900])
         #expect(plan.count == 5)
         #expect(plan[0].group == .photos)
-        #expect(plan[0].indexes.count == 40)
-        #expect(plan.dropFirst().map { $0.indexes.count } == [8, 8, 8, 8])
-        #expect(plan.map { $0.indexes.count }.reduce(0, +) == 72)
+        #expect(plan.map { $0.indexes.count } == [400, 100, 200, 300, 400])
         #expect(plan.dropFirst().map { $0.group } == [.videos(stratum: 0), .videos(stratum: 1), .videos(stratum: 2), .videos(stratum: 3)])
+    }
+
+    @Test("samplePlan: every video of 10 minutes and over is read, up to 400")
+    func longestReadInFull() {
+        for count in [1, 37, 399, 400] {
+            let plan = LibrarySizeEstimator.samplePlan(photoCount: 0, stratumCounts: [0, 0, 0, count])
+            #expect(plan.first?.indexes == Array(0..<count))
+        }
+        #expect(LibrarySizeEstimator.samplePlan(photoCount: 0, stratumCounts: [0, 0, 0, 5_000]).first?.indexes.count == 400)
+    }
+
+    @Test("rounds: the first is an even plan of 72; together they hold every read once")
+    func rounds() {
+        let plan = LibrarySizeEstimator.samplePlan(photoCount: 44_801, stratumCounts: [1_000, 2_000, 3_000, 900])
+        let rounds = LibrarySizeEstimator.rounds(plan)
+        #expect(rounds.count == 9)
+        #expect(rounds[0].map { $0.indexes.count } == [40, 8, 8, 8, 8])
+        var seen = Set<String>()
+        var reads = 0
+        for round in rounds {
+            for item in round {
+                reads += item.indexes.count
+                for index in item.indexes { seen.insert("\(item.group)-\(index)") }
+            }
+        }
+        #expect(reads == 1_400)
+        #expect(seen.count == 1_400)
     }
 
     @Test("samplePlan: a stratum with no assets and a library with no photos add no reads")
@@ -192,19 +217,19 @@ struct LibrarySizeEstimatorTests {
 
     @Test("distribute: every read goes to exactly one worker, and the workers carry about the same load")
     func distribute() {
-        let plan = LibrarySizeEstimator.samplePlan(photoCount: 44_801, stratumCounts: [1_000, 2_000, 300, 12])
+        let plan = LibrarySizeEstimator.samplePlan(photoCount: 44_801, stratumCounts: [1_000, 2_000, 3_000, 900])
         let buckets = LibrarySizeEstimator.distribute(plan, workers: 4)
         #expect(buckets.count == 4)
         let loads = buckets.map { $0.map { $0.indexes.count }.reduce(0, +) }
-        #expect(loads.reduce(0, +) == 72)
-        #expect(loads.allSatisfy { $0 == 18 })
+        #expect(loads.reduce(0, +) == 1_400)
+        #expect(loads.allSatisfy { $0 == 350 })
         var seen = Set<String>()
         for bucket in buckets {
             for item in bucket {
                 for index in item.indexes { seen.insert("\(item.group)-\(index)") }
             }
         }
-        #expect(seen.count == 72)
+        #expect(seen.count == 1_400)
         // Indexes inside a group are ascending.
         for bucket in buckets {
             for item in bucket { #expect(item.indexes == item.indexes.sorted()) }
@@ -217,7 +242,7 @@ struct LibrarySizeEstimatorTests {
         for workers in [0, 1] {
             let buckets = LibrarySizeEstimator.distribute(plan, workers: workers)
             #expect(buckets.count == 1)
-            #expect(buckets[0].map { $0.indexes.count }.reduce(0, +) == 43)
+            #expect(buckets[0].map { $0.indexes.count }.reduce(0, +) == 103)
         }
     }
 
@@ -236,17 +261,32 @@ struct LibrarySizeEstimatorTests {
         #expect(run.failure == nil)
         #expect(run.estimate == LibraryEstimate(photos: 2_000, videos: 60, bytes: 8_000_000_000 + 5_000_000_000 + 8_000_000_000))
         #expect(run.milliseconds >= 0)
-        #expect(source.readCount == 40 + 8 + 8)
+        #expect(source.readCount == 400 + 50 + 10)
         #expect(source.distinctReadCount == source.readCount)
     }
 
-    @Test("run: at most 72 reads, none twice, whatever the library size")
+    @Test("run: at most 1400 reads, none twice, whatever the library size")
     func runReadBudget() async {
         let source = FakeLibrarySource(photos: 900_000, stratumCounts: [20_000, 30_000, 5_000, 800]) { _, _ in 3_000_000 }
         let run = await LibrarySizeEstimator.run(using: source)
         #expect(run.estimate != nil)
-        #expect(source.readCount == 72)
-        #expect(source.distinctReadCount == 72)
+        #expect(source.readCount == 1_400)
+        #expect(source.distinctReadCount == 1_400)
+    }
+
+    @Test("run: the first answer is there after 72 reads, long before the end")
+    func runEarlyAnswer() async {
+        let source = FakeLibrarySource(photos: 900_000, stratumCounts: [20_000, 30_000, 5_000, 800]) { _, _ in 3_000_000 }
+        final class Box: @unchecked Sendable { var readsAtFirst = 0; var first: LibraryEstimate? }
+        let box = Box()
+        let progress = LibraryEstimateProgress { estimate in
+            box.readsAtFirst = source.readCount
+            box.first = estimate
+        }
+        let run = await LibrarySizeEstimator.run(using: source, progress: progress)
+        #expect(box.readsAtFirst == 72)
+        #expect(box.first == run.estimate, "every size is the same, so the first answer is the final one")
+        #expect(progress.estimate == run.estimate)
     }
 
     @Test("run: one worker gives the same answer as four")
@@ -265,7 +305,7 @@ struct LibrarySizeEstimatorTests {
     @Test("run: sizes that cannot be read give fewSamples and no estimate")
     func runFewSamples() async {
         let source = FakeLibrarySource(photos: 2_000, stratumCounts: [0, 0, 0, 0]) { _, index in
-            index < 15 * 50 ? 4_000_000 : nil      // only the first photos have a size: fewer than 20 of the 40
+            index < 10 ? 4_000_000 : nil      // only the first photos have a size: fewer than 20 of the sample
         }
         let run = await LibrarySizeEstimator.run(using: source)
         #expect(run.estimate == nil)
@@ -297,7 +337,7 @@ struct LibrarySizeEstimatorTests {
         let run = await LibrarySizeEstimator.run(using: source)
         #expect(source.fetches == [.photos, .videos(stratum: 0), .videos(stratum: 1), .videos(stratum: 2), .videos(stratum: 3)])
         #expect(run.estimate?.videos == 83, "the video count is the sum of the strata")
-        #expect(source.readCount == 40 + 8 + 8 + 8 + 3)
+        #expect(source.readCount == 400 + 50 + 20 + 10 + 3)
     }
 
     @Test("run: the time shows in milliseconds, and a slow source is reported as slow")

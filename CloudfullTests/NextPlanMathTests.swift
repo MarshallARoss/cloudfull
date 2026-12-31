@@ -10,13 +10,16 @@ import Testing
 import Foundation
 @testable import Cloudfull
 
-/// The math of the screen after Empty Bin and of the bin card (1.3.15). Decimal GB.
+/// The math of the screen after Empty Bin and of the bin card (1.3.15). Libraries and plans are in iCloud GB (binary); cleared files are decimal GB.
 @Suite("NextPlanMathTests")
 struct NextPlanMathTests {
-    private func gb(_ value: Double) -> Int64 { Int64(value * 1e9) }
+    /// iCloud GB: a library, a plan, "to go".
+    private func gb(_ value: Double) -> Int64 { Int64(value * Double(ICloudTier.bytesPerGB)) }
+    /// Decimal GB: a size of files.
+    private func file(_ value: Double) -> Int64 { Int64(value * 1e9) }
 
     private func screen(s: Double?, t: Double, c: Double, reached: Set<String> = []) -> NextPlanScreen {
-        NextPlanMath.screen(librarySize: s.map(gb), clearedTotal: gb(t), clearedNow: gb(c), reachedBefore: reached)
+        NextPlanMath.screen(librarySize: s.map(gb), clearedTotal: file(t), clearedNow: file(c), reachedBefore: reached)
     }
 
     @Test("Target: the largest plan of 50 GB or more that is smaller than the library")
@@ -36,7 +39,7 @@ struct NextPlanMathTests {
         guard case .plan(let tier, let toGo, let fraction) = screen(s: 78, t: 12, c: 12) else { Issue.record("not a plan screen"); return }
         #expect(tier == .gb50)
         #expect(toGo == gb(28))
-        #expect(abs(fraction - 12.0 / 40.0) < 1e-9)
+        #expect(abs(fraction - Double(file(12)) / Double(file(12) + gb(28))) < 1e-9)
     }
 
     @Test("T, not C, drives the bar, so it never goes back from one empty to the next")
@@ -82,7 +85,7 @@ struct NextPlanMathTests {
         #expect(screen(s: nil, t: 12, c: 12) == .total)
         #expect(screen(s: 20, t: 2, c: 2) == .total)
         #expect(screen(s: 30, t: 5, c: 5) == .total, "30 + 5 is under 50")
-        #expect(screen(s: 12_100, t: 5, c: 5) == .total)
+        #expect(screen(s: 12_300, t: 5, c: 5) == .total)
     }
 
     @Test("Screen 6: reached at 0.95 of the plan or less, and the library was over the plan before")
@@ -93,15 +96,15 @@ struct NextPlanMathTests {
         // Just above 0.95: not "You did it!". The least shown is About 1 GB to go.
         guard case .plan(let tier, let toGo, _) = screen(s: 47.6, t: 15, c: 15) else { Issue.record("not a plan screen"); return }
         #expect(tier == .gb50)
-        #expect(toGo == 1_000_000_000)
+        #expect(toGo == ICloudTier.bytesPerGB)
         // Exactly 50 GB or just under, and the library was over before: still "1 GB to go".
         guard case .plan(_, let toGoAtTarget, _) = screen(s: 50, t: 15, c: 15) else { Issue.record("not a plan screen"); return }
-        #expect(toGoAtTarget == 1_000_000_000)
+        #expect(toGoAtTarget == ICloudTier.bytesPerGB)
         // The library was not over the plan before this empty: nothing was reached now.
         #expect(screen(s: 40, t: 5, c: 5) == .total)
         // A 200 GB plan, from a 220 GB library; a 2 TB plan, from a 2,090 GB library.
         #expect(screen(s: 190, t: 300, c: 30) == .reached(tier: .gb200, fitsBefore: .tb2))
-        #expect(screen(s: 190, t: 2_000, c: 1_900) == .reached(tier: .tb2, fitsBefore: .tb6))
+        #expect(screen(s: 190, t: 2_100, c: 2_100) == .reached(tier: .tb2, fitsBefore: .tb6))
     }
 
     @Test("Reached shows once per plan; later it goes to the next target below or to the total")
@@ -136,7 +139,7 @@ struct NextPlanMathTests {
 
     @Test("The bin card of a far goal: (T + pending) / goal, with a near goal label")
     func binCardFar() {
-        let card = NextPlanMath.binCard(librarySize: gb(300), clearedTotal: gb(10), pendingBytes: gb(5))
+        let card = NextPlanMath.binCard(librarySize: gb(300), clearedTotal: file(10), pendingBytes: file(5))
         #expect(card?.isPlan == false)
         #expect(card?.goalGB == 25)
         #expect(abs((card?.fraction ?? 0) - 15.0 / 25.0) < 1e-9)
@@ -146,8 +149,8 @@ struct NextPlanMathTests {
     func binCardNone() {
         #expect(NextPlanMath.binCard(librarySize: nil, clearedTotal: 0, pendingBytes: gb(6)) == nil)
         #expect(NextPlanMath.binCard(librarySize: gb(40), clearedTotal: 0, pendingBytes: gb(6)) == nil)
-        #expect(NextPlanMath.binCard(librarySize: gb(62), clearedTotal: 0, pendingBytes: gb(0.4)) == nil)
-        #expect(NextPlanMath.binCard(librarySize: gb(62), clearedTotal: 0, pendingBytes: gb(0.5)) != nil)
+        #expect(NextPlanMath.binCard(librarySize: gb(62), clearedTotal: 0, pendingBytes: file(0.4)) == nil)
+        #expect(NextPlanMath.binCard(librarySize: gb(62), clearedTotal: 0, pendingBytes: file(0.5)) != nil)
     }
 
     @Test("The GB-to-go band has four values only")

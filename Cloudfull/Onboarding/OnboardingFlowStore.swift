@@ -119,7 +119,8 @@ enum OnboardingFlowLaunch {
     // it. Each returns nil in Release.
 
     #if DEBUG
-    /// `-cloudfull-savings=<GB>`: no PhotoKit. The estimate is 44,801 photos, 3,412 videos and `GB` x 1e9 bytes.
+    /// `-cloudfull-savings=<GB>`: no PhotoKit. The estimate is 44,801 photos, 3,412 videos and `GB` iCloud GB
+    /// (binary), so `GB` is what the screen shows before its rounding.
     static let savingsArgument = "-cloudfull-savings="
     /// `-cloudfull-savings-skip=<underFifty|overMax|noFullAccess|notReady>`: forces that skip.
     static let savingsSkipArgument = "-cloudfull-savings-skip="
@@ -287,7 +288,11 @@ final class OnboardingFlowStore: ObservableObject {
     // MARK: Numbers screen (1.3.12)
 
     /// Reads the library estimate (off the main actor). Nil: this store never estimates (a test store that passes none).
-    private let savingsEstimator: (() async -> LibraryEstimateRun)?
+    private let savingsEstimator: ((LibraryEstimateProgress) async -> LibraryEstimateRun)?
+    /// The estimate that the bin shares (`NextPlanStore`). Nil: this store only reads its own.
+    private let sharedEstimate: NextPlanStore?
+    /// What the store's own run has read so far.
+    private var savingsProgress: LibraryEstimateProgress?
     /// Reads the storefront and the product currency for the price row.
     private let savingsStorefront: () async -> SavingsStorefrontRead
     /// The bundled iCloud+ prices.
@@ -339,7 +344,8 @@ final class OnboardingFlowStore: ObservableObject {
          factsWait: Duration = .seconds(10),
          factsCannotSettle: (() -> Bool)? = nil,
          settleFacts: (() async -> Void)? = nil,
-         savingsEstimator: (() async -> LibraryEstimateRun)? = nil,
+         savingsEstimator: ((LibraryEstimateProgress) async -> LibraryEstimateRun)? = nil,
+         sharedEstimate: NextPlanStore? = nil,
          savingsStorefront: (() async -> SavingsStorefrontRead)? = nil,
          savingsPrices: ICloudPriceTable? = nil,
          savingsStorefrontWait: Duration = .seconds(4),
@@ -431,8 +437,12 @@ final class OnboardingFlowStore: ObservableObject {
             }
         self.presentSavingsPaywall = presentSavingsPaywall ?? liveSavingsPaywall
         // A test store never reads the library or StoreKit: with no estimator passed it never estimates.
-        let liveEstimator: (() async -> LibraryEstimateRun)? = inputs != nil ? nil : Self.liveSavingsEstimator()
+        let liveEstimator: ((LibraryEstimateProgress) async -> LibraryEstimateRun)? =
+            inputs != nil ? nil : Self.liveSavingsEstimator()
         self.savingsEstimator = savingsEstimator ?? liveEstimator
+        // The DEBUG savings arguments make their own numbers: nothing is shared then.
+        let usesDebugEstimate = OnboardingFlowLaunch.savingsGigabytes != nil || OnboardingFlowLaunch.savingsSlowSeconds != nil
+        self.sharedEstimate = sharedEstimate ?? (inputs != nil || usesDebugEstimate ? nil : NextPlanStore.shared)
         let liveStorefront: () async -> SavingsStorefrontRead = inputs != nil ? Self.emptySavingsStorefront : Self.liveSavingsStorefront()
         self.savingsStorefront = savingsStorefront ?? liveStorefront
         self.savingsPricesOverride = savingsPrices
@@ -561,6 +571,7 @@ final class OnboardingFlowStore: ObservableObject {
     // MARK: Events
 
     func send(_ event: OnboardingEvent) {
+        decideIfAboutToBeDue(event)
         let oldCounted = state.walkthroughCounted
         let oldScreen = state.screen
         let wasTransitioning = state.isTransitioning
@@ -840,16 +851,16 @@ final class OnboardingFlowStore: ObservableObject {
 
     /// The live estimator. DEBUG: `-cloudfull-savings=<GB>` replaces the PhotoKit read, `-cloudfull-savings-slow=<s>`
     /// delays it.
-    private static func liveSavingsEstimator() -> () async -> LibraryEstimateRun {
+    private static func liveSavingsEstimator() -> (LibraryEstimateProgress) async -> LibraryEstimateRun {
         let gigabytes = OnboardingFlowLaunch.savingsGigabytes
         let slow = OnboardingFlowLaunch.savingsSlowSeconds
-        return {
+        return { progress in
             if let slow, slow > 0 { try? await Task.sleep(for: .seconds(slow)) }
             if let gigabytes {
-                let estimate = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: Int64(gigabytes * 1e9))
+                let estimate = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: Int64(gigabytes * Double(ICloudTier.bytesPerGB)))
                 return LibraryEstimateRun(estimate: estimate, failure: nil, milliseconds: 0)
             }
-            return await LibrarySizeEstimator.run()
+            return await LibrarySizeEstimator.run(progress: progress)
         }
     }
 
@@ -876,7 +887,8 @@ final class OnboardingFlowStore: ObservableObject {
     }
 
     /// Starts the estimate and the storefront read in parallel, with their time limits. Only the newest start counts,
-    /// and a late answer is dropped.
+    /// and a late answer is dropped. The estimate is the bin's shared one when there is one (or one on its way); only
+    /// else does the store read the library itself.
     private func startSavingsEstimate() {
         if let forced = savingsForcedSkip {
             // Not a direct `send`: this effect can run inside `init`.
@@ -894,8 +906,17 @@ final class OnboardingFlowStore: ObservableObject {
         if savingsPricesOverride == nil { Task.detached(priority: .utility) { _ = ICloudPriceTable.shared } }
         savingsEstimateTask?.cancel()
         let recount = recountDelay
+        let progress = LibraryEstimateProgress()
+        savingsProgress = progress
+        let shared = sharedEstimate
+        let read: @MainActor () async -> LibraryEstimateRun = {
+            if let run = await shared?.sharedRun() { return run }
+            // Cancelled while it waited for the shared run: no run of its own then.
+            if Task.isCancelled { return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0) }
+            return await estimator(progress)
+        }
         savingsEstimateTask = Task { [weak self] in
-            var run = await estimator()
+            var run = await read()
             // The estimate starts right after the access grant, when PhotoKit may not have loaded the library yet:
             // no photos (the videos may answer already), or sizes that cannot be read. Read once more.
             if let recount, run.estimate?.photos == 0 || run.failure == .fewSamples {
@@ -903,7 +924,7 @@ final class OnboardingFlowStore: ObservableObject {
                 // Cancelled during the wait: a cancelled run, so nothing of the first read is counted.
                 run = Task.isCancelled
                     ? LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: run.milliseconds)
-                    : await estimator()
+                    : await read()
             }
             self?.savingsEstimateFinished(run, token: token)
         }
@@ -953,14 +974,42 @@ final class OnboardingFlowStore: ObservableObject {
     /// The safety limit: no estimate yet is `notReady`, and the reads stop.
     private func savingsLimitPassed(token: Int) {
         guard token == savingsToken, state.savingsDecision == nil else { return }
-        if savingsRun != nil {
-            savingsStorefrontIsLate = true
-            decideSavingsIfReady()
+        savingsStorefrontIsLate = true
+        decideFromWhatIsRead()
+        if state.savingsDecision != nil {
+            stopSavingsEstimate()
             return
         }
         trackSavingsFact(.savingsEstimateTimedOut)
         stopSavingsEstimate()
         send(.savingsDecided(.skip(.notReady)))
+    }
+
+    /// The answer is needed now: the finished run, or else what is read so far (the run's last full round). With no
+    /// round done, or no storefront answer within its wait, there is no decision.
+    private func decideFromWhatIsRead() {
+        guard state.savingsDecision == nil else { return }
+        if savingsRun == nil {
+            // A read of its own with no photos yet may be the library still loading right after the grant: it waits
+            // for the second read, as before.
+            guard savingsFront != nil || savingsStorefrontIsLate,
+                  let library = sharedEstimate?.sharedEstimate
+                    ?? savingsProgress?.estimate.flatMap({ $0.photos > 0 ? $0 : nil }) else { return }
+            savingsRun = LibraryEstimateRun(estimate: library, failure: nil, milliseconds: 0)
+        }
+        decideSavingsIfReady()
+    }
+
+    /// Before an event that makes the paywall due with no decision yet: decide from what is read. The reducer is pure,
+    /// so a dry run tells whether this event is that one.
+    private func decideIfAboutToBeDue(_ event: OnboardingEvent) {
+        guard savingsEstimateTask != nil, state.savingsDecision == nil else { return }
+        var probe = state
+        let isDue = OnboardingFlow.reduce(&probe, event).contains {
+            if case .track(.savingsDue(.skipped(.notReady), _)) = $0 { return true }
+            return false
+        }
+        if isDue { decideFromWhatIsRead() }
     }
 
     /// The paywall is due, so the person is a settled never-paid one and the decision is final. An estimate that
@@ -1004,6 +1053,7 @@ final class OnboardingFlowStore: ObservableObject {
         // The products may have loaded after the storefront was read: the euro row needs the product currency now.
         if let currency = savingsProductCurrency() { front.productCurrency = currency }
         savingsToken += 1
+        if let library = run.estimate { sharedEstimate?.adopt(library) }
         send(.savingsDecided(SavingsDecision.make(run: run, storefront: front, table: savingsPricesOverride ?? ICloudPriceTable.shared)))
     }
 

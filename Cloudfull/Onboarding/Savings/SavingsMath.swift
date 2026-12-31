@@ -11,7 +11,7 @@ import Foundation
 /// Why the numbers screen does not show. Each reason is an analytics word (`savings.skip.<reason>`), so never rename
 /// the cases. It conforms to `Error` because `SavingsMath.offer` returns it as the failure of a `Result`.
 enum SavingsSkipReason: String, Error, Sendable, CaseIterable {
-    /// The shown library is 50 GB or less.
+    /// The library is 50 GB (binary) or less.
     case underFifty
     /// No sold tier is big enough (above 12 TB).
     case overMax
@@ -24,7 +24,7 @@ enum SavingsSkipReason: String, Error, Sendable, CaseIterable {
 /// Everything the numbers screen and the paywall band show. Every amount comes from the ROUNDED library size and the
 /// ROUNDED yearly prices, so no two shown numbers disagree.
 struct SavingsOffer: Equatable, Sendable {
-    /// The shown library size in GB (rounded).
+    /// The shown library size in iCloud GB (binary), rounded, and kept on the same side of each plan as the exact size.
     let libraryGB: Int
     let photos: Int
     let videos: Int
@@ -66,20 +66,32 @@ struct SavingsOffer: Equatable, Sendable {
 
 /// The pure money math of the numbers screen (spec section 3). Foundation only.
 enum SavingsMath {
-    /// The library size the screen shows, in whole GB: 5 GB steps under 100 GB, 10 GB steps from 100 GB.
+    /// Bytes as iCloud GB (binary).
+    static func gigabytes(_ bytes: Int64) -> Double { Double(max(bytes, 0)) / Double(ICloudTier.bytesPerGB) }
+
+    /// The rounded library size in whole iCloud GB: 5 GB steps under 100 GB, 10 GB steps from 100 GB.
     /// Ties round up (86.9 gives 85, 87.5 gives 90, 97.5 gives 100, 312.4 gives 310).
     static func shownGB(bytes: Int64) -> Int {
-        let gigabytes = Double(max(bytes, 0)) / 1e9
+        let gigabytes = gigabytes(bytes)
         if gigabytes < 100 {
             return 5 * Int((gigabytes / 5).rounded(.toNearestOrAwayFromZero))
         }
         return 10 * Int((gigabytes / 10).rounded(.toNearestOrAwayFromZero))
     }
 
-    /// The GB to delete to fit the smaller tier: the next multiple of 5 strictly above the excess, so
-    /// `library - result` is always below `smallerCapacity`.
-    static func deleteGB(library: Int, smallerCapacity: Int) -> Int {
-        let excess = max(library - smallerCapacity, 0)
+    /// The size the screen shows for a library that needs the plan `fits`. The exact bytes pick the plan; the rounded
+    /// number must not contradict it. So it stays above the smaller plan and not above `fits` (a multiple of 5 both
+    /// times): 200.4 GB shows 205 (it needs 2 TB), and 2047 GB shows 2045 (2 TB holds it).
+    static func shownGB(bytes: Int64, above smallerCapacity: Int, upTo capacity: Int) -> Int {
+        min(max(shownGB(bytes: bytes), 5 * (smallerCapacity / 5 + 1)), 5 * (capacity / 5))
+    }
+
+    /// The GB to delete to fit the smaller tier: the next multiple of 5 strictly above the excess, of the shown size
+    /// and of the exact size. So `library - result` is below `smallerCapacity`, and the exact library minus `result`
+    /// is below it too (a size that was rounded down does not promise too little).
+    static func deleteGB(library: Int, smallerCapacity: Int, bytes: Int64 = 0) -> Int {
+        let exact = Int((gigabytes(bytes) - Double(smallerCapacity)).rounded(.down))
+        let excess = max(library - smallerCapacity, exact, 0)
         return 5 * (excess / 5 + 1)
     }
 
@@ -103,12 +115,13 @@ enum SavingsMath {
 
     /// Builds the offer, or says why the screen does not show.
     static func offer(estimate: LibraryEstimate, prices: ICloudPriceEntry, pricesKey: String) -> Result<SavingsOffer, SavingsSkipReason> {
-        let library = shownGB(bytes: estimate.bytes)
-        if library <= 50 { return .failure(.underFifty) }
+        // The exact bytes decide the plan. The rounded number comes after.
+        if estimate.bytes <= ICloudTier.gb50.capacityBytes { return .failure(.underFifty) }
         // The free tier always counts as sold. `allCases` runs from the smallest to the largest tier.
         let sold = ICloudTier.allCases.filter { $0 == .free || prices.monthly[$0] != nil }
-        guard let fits = sold.first(where: { $0.capacity >= library }) else { return .failure(.overMax) }
+        guard let fits = sold.first(where: { $0.capacityBytes >= estimate.bytes }) else { return .failure(.overMax) }
         let smaller = sold.last(where: { $0.capacity < fits.capacity }) ?? .free
+        let library = shownGB(bytes: estimate.bytes, above: smaller.capacity, upTo: fits.capacity)
         let places = digits(for: prices)
         let yearlyCost = yearly(fits, in: prices, digits: places)
         let yearlySaving = yearlyCost - yearly(smaller, in: prices, digits: places)
@@ -118,7 +131,7 @@ enum SavingsMath {
             videos: estimate.videos,
             fits: fits,
             smaller: smaller,
-            deleteGB: deleteGB(library: library, smallerCapacity: smaller.capacity),
+            deleteGB: deleteGB(library: library, smallerCapacity: smaller.capacity, bytes: estimate.bytes),
             currency: prices.currency,
             digits: places,
             pricesKey: pricesKey,
