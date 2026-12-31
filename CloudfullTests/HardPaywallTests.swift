@@ -85,7 +85,8 @@ struct AccessGateTests {
         #expect(StoreProducts.monthly == "com.cloudfull.app.unlock.monthly.100b")
         #expect(StoreProducts.lifetime == "com.cloudfull.app.unlock.lifetime.1000b")
         #expect(StoreProducts.unlockIDs == [StoreProducts.monthly, StoreProducts.lifetime, StoreProducts.previousMonthly,
-                                            StoreProducts.previousLifetime, StoreProducts.legacyMonthly, StoreProducts.legacyLifetime])
+                                            StoreProducts.previousLifetime, StoreProducts.legacyMonthly, StoreProducts.legacyLifetime,
+                                            StoreProducts.lifetime2999, StoreProducts.lifetime5999])
         #expect(StoreProducts.monthlyFallbackChain == ["com.cloudfull.app.unlock.monthly.100b", "com.cloudfull.app.unlock.monthly.100", "com.cloudfull.app.unlock.monthly.299"])
         #expect(StoreProducts.lifetimeFallbackChain == ["com.cloudfull.app.unlock.lifetime.1000b", "com.cloudfull.app.unlock.lifetime.1000", "com.cloudfull.app.unlock.lifetime.999"])
         for id in StoreProducts.monthlyFallbackChain {

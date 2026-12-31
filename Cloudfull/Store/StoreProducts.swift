@@ -27,10 +27,25 @@ enum StoreProducts {
     static let monthly = "com.cloudfull.app.unlock.monthly.100b"
     /// The lifetime unlock the paywall and Settings OFFER (1.3.4): $10.00, non-consumable (`lifetime.1000b`).
     static let lifetime = "com.cloudfull.app.unlock.lifetime.1000b"
+    /// The one-time prices of the savings path (1.3.15): one month of the person's Apple plan, paid once. The 2 TB
+    /// price is `legacyLifetime` (`lifetime.999`); these two are the 6 TB and 12 TB ones.
+    static let lifetime2999 = "com.cloudfull.app.unlock.lifetime.2999"
+    static let lifetime5999 = "com.cloudfull.app.unlock.lifetime.5999"
+
+    /// The one-time product of the price screen for a saved plan word (`2TB`, `6TB`, `12TB`; nil: none saved).
+    static func oneTimeID(forPlan word: String?) -> String {
+        switch word {
+        case "6TB": return lifetime2999
+        case "12TB": return lifetime5999
+        default: return legacyLifetime
+        }
+    }
+
     /// The first replacement-era products, offered only when the `b` ones did not load.
     static let previousMonthly = "com.cloudfull.app.unlock.monthly.100"
     static let previousLifetime = "com.cloudfull.app.unlock.lifetime.1000"
-    /// The earlier plans, no longer offered but recognized forever: a person who has one keeps access. The
+    /// The earlier plans, recognized forever: a person who has one keeps access. `legacyLifetime` is offered again from
+    /// 1.3.15 (the one-time price of the price screen). The
     /// resolver, the payment history, Family Sharing, restore and analytics treat any `unlock.monthly.*` as
     /// monthly and any `unlock.lifetime.*` as lifetime (by prefix).
     static let legacyMonthly = "com.cloudfull.app.unlock.monthly.299"
@@ -39,7 +54,7 @@ enum StoreProducts {
     static let monthlyFallbackChain = [monthly, previousMonthly, legacyMonthly]
     static let lifetimeFallbackChain = [lifetime, previousLifetime, legacyLifetime]
     /// Every unlock product the app loads and matches.
-    static let unlockIDs: Set<String> = Set(monthlyFallbackChain + lifetimeFallbackChain)
+    static let unlockIDs: Set<String> = Set(monthlyFallbackChain + lifetimeFallbackChain + [lifetime2999, lifetime5999])
     /// The product ID of a monthly plan (any price), by prefix.
     static func isMonthly(_ productID: String) -> Bool { productID.hasPrefix(monthlyPrefix) }
     /// The product ID of a lifetime unlock (any price), by prefix.

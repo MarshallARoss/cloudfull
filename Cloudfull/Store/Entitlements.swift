@@ -46,6 +46,15 @@ protocol StoreFactsSource {
     /// a sign-in sheet. Only `restore()` calls it.
     func sync() async throws
     func isEligibleForIntroOffer(_ product: Product) async -> Bool
+    /// The App Store country (ISO 3166-1 alpha-3), or nil while StoreKit does not say.
+    func storefrontCountryCode() async -> String?
+    /// The new country each time the App Store country changes while the app runs.
+    func storefrontUpdates() -> AsyncStream<String>
+}
+
+extension StoreFactsSource {
+    func storefrontCountryCode() async -> String? { nil }
+    func storefrontUpdates() -> AsyncStream<String> { AsyncStream { $0.finish() } }
 }
 
 /// Owns the one `Transaction.updates` listener for the whole app (unlock
@@ -109,6 +118,8 @@ final class Entitlements: ObservableObject {
     /// `.subscribed` or `.inGracePeriod`, else the first entry.
     @Published private(set) var subscriptionStatus: Product.SubscriptionInfo.Status?
     @Published private(set) var products: [Product] = []
+    /// The App Store country, for the saving band of a later price screen. Nil until StoreKit said it.
+    @Published private(set) var storefrontCode: String?
     @Published private(set) var isEligibleForTrial = false
     /// False until the first read of the intro-offer eligibility finished. Until then the paywall wording and the
     /// checkout value treat the trial as possible (a new person is the common case), so the text does not flip.
@@ -436,6 +447,7 @@ final class Entitlements: ObservableObject {
     private let now: () -> Date
     private let logger = Logger(subsystem: "com.cloudfull.app", category: "Entitlements")
     private var updatesTask: Task<Void, Never>?
+    private var storefrontTask: Task<Void, Never>?
     /// The run `refresh()` is serializing, and whether another call came in
     /// while it ran.
     private var refreshTask: Task<Void, Never>?
@@ -557,10 +569,32 @@ final class Entitlements: ObservableObject {
             await self?.finishUnfinished()
             await self?.refresh()
         }
+        // The bundled iCloud prices are parsed on first use: not on the main actor.
+        Task.detached(priority: .utility) { _ = ICloudPriceTable.shared }
+        Task { [weak self, source] in
+            let code = await source.storefrontCountryCode()
+            if let self, self.storefrontCode == nil { self.storefrontCode = code }
+        }
+        storefrontTask = Task { [weak self, source] in
+            for await code in source.storefrontUpdates() { await self?.storefrontChanged(code) }
+        }
     }
 
     deinit {
         updatesTask?.cancel()
+        storefrontTask?.cancel()
+    }
+
+    /// The App Store country changed: the products are loaded once per process, so the shown price would be the old
+    /// country's. The answer REPLACES the list (a merge would keep an old-country price for a product it lacks); an
+    /// empty or failed answer keeps what is there.
+    func storefrontChanged(_ code: String) async {
+        if let loaded = try? await source.products(), !loaded.isEmpty {
+            products = loaded
+            productsLoadFailed = false
+            monthlyMissing = !loaded.contains { StoreProducts.isMonthly($0.id) }
+        }
+        storefrontCode = code
     }
 
     // MARK: - Cache
@@ -832,23 +866,26 @@ final class Entitlements: ObservableObject {
     private func loadProductsIfNeeded() async {
         let haveMonthly = products.contains { StoreProducts.isMonthly($0.id) }
         let haveLifetime = products.contains { StoreProducts.isLifetime($0.id) }
-        guard !(haveMonthly && haveLifetime) else { return }
+        // Also while a one-time price of the price screen is missing (1.3.15), until the retries are used up.
+        guard !(haveMonthly && haveLifetime) || (!hasOfferedPrices && productRetries < 6) else { return }
         do {
             let loaded = try await source.products()
             if loaded.isEmpty {
                 logger.error("Product.products(for:) returned no unlock products")
-                productsLoadFailed = true
+                noteProductsLoadFailure()
             } else {
-                products = loaded
+                // The new answer wins, and a product that loaded before is never dropped.
+                products = loaded + products.filter { old in !loaded.contains { $0.id == old.id } }
                 productsLoadFailed = false
             }
         } catch {
             logger.error("Failed to load unlock products: \(error.localizedDescription, privacy: .public)")
-            productsLoadFailed = true
+            noteProductsLoadFailure()
         }
         monthlyMissing = !products.isEmpty && !products.contains { StoreProducts.isMonthly($0.id) }
         // A partial load (a plan missing) is retried a few times, so a card that came back late fills in.
-        let partial = !products.isEmpty && (monthlyMissing || !products.contains { StoreProducts.isLifetime($0.id) })
+        let partial = !products.isEmpty
+            && (monthlyMissing || !products.contains { StoreProducts.isLifetime($0.id) } || !hasOfferedPrices)
         if partial, productRetries < 6, productRetryTask == nil {
             productRetries += 1
             productRetryTask = Task { [weak self] in
@@ -858,6 +895,20 @@ final class Entitlements: ObservableObject {
                 await self.refresh()
             }
         }
+    }
+
+    /// The one-time product this person's price screen wants, and the $9.99 one it falls back to.
+    private var hasOfferedPrices: Bool {
+        let wanted = StoreProducts.oneTimeID(forPlan: savedPlanWord)
+        return products.contains { $0.id == wanted } && products.contains { $0.id == StoreProducts.legacyLifetime }
+    }
+
+    /// A failed or empty load. Not a dead end while a monthly and a one-time product are loaded: the price on screen
+    /// can sell, and the gate can still settle.
+    private func noteProductsLoadFailure() {
+        if products.contains(where: { StoreProducts.isMonthly($0.id) }),
+           products.contains(where: { StoreProducts.isLifetime($0.id) }) { return }
+        productsLoadFailed = true
     }
 
     @discardableResult
@@ -970,7 +1021,47 @@ final class Entitlements: ObservableObject {
     var offeredMonthlyID: String {
         StoreProducts.monthlyFallbackChain.first { id in products.contains { $0.id == id } } ?? StoreProducts.monthly
     }
-    /// The lifetime unlock the paywall and Settings sell: the offered one, else the first earlier one that loaded.
+    /// The plan word of the last savings path that showed (`2TB`, `6TB`, `12TB`). No size and no money is saved.
+    private var savedPlanWord: String? { defaults.string(forKey: OnboardingFlowStore.savingsPlanKey) }
+
+    /// The one-time product the price screen sells (1.3.15): the price of the saved plan word; `lifetime.999` when that
+    /// one did not load or no path showed; else the first earlier lifetime that loaded. Never a product the app cannot
+    /// sell, unless nothing is loaded yet.
+    var offeredOneTimeID: String {
+        let wanted = StoreProducts.oneTimeID(forPlan: savedPlanWord)
+        let chain = [wanted, StoreProducts.legacyLifetime] + StoreProducts.lifetimeFallbackChain
+        return chain.first { id in products.contains { $0.id == id } } ?? wanted
+    }
+
+    /// The currency of the app's products, for the iCloud price row: the offered one-time product first, then monthly.
+    var productCurrency: String? {
+        let product = products.first(where: { $0.id == offeredOneTimeID }) ?? monthlyStatusProduct
+        return product?.priceFormatStyle.currencyCode
+    }
+
+    /// The saving for the band of a price screen that no savings path raised: only for a person who saw the path once
+    /// (a saved plan word). Computed from the word, the iCloud price table and the App Store country. Nil when the
+    /// country is not read, the plan is not in the row, or the currency differs from the offered product.
+    var laterSavingBand: String? {
+        guard let word = savedPlanWord, let plan = ICloudTier.allCases.first(where: { $0.analyticsName == word }),
+              let code = storefrontCode, let product = products.first(where: { $0.id == offeredOneTimeID }) else { return nil }
+        return Self.savingText(plan: plan, storefront: code, table: .shared, style: product.priceFormatStyle)
+    }
+
+    /// The pure part of `laterSavingBand`: the rounded year of the plan minus that of the next smaller one.
+    static func savingText(plan: ICloudTier, storefront: String, table: ICloudPriceTable,
+                           style: Decimal.FormatStyle.Currency) -> String? {
+        if table.readOn.isEmpty, storefront.uppercased() != "USA" { return nil }
+        let row = table.entry(forStorefront: storefront, productCurrency: style.currencyCode).entry
+        let smaller = SavingsMath.smaller(than: plan, in: row)
+        guard row.currency == style.currencyCode, row.monthly[plan] != nil, row.monthly[smaller] != nil else { return nil }
+        let digits = SavingsMath.digits(for: row)
+        let saving = SavingsMath.yearly(plan, in: row, digits: digits) - SavingsMath.yearly(smaller, in: row, digits: digits)
+        return PriceText.offer(saving, style: style, digits: digits)
+    }
+
+    /// The lifetime unlock Settings sells to a person with a monthly plan: the offered one, else the first earlier one
+    /// that loaded.
     var offeredLifetimeID: String {
         StoreProducts.lifetimeFallbackChain.first { id in products.contains { $0.id == id } } ?? StoreProducts.lifetime
     }
@@ -1710,6 +1801,23 @@ struct LiveStoreFactsSource: StoreFactsSource {
 
     func products() async throws -> [Product] {
         try await Product.products(for: StoreProducts.unlockIDs)
+    }
+
+    func storefrontCountryCode() async -> String? {
+        #if DEBUG
+        if let override = OnboardingFlowLaunch.savingsStorefront { return override }
+        #endif
+        return await Storefront.current?.countryCode
+    }
+
+    func storefrontUpdates() -> AsyncStream<String> {
+        AsyncStream { continuation in
+            let task = Task {
+                for await storefront in Storefront.updates { continuation.yield(storefront.countryCode) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
     }
 
     func isEligibleForIntroOffer(_ product: Product) async -> Bool {

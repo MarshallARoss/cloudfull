@@ -63,6 +63,36 @@
       "type": "NonConsumable"
     },
     {
+      "displayPrice": "29.99",
+      "familyShareable": true,
+      "internalID": "F5D2A016",
+      "localizations": [
+        {
+          "description": "One payment, yours for good.",
+          "displayName": "Cloudfull Lifetime",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.cloudfull.app.unlock.lifetime.2999",
+      "referenceName": "Cloudfull One Time 2999",
+      "type": "NonConsumable"
+    },
+    {
+      "displayPrice": "59.99",
+      "familyShareable": true,
+      "internalID": "F5D2A017",
+      "localizations": [
+        {
+          "description": "One payment, yours for good.",
+          "displayName": "Cloudfull Lifetime",
+          "locale": "en_US"
+        }
+      ],
+      "productID": "com.cloudfull.app.unlock.lifetime.5999",
+      "referenceName": "Cloudfull One Time 5999",
+      "type": "NonConsumable"
+    },
+    {
       "displayPrice": "10.00",
       "familyShareable": true,
       "internalID": "F5D2A012",
