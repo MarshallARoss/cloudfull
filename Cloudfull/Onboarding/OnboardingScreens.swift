@@ -201,13 +201,19 @@ struct ReminderWheel: Equatable {
     /// 9:00 each time the screen comes, not the saved 9:02 (owner, 2026-12-30). The system shows 12 or 24 hours.
     private(set) var time = Calendar.current.date(from: DateComponents(hour: 9, minute: 0)) ?? Date()
     private(set) var moved = false
+    /// A button was pressed and the screen can still be up: Enable with the status `denied` opens iOS Settings.
+    private(set) var pressed = false
 
     /// The wheel set a time, or a drag touched it (nil: also a move that lands on 9:00 again). The first move brings
     /// the buttons and is counted, once per showing.
     @MainActor
-    mutating func move(to newTime: Date? = nil,
+    mutating func move(to newTime: Date? = nil, reminder: DailyReminder = .shared,
                        counted: @MainActor () -> Void = { Usage.shared.notificationsTimePicked() }) {
-        if let newTime { time = newTime }
+        if let newTime {
+            time = newTime
+            // After a press the flow can turn the reminder on with no second press, so the saved time follows the wheel.
+            if pressed { reminder.time = newTime }
+        }
         guard !moved else { return }
         moved = true
         counted()
@@ -220,6 +226,8 @@ struct ReminderWheel: Equatable {
         reminder.time = time
         onButton(button)
     }
+
+    mutating func notePress() { pressed = true }
 }
 
 struct DailyCleanUpScreen: View {
@@ -233,7 +241,10 @@ struct DailyCleanUpScreen: View {
 
     var body: some View {
         OnboardingScaffold(layout: .top) { Self.content(wheel: $wheel) } buttons: {
-            Self.buttons(isBusy: isBusy, wheel: wheel, onButton: onButton)
+            Self.buttons(isBusy: isBusy, wheel: wheel) { button in
+                wheel.notePress()
+                onButton(button)
+            }
         }
     }
 

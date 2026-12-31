@@ -716,14 +716,15 @@ struct NewBTests {
     /// One launch of a new B person, from what `defaults` holds.
     private func launch(_ defaults: UserDefaults, _ log: Log, sink: Sink? = nil, owed: Bool = false,
                         photos: PhotosAccess = .full, unlock: UnlockKnowledge = .locked,
-                        factsWait: Duration = .seconds(30)) -> OnboardingFlowStore {
+                        factsWait: Duration = .seconds(30),
+                        price: @escaping @MainActor () -> Void = {}) -> OnboardingFlowStore {
         OnboardingFlowStore(
             defaults: defaults, analytics: sink ?? Sink(),
             inputs: .init(photos: photos, unlock: unlock, testShortcut: false, stageOverride: nil),
             hold: FeedHold(), holdReleaseDelay: .zero,
-            presentPaywall: { _ in log.prices += 1 }, adTutorial: {}, candidatesPrefetch: { log.prefetches += 1 },
+            presentPaywall: { _ in log.prices += 1; price() }, adTutorial: {}, candidatesPrefetch: { log.prefetches += 1 },
             factsWait: factsWait,
-            presentSavingsPaywall: { _, _ in log.prices += 1 },
+            presentSavingsPaywall: { _, _ in log.prices += 1; price() },
             startPath: { .b }, isNewB: true, tailIsOwed: owed,
             firstFeedOpened: { log.feeds += 1 }, quietSettle: { log.settles += 1 }, clearPrice: { log.clears += 1 },
             isInBackground: { log.inBackground })
@@ -820,6 +821,28 @@ struct NewBTests {
         flow.send(.paywallClosed)
         #expect(flow.state.stage == .done && flow.state.screen == nil)
         #expect(sink.events.filter { $0 == .laterDone }.count == 1)
+    }
+
+    @Test("A price 8 that waited for the front is counted in the session that the return opens")
+    func price8IsCountedInTheNewSession() {
+        let usage = Usage(defaults: freshDefaults())
+        usage.beginSession(cold: true)
+        let defaults = freshDefaults(), log = Log()
+        saveStage(.subscribe, defaults)
+        let flow = launch(defaults, log, price: { usage.paywallShown(.onboardingEnd, hardReason: "neverPaid") })
+        tap(flow, .continue)   // waits for the facts
+        log.inBackground = true
+        usage.endSession(by: "background")
+        flow.send(.gateChanged(isHard: true))
+        #expect(log.prices == 0)
+
+        // The order of a return: the new session first, then the price that waited.
+        log.inBackground = false
+        usage.beginSession(cold: false)
+        flow.appCameToFront()
+        #expect(usage.current.counts["paywall.shown.onboardingEnd"] == 1)
+        #expect(usage.current.counts["paywall.hard.shown"] == 1)
+        #expect(usage.current.counts["paywall.shownInSession"] == 1)
     }
 
     @Test("New B: the feed opens after the filter, and no walk-through video is read")

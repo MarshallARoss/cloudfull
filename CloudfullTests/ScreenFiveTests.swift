@@ -69,6 +69,25 @@ struct ScreenFiveTests {
         #expect(clock(wheel.time) == [7, 15])
     }
 
+    @Test("A time changed after a press is saved with no second press, and the reminder stays off")
+    func moveAfterAPressIsSaved() {
+        let d = defaults()
+        let reminder = DailyReminder(defaults: d)
+        var wheel = ReminderWheel()
+        let evening = Calendar.current.date(from: DateComponents(hour: 20, minute: 0))!
+        let morning = Calendar.current.date(from: DateComponents(hour: 7, minute: 0))!
+
+        wheel.move(to: evening, reminder: reminder, counted: {})
+        #expect(clock(reminder.time) == [9, 2], "a move before a press saves nothing")
+
+        wheel.press(.enableNotifications, reminder: reminder) { _ in }
+        wheel.notePress()
+        wheel.move(to: morning, reminder: reminder, counted: {})
+        #expect(clock(reminder.time) == [7, 0])
+        #expect(clock(DailyReminder(defaults: d).time) == [7, 0])
+        #expect(!reminder.isEnabled)
+    }
+
     @Test("The words of screen 5 and the bin tip have a comment and all ten languages; the number stays a placeholder")
     func words() throws {
         let url = URL(fileURLWithPath: #filePath)

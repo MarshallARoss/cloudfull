@@ -148,8 +148,6 @@ struct PermissionGateView: View {
             if newPhase == .active, startPath.isB {
                 if entitlements.paywallRequest != nil { startPath.priceCameUp() }   // it is up already: this open has its price
                 enforceHardGate()
-                // New B: a price of the last screens that came due in the background is raised now.
-                if startPath.isNewB { onboarding.appCameToFront() }
                 // The price of this open waits for a fresh look at the store, 5 seconds at most. New B: this read also
                 // decides whether the 48 hours ended.
                 let departure = startPath.departures
@@ -220,6 +218,11 @@ struct PermissionGateView: View {
                     Usage.shared.binState(items: trash.entries.count, bytes: trash.pendingBytes)
                 }
                 Usage.shared.flush()
+            }
+            // New B: a price of the last screens that came due in the background is raised now. After `appOpened`: a raise
+            // on the session that the background sealed is not counted. With no Photos access it goes on waiting.
+            if newPhase == .active, startPath.isNewB, PhotosAccess(library.authStatus).canReadPhotos {
+                onboarding.appCameToFront()
             }
             // The daily streak counts this open (a foreground, never a background launch).
             if newPhase == .active { StreakOpen.noted() }

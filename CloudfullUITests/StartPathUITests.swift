@@ -343,8 +343,9 @@ final class StartPathUITests: XCTestCase {
         app.terminate()
 
         // The 48 hours end while the app is away, with the bin open.
-        let started = Date()
         launchNewB(first: ["-cloudfull-onboarding-stage=feed", "-cloudfull-start-48h-in=60"])
+        // Taken after the launch: the app counts the 60 seconds from its own start, which can be late on a busy Mac.
+        let started = Date()
         allowPhotosIfAsked()
         see("paywall_close", 90)
         closePrice()
