@@ -233,7 +233,7 @@ struct PaywallView: View {
         // up only for the prompt above. Once Apple's manage sheet closes,
         // the cover goes too.
         .onChange(of: showManageSubscriptions) { _, isShown in
-            if !isShown, entitlements.plainGate == .full { entitlements.clearPaywall() }
+            if !isShown, Self.alertClosesPrice(entitlements.access) { entitlements.clearPaywall() }
         }
         .alert("", isPresented: $showPurchaseFailedAlert) {
             Button(PaywallCopy.alertOK, role: .cancel) {}
@@ -244,7 +244,7 @@ struct PaywallView: View {
             // A restore holds the cover up for this alert; once it is
             // answered, an unlocked user's cover goes.
             Button(PaywallCopy.alertOK, role: .cancel) {
-                if entitlements.plainGate == .full { entitlements.clearPaywall() }
+                if Self.alertClosesPrice(entitlements.access) { entitlements.clearPaywall() }
             }
                 .accessibilityIdentifier("paywall_restore_alert")
         } message: {
@@ -316,6 +316,12 @@ struct PaywallView: View {
                                 hasEarlierPlan: Bool, gateFull: Bool, alreadyShown: Bool, otherModalUp: Bool) -> Bool {
         isMonthly && trialOffered && eligibilityRead && eligible && !hasEarlierPlan
             && !gateFull && !alreadyShown && !otherModalUp
+    }
+
+    /// Does the price go when the restore alert or Apple's manage sheet closes? Only for a person who has access now.
+    /// Not the gate: before the store facts settle it is full for a person who bought nothing.
+    static func alertClosesPrice(_ access: Access) -> Bool {
+        access.isUnlocked && access != .unknown
     }
 
     /// Writes the once-per-install flag. Called BEFORE the sheet shows, so no path can show it twice.
