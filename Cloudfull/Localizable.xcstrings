@@ -6,10 +6,134 @@
       "shouldTranslate" : false
     },
     "%@ every month" : {
-      "comment" : "Savings path, chat bubble: the answer. %@ = Apple’s price for one month, e.g. \"$9.99\"."
+      "comment" : "Savings path, chat bubble: the answer. %@ = Apple’s price for one month, e.g. \"$9.99\".",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ jeden Monat"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cada mes"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cada mes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ chaque mois"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ogni mese"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "毎月%@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매월 %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ todo mês"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每月 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每月 %@"
+          }
+        }
+      }
     },
     "%@ every year" : {
-      "comment" : "Savings path, chat, first bubble, second part. %@ = the saving, e.g. \"$84\"."
+      "comment" : "Savings path, chat, first bubble, second part. %@ = the saving, e.g. \"$84\".",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ pro Jahr sparen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ al año"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ al año"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "économiser %@/an"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "risparmiare %@ l’anno"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "毎年%@節約"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매년 %@ 절약"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "economizar %@/ano"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每年省下 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每年省下 %@"
+          }
+        }
+      }
     },
     "%@ GB" : {
       "comment" : "Settings: free space value. %@ = number. GB = gigabytes.",
@@ -408,7 +532,134 @@
       }
     },
     "%@ once" : {
-      "comment" : "The price on the price card, for example $9.99 once. %@ is the price"
+      "comment" : "The price on the price card, for example $9.99 once. %@ is the price",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ einmalig"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ una vez"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ una vez"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ une fois"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ una volta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@（1回のみ）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 한 번"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ uma vez"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 一次性"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 一次性"
+          }
+        }
+      }
+    },
+    "%@ one time" : {
+      "comment" : "VoiceOver for the chat bubble with our price. %@ = our price, e.g. \"$9.99\".",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ einmalig"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ en un solo pago"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ en un solo pago"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ une seule fois"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ una volta sola"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一回だけ%@"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번만 %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ uma única vez"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只付一次 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只付一次 %@"
+          }
+        }
+      }
     },
     "%@ pending" : {
       "comment" : "Video and photo feed: space counter. %@ = size. Short.",
@@ -3996,7 +4247,140 @@
       }
     },
     "Apple charges\nyou 12 times\na year." : {
-      "comment" : "Savings path, last screen with two piles of bills. A line break may move."
+      "comment" : "Savings path, last screen with two piles of bills. A line break may move.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple bucht\n12-mal im Jahr\nbei dir ab."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple te cobra\n12 veces\nal año."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple te cobra\n12 veces\nal año."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple vous\nfacture 12 fois\npar an."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple ti fa\npagare 12\nvolte l’anno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appleの請求は\n年に12回。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple은\n1년에 12번\n청구해요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Apple cobra\nvocê 12 vezes\npor ano."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 每年\n向你收费\n12 次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 每年\n向你收費\n12 次。"
+          }
+        }
+      }
+    },
+    "Apple charges you 12 times a year: %@ every month, %@ in a year." : {
+      "comment" : "VoiceOver for the pile screen. The first %@ = Apple’s price for one month, the second = for one year.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple bucht 12-mal im Jahr bei dir ab: %1$@ jeden Monat, %2$@ im Jahr."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple charges you 12 times a year: %1$@ every month, %2$@ in a year."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple te cobra 12 veces al año: %1$@ cada mes, %2$@ al año."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple te cobra 12 veces al año: %1$@ cada mes, %2$@ al año."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple vous facture 12 fois par an : %1$@ chaque mois, %2$@ par an."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple ti fa pagare 12 volte l’anno: %1$@ ogni mese, %2$@ in un anno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appleの請求は年に12回です。毎月%1$@、1年で%2$@。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple은 1년에 12번 청구해요. 매월 %1$@, 1년에 %2$@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Apple cobra você 12 vezes por ano: %1$@ todo mês, %2$@ em um ano."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 每年向你收费 12 次：每月 %1$@，一年 %2$@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 每年向你收費 12 次：每月 %1$@，一年 %2$@。"
+          }
+        }
+      }
     },
     "Assistance" : {
       "comment" : "Settings: section header.",
@@ -4704,7 +5088,69 @@
       }
     },
     "Buy Cloudfull" : {
-      "comment" : "Price screen title"
+      "comment" : "Price screen title",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull kaufen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra Cloudfull"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra Cloudfull"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acheter Cloudfull"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acquista Cloudfull"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfullを購入"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 구입"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comprar o Cloudfull"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "购买 Cloudfull"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "購買 Cloudfull"
+          }
+        }
+      }
     },
     "Buy Lifetime instead…" : {
       "comment" : "Settings: row that opens the purchase sheet.",
@@ -4772,19 +5218,329 @@
       }
     },
     "Buy once to delete,\nkeep, share, organize,\nshrink videos, and more." : {
-      "comment" : "Price screen body, three lines for a narrow phone"
+      "comment" : "Price screen body, three lines for a narrow phone",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einmal kaufen: löschen,\nbehalten, teilen, sortieren,\nVideos verkleinern und mehr."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra una vez para eliminar,\nconservar, compartir, ordenar,\nreducir vídeos y más."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra una vez para eliminar,\nconservar, compartir, ordenar,\nreducir videos y más."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Achetez une fois pour supprimer,\ngarder, partager, ranger,\nréduire des vidéos, etc."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acquista una volta per eliminare,\ntenere, condividere, ordinare,\nridurre video e altro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一度の購入で、削除、キープ、\n共有、整理、ビデオの圧縮\nなどが使えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번 구입하면 삭제, 보관,\n공유, 정리, 동영상 줄이기\n등을 쓸 수 있어요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compre uma vez para apagar,\nguardar, enviar, organizar,\nreduzir vídeos e muito mais."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次购买，即可删除、\n保留、分享、整理、\n压缩视频等。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次購買，即可刪除、\n保留、分享、整理、\n壓縮影片等。"
+          }
+        }
+      }
     },
     "Buy once to delete, keep, share, organize,\nshrink videos, and more." : {
-      "comment" : "Price screen body, two lines"
+      "comment" : "Price screen body, two lines",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einmal kaufen: löschen, behalten, teilen,\nsortieren, Videos verkleinern und mehr."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra una vez para eliminar, conservar,\ncompartir, ordenar, reducir vídeos y más."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra una vez para eliminar, conservar,\ncompartir, ordenar, reducir videos y más."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Achetez une fois pour supprimer, garder,\npartager, ranger, réduire des vidéos, etc."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acquista una volta per eliminare, tenere,\ncondividere, ordinare, ridurre video e altro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一度の購入で、削除、キープ、共有、整理、\nビデオの圧縮などが使えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번 구입하면 삭제, 보관, 공유, 정리,\n동영상 줄이기 등을 쓸 수 있어요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compre uma vez para apagar, guardar, enviar,\norganizar, reduzir vídeos e muito mais."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次购买，即可删除、保留、分享、\n整理、压缩视频等。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次購買，即可刪除、保留、分享、\n整理、壓縮影片等。"
+          }
+        }
+      }
     },
     "Buy once to delete, keep, share, organize, shrink videos, and more." : {
-      "comment" : "Price screen body"
+      "comment" : "Price screen body",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einmal kaufen: löschen, behalten, teilen, sortieren, Videos verkleinern und mehr."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra una vez para eliminar, conservar, compartir, ordenar, reducir vídeos y más."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra una vez para eliminar, conservar, compartir, ordenar, reducir videos y más."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Achetez une fois pour supprimer, garder, partager, ranger, réduire des vidéos, etc."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acquista una volta per eliminare, tenere, condividere, ordinare, ridurre video e altro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一度の購入で、削除、キープ、共有、整理、ビデオの圧縮などが使えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번 구입하면 삭제, 보관, 공유, 정리, 동영상 줄이기 등을 쓸 수 있어요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compre uma vez para apagar, guardar, enviar, organizar, reduzir vídeos e muito mais."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次购买，即可删除、保留、分享、整理、压缩视频等。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次購買，即可刪除、保留、分享、整理、壓縮影片等。"
+          }
+        }
+      }
     },
     "Buy once to keep, delete, share, shrink, and more." : {
-      "comment" : "Settings status for a person with no plan"
+      "comment" : "Settings status for a person with no plan",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einmal kaufen: behalten, löschen, teilen, verkleinern und mehr."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra una vez para conservar, eliminar, compartir, reducir y más."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compra una vez para conservar, eliminar, compartir, reducir y más."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Achetez une fois pour garder, supprimer, partager, réduire et plus."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acquista una volta per tenere, eliminare, condividere, ridurre e altro."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一度の購入で、キープ、削除、共有、圧縮などが使えます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번 구입하면 보관, 삭제, 공유, 줄이기 등을 쓸 수 있어요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compre uma vez para guardar, apagar, enviar, reduzir e muito mais."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次购买，即可保留、删除、分享、压缩等。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次購買，即可保留、刪除、分享、壓縮等。"
+          }
+        }
+      }
     },
     "can get you from the\n%@/month plan" : {
-      "comment" : "Savings path, screen 2, after \"Using Cloudfull every day\". %@ = Apple’s price for one month now, e.g. \"$9.99\". A line break may move."
+      "comment" : "Savings path, screen 2, after \"Using Cloudfull every day\". %@ = Apple’s price for one month now, e.g. \"$9.99\". A line break may move.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "kommst du vom\n%@/Monat-Tarif"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "puede bajarte del\nplan de %@/mes"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "puede bajarte del\nplan de %@/mes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "peut vous faire\npasser de %@/mois"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "puoi passare dal\npiano da %@/mese"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "月%@の\nプランから"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "월 %@\n요금제에서"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "você pode sair do\nplano de %@/mês"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "就能从每月 %@\n的套餐"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "就能從每月 %@\n的方案"
+          }
+        }
+      }
     },
     "Cancel" : {
       "comment" : "Shrink sheet: button.",
@@ -5891,8 +6647,135 @@
         }
       }
     },
+    "Cloudfull can save you %@ every year." : {
+      "comment" : "VoiceOver for the first chat bubble, one sentence. %@ = the saving, e.g. \"$84\".",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Cloudfull kannst du %@ pro Jahr sparen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull puede ahorrarte %@ al año."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull puede ahorrarte %@ al año."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec Cloudfull, vous pouvez économiser %@ par an."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con Cloudfull puoi risparmiare %@ l’anno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfullなら毎年%@節約できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull이면 매년 %@ 절약할 수 있어요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com o Cloudfull, você pode economizar %@ por ano."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 能帮你每年省下 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 能幫你每年省下 %@。"
+          }
+        }
+      }
+    },
     "Cloudfull can save you **%@** a year" : {
-      "comment" : "Band on the price card. %@ is the yearly saving, for example $84"
+      "comment" : "Band on the price card. %@ is the yearly saving, for example $84",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull kann dir **%@** im Jahr sparen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull puede ahorrarte **%@** al año"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull puede ahorrarte **%@** al año"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec Cloudfull, économisez **%@** par an"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull può farti risparmiare **%@** l’anno"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfullで年間**%@**節約できます"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull로 1년에 **%@** 아낄 수 있어요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com o Cloudfull, você pode economizar **%@** por ano"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 每年可为你省下 **%@**"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 每年可為你省下 **%@**"
+          }
+        }
+      }
     },
     "Cloudfull Needs Your Whole Library" : {
       "comment" : "Photo permission gate: title when access is limited.",
@@ -5965,61 +6848,61 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Das kannst du sparen:"
+            "value" : "Mit Cloudfull kannst du"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull puede ahorrar"
+            "value" : "Cloudfull puede ahorrarte"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull puede ahorrar"
+            "value" : "Cloudfull puede ahorrarte"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Économie possible :"
+            "value" : "Avec Cloudfull, vous pouvez"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Puoi risparmiare"
+            "value" : "Con Cloudfull puoi"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfullで節約できる"
+            "value" : "Cloudfullなら"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull로 아낄 수 있는"
+            "value" : "Cloudfull이면"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você pode economizar"
+            "value" : "Com o Cloudfull, você pode"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull 可为你省下"
+            "value" : "Cloudfull 能帮你"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull 可為你省下"
+            "value" : "Cloudfull 能幫你"
           }
         }
       }
@@ -9064,7 +9947,69 @@
       }
     },
     "down to the\n%@/month plan" : {
-      "comment" : "Savings path, screen 2, the end of the sentence. %@ = Apple’s price for one month of the smaller plan, e.g. \"$2.99\". A line break may move."
+      "comment" : "Savings path, screen 2, the end of the sentence. %@ = Apple’s price for one month of the smaller plan, e.g. \"$2.99\". A line break may move.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "runter auf den\n%@/Monat-Tarif"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "al plan\nde %@/mes"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "al plan\nde %@/mes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "à seulement\n%@/mois"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "al piano\nda %@/mese"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "月%@のプランに\n下げられます"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "월 %@ 요금제로\n내릴 수 있어요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "para o plano\nde %@/mês"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "降到每月 %@\n的套餐"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "降到每月 %@\n的方案"
+          }
+        }
+      }
     },
     "Downloading from iCloud" : {
       "comment" : "Video and photo feed: VoiceOver.",
@@ -9782,7 +10727,69 @@
       }
     },
     "every year" : {
-      "comment" : "Savings path, screen 3, under the amount, after \"That’s a savings of\"."
+      "comment" : "Savings path, screen 3, under the amount, after \"That’s a savings of\".",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "jedes Jahr"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cada año"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cada año"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "chaque année"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ogni anno"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "節約できます"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아낄 수 있어요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "todo ano"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每一年"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每一年"
+          }
+        }
+      }
     },
     "Everything left is kept or queued for deletion. Restore something from the bin, or unkeep a video, to keep scrolling." : {
       "comment" : "Video and photo feed: empty feed text.",
@@ -10744,7 +11751,69 @@
       }
     },
     "Goal" : {
-      "comment" : "Savings path, screen 2, the end of the graph."
+      "comment" : "Savings path, screen 2, the end of the graph.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ziel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meta"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Objectif"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obiettivo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "목표"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Meta"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目标"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "目標"
+          }
+        }
+      }
     },
     "HD copies are already in Photos. These are the full-size originals." : {
       "comment" : "Bin: text under the Shrunk header.",
@@ -11202,7 +12271,69 @@
       }
     },
     "It looks like\nyou’re going\nto pay Apple\n%@ for iCloud\nthis year." : {
-      "comment" : "Savings path, screen 1, the headline. %@ = Apple’s price for one year, e.g. \"$120\". A line break may move."
+      "comment" : "Savings path, screen 1, the headline. %@ = Apple’s price for one year, e.g. \"$120\". A line break may move.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sieht aus, als\nwürdest du Apple\ndieses Jahr\n%@ für iCloud\nzahlen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parece que\nvas a pagarle\na Apple %@\npor iCloud\neste año."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parece que\neste año le vas\na pagar a Apple\n%@ por iCloud."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette année,\nvous allez sans\ndoute payer\n%@ à Apple\npour iCloud."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A quanto pare\nquest’anno\npagherai ad Apple\n%@ per iCloud."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このままだと\n今年はiCloudに\n%@を\n払うことに\nなりそうです。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "올해 iCloud\n요금으로 Apple에\n%@\n내게 될 것\n같아요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parece que\nvocê vai pagar\n%@ à Apple\npelo iCloud\neste ano."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看起来今年\n你要为 iCloud\n付给 Apple\n%@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看起來今年\n你要為 iCloud\n付給 Apple\n%@。"
+          }
+        }
+      }
     },
     "It may still be downloading from iCloud." : {
       "comment" : "Video and photo feed: text under the error.",
@@ -11790,7 +12921,69 @@
       }
     },
     "Let’s do it" : {
-      "comment" : "Savings path, the button of the last screen: go to the price."
+      "comment" : "Savings path, the button of the last screen: go to the price.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los geht’s"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adelante"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adelante"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’est parti"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Facciamolo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "はじめる"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시작할게요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vamos nessa"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开始吧"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開始吧"
+          }
+        }
+      }
     },
     "LIVE" : {
       "comment" : "small badge on a Live Photo. APPLE UI TERM: must match iOS in this language.",
@@ -14913,16 +16106,264 @@
       }
     },
     "One payment. No subscription.\nThanks for supporting a small business." : {
-      "comment" : "Under the price, two lines"
+      "comment" : "Under the price, two lines",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Zahlung. Kein Abo.\nDanke, dass du ein kleines Business unterstützt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un solo pago. Sin suscripción.\nGracias por apoyar a un pequeño negocio."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un solo pago. Sin suscripción.\nGracias por apoyar a un pequeño negocio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un seul paiement. Aucun abonnement.\nMerci de soutenir une petite entreprise."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un solo pagamento. Nessun abbonamento.\nGrazie per il sostegno a una piccola impresa."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支払いは1回だけ。サブスクではありません。\n小さなビジネスへの応援に感謝します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번만 결제해요. 구독이 아니에요.\n작은 비즈니스를 응원해 주셔서 고마워요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um pagamento só. Sem assinatura.\nObrigado por apoiar um pequeno negócio."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次付款，无需订阅。\n感谢你支持我的小本生意。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次付款，無需訂閱。\n感謝你支持我的小本生意。"
+          }
+        }
+      }
     },
     "One payment. No subscription. Thanks for supporting a small business." : {
-      "comment" : "Under the price"
+      "comment" : "Under the price",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Zahlung. Kein Abo. Danke, dass du ein kleines Business unterstützt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un solo pago. Sin suscripción. Gracias por apoyar a un pequeño negocio."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un solo pago. Sin suscripción. Gracias por apoyar a un pequeño negocio."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un seul paiement. Aucun abonnement. Merci de soutenir une petite entreprise."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un solo pagamento. Nessun abbonamento. Grazie per il sostegno a una piccola impresa."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "支払いは1回だけ。サブスクではありません。小さなビジネスへの応援に感謝します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번만 결제해요. 구독이 아니에요. 작은 비즈니스를 응원해 주셔서 고마워요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um pagamento só. Sem assinatura. Obrigado por apoiar um pequeno negócio."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次付款，无需订阅。感谢你支持我的小本生意。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次付款，無需訂閱。感謝你支持我的小本生意。"
+          }
+        }
+      }
     },
     "one time" : {
-      "comment" : "Savings path, chat bubble, after our price: paid once, never again."
+      "comment" : "Savings path, chat bubble, after our price: paid once, never again.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "einmalig"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un solo pago"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "un solo pago"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "une seule fois"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "una volta sola"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一回だけ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번만"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "uma única vez"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只付一次"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只付一次"
+          }
+        }
+      }
     },
     "One time" : {
-      "comment" : "Small label above the price; shown in capitals"
+      "comment" : "Small label above the price; shown in capitals",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einmalig"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un solo pago"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un solo pago"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paiement unique"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una volta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "買い切り"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1회 구입"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pagamento único"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次性"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次性"
+          }
+        }
+      }
     },
     "Only 4K videos can be shrunk" : {
       "comment" : "Video and photo feed: why Shrink is disabled.",
@@ -16225,7 +17666,69 @@
       }
     },
     "Pay %@ once" : {
-      "comment" : "The pay button. %@ is the price"
+      "comment" : "The pay button. %@ is the price",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einmal %@ zahlen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pagar %@ una vez"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pagar %@ una vez"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Payer %@ une fois"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paga %@ una volta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@を1回支払う"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 한 번 결제"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pagar %@ uma vez"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次付清 %@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一次付清 %@"
+          }
+        }
+      }
     },
     "Payment problem. Check Manage subscription." : {
       "comment" : "Settings: warning under the status row.",
@@ -20973,7 +22476,69 @@
       }
     },
     "Show me the savings" : {
-      "comment" : "Savings path, screen 2, the button. \"Savings\" = money, not storage."
+      "comment" : "Savings path, screen 2, the button. \"Savings\" = money, not storage.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zeig mir die Ersparnis"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muéstrame el ahorro"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Muéstrame el ahorro"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voir les économies"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrami il risparmio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "節約額を見る"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "절약 금액 보기"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar a economia"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看看能省多少"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "看看能省多少"
+          }
+        }
+      }
     },
     "Show onboarding again" : {
       "comment" : "Settings: button.",
@@ -23511,7 +25076,134 @@
       }
     },
     "That’s a savings of" : {
-      "comment" : "Savings path, screen 3, above the amount. The sentence goes on with the amount and \"every year\"."
+      "comment" : "Savings path, screen 3, above the amount. The sentence goes on with the amount and \"every year\".",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist eine Ersparnis von"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eso es un ahorro de"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eso es un ahorro de"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soit une économie de"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È un risparmio di"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "毎年これだけ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매년 이만큼"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "É uma economia de"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "为你省下"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "為你省下"
+          }
+        }
+      }
+    },
+    "That’s a savings of %@ every year." : {
+      "comment" : "VoiceOver for savings screen 3, one sentence. %@ = the saving, e.g. \"$84\".",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist eine Ersparnis von %@ jedes Jahr."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eso es un ahorro de %@ cada año."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eso es un ahorro de %@ cada año."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Soit une économie de %@ chaque année."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È un risparmio di %@ ogni anno."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "毎年%@節約できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매년 %@ 아낄 수 있어요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "É uma economia de %@ todo ano."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每一年为你省下 %@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每一年為你省下 %@。"
+          }
+        }
+      }
     },
     "That’s history" : {
       "comment" : "Done-for-today page: title, a pun on \"On this date\".",
@@ -25074,7 +26766,69 @@
       }
     },
     "Today" : {
-      "comment" : "Savings path, screen 2, the start of the graph."
+      "comment" : "Savings path, screen 2, the start of the graph.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Heute"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoy"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoy"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aujourd’hui"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oggi"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoje"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天"
+          }
+        }
+      }
     },
     "Try again" : {
       "comment" : "Paywall: button after a load error.",
@@ -25727,7 +27481,140 @@
       }
     },
     "Using Cloudfull\nevery day" : {
-      "comment" : "Savings path, screen 2, the headline. The sentence goes on in \"can get you from the %@/month plan\". A line break may move."
+      "comment" : "Savings path, screen 2, the headline. The sentence goes on in \"can get you from the %@/month plan\". A line break may move.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Cloudfull\njeden Tag"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar Cloudfull\ncada día"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar Cloudfull\ncada día"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull,\nchaque jour,"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usando Cloudfull\nogni giorno"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfullを\n毎日使えば"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull을\n매일 쓰면"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com Cloudfull\ntodo dia"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天使用\nCloudfull"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天使用\nCloudfull"
+          }
+        }
+      }
+    },
+    "Using Cloudfull every day can get you from the %@ a month plan down to the %@ a month plan." : {
+      "comment" : "VoiceOver for savings screen 2, one sentence. The two %@ are Apple’s prices for one month: the plan now, then the smaller plan.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du Cloudfull jeden Tag nutzt, kommst du vom Tarif für %1$@ im Monat runter auf den Tarif für %2$@ im Monat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Using Cloudfull every day can get you from the %1$@ a month plan down to the %2$@ a month plan."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar Cloudfull cada día puede bajarte del plan de %1$@ al mes al plan de %2$@ al mes."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar Cloudfull cada día puede bajarte del plan de %1$@ al mes al plan de %2$@ al mes."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En utilisant Cloudfull chaque jour, vous pouvez passer du forfait à %1$@ par mois au forfait à %2$@ par mois."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usando Cloudfull ogni giorno puoi passare dal piano da %1$@ al mese al piano da %2$@ al mese."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfullを毎日使えば、月%1$@のプランから月%2$@のプランに下げられます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull을 매일 쓰면 월 %1$@ 요금제에서 월 %2$@ 요금제로 내릴 수 있어요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usando o Cloudfull todo dia, você pode sair do plano de %1$@ por mês para o plano de %2$@ por mês."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天使用 Cloudfull，就能从每月 %1$@ 的套餐降到每月 %2$@ 的套餐。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每天使用 Cloudfull，就能從每月 %1$@ 的方案降到每月 %2$@ 的方案。"
+          }
+        }
+      }
     },
     "Version %@ (%@)" : {
       "comment" : "Settings: footer. 1st %@ = version number, 2nd = build number.",
@@ -26256,7 +28143,134 @@
       }
     },
     "We charge you\nonly one time." : {
-      "comment" : "Savings path, last screen with two piles of bills: we = Cloudfull. A line break may move."
+      "comment" : "Savings path, last screen with two piles of bills: we = Cloudfull. A line break may move.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei uns zahlst\ndu nur einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nosotros te\ncobramos solo\nuna vez."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nosotros te\ncobramos solo\nuna vez."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous facturons\nune seule fois."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noi ti facciamo\npagare solo\nuna volta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私たちの請求は\n一回だけ。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저희는\n딱 한 번만\n청구해요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nós cobramos\numa única vez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我们只向你\n收一次。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我們只向你\n收一次。"
+          }
+        }
+      }
+    },
+    "We charge you only one time: %@." : {
+      "comment" : "VoiceOver for the pile screen. %@ = our price, e.g. \"$9.99\".",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei uns zahlst du nur einmal: %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nosotros te cobramos solo una vez: %@."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nosotros te cobramos solo una vez: %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nous facturons une seule fois : %@."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noi ti facciamo pagare solo una volta: %@."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私たちの請求は一回だけです：%@。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "저희는 딱 한 번만 청구해요: %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nós cobramos uma única vez: %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我们只向你收一次：%@。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我們只向你收一次：%@。"
+          }
+        }
+      }
     },
     "Welcome back!" : {
       "comment" : "Title of the screen after the person missed a day and the streak started again.",
@@ -26454,10 +28468,134 @@
       }
     },
     "What does Apple\ncharge you?" : {
-      "comment" : "Savings path, chat bubble: Cloudfull asks about Apple’s price. A line break may move."
+      "comment" : "Savings path, chat bubble: Cloudfull asks about Apple’s price. A line break may move.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was verlangt\nApple von dir?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cuánto te\ncobra Apple?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cuánto te\ncobra Apple?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Et Apple, ça vous\ncoûte combien ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quanto ti fa\npagare Apple?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appleには\nいくら払っていますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple에는\n얼마를 내세요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quanto a Apple\ncobra de você?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 向你\n收多少钱？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple 向你\n收多少錢？"
+          }
+        }
+      }
     },
     "What does it cost?" : {
-      "comment" : "Savings path: the button of screen 3, and a chat bubble the person asks. \"It\" = Cloudfull."
+      "comment" : "Savings path: the button of screen 3, and a chat bubble the person asks. \"It\" = Cloudfull.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was kostet das?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cuánto cuesta?"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cuánto cuesta?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Combien ça coûte ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quanto costa?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "料金はいくら？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "얼마예요?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quanto custa?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要多少钱？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要多少錢？"
+          }
+        }
+      }
     },
     "White" : {
       "comment" : "Settings: app icon color choice.",
@@ -26590,7 +28728,69 @@
       }
     },
     "Yikes" : {
-      "comment" : "Savings path, screen 1, the button."
+      "comment" : "Savings path, screen 1, the button.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Oha"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uy"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uf"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aïe"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahia"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "うわっ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "헉"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eita"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "天哪"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "天啊"
+          }
+        }
+      }
     },
     "You are on a %lld-day streak" : {
       "comment" : "Streak reminder notification title. %lld = days in a row. A streak = days in a row the person opens the app.",
