@@ -7,6 +7,7 @@
 //
 
 import Testing
+import SwiftUI
 import Foundation
 @testable import Cloudfull
 
@@ -355,6 +356,22 @@ struct BinTipTests {
         let reached = cleared(.reached(tier: .gb50, fitsBefore: .gb200), reached: .gb50)
         #expect(waiting.filled(with: reached) == cleared(.total, bar: .late), "the plan is not used up")
         #expect(waiting.filled(with: cleared(plan)).id == waiting.id, "the same screen, not a new one")
+    }
+
+    @Test("Shots: \"You cleared\" with a bar that waits, then with its plan")
+    func shotClearedWaiting() async {
+        guard SavingsShots.directory != nil else { return }
+        let waiting = cleared(.total, bar: .waiting)
+        let states = [("waiting", waiting),
+                      ("plan", waiting.filled(with: cleared(.plan(tier: .gb50, toGoBytes: 5_000_000_000, fraction: 0.3)))),
+                      ("none", waiting.filled(with: cleared(.total)))]
+        for (name, content) in states {
+            for (size, text) in [("default", DynamicTypeSize.large), ("largest", .accessibility5)] {
+                await SavingsShots.draw("cleared-\(name)-\(size).png", phone: SavingsShots.designed, textSize: text) {
+                    YouClearedView(content: content, onKeepGoing: {})
+                }
+            }
+        }
     }
 
     @Test("A screen that waits for its plan counts one time: with the plan, or as the total when it closes first")
