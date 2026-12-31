@@ -14,6 +14,9 @@ import SwiftUI
 /// `bottomBand: 0`. Settings has no 9:16 stage, so the switcher sits on
 /// the bottom safe area.
 struct SettingsView: View {
+    /// The bin: its all-time total of saved bytes goes in the top card.
+    @ObservedObject var trashService: TrashService
+
     /// No row on this screen writes this key. `PhotoFeedView` reads it
     /// once, in its `.task`, to seed the session-only `isLiveOn` toggle
     /// (`live_toggle`).
@@ -38,6 +41,9 @@ struct SettingsView: View {
     @AppStorage(AppModeStore.openModeKey) private var openMode = AppMode.videos.rawValue
     /// The daily "On this date" reminder.
     @ObservedObject private var reminder = DailyReminder.shared
+    /// The daily streak and its own reminder (1.3.15).
+    @ObservedObject private var streak = StreakStore.shared
+    @ObservedObject private var streakReminder = StreakReminder.shared
     /// Backs `accessSection` below: the unlock status row, and the
     /// Unlock / Manage Subscription / Buy Lifetime / Restore rows that
     /// depend on it.
@@ -145,7 +151,7 @@ struct SettingsView: View {
                     // SourceKit to give up type-checking it; splitting the
                     // list this way keeps each piece small for the compiler.
                     List {
-                        appHeaderSection
+                        topCardSection
                         reminderSection
                         preferencesSection(duoLayout: duoLayout)
                         storageSection
@@ -171,8 +177,8 @@ struct SettingsView: View {
                         }
                         return .systemAction
                     })
-                    // `appHeader` already shows the name and icon at the
-                    // top. An inline title keeps the name from showing
+                    // The top card already shows the name ("Cloudfull") with
+                    // the cloud. An inline title keeps the name from showing
                     // twice.
                     .navigationBarTitleDisplayMode(.inline)
                     // The switcher stays expanded on Settings and floats
@@ -226,6 +232,7 @@ struct SettingsView: View {
             .onChange(of: openMuted) { _, _ in Usage.shared.settingChanged("openMuted") }
             .onChange(of: reminder.isEnabled) { _, _ in Usage.shared.settingChanged("dailyReminder") }
             .onChange(of: reminder.time) { _, _ in Usage.shared.settingChanged("dailyReminderHour") }
+            .onChange(of: streakReminder.time) { _, _ in Usage.shared.settingChanged("streakReminderTime") }
             // Analytics only — see `FeedView`'s identical `onChange`.
             // Known limit: this screen passes `hinge: nil` to
             // `resolvedDuoLayout`. Tent is only detected on the Videos
@@ -280,14 +287,13 @@ struct SettingsView: View {
 
     // MARK: - Sections
 
-    // An inset grouped `List` draws each `Section` as a card. Clear the
-    // row background, insets, and separator so the header sits on the
-    // page and not in a card.
-    private var appHeaderSection: some View {
+    // The blue top card: storage saved, cloud, streak, and the best streak bar. No side inset: the card has the same
+    // width as the Reminder and Preferences cards.
+    private var topCardSection: some View {
         Section {
-            appHeader
+            SettingsTopCard(trashService: trashService, streak: streak)
                 .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
+                .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 0, trailing: 0))
                 .listRowSeparator(.hidden)
         }
     }
@@ -308,7 +314,18 @@ struct SettingsView: View {
                 DatePicker("Time", selection: $reminder.time, displayedComponents: .hourAndMinute)
                     .accessibilityIdentifier("settings_reminder_time")
             }
-            if reminder.isDenied {
+            Toggle(StreakCopy.streakReminder, isOn: Binding(
+                get: { streakReminder.switchShowsOn },
+                set: { on in
+                    if on { Task { await streakReminder.enable() } } else { streakReminder.disable() }
+                }
+            ))
+            .accessibilityIdentifier("settings_streak_reminder_enabled")
+            if streakReminder.switchShowsOn {
+                DatePicker("Time", selection: $streakReminder.time, displayedComponents: .hourAndMinute)
+                    .accessibilityIdentifier("settings_streak_reminder_time")
+            }
+            if reminder.isDenied || streakReminder.isDenied {
                 Button("Turn on notifications in iOS Settings") {
                     Usage.shared.settingsOpenIOSSettingsTapped()
                     if let url = URL(string: UIApplication.openSettingsURLString) {
@@ -637,46 +654,6 @@ struct SettingsView: View {
                 .multilineTextAlignment(.center)
                 .accessibilityIdentifier("settings_version")
         }
-    }
-
-    // MARK: - App header
-
-    private var appHeader: some View {
-        // Centered, and the screen's only title.
-        VStack(spacing: 10) {
-            appIconView
-            Text(verbatim: "Cloudfull")
-                .font(.title2.weight(.semibold))
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 12)
-    }
-
-    /// Shows the app icon, or a placeholder glyph if no image loads.
-    @ViewBuilder
-    private var appIconView: some View {
-        if let appIconImage {
-            Image(uiImage: appIconImage)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-                .frame(width: 44, height: 44)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        } else {
-            // No icon image loaded.
-            Image(systemName: "photo.on.rectangle.angled")
-                .font(.system(size: 64))
-                .foregroundStyle(.white)
-                .frame(width: 88, height: 88)
-                .glassEffect(.regular, in: Circle())
-        }
-    }
-
-    /// Tries three lookups in order: the preview image for the selected
-    /// icon, then "AppIcon", then "AppIconPreview". `actool` compiles the
-    /// appiconset into `Assets.car`, so these loose preview PNGs are the
-    /// reliable source for the icon currently in use.
-    private var appIconImage: UIImage? {
-        UIImage(named: appIcon.previewResource) ?? UIImage(named: "AppIcon") ?? UIImage(named: "AppIconPreview")
     }
 
     /// One outbound-link row, used by the "Assistance" and "Check out Marshall’s

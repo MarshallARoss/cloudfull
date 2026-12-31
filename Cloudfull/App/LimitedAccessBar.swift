@@ -54,11 +54,21 @@ struct LimitedAccessBar: View {
         String(localized: "You shared \(count) items. Give Full Access to see everything.")
     }
 
+    /// The count the bar shows, or nil when it is not shown. DEBUG: `-cloudfull-fake-limited-bar` shows it with full
+    /// access (for a picture that checks what covers it).
+    private var shownCount: Int? {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-cloudfull-fake-limited-bar") { return 12 }
+        #endif
+        guard library.authStatus == .limited else { return nil }
+        return items.count
+    }
+
     var body: some View {
         // The task and the appear hooks sit on this stack, which always exists. A conditional
         // child would not run them while the count is still nil.
         VStack(spacing: 0) {
-            if library.authStatus == .limited, let count = items.count {
+            if let count = shownCount {
                 Button(action: open) {
                     Text(Self.text(count: count))
                         .font(.system(size: 12, weight: .semibold))

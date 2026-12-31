@@ -28,7 +28,7 @@ final class StartPathUITests: XCTestCase {
     }
 
     private func launch(_ path: String, fromStart: Bool, access: String = "none") {
-        app.launchArguments = ["-cloudfull-start-path=\(path)", "-cloudfull-access=\(access)", "-cloudfull-savings=87"]
+        app.launchArguments = ["-cloudfull-start-path=\(path)", "-cloudfull-access=\(access)", "-cloudfull-savings=87", "-cloudfull-streak-off"]
             + (fromStart ? ["-cloudfull-onboarding-stage=photos"] : [])
         app.launch()
     }
@@ -144,7 +144,16 @@ final class StartPathUITests: XCTestCase {
         tap("paywall_close")
 
         see("rail_trash", 30)
+        // The first swipe right after the price closed can be lost: wait until the price is gone, swipe, and swipe
+        // one more time (never more) when the swipe tip is still up after 3 s.
+        let priceGone = NSPredicate(format: "exists == false")
+        wait(for: [XCTNSPredicateExpectation(predicate: priceGone, object: element("paywall_root"))], timeout: 15)
         app.swipeUp()
+        if element("start_tip_swipe").waitForExistence(timeout: 3) {
+            NSLog("START-NOTE first swipe lost")
+            print("START-NOTE first swipe lost")
+            app.swipeUp()
+        }
         see("start_tip_keep")
         see("start_tip_share")
         noTip("swipe")

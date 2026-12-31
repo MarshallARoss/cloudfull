@@ -38,6 +38,12 @@ struct ReviewPromptPolicyTests {
 
     private let bigBin = ReviewPromptTrigger.binEmptied(bytesFreed: 500_000_000)
 
+    @Test("Fix 7: the rating question waits while a streak full screen is up")
+    func waitsForStreakScreen() {
+        #expect(!ReviewPromptPolicy.shouldAsk(bigBin, state: open { $0.isStreakScreenUp = true }))
+        #expect(ReviewPromptPolicy.shouldAsk(bigBin, state: open { $0.isStreakScreenUp = false }))
+    }
+
     // MARK: Triggers
 
     @Test("Each trigger asks when every gate is open")
@@ -331,5 +337,44 @@ struct ReviewPromptPolicyTests {
         p.consider(.reachedHistoryEnd)
         await p.waitForPending()
         #expect(p.pendingTrigger == .reachedHistoryEnd)
+    }
+
+    @Test("Fix 7a: isBusy is true while a fresh request waits, and false after 11 s or when the app is not in front")
+    @MainActor func busyNeverForEver() async throws {
+        let (defaults, cleanup) = try suite(); defer { cleanup() }
+        let clock = Clock()
+        var active = true
+        let p = ReviewPrompt(store: ReviewPromptStore(defaults: defaults), delay: .zero,
+                             stateProvider: { _ in var s = self.open(); s.isAppActive = active; return s },
+                             analytics: { _ in }, clock: { clock.now })
+        p.consider(.shrinkFinished)
+        await p.waitForPending()
+        #expect(p.pendingTrigger == .shrinkFinished)
+        #expect(p.isBusy)
+        active = false
+        #expect(!p.isBusy)
+        active = true
+        clock.now = clock.now.addingTimeInterval(11)
+        #expect(!p.isBusy)
+    }
+
+    @Test("Fix 7b: a refusal while a streak screen is up writes no date, no version and no analytics key, and the next trigger can ask")
+    @MainActor func refusalKeepsTurn() async throws {
+        let (defaults, cleanup) = try suite(); defer { cleanup() }
+        let recorder = Recorder()
+        var streakUp = true
+        let p = ReviewPrompt(store: ReviewPromptStore(defaults: defaults), delay: .zero,
+                             stateProvider: { _ in var s = self.open(); s.isStreakScreenUp = streakUp; return s },
+                             analytics: { recorder.items.append($0) })
+        p.consider(.shrinkFinished)
+        await p.waitForPending()
+        #expect(p.pendingTrigger == nil)
+        #expect(recorder.items.isEmpty)
+        #expect(ReviewPromptStore(defaults: defaults).lastRequestDate == nil)
+        #expect(ReviewPromptStore(defaults: defaults).lastRequestVersion == nil)
+        streakUp = false
+        p.consider(.shrinkFinished)
+        await p.waitForPending()
+        #expect(p.pendingTrigger == .shrinkFinished)
     }
 }

@@ -83,8 +83,10 @@ final class AppModeStore: ObservableObject {
 /// survives the access-downgrade remount path (`performStart` →
 /// `reconcileAfterRemount`) the same way.
 struct RootView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject private var modeStore = AppModeStore.shared
     @ObservedObject private var reminder = DailyReminder.shared
+    @ObservedObject private var streakCover = StreakCover.shared
     private let deck: DeckViewModel
     private let trash: TrashService
     private let shrink: ShrinkService
@@ -103,7 +105,7 @@ struct RootView: View {
             case .photos:
                 PhotoFeedView(trashService: trash)
             case .settings:
-                SettingsView()
+                SettingsView(trashService: trash)
             }
             // The one-time reminder ask sits above whichever mode is
             // active, so both modes show the same card.
@@ -112,7 +114,10 @@ struct RootView: View {
                     Task { await reminder.answerAsk(yes: yes) }
                 }
             }
+            // The message of the streak day (a pill or a full screen), above both modes.
+            StreakHost()
             #if DEBUG
+            NextPlanDebugHost()
             modeProbe
             // The stall readout must be visible in Photos mode too, not
             // only over the video feed, so it reports the same numbers
@@ -122,11 +127,41 @@ struct RootView: View {
             MainStallReadoutView()
             #endif
         }
+        // VoiceOver must not reach the feed behind the full streak screen: it is an overlay, not a system cover, so
+        // what is behind it is hidden from accessibility while it is up (the screen is also modal).
+        .accessibilityHidden(streakCover.isUp)
+        // The bin tip waits for a clear app and shows at most once a day.
+        .onChange(of: trash.pendingBytes) { _, _ in considerBinTip() }
+        // The 1 s tick runs only while the scene is active, and ends when it leaves.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { break }
+                considerBinTip()
+            }
+        }
         // The Limited-access bar (1.3.8). An inset, not an overlay: the feed lays out
         // below it, so it never covers a feed control. Shown on the two feeds only.
         .safeAreaInset(edge: .top, spacing: 0) {
-            if modeStore.mode != .settings { LimitedAccessBar() }
+            if modeStore.mode != .settings { LimitedAccessBar().accessibilityHidden(streakCover.isUp) }
         }
+        // The streak full screen covers the Limited-access bar too, so it is drawn outside the inset.
+        .overlay { StreakFullLayer(trash: trash) }
+    }
+
+    private func considerBinTip() {
+        // A timer does nothing when the app is not in front: the tip is not used up where nobody sees it.
+        guard ForegroundRule.mayRunNow else { return }
+        let startPath = StartPathStore.shared
+        let cover = StreakCover.shared
+        // The cheap checks come first inside `consider`: the gate and the block are read only when the tip is due.
+        // Path B people who still have the start's own bin tip do not get this one.
+        BinTipStore.shared.consider(
+            pendingBytes: BinTipRule.effectiveBytes(real: trash.pendingBytes),
+            gate: MessageGate.live(),
+            blocked: (startPath.isB && !startPath.binEmptied) || startPath.cleared != nil
+                || StreakStore.shared.messageForToday != nil || cover.isUp || cover.pillUp)
     }
 
     #if DEBUG

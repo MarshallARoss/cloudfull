@@ -1487,6 +1487,41 @@ def numbers_screen_lines(sessions, by="week"):
     lines.append("")
     return lines
 
+# The first app version that writes `install.kind`. The version number of the build that ships it is not decided
+# yet: change this ONE constant when it is. An install with no session from this version or later is "older version".
+INSTALL_KIND_FROM_APP = (1, 3, 15)
+
+def before_pull(rs, start):
+    """Pure. True when the install's first day is before `start` ("YYYY-MM-DD", the first day of the pull),
+    so its first sessions are missing. False when `start` or the install day is unknown."""
+    d = install_day(rs)
+    return bool(start and d is not None and d.isoformat() < start)
+
+def install_kind_counts(sessions, start=None):
+    """Pure. {"new", "back", "notKnown", "olderVersion"}: App Store installs whose first day is inside the pull
+    (`start`, see before_pull). Early buyers (legacy, fork or debug entitlement), test installs and simulator
+    installs are left out. `olderVersion` = no session of the install comes from a build that writes the fact
+    (INSTALL_KIND_FROM_APP) and the install has no word. `notKnown` = a session from such a build, but no word."""
+    S, _ = onboarding_scope(sessions, "appStore")
+    by = collections.defaultdict(list)
+    for r in S: by[r["install"]].append(r)
+    c = {"new": 0, "back": 0, "notKnown": 0, "olderVersion": 0}
+    for rs in by.values():
+        if _is_excluded(rs) or any(device_name(r.get("device")) == "Simulator" for r in rs): continue
+        if before_pull(rs, start): continue
+        v = install_fact(rs, "install.kind")
+        if v in ("new", "back"): c[v] += 1
+        elif any((app_version(r) or (0, 0, 0)) >= INSTALL_KIND_FROM_APP for r in rs): c["notKnown"] += 1
+        else: c["olderVersion"] += 1
+    return c
+
+def install_kind_lines(sessions, start=None):
+    """Pure. One line: App Store installs per `install.kind` (new / back / not known / older version), for installs
+    whose first day is inside the pull. Early buyers are left out. See install_kind_counts."""
+    c = install_kind_counts(sessions, start)
+    return ["", f"Installs per install.kind (App Store, first day inside the pull, early buyers left out): "
+                f"new {c['new']}  back {c['back']}  not known {c['notKnown']}  older version {c['olderVersion']}"]
+
 # ---------------------------------------------------------------------------
 # Start test: path A next to path B (ANALYTICS_DOC.md, "Compare the start paths A and B").
 # Definitions are the ones the report already uses: channel and tester rule = onboarding_scope("appStore");
@@ -1644,8 +1679,7 @@ def start_path_counts(sessions, asof=None, start=None):
         new = letter in ("A", "B") or (letter is None and first.get("app") in versions
                                        and valid_dsi(first) == 0 and is_new_flow_install(rs))
         if not new: continue
-        d = install_day(rs)
-        if start and d is not None and d.isoformat() < start: out["beforePull"] += 1
+        if before_pull(rs, start): out["beforePull"] += 1
         elif letter is None:
             out["noLetter"] += 1
             out["noLetterEarly"] += start_stop(rs) == "early"
@@ -1762,6 +1796,78 @@ def start_path_lines(sessions, asof=None, start=None):
     lines += start_stop_lines(A, B, T["noLetter"], T["noLetterEarly"])
     lines.append("")
     lines += start_buy_lines(A, B)
+    lines.append("")
+    return lines
+
+STREAK_BANDS = (("1", 1, 1), ("2", 2, 2), ("3-6", 3, 6), ("7-29", 7, 29), ("30+", 30, None))
+STREAK_COUNT_KEYS = ("streak.pill.shown", "streak.welcomeBack.shown", "streak.broken", "streak.bigDay.share",
+                     "binTip.shown", "binTip.tapped", "binCard.shown", "cleared.closed", "cleared.share",
+                     "nextPlan.showMeHow", "nextPlan.planLink", "streakReminder.on", "streakReminder.off")
+CLEARED_KINDS = ("plan", "near", "total", "reached")
+PLAN_LINKS = ("direct", "subscriptions", "steps")
+
+def streak_installs(sessions):
+    """Pure. One dict per install that carries a streak key (a `streak.*` install fact or any streak, bin tip, cleared or
+    next plan counter), as {"rs", "best", "current", "country", "path", "paid"}. An install with a legacy, fork or debug
+    session and a Simulator install are left out. The install id is not in the dict."""
+    by = collections.defaultdict(list)
+    for r in sessions: by[r["install"]].append(r)
+    out = []
+    for rs in by.values():
+        if _is_excluded(rs) or any(device_name(r.get("device")) == "Simulator" for r in rs): continue
+        bests = [int(v) for r in rs for v in [r["facts"].get("streak.best")] if v is not None and v.lstrip("-").isdigit()]
+        has = bool(bests) or install_fact(rs, "streak.current") is not None or any(
+            k.startswith(("streak.", "binTip.", "binCard.", "cleared.", "nextPlan.", "streakReminder.")) for r in rs for k in r["counts"])
+        if not has: continue
+        newest = _by_start(rs)[-1]
+        paid = bool(_paid_plans_flow2(rs)) or monthly_paid_install(rs)
+        out.append({"rs": rs, "best": max(bests) if bests else None, "current": install_fact_int(rs, "streak.current"),
+                    "country": newest.get("country") or "-", "path": install_fact(rs, "start.path") or "-",
+                    "paid": "paid" if paid else ("trial" if monthly_trial_only_install(rs) else "no")})
+    return out
+
+def streak_lines(sessions):
+    """Pure. The "Streak" block as a list of lines. `sessions` is already cut to the channel by the caller (--channel).
+    No install id is printed. One "no data yet" line when no install has a streak key."""
+    title = "Streak, next plan and bin tip"
+    I = streak_installs(sessions)
+    if not I: return [title + ": no data yet (no install has a streak key)", ""]
+    allrs = [r for g in I for r in g["rs"]]
+    n = lambda k: count_in(allrs, k)
+    lines = [f"{title} ({len(I)} installs)", "  Top 10 streaks (one row per install, no id)",
+             f"    {'#':>2}  {'best':>5}  {'now':>5}  {'country':<8}{'path':<6}paid"]
+    top = sorted((g for g in I if g["best"] is not None), key=lambda g: (-g["best"], -(g["current"] or 0)))[:10]
+    for i, g in enumerate(top, 1):
+        cur = "-" if g["current"] is None else str(g["current"])
+        lines.append(f"    {i:>2}  {g['best']:>5}  {cur:>5}  {g['country']:<8}{g['path']:<6}{g['paid']}")
+    if not top: lines.append("    no data yet (no best streak written)")
+    rated = [g["best"] for g in I if g["best"] is not None]
+    lines.append("  People by best streak (days): " + "  ".join(
+        f"{label}={sum(1 for b in rated if b >= lo and (hi is None or b <= hi))}" for label, lo, hi in STREAK_BANDS)
+        + f"  (of {len(rated)} with a best streak)")
+    broken, back = 0, 0
+    for g in I:
+        days = sorted({r.get("day") or (r.get("startedAt") or "")[:10] for r in g["rs"]})
+        for r in g["rs"]:
+            c = r["counts"].get("streak.broken", 0)
+            if not c: continue
+            d = r.get("day") or (r.get("startedAt") or "")[:10]
+            broken += c
+            if any(x > d for x in days): back += c
+    lines.append(f"  Broken streaks: {broken}; opened the app again on a later day after that: {back} ({pct(back, broken)})")
+    kinds = "  ".join(f"{k}={n('cleared.shown.' + k)}" for k in CLEARED_KINDS)
+    lines.append(f"  After Empty Bin: shown {kinds}  closed={n('cleared.closed')}  share taps={n('cleared.share')}")
+    lines.append(f"  Streak messages: pill={n('streak.pill.shown')}  welcome back={n('streak.welcomeBack.shown')}  "
+                 f"big days " + " ".join(f"{d}={n(f'streak.bigDay.shown.{d}')}" for d in (3, 7, 30, 100))
+                 + f"  big day share taps={n('streak.bigDay.share')}")
+    lines.append(f"  Bin tip: shown={n('binTip.shown')} tapped={n('binTip.tapped')} ({pct(n('binTip.tapped'), n('binTip.shown'))})  bin card shown={n('binCard.shown')}")
+    lines.append(f"  Plan reached: " + " ".join(f"{t}={n(f'nextPlan.reached.{t}')}" for t in ("50GB", "200GB", "2TB", "6TB"))
+                 + f"  \"Show me how\" taps={n('nextPlan.showMeHow')}  plan link taps={n('nextPlan.planLink')}  opened by: "
+                 + " ".join(f"{k}={n(f'nextPlan.link.{k}')}" for k in PLAN_LINKS))
+    on = sum(1 for g in I if install_fact(g["rs"], "streakReminderOn") == "1")
+    off = sum(1 for g in I if install_fact(g["rs"], "streakReminderOn") == "0")
+    lines.append(f"  Streak reminder: switched on={n('streakReminder.on')} off={n('streakReminder.off')}  "
+                 f"time changes={n('setting.streakReminderTime')}  taps={n('notificationTap.streak')}  installs with it on={on} off={off}")
     lines.append("")
     return lines
 
@@ -1926,6 +2032,7 @@ def main():
     print_onboarding_funnel(S, C)
     for line in hard_paywall_lines(C): print(line)
     for line in numbers_screen_lines(S, a.by): print(line)
+    for line in streak_lines(S): print(line)
 
 
     print("Waiting")
@@ -2304,6 +2411,7 @@ def main():
     print_onboarding_change(onboardingS, report_asof(a.month), flow1_cut(pull_start(a.since, a.month)), onboardingScope, a.month)
     print_first_paywall_funnel(onboardingS, *funnel_asof(a.month))
     for line in start_path_lines(startS, report_asof(a.month), pull_start(a.since, a.month)): print(line)
+    for line in install_kind_lines(startS, pull_start(a.since, a.month)): print(line)
 
 if __name__ == "__main__":
     main()

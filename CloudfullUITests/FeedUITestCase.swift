@@ -39,7 +39,7 @@ class FeedUITestCase: XCTestCase {
     /// `-cloudfull-access=<token>`, which fixes `Entitlements.access` for
     /// that one launch. See `M12PaywallTests`.
     func launch(resettingState: Bool, extraArguments: [String]) {
-        app.launchArguments = (resettingState ? ["-cloudfull-reset-deck-state"] : []) + extraArguments
+        app.launchArguments = (resettingState ? ["-cloudfull-reset-deck-state"] : []) + ["-cloudfull-streak-off"] + extraArguments
         app.launch()
         grantPhotoAccessIfAsked()
     }

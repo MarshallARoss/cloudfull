@@ -121,9 +121,11 @@ final class ShareCoordinator: ObservableObject {
         var finished: @MainActor (Usage.ShareTarget?) -> Void
     }
 
-    init(library: PhotoLibraryService = .shared) {
+    /// `purgesShareDirectory` is false for a coordinator that only shares pictures the app drew itself (the "I cleared"
+    /// and streak pictures). It must not delete the temporary files of a feed share that still prepares.
+    init(library: PhotoLibraryService = .shared, purgesShareDirectory: Bool = true) {
         self.library = library
-        Self.purgeShareDirectory()
+        if purgesShareDirectory { Self.purgeShareDirectory() }
     }
 
     deinit {
@@ -337,6 +339,23 @@ final class ShareCoordinator: ObservableObject {
         return true
     }
 
+    /// The picture file of a share the app made itself (the "I cleared 12 GB!" picture, the streak picture).
+    private var imageShareURL: URL?
+
+    /// Presents the system share sheet for a picture file the app drew itself. It holds no library asset, so it has
+    /// no "Add to album" activity, and it counts none of the feed's share keys. The file is deleted when the sheet ends.
+    func presentImage(at url: URL) {
+        guard probeState == .idle else {
+            // Another share is up: this picture is not used, so its file goes at once.
+            try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+            return
+        }
+        imageShareURL = url
+        probeState = .presented
+        presentedShare = PresentedShare(assetID: "", url: url, isTemporaryCopy: true, additionalURLs: [],
+                                        activityItemsOverride: [url], isWalkthrough: true)
+    }
+
     /// `ActivityViewControllerHost` calls this when UIKit has really
     /// presented the sheet. Only a walk-through share reacts.
     func sheetDidPresent() {
@@ -390,6 +409,13 @@ final class ShareCoordinator: ObservableObject {
     /// `ActivityViewControllerHost` calls this from
     /// `completionWithItemsHandler`.
     func shareSheetFinished(activityType: UIActivity.ActivityType?) {
+        if let file = imageShareURL {
+            imageShareURL = nil
+            probeState = .idle
+            presentedShare = nil
+            try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+            return
+        }
         let assetID = presentedShare?.assetID
         if walkthroughHandlers != nil {
             // The walk-through's share counts none of the feed's keys.

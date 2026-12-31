@@ -416,6 +416,7 @@ on a change of shape/mode or at the end of a session.
 | `trial.converted` | The first payment after a free trial this install started was reported to the ad code (a monthly renewal with no offer, not revoked, not shared, no later than 35 days after its purchase date). Counted one time for each original transaction. Never the transaction id, price, or currency. | Exact integer, running total. |
 | `daysToFirst.paywall` / `daysToFirst.purchase` | Days from install to the first paywall raise, and to the first successful purchase, each written once ever. `daysToFirst.paywall` is usually `0` when the first paywall came from the onboarding (after 1.1); a screen 6 that is resumed on a later day gives that day. After 1.2: `daysToFirst.paywall` is `0` for each new person (the onboarding paywall). | Exact integer, written once per phone. |
 | `mainThreadStallsOver250ms` | Main-thread stalls longer than 250ms this session. Written only in DEBUG builds, never in the App Store build. | Exact integer. |
+| `install.kind` | Whether this Apple Account had the app before. `new` = first download of this Apple Account. `back` = the account had the app before (deleted and downloaded again, or a second device set up without a copy). Missing = not known (not the App Store, not verified, or no date). Written once per install from the fresh purchase record, as a word only: never the Apple date, the transaction id or a hash of them. An install fact. **Rule: new people of a period = `install.kind` = `new` AND the first day of the install is inside that period.** A person who updates also gets the word, and it describes the original install. **Limits:** a delete and a new download inside 1 hour of the first download shows `new`. A download that takes more than 1 hour, or a phone clock more than 1 hour ahead, can show `back` for a new person. Early buyers are left out of the report line. No CloudKit field is added. | `new` or `back`. |
 | `start.path` | The letter of this new install in the start test (`A`: tutorial, then the price with no close button; `B`: price with a close button, tips, then the price with no close button after the first Empty Bin). An install fact. | `A` or `B`. |
 | `start.pathSource` | What decided the letter: Apple's number of the download (`apple`), or a coin when that number was not there in time (`coin`). An install fact. | `apple` or `coin`. |
 | `start.firstFilter` | Both paths, new installs: the first feed opened with the Shrinkable filter on (`shrinkable`) or without it (`none`). An install fact. | `shrinkable` or `none`. |
@@ -426,11 +427,43 @@ on a change of shape/mode or at the end of a session.
 | `start.firstFilter.dropped` | The app took its own Shrinkable filter off again because no video matched. | Exact integer, running total. |
 | `onboarding.trail` words `tip.<name>` and `cleared` | Path B trail words: `tip.<name>` goes with `start.tip.<name>`, and `cleared` goes with `start.cleared.shown`. | A word inside the `onboarding.trail` string. |
 
+### Streak, next plan and bin tip
+
+These keys come with the daily streak, the bar to the next iCloud plan and the bin tip. They add no new field. Library sizes and the estimate stay in memory and are never written to disk or sent; only the `cleared.gbToGo` band is sent.
+
+| Key | Description | Type / format |
+|---|---|---|
+| `streak.current` | The days in a row the person has opened the app, as of the newest open. An install fact, written into every session record. A person who missed a day starts again at 1. New in: next version (not released). | Exact integer, last value wins. |
+| `streak.best` | The longest run of days in a row for this install. An install fact, written into every session record. New in: next version (not released). | Exact integer, last value wins. |
+| `streak.brokenCount` | How many times a run of days in a row ended because a day was missed. An install fact, written into every session record. New in: next version (not released). | Exact integer, last value wins. |
+| `streak.brokenLength` | Session fact. The length of the run that ended, written in the session where the app opened after a missed day. New in: next version (not released). | Exact integer, days. |
+| `streak.daysAway` | Session fact. The whole calendar days between the last open and this open, written in the session where a run ended. New in: next version (not released). | Exact integer, days. |
+| `streak.pill.shown` | The small "days in a row" message showed at the top of the feed (a normal day or the first day). Not a user event. New in: next version (not released). | Exact integer, running total. |
+| `streak.bigDay.shown.<3\|7\|30\|100>` | The full-screen message for day 3, 7, 30 or 100 showed. Not a user event. New in: next version (not released). | Exact integer, running total. |
+| `streak.bigDay.share` | The person tapped Share on a full-screen streak message. New in: next version (not released). | Exact integer, running total. |
+| `streak.welcomeBack.shown` | The full-screen "Welcome back" message showed after a missed day. Not a user event. New in: next version (not released). | Exact integer, running total. |
+| `streak.broken` | The app opened after a missed day, so the run of days in a row started again at 1. New in: next version (not released). | Exact integer, running total. |
+| `binTip.shown` | The bubble under the bin button showed, because the bin held the set size or more. At most once a calendar day. Not a user event. New in: next version (not released). | Exact integer, running total. |
+| `binTip.tapped` | The person tapped that bubble. New in: next version (not released). | Exact integer, running total. |
+| `binCard.shown` | The progress card at the top of the bin list showed. Not a user event. New in: next version (not released). | Exact integer, running total. |
+| `cleared.shown.<plan\|near\|total\|reached>` | The screen after Empty Bin showed, by kind: `plan` = bar to the next iCloud plan, `near` = bar to a near goal of cleared GB, `total` = a small library or no estimate, `reached` = the iCloud plan size was reached. On path B the first empty also writes the old `start.cleared.*` keys. Not a user event. New in: next version (not released). | Exact integer, running total. |
+| `cleared.closed` | The person closed the screen after Empty Bin ("Keep going"). New in: next version (not released). | Exact integer, running total. |
+| `cleared.share` | The person tapped Share on the screen after Empty Bin. The shared picture holds only the cleared size, no photos and no library numbers. New in: next version (not released). | Exact integer, running total. |
+| `cleared.gbToGo` | Session fact. How far the person is from the next goal, as a band only, never the number: `0-10`, `10-25`, `25-50` or `50+` (GB). The library size is never written to disk. New in: next version (not released). | One of 4 fixed names. |
+| `nextPlan.reached.<50GB\|200GB\|2TB\|6TB>` | The person reached that iCloud plan size by emptying the bin. Once per size. New in: next version (not released). | Exact integer, running total. |
+| `nextPlan.showMeHow` | The person tapped "Show me how" on the reached screen, which opens the steps page. New in: next version (not released). | Exact integer, running total. |
+| `nextPlan.planLink` | The person tapped the iCloud plan link on the reached screen. New in: next version (not released). | Exact integer, running total. |
+| `nextPlan.link.<direct\|subscriptions\|steps>` | Which way the plan link opened: `direct` = the iCloud storage page in Settings, `subscriptions` = the App Store subscriptions page, `steps` = the steps page. New in: next version (not released). | Exact integer, running total. |
+| `notificationTap.streak` | The streak reminder notification was tapped. It is the existing `notificationTap.<kind>` key with a new kind, `streak`. New in: next version (not released). | Exact integer, running total. |
+| `streakReminder.on` / `streakReminder.off` | The Streak reminder switch in Settings was turned on or off. New in: next version (not released). | Exact integer, running total. |
+| `setting.streakReminderTime` | The time of the streak reminder was changed in Settings. It is the existing `setting.<name>` key with a new name. New in: next version (not released). | Exact integer, running total. |
+| `streakReminderOn` | Session fact. Whether the streak reminder is on. New in: next version (not released). | `1` or `0`. |
+
 ### Install facts
 
 Some facts are about the install, not the session: `onboardingFlowVersion`,
 `onboardingPaywallResult`, `daysToFirst.paywallAfterOnboarding`,
-`daysToFirst.paid` and (1.3.12) `savings.outcome` (`shown` or
+`daysToFirst.paid`, `install.kind` (`new` or `back`, see its row) and (1.3.12) `savings.outcome` (`shown` or
 `skip.<reason>`; `shown` replaces a skip, a skip never replaces `shown`),
 `savings.tier` (`200GB`, `2TB`, `6TB` or `12TB`: the iCloud tier that holds the
 library), `savings.prices` (the price-table row: a storefront code, `euro` or

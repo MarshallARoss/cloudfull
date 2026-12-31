@@ -236,6 +236,8 @@ struct PhotoTopBar: View {
         // bytes on screen, and `space_counter` announces them.
         .accessibilityLabel(trashService.count > 0 ? String(localized: "Bin, \(trashService.count) queued") : String(localized: "Bin"))
         .accessibilityHint("Opens the list of videos and photos queued for deletion")
+        // The bin tip (1.3.15): "You have 12 GB in your bin". A tap on it opens the bin.
+        .binTip(atTrailing: !isMirrored) { onOpenBinRequested() }
     }
 
     /// The bin pill's own on-screen text: just the count when nothing is

@@ -26,7 +26,14 @@ struct StartTipBubble: View {
         #endif
     }()
 
+    @ObservedObject private var cover = StreakCover.shared
+
+    /// The tip hides while a streak message is up, and comes back after it.
     var body: some View {
+        if !cover.pillUp && !cover.isUp { bubble }
+    }
+
+    private var bubble: some View {
         content
             .fixedSize()
             .offset(reduceMotion ? .zero : offset)
@@ -34,6 +41,7 @@ struct StartTipBubble: View {
                 guard !reduceMotion else { return }
                 withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { nudged = true }
             }
+            .onDisappear { nudged = false }
             .allowsHitTesting(false)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(tip.text)

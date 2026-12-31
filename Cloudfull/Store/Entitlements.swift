@@ -460,6 +460,9 @@ final class Entitlements: ObservableObject {
     /// Counts the renewals and refunds `handle(_:)` sees, once for each transaction id.
     private let transactionUsage: TransactionUsage
 
+    /// Writes the install word (`new` or `back`) from the fresh purchase record. A test injects its own.
+    private let installKindNote: @MainActor (AppTransactionFacts) -> Void
+
     /// Designated initializer, for tests to inject a fake `source`. Use
     /// `Entitlements.shared` everywhere else.
     init(source: StoreFactsSource, now: @escaping () -> Date = Date.init, transactionUsage: TransactionUsage? = nil,
@@ -467,8 +470,10 @@ final class Entitlements: ObservableObject {
          isOnline: @escaping () -> Bool = { NetworkPath.shared.isSatisfied },
          pathKnown: @escaping () -> Bool = { NetworkPath.shared.hasAnswer },
          launchArguments: [String] = ProcessInfo.processInfo.arguments, firstReadCap: TimeInterval = 5,
-         startPathHolds: @escaping @MainActor () -> Bool = { StartPathStore.shared.holdsHardPrice }) {
+         startPathHolds: @escaping @MainActor () -> Bool = { StartPathStore.shared.holdsHardPrice },
+         installKindNote: @escaping @MainActor (AppTransactionFacts) -> Void = { InstallKind.note($0) }) {
         self.startPathHolds = startPathHolds
+        self.installKindNote = installKindNote
         self.firstReadCap = firstReadCap
         #if DEBUG
         self.launchArguments = launchArguments
@@ -657,6 +662,8 @@ final class Entitlements: ObservableObject {
             // ends that wait. It sends nothing. Never a saved one: an in-place update from
             // TestFlight to the App Store keeps the saved value.
             AdEvents.shared.offerAppTransaction(appTx)
+            // Only the word `new` or `back` is kept, once per install, never the Apple date.
+            installKindNote(appTx)
             switch appTx.environment {
             case .production: InstallChannelResolver.live.offer("appStore")
             case .sandbox: InstallChannelResolver.live.offer("testFlight")
@@ -1555,17 +1562,22 @@ struct LiveStoreFactsSource: StoreFactsSource {
     /// `AppTransaction.refresh()` can.
     func appTransaction() async -> AppTransactionFacts? {
         guard let result = try? await AppTransaction.shared else { return nil }
+        return Self.facts(from: result)
+    }
+
+    /// The one mapping from Apple's result to `AppTransactionFacts`. `InstallChannelResolver` uses it too.
+    static func facts(from result: VerificationResult<AppTransaction>) -> AppTransactionFacts {
         switch result {
         case .verified(let transaction):
             return AppTransactionFacts(
-                environment: Self.map(transaction.environment),
+                environment: map(transaction.environment),
                 originalAppVersion: transaction.originalAppVersion,
                 originalPurchaseDate: transaction.originalPurchaseDate,
                 isVerified: true
             )
         case .unverified(let transaction, _):
             return AppTransactionFacts(
-                environment: Self.map(transaction.environment),
+                environment: map(transaction.environment),
                 originalAppVersion: transaction.originalAppVersion,
                 originalPurchaseDate: transaction.originalPurchaseDate,
                 isVerified: false

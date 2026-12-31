@@ -128,6 +128,11 @@ extension CloudfullAppDelegate: UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter,
                                 willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        // The streak reminder shows no banner while the app is in front: the person is here already.
+        if notification.request.identifier == StreakReminder.notificationIdentifier {
+            completionHandler([])
+            return
+        }
         completionHandler([.banner, .sound])
     }
 
@@ -137,6 +142,8 @@ extension CloudfullAppDelegate: UNUserNotificationCenterDelegate {
         let userInfo = response.notification.request.content.userInfo
         if userInfo[DailyReminder.actionKey] as? String == DailyReminder.actionOnThisDate {
             Task { @MainActor in DailyReminder.shared.handleNotificationTap() }
+        } else if userInfo[DailyReminder.actionKey] as? String == StreakReminder.actionStreak {
+            Task { @MainActor in StreakReminder.shared.handleNotificationTap() }
         }
         completionHandler()
     }
