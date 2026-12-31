@@ -28,9 +28,10 @@ struct SavingsPathScreenTests {
 
     /// The screen on a plain background, with no sky, as pixels at scale 1.
     private func pixels(_ screen: OnboardingScreen, offer: SavingsOffer, words: SavingsCopy, phone: SavingsShots.Phone,
-                        textSize: DynamicTypeSize) async -> (data: [UInt8], width: Int, height: Int)? {
+                        textSize: DynamicTypeSize, motion: Bool = false,
+                        settle: Duration = .milliseconds(60)) async -> (data: [UInt8], width: Int, height: Int)? {
         let root = SavingsPathScreen(screen: screen, offer: offer, isBusy: false, words: words, onButton: { _ in })
-            .environment(\.savingsMotion, false)
+            .environment(\.savingsMotion, motion)
             .background(OnboardingStyle.sky)
             .safeAreaPadding(.top, phone.safeTop)
             .safeAreaPadding(.bottom, phone.safeBottom)
@@ -50,7 +51,7 @@ struct SavingsPathScreenTests {
             window.rootViewController = nil
         }
         window.layoutIfNeeded()
-        try? await Task.sleep(for: .milliseconds(60))
+        try? await Task.sleep(for: settle)
         window.layoutIfNeeded()
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -122,6 +123,24 @@ struct SavingsPathScreenTests {
             try await check(language, storefront: SavingsShots.storefronts[language] ?? "USA", gigabytes: 1_000,
                             phones: [SavingsShots.se, SavingsShots.largest], sizes: [.large])
         }
+    }
+
+    // MARK: Motion
+
+    @Test("The motion of a screen ends in the same picture as the screen with no motion",
+          arguments: [OnboardingScreen.savingsGoal, .savingsChat, .savingsPile])
+    func motionEndsInPlace(screen: OnboardingScreen) async throws {
+        let offer = try #require(SavingsShots.offer(1_000, storefront: "USA"))
+        let words = SavingsShots.words("en")
+        let still = try #require(await pixels(screen, offer: offer, words: words, phone: SavingsShots.designed,
+                                              textSize: .large, settle: .milliseconds(300)))
+        // The longest motion (the chat) ends before 2 seconds.
+        let moved = try #require(await pixels(screen, offer: offer, words: words, phone: SavingsShots.designed,
+                                              textSize: .large, motion: true, settle: .milliseconds(2_800)))
+        let differing = stride(from: 0, to: still.data.count, by: 4).filter { i in
+            (0..<3).contains { abs(Int(still.data[i + $0]) - Int(moved.data[i + $0])) > 24 }
+        }.count
+        #expect(differing < still.width * still.height / 500, "\(screen.rawValue): \(differing) pixels differ")
     }
 
     // MARK: Amounts are whole
