@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Show everything once: wireframe</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#fff;color:#1B1E2D;font-family:-apple-system,"SF Pro Display",sans-serif;width:1500px;padding:48px 64px 60px;-webkit-font-smoothing:antialiased}
+.row{display:flex;gap:76px;align-items:flex-start}
+.col{width:402px}
+.cap{height:104px}
+.cap b{display:block;font-size:25px;font-weight:800;letter-spacing:-.3px}
+.cap p{font-size:17px;line-height:1.35;margin-top:6px;color:#55585f;text-wrap:balance}
+/* the two flows are drawings, not screens */
+.flow{position:relative;width:402px;height:874px;border:1.5px solid #d3d6dc;border-radius:28px;background:#fff;padding:26px 22px 26px 46px;display:flex;flex-direction:column;justify-content:space-between}
+.node{background:#eceef1;border-radius:14px;padding:13px 15px;font-size:18.5px;font-weight:700;line-height:1.25}
+.node small{display:block;font-size:15px;font-weight:500;color:#55585f;margin-top:3px;line-height:1.35}
+.node.sky{background:#81D3FE}.node.sky small{color:#1B1E2D}
+.node.lsky{background:#9EDDFE}
+.node.navy{background:#1B1E2D;color:#fff}
+.down{height:20px;display:flex;justify-content:center;align-items:center}
+.in{display:flex;gap:10px;align-items:flex-start;margin:0 0 0 4px;font-size:16px;line-height:1.33;text-wrap:balance}
+.n{flex:none;font-style:normal;width:23px;height:23px;border-radius:12px;background:#1B1E2D;color:#fff;font-size:13px;font-weight:800;line-height:23px;text-align:center;margin-top:-1px}
+.fix{display:flex;gap:5px;margin-top:8px;align-items:center;font-size:14px;font-weight:600}
+.fix .n{width:20px;height:20px;line-height:20px;font-size:12px;margin:0}
+.loop{position:absolute;left:0;top:0;width:46px;height:872px}
+.ans{display:grid;grid-template-columns:92px 1fr;gap:10px;align-items:stretch}
+.ans .q{background:#eceef1;border-radius:12px;font-size:15px;font-weight:700;line-height:1.25;padding:10px 11px;display:flex;align-items:center}
+.ans .a{border:1.5px solid #d3d6dc;border-radius:12px;padding:11px 13px;font-size:15px;line-height:1.35;text-wrap:balance}
+.ans .a b{display:block;font-size:16.5px}
+/* phone */
+.ph{position:relative;width:402px;height:874px;border-radius:58px;overflow:hidden;background:#000;box-shadow:0 0 0 9px #000;color:#fff}
+.time{position:absolute;top:21px;left:52px;font-size:17px;font-weight:600}
+.isl{position:absolute;top:12px;left:139px;width:124px;height:36px;border-radius:20px;background:#000;box-shadow:0 0 0 1px #1a1a1c}
+.stat{position:absolute;top:24px;right:36px}
+.pill{position:absolute;top:58px;height:32px;border-radius:16px;background:#2a2b2f;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px #3d3e43}
+.media{position:absolute;left:0;right:0;top:98px;height:704px;background:#81D3FE;overflow:hidden}
+.rail{position:absolute;right:5px;bottom:12px;width:52px}
+.rail div{height:66px;margin-top:9px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;font-size:11px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.4)}
+.rail .off{opacity:.35}
+.bar{position:absolute;left:0;top:802px;height:2px;width:402px;background:#3a3b40}.bar:after{content:"";position:absolute;left:0;top:0;height:2px;width:210px;background:#a5a7ad}
+.meta{position:absolute;left:17px;top:813px}.meta b{font-size:16px;font-weight:600}.meta span{display:block;font-size:14px;color:#c3c5ca;margin-top:3px}
+.cam{position:absolute;right:16px;top:812px;width:36px;height:36px;border-radius:18px;background:#2a2b2f;display:flex;align-items:center;justify-content:center;box-shadow:inset 0 0 0 1px #3d3e43}
+svg{display:block}
+</style>
+</head>
+<body>
+<div class="row">
+
+<div class="col">
+  <div class="cap"><b>1. Today</b><p>Each letter is a place where something comes back too early.</p></div>
+  <div class="flow">
+    <svg class="loop" viewBox="0 0 46 872" fill="none" stroke="#9a9da5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
+    <div class="node top">The app opens</div>
+    <div class="in"><i class="n">A</i><span>The video you left on shows again.</span></div>
+    <div class="in"><i class="n">B</i><span>Photos: the first 60 are picked before the seen list is read.</span></div>
+    <div class="down"><svg width="14" height="18" fill="none" stroke="#9a9da5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1v15M2 11l5 5 5-5"/></svg></div>
+    <div class="node">A video is on the screen</div>
+    <div class="in"><i class="n">C</i><span>In Newest, in Oldest and after the daily reminder, it is not saved as seen.</span></div>
+    <div class="in"><i class="n">D</i><span>Swiped away before it loads: it is not saved as seen either.</span></div>
+    <div class="down"><svg width="14" height="18" fill="none" stroke="#9a9da5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1v15M2 11l5 5 5-5"/></svg></div>
+    <div class="node">You shrink a video</div>
+    <div class="in"><i class="n">E</i><span>The smaller copy counts as a new video.</span></div>
+    <div class="down"><svg width="14" height="18" fill="none" stroke="#9a9da5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1v15M2 11l5 5 5-5"/></svg></div>
+    <div class="node">A filter reaches its end</div>
+    <div class="in"><i class="n">F</i><span>Videos: its seen list is erased and the same videos start again, before the rest of the library was shown.</span></div>
+    <div class="down"><svg width="14" height="18" fill="none" stroke="#9a9da5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1v15M2 11l5 5 5-5"/></svg></div>
+    <div class="node end">The round ends</div>
+    <div class="in"><i class="n">G</i><span>The seen list is erased. Photos: kept and deleted ones are counted too, so it ends before you saw everything.</span></div>
+  </div>
+</div>
+
+<div class="col">
+  <div class="cap"><b>2. With the seen record</b><p>One rule for both feeds. Everything is seen once before we repeat.</p></div>
+  <div class="flow">
+    <svg class="loop" viewBox="0 0 46 872" fill="none" stroke="#9a9da5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
+    <div class="node top">On the screen for half a second<small>Any sort, any filter, videos and photos.</small>
+      <div class="fix">Closes <i class="n">C</i><i class="n">D</i></div></div>
+    <div class="down"><svg width="14" height="18" fill="none" stroke="#9a9da5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1v15M2 11l5 5 5-5"/></svg></div>
+    <div class="node sky" style="padding:15px 16px">The seen record<small>One row for each item, saved on this iPhone.<br>A filter never erases it.</small></div>
+    <div class="in"><svg width="23" height="20" fill="none" stroke="#1B1E2D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M4 3v7h14M13 5l5 5-5 5"/></svg><span>A new video is not in it, so it gets its turn.</span></div>
+    <div class="in"><svg width="23" height="20" fill="none" stroke="#1B1E2D" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M4 3v7h14M13 5l5 5-5 5"/></svg><span>A smaller copy takes the mark of its original.</span></div>
+    <div class="fix" style="margin:0 0 0 37px">Closes <i class="n">E</i></div>
+    <div class="down"><svg width="14" height="18" fill="none" stroke="#9a9da5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1v15M2 11l5 5 5-5"/></svg></div>
+    <div class="node navy">Is something left that was not seen?</div>
+    <div class="ans"><div class="q end">Yes</div><div class="a"><b>Show it</b>Also right after the app opens.
+      <div class="fix">Closes <i class="n">A</i><i class="n">B</i></div></div></div>
+    <div class="ans"><div class="q end">Nothing in this filter</div><div class="a"><b>Nothing is erased</b>A filter the app set comes off.<br>Your own filter plays again.
+      <div class="fix">Closes <i class="n">F</i></div></div></div>
+    <div class="ans"><div class="q end">Nothing in the library</div><div class="a"><b>A new round starts</b>What you saw longest ago comes first.
+      <div class="fix">Closes <i class="n">G</i></div></div></div>
+  </div>
+</div>
+
+<div class="col">
+  <div class="cap"><b>3. The feed</b><p>As it is today. Nothing new shows on the screen.</p></div>
+  <div class="ph">
+    <div class="time">9:41</div><div class="isl"></div>
+    <svg class="stat" width="56" height="14" fill="#fff"><path d="M9 11.500l2.200-2.200a3.200 3.200 0 0 0-4.400 0zM4.500 7l1.500 1.500a4.300 4.300 0 0 1 6 0L13.500 7a6.400 6.400 0 0 0-9 0zM1.500 4l1.500 1.500a8.500 8.500 0 0 1 12 0L16.500 4a10.600 10.600 0 0 0-15 0z"/><rect x="26" y="1" width="25" height="12" rx="4"/><rect x="52.500" y="5" width="2" height="4" rx="1"/></svg>
+    <div class="pill" style="left:12px;width:32px"><svg width="18" height="16" viewBox="0 0 18 16" fill="none" stroke="#fff" stroke-width="1.500" stroke-linecap="round"><path d="M1.500 5.500h2.500L8 2v12l-4-3.500H1.500z" fill="#fff" stroke-linejoin="round"/><path d="M11 5.500a4 4 0 0 1 0 5M13.500 3a7.500 7.500 0 0 1 0 10"/></svg></div>
+    <div class="pill" style="left:52px;width:40px"><svg width="18" height="12" fill="none" stroke="#fff" stroke-width="1.700" stroke-linecap="round"><path d="M1.500 1.500h15M3.500 6h11M5.500 10.500h7"/></svg></div>
+    <div class="pill" style="right:12px;width:40px"><svg width="18" height="16" fill="#fff"><rect x="1" y="1" width="16" height="4.500" rx="1.200"/><path d="M2.500 6.500h13V13a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2zm4 2.200v1.500h5V8.700z" fill-rule="evenodd"/></svg></div>
+    <div class="media">
+      <svg width="402" height="704" viewBox="0 0 402 704"><rect width="402" height="704" fill="#81D3FE"/><rect x="0" y="0" width="402" height="170" fill="#9EDDFE"/><rect x="36" y="130" width="140" height="220" rx="10" fill="#6f7480"/><rect x="196" y="200" width="96" height="150" rx="10" fill="#a9adb6"/><rect x="0" y="300" width="402" height="404" fill="#565b69"/><rect x="0" y="547" width="402" height="157" fill="#1B1E2D"/></svg>
+      <div class="rail">
+        <div><svg width="32" height="23" viewBox="0 0 32 23" fill="none" stroke="#fff" stroke-width="2.200" stroke-linejoin="round"><path d="M8 21a6 6 0 0 1-1.200-11.900A6 6 0 0 1 11 5a7.500 7.500 0 0 1 13.400 1.600A4 4 0 0 1 27 10a5.700 5.700 0 0 1-2.500 11z"/></svg>Keep</div>
+        <div><svg width="32" height="28" viewBox="0 0 32 28" fill="none" stroke="#fff" stroke-width="2.200" stroke-linejoin="round"><path d="M18 2.500L30 13 18 23.500V17.500C10 17.500 5.500 20 2.500 26 2.500 15 8 9 18 8.500z"/></svg>Share</div>
+        <div><svg width="32" height="27" viewBox="0 0 32 27" fill="none" stroke="#fff" stroke-width="2.200" stroke-linejoin="round" stroke-linecap="round"><path d="M7 19H4.500a3 3 0 0 1-3-3V4.500a3 3 0 0 1 3-3H22a3 3 0 0 1 3 3V7"/><rect x="8" y="7.500" width="22.500" height="18" rx="3"/><path d="M19.300 12.500v8M15.300 16.500h8"/></svg>Album</div>
+        <div class="off"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2l8 8M10 3.500V10H3.500M22 22l-8-8M14 20.500V14h6.500"/></svg>Shrink</div>
+        <div><svg width="26" height="29" viewBox="0 0 26 29" fill="none" stroke="#fff" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round"><path d="M1.500 6.500h23M9 6V3.500a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2V6M4 6.500l1.300 18.500a2.500 2.500 0 0 0 2.500 2.500h10.400a2.500 2.500 0 0 0 2.500-2.500L22 6.500M9.500 11.500l.5 11M13 11.500v11M16.500 11.500l-.5 11"/></svg>Delete</div>
+      </div>
+    </div>
+    <div class="bar"></div>
+    <div class="meta"><b>June 14, 2024 · 4:00 PM</b><span>1080p · 0:24 · 31 MB</span></div>
+    <div class="cam"><svg width="20" height="14" fill="none" stroke="#fff" stroke-width="1.600" stroke-linejoin="round"><rect x="1" y="1" width="12.500" height="12" rx="3"/><path d="M13.500 6l5-3.500v9l-5-3.500"/></svg></div>
+  </div>
+</div>
+
+</div>
+<script>
+// The arrow that goes back to the top, drawn from the real positions of the boxes.
+for (const f of document.querySelectorAll('.flow')) {
+  const y = e => { const a = e.getBoundingClientRect(), b = f.getBoundingClientRect(); return a.top - b.top + a.height / 2 - 1.5 }
+  const top = y(f.querySelector('.top')), ends = [...f.querySelectorAll('.end')].map(y), last = ends[ends.length - 1]
+  let d = `M46 ${last}H28a8 8 0 0 1-8-8V${top + 8}a8 8 0 0 1 8-8h13`
+  for (const e of ends.slice(0, -1)) d += `M46 ${e}H20`
+  f.querySelector('.loop').innerHTML = `<path d="${d}"/><path d="M36 ${top - 6}l6 6-6 6"/>`
+}
+</script>
+</body>
+</html>
