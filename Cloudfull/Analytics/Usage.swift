@@ -769,9 +769,11 @@ final class Usage {
 
     // MARK: New B, the price comes later (1.3.15). New keys only.
 
-    /// New B: an open came 48 h or more after the first feed and the bin was never emptied, so the X is gone from
-    /// here. The caller sends it once per install.
+    /// New B: an open came 48 h or more after the first feed and the bin was never emptied, so the price with no close
+    /// button comes now. The caller sends it once per install.
     func startFreeTimeOver() { bump("start.freeTime.over", userEvent: false, poseTwin: false) }
+    /// New B: an open came 48 h or more after the first price behind the bin, so no price has an X from here. Once.
+    func startAfterBinOver() { bump("start.afterBin.over", userEvent: false, poseTwin: false) }
     /// The price with no X was on screen for that reason. Each time.
     func startNoBinHardPriceShown() { bump("start.noBin.hardPrice.shown", userEvent: false, poseTwin: false) }
     /// The tail (the screens after the first Empty Bin) began.

@@ -25,6 +25,7 @@ struct NewBUsageKeysTests {
     func newUsageKeys() {
         let u = usage()
         u.startFreeTimeOver()
+        u.startAfterBinOver()
         u.startNoBinHardPriceShown()
         u.startNoBinHardPriceShown()
         u.track(.laterStarted)
@@ -35,6 +36,7 @@ struct NewBUsageKeysTests {
         u.notificationsTimePicked()
         u.startPathDecided(.b, source: "all")
         #expect(u.current.counts["start.freeTime.over"] == 1)
+        #expect(u.current.counts["start.afterBin.over"] == 1)
         #expect(u.current.counts["start.noBin.hardPrice.shown"] == 2)
         #expect(u.current.counts["start.later.started"] == 1)
         #expect(u.current.counts["start.later.resumedAt.notifications"] == 1)
