@@ -289,6 +289,7 @@ final class TrashService: ObservableObject {
         // needs. This spot check is only consistency maintenance. The UI
         // does not wait for it.
         Task { [weak self] in await self?.refreshLiveness() }
+        StartPathStore.shared.itemWasQueued()
         return true
     }
 

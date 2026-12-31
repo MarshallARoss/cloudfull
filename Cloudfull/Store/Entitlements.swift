@@ -222,6 +222,9 @@ final class Entitlements: ObservableObject {
     static let hadPlanKey = "store.hadPlan.v1"
     /// True while path B keeps the hard price away (`StartPathStore.holdsHardPrice`).
     private let startPathHolds: @MainActor () -> Bool
+    /// New B: the price with no close button is on screen (`StartPathStore.hardPriceAppeared`, which counts it when the
+    /// 48 hours are the reason).
+    private let hardPriceAppeared: @MainActor () -> Void
     /// True when the price screen that is up has a close button: path B, before the first Empty Bin.
     var paywallCanClose: Bool { paywallRequest != nil && plainGate == .hardPaywall && gate == .full }
     /// What the last payment-history read said (read only for a person who looks locked). For the hard reason.
@@ -282,6 +285,13 @@ final class Entitlements: ObservableObject {
         Usage.shared.paywallShown(request, hardReason: hardReasonNow)
         // The ad event goes once per person: this cover re-raises on its own and at every launch.
         sendAdPaywallShownOnce()
+        if request == .hardGate, hardReason == "neverPaid" { hardPriceAppeared() }
+    }
+    /// New B: the 48 hours ended while the price with a close button was still up, so it has no button now. No new raise:
+    /// that would count a close the person never made. The visit keeps the source `eachOpen`.
+    func openPriceTurnedHard() {
+        guard paywallRequest == .eachOpen, hardCoverAppeared, gate == .hardPaywall else { return }
+        hardPriceAppeared()
     }
     func paywallDisappeared() { paywallOnScreenCount = max(0, paywallOnScreenCount - 1) }
     /// When the request was last raised. The cover can take several seconds to appear while the app starts
@@ -471,8 +481,10 @@ final class Entitlements: ObservableObject {
          pathKnown: @escaping () -> Bool = { NetworkPath.shared.hasAnswer },
          launchArguments: [String] = ProcessInfo.processInfo.arguments, firstReadCap: TimeInterval = 5,
          startPathHolds: @escaping @MainActor () -> Bool = { StartPathStore.shared.holdsHardPrice },
+         hardPriceAppeared: @escaping @MainActor () -> Void = { StartPathStore.shared.hardPriceAppeared() },
          installKindNote: @escaping @MainActor (AppTransactionFacts) -> Void = { InstallKind.note($0) }) {
         self.startPathHolds = startPathHolds
+        self.hardPriceAppeared = hardPriceAppeared
         self.installKindNote = installKindNote
         self.firstReadCap = firstReadCap
         #if DEBUG
@@ -483,7 +495,9 @@ final class Entitlements: ObservableObject {
         self.defaults = defaults
         // 1.3.5 upgrade: a person who already finished the onboarding was counted (or not) by the old once-per-launch
         // rule. Seed the once-per-person flag now, with no send, so 1.3.4 users do not send one extra View Content.
+        // Not for new B: a payer of new B reaches `done` with no price ever shown, and their first price must still send.
         if defaults.object(forKey: Self.adPaywallShownKey) == nil,
+           !defaults.bool(forKey: StartPathStore.newBKey),
            defaults.string(forKey: OnboardingFlowStore.stageKey) == OnboardingStage.done.rawValue {
             defaults.set(true, forKey: Self.adPaywallShownKey)
         }

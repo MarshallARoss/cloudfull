@@ -64,6 +64,8 @@ struct PaywallView: View {
     let source: Entitlements.PaywallSource
 
     @ObservedObject private var entitlements: Entitlements
+    /// New B: the close button also goes when the 48 hours end while this screen is still up.
+    @ObservedObject private var startPath = StartPathStore.shared
     /// The hard paywall (1.3.3) and the "Try & Buy" title. The close button of path B is read live from
     /// `Entitlements.paywallCanClose`, so it goes as soon as the test no longer holds the price back.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

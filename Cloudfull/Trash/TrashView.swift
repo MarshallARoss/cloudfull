@@ -240,6 +240,13 @@ struct TrashView: View {
     /// Keep going. Path B's first empty goes on to the price. Any other empty closes the bin when it is empty.
     private func closeCleared() {
         let wasFirstOfPathB = startPath.cleared != nil
+        if wasFirstOfPathB, startPath.isNewB {
+            // New B: the screens after this one are up under the bin before it closes. The content stays, so the bin
+            // list does not flash.
+            startPath.clearedClosed()
+            dismiss()
+            return
+        }
         clearedContent = nil
         if wasFirstOfPathB {
             startPath.clearedClosed()
@@ -513,6 +520,9 @@ struct TrashView: View {
         Entitlements.shared.require(.emptyBin) { allowed = true }
         guard allowed else { return }
         isEmptying = true
+        // New B: a person who leaves at the iOS question must not meet the price in the middle of the delete.
+        startPath.binIsEmptying = true
+        defer { startPath.binIsEmptying = false }
         Usage.shared.binEmptyAttempted()   // Counts each Empty Bin tap that goes through (a person with no plan never reaches it: the cover is up). Compare with `binEmptied` to find how many users cancel the system dialog.
         // Record the bytes for each id before the delete. Do not read
         // `trashService.pendingBytes` after it. PhotoKit skips an id that

@@ -70,7 +70,7 @@ final class DailyReminder: ObservableObject {
 
     private(set) var askStage: AskStage
     private let defaults: UserDefaults
-    /// Path B of the start test, before the first Empty Bin.
+    /// Path B before the first Empty Bin; new B also until the screens after it started.
     private let tipsAreUp: @MainActor () -> Bool
     private let center = UNUserNotificationCenter.current()
 
@@ -84,7 +84,7 @@ final class DailyReminder: ObservableObject {
     /// Internal, not private, so a unit test can use throwaway defaults.
     /// `shared` is the only instance the app builds.
     init(defaults: UserDefaults = .standard,
-         tipsAreUp: @escaping @MainActor () -> Bool = { StartPathStore.shared.holdsHardPrice }) {
+         tipsAreUp: @escaping @MainActor () -> Bool = { StartPathStore.shared.tipsAreUp }) {
         self.defaults = defaults
         self.tipsAreUp = tipsAreUp
         isEnabled = defaults.bool(forKey: Keys.enabled)

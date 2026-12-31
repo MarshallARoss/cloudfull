@@ -8,6 +8,7 @@
 
 import Testing
 import Foundation
+import SwiftData
 @testable import Cloudfull
 
 /// New B (1.3.15): no price on the first feed, a price with a close button for 48 hours, then none, and the screens
@@ -895,5 +896,129 @@ struct NewBTests {
         flow.startReplay()
         try? await Task.sleep(for: .milliseconds(50))
         #expect(flow.state.screen == .welcome && counts == 0 && log.prefetches == 0)
+    }
+
+    // MARK: P5, the price screens, the ad event, the deck
+
+    @Test("At the second open the price has a close button; the price after the screens of the tail has none")
+    func closeButtonByMoment() async {
+        let defaults = freshDefaults(), clock = Clock()
+        let paths = atFeed(defaults, clock: clock)
+        let later = await entitlements(freshDefaults(), holds: { paths.holdsHardPrice })
+        later.enforceHardGate(canPresent: true)
+        #expect(later.paywallRequest == nil, "never a price with no X in the first 48 hours")
+        reopen(paths)
+        later.raiseEachOpenPrice(canPresent: true)
+        #expect(later.paywallRequest == .eachOpen && later.paywallCanClose)
+
+        paths.binWasEmptied(bytes: 10, isEstimated: false)
+        paths.clearedClosed()
+        saveStage(.notifications, defaults)
+        let eight = await entitlements(freshDefaults(), holds: { paths.holdsHardPrice })
+        eight.presentOnboardingPaywall()
+        #expect(eight.paywallRequest == .onboardingEnd && !eight.paywallCanClose)
+    }
+
+    @Test("A person who had a plan before gets the price with no X at the first feed")
+    func pastPayerGetsNoX() async {
+        let paths = atFeed(freshDefaults(), clock: Clock())
+        let defaults = freshDefaults()
+        defaults.set(true, forKey: Entitlements.hadPlanKey)
+        let e = await entitlements(defaults, holds: { paths.holdsHardPrice })
+        e.enforceHardGate(canPresent: true)
+        #expect(e.paywallRequest == .hardGate && !e.paywallCanClose)
+    }
+
+    @Test("A price that is up loses its X when the 48 hours end: counted once, no new raise")
+    func openPriceTurnsHard() async {
+        let name = "NewBTests.usage.\(UUID().uuidString)"
+        let usageDefaults = UserDefaults(suiteName: name)!
+        usageDefaults.removePersistentDomain(forName: name)
+        let usage = Usage(defaults: usageDefaults)
+        usage.beginSession(cold: true)
+        let clock = Clock()
+        let paths = atFeed(freshDefaults(), clock: clock, usage: usage)
+        let e = Entitlements(source: FakeStoreFactsSource(), defaults: freshDefaults(), isOnline: { true },
+                             launchArguments: ["-cloudfull-access=none"], startPathHolds: { paths.holdsHardPrice },
+                             hardPriceAppeared: { paths.hardPriceAppeared() })
+        await e.refresh()
+        reopen(paths)
+        e.raiseEachOpenPrice(canPresent: true)
+        e.paywallAppeared()
+        e.openPriceTurnedHard()   // still under 48 hours
+        #expect(e.paywallCanClose && usage.current.counts["start.noBin.hardPrice.shown"] == nil)
+
+        clock.advance(hours: 49)
+        reopen(paths)
+        e.openPriceTurnedHard()
+        #expect(e.paywallRequest == .eachOpen && !e.paywallCanClose)
+        #expect(usage.current.counts["start.noBin.hardPrice.shown"] == 1)
+        e.closePaywallByPerson()
+        #expect(e.paywallRequest == .eachOpen)
+
+        // The plain price with no X counts it too.
+        let next = Entitlements(source: FakeStoreFactsSource(), defaults: freshDefaults(), isOnline: { true },
+                                launchArguments: ["-cloudfull-access=none"], startPathHolds: { paths.holdsHardPrice },
+                                hardPriceAppeared: { paths.hardPriceAppeared() })
+        await next.refresh()
+        next.enforceHardGate(canPresent: true)
+        next.paywallAppeared()
+        #expect(usage.current.counts["start.noBin.hardPrice.shown"] == 2)
+    }
+
+    @Test("The ad price event is not used up for new B before a price showed; an old finished install is seeded")
+    func adPriceEventIsNotBurned() async {
+        for stage in [OnboardingStage.feed, .done] {
+            let newB = freshDefaults()
+            newB.set(true, forKey: StartPathStore.newBKey)
+            saveStage(stage, newB)
+            _ = await entitlements(newB, access: "lifetime", holds: { false })
+            #expect(!newB.bool(forKey: Entitlements.adPaywallShownKey), "stage \(stage)")
+        }
+        let old = freshDefaults()
+        saveStage(.done, old)
+        _ = await entitlements(old, access: "lifetime", holds: { false })
+        #expect(old.bool(forKey: Entitlements.adPaywallShownKey))
+    }
+
+    @Test("A filter set before the first deal queues no second library read; after it, a change deals again")
+    func oneReadBeforeTheFirstVideo() async throws {
+        let schema = Schema([DeckState.self, DeckOrder.self, SeenEntry.self, LikedEntry.self, TrashEntry.self,
+                             PhotoDeckState.self, PhotoSeenEntry.self, PhotoMetaRecord.self])
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true,
+                                                                                         cloudKitDatabase: .none))
+        let deck = DeckViewModel(library: PhotoLibraryService.shared, modelContext: ModelContext(container))
+        var changed = FeedOptions.default
+        changed.sort = .dateOldest
+        deck.apply(options: changed)
+        #expect(!deck.isApplyingOptions && deck.options == .default)
+
+        deck.start()
+        await wait { deck.hasDealtFirstDeck }
+        var next = deck.options
+        next.sort = deck.options.sort == .dateOldest ? .dateNewest : .dateOldest
+        deck.apply(options: next)
+        #expect(deck.isApplyingOptions && deck.options == next)
+        await wait { !deck.isApplyingOptions }
+    }
+}
+
+/// The price of a later open is on time: the facts are asked early (needs the StoreKit test session of this suite).
+extension EntitlementsStoreKitTests {
+    @Test("New B: after the quiet look the price of the next open comes at once")
+    func newBPriceIsOnTime() async {
+        defer { tearDown() }
+        let fake = FakeStoreFactsSource()
+        fake.appTransactionFacts = AppTransactionFacts(environment: .production, originalAppVersion: "18",
+                                                       originalPurchaseDate: ISO8601DateFormatter().date(from: "2026-12-01T00:00:00Z"),
+                                                       isVerified: true)
+        let defaults = UserDefaults(suiteName: "NewBPriceIsOnTime.\(UUID().uuidString)")!
+        let e = Entitlements(source: fake, defaults: defaults, forcedLookGap: 0.2, isOnline: { true }, launchArguments: [],
+                             startPathHolds: { true })
+        await e.settleNow()
+        #expect(e.verdictSaved && e.gate == .full && e.plainGate == .hardPaywall)
+        e.raiseEachOpenPrice(canPresent: true)
+        #expect(e.paywallRequest == .eachOpen)
+        e.clearPaywall()
     }
 }

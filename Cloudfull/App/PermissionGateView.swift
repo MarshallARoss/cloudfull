@@ -104,7 +104,9 @@ struct PermissionGateView: View {
                     .transition(.opacity)
                 }
             }
-            .animation(.easeInOut(duration: 0.25), value: overlayUp)
+            // New B, the screens after the first Empty Bin: the overlay stands at once under the closing bin. At their end
+            // `inTail` is false, so it still fades out.
+            .animation(onboarding.state.inTail ? nil : .easeInOut(duration: 0.25), value: overlayUp)
             #if DEBUG
             // `GateProbes` mounts here, not in `FeedView`. This keeps the
             // probes readable in every authorization state, including
@@ -146,12 +148,17 @@ struct PermissionGateView: View {
             if newPhase == .active, startPath.isB {
                 if entitlements.paywallRequest != nil { startPath.priceCameUp() }   // it is up already: this open has its price
                 enforceHardGate()
-                // The price of this open waits for a fresh look at the store, 5 seconds at most.
+                // New B: a price of the last screens that came due in the background is raised now.
+                if startPath.isNewB { onboarding.appCameToFront() }
+                // The price of this open waits for a fresh look at the store, 5 seconds at most. New B: this read also
+                // decides whether the 48 hours ended.
                 let departure = startPath.departures
                 Task {
                     await Entitlements.shared.refresh()
                     startPath.storeWasRead(after: departure)
                     enforceHardGate()
+                    // New B with no saved verdict: look again at once, so the price is on time.
+                    if startPath.isNewB { onboarding.settleFactsQuietly() }
                 }
                 Task {
                     try? await Task.sleep(for: .seconds(5))
@@ -261,6 +268,10 @@ struct PermissionGateView: View {
             enforceHardGate()
         }
         .onChange(of: entitlements.gate) { _, _ in if startPath.isB { enforceHardGate() } }
+        // New B: the screens after the first Empty Bin need the notification answer of now, not of the launch.
+        .onChange(of: startPath.binEmptied) { _, _ in onboarding.refreshNotificationStatus() }
+        // New B: a price with a close button that is still up after the 48 hours loses the button.
+        .onChange(of: startPath.freeTimeOver) { _, over in if over { entitlements.openPriceTurnedHard() } }
         .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
         .onChange(of: entitlements.firstReadDone) { _, _ in enforceHardGate() }
         .onChange(of: entitlements.fullSettledTick) { _, _ in onboarding.send(.factsSettledFull) }
