@@ -74,8 +74,9 @@ final class Entitlements: ObservableObject {
         /// New key family (`paywall.shown.hardReplay`, `purchase.<product>.from.hardReplay`), so the 1.2
         /// `onboardingEnd` funnel keeps its meaning.
         case hardReplay
-        /// The price with the close button that path B of the start test shows each time the app opens, until the first
-        /// Empty Bin. New key family: `paywall.shown.eachOpen`, `purchase.<product>.from.eachOpen`.
+        /// The price with the close button that path B of the start test shows each time the app opens: old B before the
+        /// first Empty Bin; new B for 48 hours after the price behind the bin.
+        /// New key family: `paywall.shown.eachOpen`, `purchase.<product>.from.eachOpen`.
         case eachOpen
         var id: String { rawValue }
     }
@@ -203,7 +204,9 @@ final class Entitlements: ObservableObject {
     @Published private(set) var verdictSaved = false
     var gate: PaywallMode {
         let plain = plainGate
-        // Path B of the A/B test: a person who never had a plan stays in until the first Empty Bin.
+        // Path B of the start test: a person who never had a plan stays in while `StartPathStore.holdsHardPrice` says
+        // so. Old B: before the first Empty Bin. New B: with the bin not emptied, until 48 hours after the first feed;
+        // after the bin, until 48 hours after the price behind it.
         if plain == .hardPaywall, hardReason == "neverPaid", !hadPlan, startPathHolds() { return .full }
         return plain
     }

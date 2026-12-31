@@ -47,8 +47,8 @@ enum PaywallMetrics {
 
 /// Shown as a `.fullScreenCover(item:)` from `PermissionGateView` for a person who has no current plan
 /// (HARD). There is no swipe: a purchase, a restore or an entitlement that arrives (the gate turns FULL) takes it
-/// away. Path B of the A/B test also has a close button until the first Empty Bin. Above whichever screen is up,
-/// on any Duo pose.
+/// away. Path B of the start test also has a close button: old B before the first Empty Bin; new B for 48 hours
+/// after the price behind the bin. Above whichever screen is up, on any Duo pose.
 ///
 /// The look is the onboarding's own: the blue sky with cloud silhouettes,
 /// the mascot, white cards with navy capsule buttons.

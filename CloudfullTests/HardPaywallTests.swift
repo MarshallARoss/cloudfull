@@ -196,7 +196,8 @@ struct AccessGateTests {
             for banned in ["softPaywall", "dismissPaywall", "presentPaywall(from", "settings_unlock"] {
                 #expect(!text.contains(banned), "\(banned) found in \(file.lastPathComponent)")
             }
-            // The start test (owner, 2026-12-27): on path B the price has a close button until the first Empty Bin.
+            // The start test (owner, 2026-12-27): on path B the price has a close button (old B before the
+            // first Empty Bin; new B for 48 hours after the price behind the bin).
             for closeControl in ["paywall_close", "closeButton"] where file.lastPathComponent != "PaywallView.swift" {
                 #expect(!text.contains(closeControl), "\(closeControl) found in \(file.lastPathComponent)")
             }
