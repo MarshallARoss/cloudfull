@@ -173,6 +173,23 @@ struct SettingsPriceTests {
         #expect(gate.contains("entitlements.dropLostSettingsPrice(sheetOpen: HardCoverGuard.sheetIsOpen())"))
     }
 
+    @Test("The price's alerts, the bin and \"You cleared\" call the tested rules")
+    func callSites() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Cloudfull")
+        let paywall = try String(contentsOf: app.appendingPathComponent("Store/PaywallView.swift"), encoding: .utf8)
+        #expect(paywall.contains("if !isShown, Self.alertClosesPrice(entitlements.access) { entitlements.clearPaywall() }"))
+        let restore = paywall.components(separatedBy: "isPresented: $showRestoreAlert").last?
+            .components(separatedBy: "paywall_restore_alert").first
+        #expect(restore?.contains("if Self.alertClosesPrice(entitlements.access) { entitlements.clearPaywall() }") == true)
+        let bin = try String(contentsOf: app.appendingPathComponent("Trash/TrashView.swift"), encoding: .utf8)
+        let empty = "Self.showsEmptyState(hasEntries: !trashService.entries.isEmpty, isEmptying: isEmptying)"
+        #expect(bin.contains("if \(empty) {"), "the empty state")
+        #expect(bin.contains("if !\(empty) {"), "the chin")
+        let cleared = try String(contentsOf: app.appendingPathComponent("Start/YouClearedView.swift"), encoding: .utf8)
+        #expect(cleared.contains("ClearedCopy.aboutToGo(SavingsCopy.gb(SavingsMath.deleteGB(excess: toGo)))"))
+    }
+
     @Test("The price from Settings keeps the streak reminder, a price with no close button removes it")
     func reminderStaysWithAPriceThatCanClose() async {
         let defaults = freshDefaults()
