@@ -271,7 +271,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ geleert"
+            "value" : "%@ freigeräumt"
           }
         },
         "es" : {
@@ -543,25 +543,25 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ una vez"
+            "value" : "%@ una sola vez"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ una vez"
+            "value" : "%@ una sola vez"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ une fois"
+            "value" : "%@ une seule fois"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ una volta"
+            "value" : "%@ una volta sola"
           }
         },
         "ja" : {
@@ -573,7 +573,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 한 번"
+            "value" : "%@ 한 번만"
           }
         },
         "pt-BR" : {
@@ -585,13 +585,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 一次性"
+            "value" : "%@ 只付一次"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 一次性"
+            "value" : "%@ 只付一次"
           }
         }
       }
@@ -632,7 +632,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一回だけ%@"
+            "value" : "1回だけ%@"
           }
         },
         "ko" : {
@@ -738,7 +738,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ por liberar. El espacio se libera cuando vacías la papelera y Fotos vacía “Eliminado recientemente”."
+            "value" : "%@ por liberar. El espacio se libera cuando vacías la papelera y Fotos vacía el álbum “Eliminados”."
           }
         },
         "es-419" : {
@@ -845,7 +845,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 套餐"
+            "value" : "%@ 方案"
           }
         },
         "zh-Hant" : {
@@ -2255,7 +2255,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "还差%lld天"
+                  "value" : "还差 %lld 天"
                 }
               }
             }
@@ -2267,7 +2267,7 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "還差%lld天"
+                  "value" : "還差 %lld 天"
                 }
               }
             }
@@ -3407,7 +3407,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zum Album"
+            "value" : "Zum Album hinzufügen"
           }
         },
         "es" : {
@@ -3449,7 +3449,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Salvar em Álbum"
+            "value" : "Adicionar ao Álbum"
           }
         },
         "zh-Hans" : {
@@ -4016,7 +4016,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dai accesso completo"
+            "value" : "Dai l’accesso completo"
           }
         },
         "ja" : {
@@ -4276,7 +4276,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple ti fa\npagare 12\nvolte l’anno."
+            "value" : "Con Apple paghi\n12 volte l’anno."
           }
         },
         "ja" : {
@@ -4347,7 +4347,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Apple ti fa pagare 12 volte l’anno: %1$@ ogni mese, %2$@ in un anno."
+            "value" : "Con Apple paghi 12 volte l’anno: %1$@ ogni mese, %2$@ in un anno."
           }
         },
         "ja" : {
@@ -4507,13 +4507,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最佳记录: %@"
+            "value" : "最佳记录：%@"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最佳紀錄: %@"
+            "value" : "最佳紀錄：%@"
           }
         }
       }
@@ -4999,7 +4999,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "연사"
+            "value" : "고속 연사 촬영"
           }
         },
         "pt-BR" : {
@@ -5011,7 +5011,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "连拍"
+            "value" : "连拍快照"
           }
         },
         "zh-Hant" : {
@@ -5235,19 +5235,19 @@
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compra una vez para eliminar,\nconservar, compartir, ordenar,\nreducir videos y más."
+            "value" : "Compra una vez para eliminar,\nconservar, compartir, organizar,\nreducir videos y más."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Achetez une fois pour supprimer,\ngarder, partager, ranger,\nréduire des vidéos, etc."
+            "value" : "Un seul achat pour supprimer,\ngarder, partager, ranger,\nréduire des vidéos, etc."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Acquista una volta per eliminare,\ntenere, condividere, ordinare,\nridurre video e altro."
+            "value" : "Un solo acquisto per eliminare,\ntenere, condividere, ordinare,\nridurre video e altro."
           }
         },
         "ja" : {
@@ -5300,19 +5300,19 @@
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compra una vez para eliminar, conservar,\ncompartir, ordenar, reducir videos y más."
+            "value" : "Compra una vez para eliminar, conservar,\ncompartir, organizar, reducir videos y más."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Achetez une fois pour supprimer, garder,\npartager, ranger, réduire des vidéos, etc."
+            "value" : "Un seul achat pour supprimer, garder,\npartager, ranger, réduire des vidéos, etc."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Acquista una volta per eliminare, tenere,\ncondividere, ordinare, ridurre video e altro."
+            "value" : "Un solo acquisto per eliminare, tenere,\ncondividere, ordinare, ridurre video e altro."
           }
         },
         "ja" : {
@@ -5365,19 +5365,19 @@
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Compra una vez para eliminar, conservar, compartir, ordenar, reducir videos y más."
+            "value" : "Compra una vez para eliminar, conservar, compartir, organizar, reducir videos y más."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Achetez une fois pour supprimer, garder, partager, ranger, réduire des vidéos, etc."
+            "value" : "Un seul achat pour supprimer, garder, partager, ranger, réduire des vidéos, etc."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Acquista una volta per eliminare, tenere, condividere, ordinare, ridurre video e altro."
+            "value" : "Un solo acquisto per eliminare, tenere, condividere, ordinare, ridurre video e altro."
           }
         },
         "ja" : {
@@ -5436,13 +5436,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Achetez une fois pour garder, supprimer, partager, réduire et plus."
+            "value" : "Un seul achat pour garder, supprimer, partager, réduire et plus encore."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Acquista una volta per tenere, eliminare, condividere, ridurre e altro."
+            "value" : "Un solo acquisto per tenere, eliminare, condividere, ridurre e altro."
           }
         },
         "ja" : {
@@ -5483,7 +5483,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "kommst du vom\n%@/Monat-Tarif"
+            "value" : "kommst du vom Tarif\nfür %@/Monat"
           }
         },
         "es" : {
@@ -5501,7 +5501,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "peut vous faire\npasser de %@/mois"
+            "value" : "vous pouvez passer\ndu forfait à %@/mois"
           }
         },
         "it" : {
@@ -5531,7 +5531,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "就能从每月 %@\n的套餐"
+            "value" : "就能从每月 %@\n的方案"
           }
         },
         "zh-Hant" : {
@@ -5791,7 +5791,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "更改你的 iCloud 套餐"
+            "value" : "更改你的 iCloud 方案"
           }
         },
         "zh-Hant" : {
@@ -5921,7 +5921,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请先在“设置”中查看存储空间。备份和其他文件也会占用 iCloud。"
+            "value" : "请先在“设置”中查看储存空间。备份和其他文件也会占用 iCloud。"
           }
         },
         "zh-Hant" : {
@@ -6718,7 +6718,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull kann dir **%@** im Jahr sparen"
+            "value" : "Du kannst **%@** im Jahr sparen"
           }
         },
         "es" : {
@@ -6736,13 +6736,13 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Avec Cloudfull, économisez **%@** par an"
+            "value" : "Avec Cloudfull, vous pouvez économiser **%@** par an"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull può farti risparmiare **%@** l’anno"
+            "value" : "Puoi risparmiare **%@** l’anno"
           }
         },
         "ja" : {
@@ -9952,7 +9952,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "runter auf den\n%@/Monat-Tarif"
+            "value" : "runter auf den Tarif\nfür %@/Monat"
           }
         },
         "es" : {
@@ -9970,7 +9970,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "à seulement\n%@/mois"
+            "value" : "au forfait à\n%@/mois"
           }
         },
         "it" : {
@@ -10000,7 +10000,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "降到每月 %@\n的套餐"
+            "value" : "降到每月 %@\n的方案"
           }
         },
         "zh-Hant" : {
@@ -10413,13 +10413,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al vaciar la papelera, todo pasa a “Eliminado recientemente” en Fotos hasta 30 días. Si tu iCloud supera su límite, Fotos los elimina de inmediato y no podrás recuperarlos."
+            "value" : "Al vaciar la papelera, todo pasa al álbum “Eliminados” de Fotos hasta 30 días. Si tu iCloud supera su límite, Fotos lo elimina de inmediato y no podrás recuperarlo."
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Al vaciar la papelera, todo pasa a “Eliminados” en Fotos hasta 30 días. Si tu iCloud supera su límite, Fotos los elimina de inmediato y no podrás recuperarlos."
+            "value" : "Al vaciar la papelera, todo pasa a “Eliminados” en Fotos hasta 30 días. Si tu iCloud supera su límite, Fotos lo elimina de inmediato y no podrás recuperarlo."
           }
         },
         "fr" : {
@@ -10673,7 +10673,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estimado a partir de tus fotos y vídeos. Tu iPhone libera el espacio cuando vacía “Eliminado recientemente”."
+            "value" : "Estimado a partir de tus fotos y vídeos. Tu iPhone libera el espacio cuando vacía el álbum “Eliminados”."
           }
         },
         "es-419" : {
@@ -10703,7 +10703,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사진과 비디오를 바탕으로 한 추정치예요. iPhone에서 ‘최근 삭제된 항목’이 비워지면 공간이 생겨요."
+            "value" : "사진과 동영상을 바탕으로 한 추정치예요. iPhone에서 ‘최근 삭제된 항목’이 비워지면 공간이 생겨요."
           }
         },
         "pt-BR" : {
@@ -10780,13 +10780,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每一年"
+            "value" : "每年都能省"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每一年"
+            "value" : "每年都能省"
           }
         }
       }
@@ -11898,7 +11898,7 @@
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scroll del bueno en tu rollo."
+            "value" : "Scroll del bueno en tus fotos."
           }
         },
         "fr" : {
@@ -12016,7 +12016,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ich habe %@ geleert!"
+            "value" : "Ich habe %@ freigeräumt!"
           }
         },
         "es" : {
@@ -12276,7 +12276,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sieht aus, als\nwürdest du Apple\ndieses Jahr\n%@ für iCloud\nzahlen."
+            "value" : "Wie es aussieht,\nzahlst du Apple\ndieses Jahr\n%@ für iCloud."
           }
         },
         "es" : {
@@ -12294,7 +12294,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cette année,\nvous allez sans\ndoute payer\n%@ à Apple\npour iCloud."
+            "value" : "Cette année,\nvous paierez\nsans doute\n%@ à Apple\npour iCloud."
           }
         },
         "it" : {
@@ -12306,13 +12306,13 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このままだと\n今年はiCloudに\n%@を\n払うことに\nなりそうです。"
+            "value" : "今年はAppleに\niCloud代として\n%@を\n払うことに\nなりそうです。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "올해 iCloud\n요금으로 Apple에\n%@\n내게 될 것\n같아요."
+            "value" : "올해 Apple에\niCloud 요금으로\n%@\n내게 될 것 같아요."
           }
         },
         "pt-BR" : {
@@ -12950,7 +12950,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Facciamolo"
+            "value" : "Ci sto"
           }
         },
         "ja" : {
@@ -14681,7 +14681,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nächstes Ziel: %@ geleert"
+            "value" : "Nächstes Ziel: %@ freigeräumt"
           }
         },
         "es" : {
@@ -14794,7 +14794,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "下一站：%@ 套餐"
+            "value" : "下一站：%@ 方案"
           }
         },
         "zh-Hant" : {
@@ -15266,7 +15266,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Für diese Apple-ID wurde kein Kauf gefunden."
+            "value" : "Für diesen Apple Account wurde kein Kauf gefunden."
           }
         },
         "es" : {
@@ -15284,7 +15284,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun achat trouvé pour cet identifiant Apple."
+            "value" : "Aucun achat trouvé pour ce compte Apple."
           }
         },
         "it" : {
@@ -16271,7 +16271,7 @@
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一回だけ"
+            "value" : "1回だけ"
           }
         },
         "ko" : {
@@ -16330,7 +16330,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Una volta"
+            "value" : "Pagamento unico"
           }
         },
         "ja" : {
@@ -16342,7 +16342,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1회 구입"
+            "value" : "일회성 구입"
           }
         },
         "pt-BR" : {
@@ -16354,13 +16354,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一次性"
+            "value" : "一次买断"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一次性"
+            "value" : "一次買斷"
           }
         }
       }
@@ -16744,13 +16744,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开“设置”，点按你的姓名。"
+            "value" : "打开“设置”，轻点你的姓名。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打開「設定」，點一下你的姓名。"
+            "value" : "開啟「設定」，點一下你的姓名。"
           }
         }
       }
@@ -17524,7 +17524,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开此照片的共享表单，包括“添加到相簿”"
+            "value" : "打开此照片的分享表单，包括“添加到相簿”"
           }
         },
         "zh-Hant" : {
@@ -17589,7 +17589,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "打开此视频的共享表单，包括“添加到相簿”"
+            "value" : "打开此视频的分享表单，包括“添加到相簿”"
           }
         },
         "zh-Hant" : {
@@ -17677,37 +17677,37 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pagar %@ una vez"
+            "value" : "Pagar %@ una sola vez"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pagar %@ una vez"
+            "value" : "Pagar %@ una sola vez"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Payer %@ une fois"
+            "value" : "Payer %@ une seule fois"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Paga %@ una volta"
+            "value" : "Paga %@ una volta sola"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@を1回支払う"
+            "value" : "%@を1回だけ支払う"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 한 번 결제"
+            "value" : "%@ 한 번만 결제"
           }
         },
         "pt-BR" : {
@@ -17719,13 +17719,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一次付清 %@"
+            "value" : "只付一次 %@"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一次付清 %@"
+            "value" : "只付一次 %@"
           }
         }
       }
@@ -20017,13 +20017,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Valora Cloudfull en el App Store"
+            "value" : "Valora Cloudfull en App Store"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Califica Cloudfull en el App Store"
+            "value" : "Califica Cloudfull en App Store"
           }
         },
         "fr" : {
@@ -24479,7 +24479,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点按“查看所有方案”，然后选择较小的套餐。"
+            "value" : "轻点“查看所有方案”，然后选择较小的方案。"
           }
         },
         "zh-Hant" : {
@@ -24544,7 +24544,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点按“订阅”，然后点按“iCloud+”。"
+            "value" : "轻点“订阅”，然后轻点“iCloud+”。"
           }
         },
         "zh-Hant" : {
@@ -24674,7 +24674,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "点按即可清空"
+            "value" : "轻点即可清空"
           }
         },
         "zh-Hant" : {
@@ -24910,7 +24910,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Condizioni d’uso"
+            "value" : "Termini d’uso"
           }
         },
         "ja" : {
@@ -27315,7 +27315,7 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sbloccato. Grazie per l’acquisto della prima ora."
+            "value" : "Sbloccato. Grazie per averlo acquistato tra i primi."
           }
         },
         "ja" : {
@@ -27486,7 +27486,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit Cloudfull\njeden Tag"
+            "value" : "Nutzt du Cloudfull\njeden Tag,"
           }
         },
         "es" : {
@@ -27504,7 +27504,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cloudfull,\nchaque jour,"
+            "value" : "Avec Cloudfull\nchaque jour,"
           }
         },
         "it" : {
@@ -27528,7 +27528,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Com Cloudfull\ntodo dia"
+            "value" : "Com o Cloudfull\ntodo dia,"
           }
         },
         "zh-Hans" : {
@@ -27605,7 +27605,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每天使用 Cloudfull，就能从每月 %1$@ 的套餐降到每月 %2$@ 的套餐。"
+            "value" : "每天使用 Cloudfull，就能从每月 %1$@ 的方案降到每月 %2$@ 的方案。"
           }
         },
         "zh-Hant" : {
@@ -28172,13 +28172,13 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Noi ti facciamo\npagare solo\nuna volta."
+            "value" : "Con noi paghi\nuna volta sola."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "私たちの請求は\n一回だけ。"
+            "value" : "私たちの請求は\n1回だけ。"
           }
         },
         "ko" : {
@@ -28237,13 +28237,13 @@
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Noi ti facciamo pagare solo una volta: %@."
+            "value" : "Con noi paghi una volta sola: %@."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "私たちの請求は一回だけです：%@。"
+            "value" : "私たちの請求は1回だけです：%@。"
           }
         },
         "ko" : {
@@ -28473,7 +28473,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Was verlangt\nApple von dir?"
+            "value" : "Was zahlst du\nbei Apple?"
           }
         },
         "es" : {
@@ -29025,13 +29025,13 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你可以节省约"
+            "value" : "你大概可以省下"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你可以節省約"
+            "value" : "你大概可以省下"
           }
         }
       }
@@ -29042,7 +29042,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Du hast %@ geleert!"
+            "value" : "Du hast %@ freigeräumt!"
           }
         },
         "es" : {
@@ -29107,7 +29107,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Du hast etwa %@ geleert!"
+            "value" : "Du hast etwa %@ freigeräumt!"
           }
         },
         "es" : {
@@ -29367,7 +29367,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Du hast bisher %@ geleert."
+            "value" : "Du hast bisher %@ freigeräumt."
           }
         },
         "es" : {
@@ -30258,7 +30258,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu iPhone libera el espacio cuando vacía “Eliminado recientemente”."
+            "value" : "Tu iPhone libera el espacio cuando vacía el álbum “Eliminados”."
           }
         },
         "es-419" : {
@@ -30548,7 +30548,7 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이제 사진과 비디오가 [iCloud %@ 요금제](cloudfull://plan)에 들어가요."
+            "value" : "이제 사진과 동영상이 [iCloud %@ 요금제](cloudfull://plan)에 들어가요."
           }
         },
         "pt-BR" : {
@@ -30560,7 +30560,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的照片和视频现在可以放进 [%@ iCloud 套餐](cloudfull://plan)了。"
+            "value" : "你的照片和视频现在可以放进 [%@ iCloud 方案](cloudfull://plan)了。"
           }
         },
         "zh-Hant" : {
@@ -31604,7 +31604,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“Cloudfull”想访问您的照片图库"
+            "value" : "“Cloudfull”想访问你的照片图库"
           }
         },
         "zh-Hant" : {
