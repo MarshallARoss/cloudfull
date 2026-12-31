@@ -46,6 +46,15 @@ protocol StoreFactsSource {
     /// a sign-in sheet. Only `restore()` calls it.
     func sync() async throws
     func isEligibleForIntroOffer(_ product: Product) async -> Bool
+    /// The App Store country (ISO 3166-1 alpha-3), or nil while StoreKit does not say.
+    func storefrontCountryCode() async -> String?
+    /// The new country each time the App Store country changes while the app runs.
+    func storefrontUpdates() -> AsyncStream<String>
+}
+
+extension StoreFactsSource {
+    func storefrontCountryCode() async -> String? { nil }
+    func storefrontUpdates() -> AsyncStream<String> { AsyncStream { $0.finish() } }
 }
 
 /// Owns the one `Transaction.updates` listener for the whole app (unlock
@@ -64,8 +73,9 @@ final class Entitlements: ObservableObject {
     /// this one.
     enum PaywallSource: String, Identifiable {
         case keep, unkeep, delete, share, album, shrink, emptyBin, settings, onboarding
-        /// The paywall that "Keep the best" Continue raises for every new person (V4). `onboarding`
-        /// keeps its old meaning, the opt-in "Subscribe now".
+        /// The paywall that "Keep the best" Continue raises for every new person (V4); in new B the
+        /// paywall step after Notifications raises it. `onboarding` keeps its old meaning, the opt-in
+        /// "Subscribe now".
         case onboardingEnd
         /// The hard paywall (1.3.3), raised on its own when a settled never-paid person has no
         /// other paywall up. New key family: `paywall.shown.hardGate`, `purchase.<product>.from.hardGate`.
@@ -74,8 +84,9 @@ final class Entitlements: ObservableObject {
         /// New key family (`paywall.shown.hardReplay`, `purchase.<product>.from.hardReplay`), so the 1.2
         /// `onboardingEnd` funnel keeps its meaning.
         case hardReplay
-        /// The price with the close button that path B of the start test shows each time the app opens, until the first
-        /// Empty Bin. New key family: `paywall.shown.eachOpen`, `purchase.<product>.from.eachOpen`.
+        /// The price with the close button that path B of the start test shows each time the app opens: old B before the
+        /// first Empty Bin; new B for 48 hours after the price behind the bin.
+        /// New key family: `paywall.shown.eachOpen`, `purchase.<product>.from.eachOpen`.
         case eachOpen
         var id: String { rawValue }
     }
@@ -108,6 +119,8 @@ final class Entitlements: ObservableObject {
     /// `.subscribed` or `.inGracePeriod`, else the first entry.
     @Published private(set) var subscriptionStatus: Product.SubscriptionInfo.Status?
     @Published private(set) var products: [Product] = []
+    /// The App Store country, for the saving band of a later price screen. Nil until StoreKit said it.
+    @Published private(set) var storefrontCode: String?
     @Published private(set) var isEligibleForTrial = false
     /// False until the first read of the intro-offer eligibility finished. Until then the paywall wording and the
     /// checkout value treat the trial as possible (a new person is the common case), so the text does not flip.
@@ -203,7 +216,9 @@ final class Entitlements: ObservableObject {
     @Published private(set) var verdictSaved = false
     var gate: PaywallMode {
         let plain = plainGate
-        // Path B of the A/B test: a person who never had a plan stays in until the first Empty Bin.
+        // Path B of the start test: a person who never had a plan stays in while `StartPathStore.holdsHardPrice` says
+        // so. Old B: before the first Empty Bin. New B: with the bin not emptied, until 48 hours after the first feed;
+        // after the bin, until 48 hours after the price behind it.
         if plain == .hardPaywall, hardReason == "neverPaid", !hadPlan, startPathHolds() { return .full }
         return plain
     }
@@ -222,8 +237,20 @@ final class Entitlements: ObservableObject {
     static let hadPlanKey = "store.hadPlan.v1"
     /// True while path B keeps the hard price away (`StartPathStore.holdsHardPrice`).
     private let startPathHolds: @MainActor () -> Bool
-    /// True when the price screen that is up has a close button: path B, before the first Empty Bin.
-    var paywallCanClose: Bool { paywallRequest != nil && plainGate == .hardPaywall && gate == .full }
+    /// New B: the price with no close button is on screen (`StartPathStore.hardPriceAppeared`, which counts it when the
+    /// 48 hours are the reason).
+    private let hardPriceAppeared: @MainActor () -> Void
+    /// New B: a price is on screen (`StartPathStore.priceAppeared`, which starts the clock behind the bin).
+    private let priceAppeared: @MainActor () -> Void
+    /// The person asked for the price (`StartPathStore.priceCameUp`): this open gets no price on its own after it.
+    private let priceAsked: @MainActor () -> Void
+    /// True when the price screen that is up has a close button: old B before the first Empty Bin; new B for 48 hours
+    /// after the price behind the bin.
+    /// The price asked for in Settings always has it while the gate lets the person in, also before the store facts
+    /// settled.
+    var paywallCanClose: Bool {
+        paywallRequest != nil && gate == .full && (plainGate == .hardPaywall || paywallRequest == .settings)
+    }
     /// What the last payment-history read said (read only for a person who looks locked). For the hard reason.
     private var lastHistory = PaymentHistory.empty
     static let everPaidKey = "store.everPaid.v1"
@@ -233,16 +260,17 @@ final class Entitlements: ObservableObject {
     private var overrideActive = false
     /// The fixed DEBUG token of the running override (`none`, `lapsed`, ...), or nil.
     private var overrideToken: String?
-    /// The yearly saving ("$24") the onboarding paywall shows as a band under the monthly card (1.3.12). Set ONLY by
-    /// `OnboardingFlowStore` for the paywall that "Start saving" raises, and cleared when `paywallRequest` becomes nil.
-    /// The band shows only for the sources `onboardingEnd` and `hardReplay`.
-    @Published var savingBand: String?
+    /// The saving ("$84", with its currency) the price screen shows as a band in its card. Set ONLY by
+    /// `OnboardingFlowStore` for the paywall that the savings path raises, and cleared when `paywallRequest` becomes
+    /// nil. The band shows only for the sources `onboardingEnd` and `hardReplay`.
+    @Published var savingBand: SavingsPathBand?
     /// Set when a paywall is raised for a person the gate keeps out; cleared automatically once the gate
     /// lets the person in (a purchase, a restore, a late entitlement), by `clearPaywall()`, or by the close button
     /// that only path B of the A/B test has (`closePaywallByPerson()`).
     @Published private(set) var paywallRequest: PaywallSource? {
         didSet {
             // The numbers screen's band (1.3.12) belongs to one paywall visit: it ends with the request.
+            savingsPriceReported = false
             if paywallRequest == nil, savingBand != nil { savingBand = nil }
             if oldValue == nil, paywallRequest != nil { paywallRaisedAt = now() }
             muteFeedWhilePaywallIsUp(wasUp: oldValue != nil, isUp: paywallRequest != nil)
@@ -256,7 +284,9 @@ final class Entitlements: ObservableObject {
                 }
                 // A hard cover (or the path B price at an open) that never appeared was never counted as shown, so it
                 // has no close to count.
-                if !((oldValue == .hardGate || oldValue == .eachOpen) && !hardCoverAppeared) { Usage.shared.paywallClosed(close) }
+                if !((oldValue == .hardGate || oldValue == .eachOpen || oldValue == .settings) && !hardCoverAppeared) {
+                    Usage.shared.paywallClosed(close)
+                }
                 hardCoverAppeared = false
                 deadEndsThisVisit = []
                 pendingPaywallClose = nil
@@ -267,6 +297,8 @@ final class Entitlements: ObservableObject {
         }
     }
     private var pendingPaywallClose: Usage.PaywallClose?
+    /// `savingsPath.priceShown` was counted for this visit.
+    private var savingsPriceReported = false
     /// How many `PaywallView`s are on screen (+1 on appear, -1 on disappear). A late disappear from an old
     /// instance cannot mark the live cover gone. `HardCoverGuard` leaves everything alone while it is above 0.
     private var paywallOnScreenCount = 0
@@ -277,11 +309,21 @@ final class Entitlements: ObservableObject {
     /// once per raise, so a raise that never reached the screen counts nothing.
     func paywallAppeared() {
         paywallOnScreenCount += 1
-        guard let request = paywallRequest, request == .hardGate || request == .eachOpen, !hardCoverAppeared else { return }
+        // Before the guard, which leaves for `onboardingEnd`. Here the price is on screen; at the raise it is not sure.
+        // Not the price asked for in Settings: it starts no clock.
+        if paywallRequest != nil, paywallRequest != .settings { priceAppeared() }
+        // Also before the guard: the price behind the last savings screen is on screen (the path set the band).
+        if paywallRequest != nil, savingBand != nil, !savingsPriceReported {
+            savingsPriceReported = true
+            Usage.shared.savingsPriceShown()
+        }
+        guard let request = paywallRequest, request == .hardGate || request == .eachOpen || request == .settings,
+              !hardCoverAppeared else { return }
         hardCoverAppeared = true
         Usage.shared.paywallShown(request, hardReason: hardReasonNow)
         // The ad event goes once per person: this cover re-raises on its own and at every launch.
         sendAdPaywallShownOnce()
+        if request == .hardGate, hardReason == "neverPaid" { hardPriceAppeared() }
     }
     func paywallDisappeared() { paywallOnScreenCount = max(0, paywallOnScreenCount - 1) }
     /// When the request was last raised. The cover can take several seconds to appear while the app starts
@@ -383,7 +425,6 @@ final class Entitlements: ObservableObject {
     /// the paywall hold and the in-flight mark. Also used for the success
     /// return paths, for the in-flight mark.
     private func releasePurchaseAttempt() {
-        purchaseFromMessageSheet = false
         holdsPaywallForPrompt = false
         purchaseInFlight = false
         monthlyAtPurchaseStart = nil
@@ -414,6 +455,7 @@ final class Entitlements: ObservableObject {
     private let now: () -> Date
     private let logger = Logger(subsystem: "com.cloudfull.app", category: "Entitlements")
     private var updatesTask: Task<Void, Never>?
+    private var storefrontTask: Task<Void, Never>?
     /// The run `refresh()` is serializing, and whether another call came in
     /// while it ran.
     private var refreshTask: Task<Void, Never>?
@@ -429,6 +471,11 @@ final class Entitlements: ObservableObject {
     /// alongside `access`, and reused by `AccessResolver`'s
     /// never-downgrade rule when a later refresh comes back thin.
     private var lastAppTx: AppTransactionFacts?
+    /// This install's App Store environment is sandbox (App Review, TestFlight, a development install), read from a
+    /// verified `AppTransaction`. Not known: false. Only then do the test rows of Settings exist and count.
+    @Published private(set) var isSandbox = Entitlements.forcesSandbox
+    /// The plan whose screens the test rows played last, for the band of the price after them. Memory only.
+    private var testShownPlan: ICloudTier?
     private var loggedInstallFacts = false
     /// True between a lifetime purchase that still has a monthly plan
     /// auto-renewing and the user's answer to the cancel-your-trial
@@ -437,8 +484,6 @@ final class Entitlements: ObservableObject {
     /// The paywall source at the moment the purchase sheet opened, for
     /// `purchase.<kind>.from.<source>` on success.
     private var purchaseSource: PaywallSource?
-    /// The running purchase was started from the "Message me" sheet (1.3.12). Set by `purchaseStarted`, cleared at the end.
-    private var purchaseFromMessageSheet = false
     /// For the `subscription.ageDays` fact.
     private var monthlyOriginalPurchaseDate: Date?
     /// For the `subscription.autoRenew` fact: Apple's own renewal flag,
@@ -471,8 +516,14 @@ final class Entitlements: ObservableObject {
          pathKnown: @escaping () -> Bool = { NetworkPath.shared.hasAnswer },
          launchArguments: [String] = ProcessInfo.processInfo.arguments, firstReadCap: TimeInterval = 5,
          startPathHolds: @escaping @MainActor () -> Bool = { StartPathStore.shared.holdsHardPrice },
+         hardPriceAppeared: @escaping @MainActor () -> Void = { StartPathStore.shared.hardPriceAppeared() },
+         priceAppeared: @escaping @MainActor () -> Void = { StartPathStore.shared.priceAppeared() },
+         priceAsked: @escaping @MainActor () -> Void = { StartPathStore.shared.priceCameUp() },
          installKindNote: @escaping @MainActor (AppTransactionFacts) -> Void = { InstallKind.note($0) }) {
         self.startPathHolds = startPathHolds
+        self.hardPriceAppeared = hardPriceAppeared
+        self.priceAppeared = priceAppeared
+        self.priceAsked = priceAsked
         self.installKindNote = installKindNote
         self.firstReadCap = firstReadCap
         #if DEBUG
@@ -483,7 +534,9 @@ final class Entitlements: ObservableObject {
         self.defaults = defaults
         // 1.3.5 upgrade: a person who already finished the onboarding was counted (or not) by the old once-per-launch
         // rule. Seed the once-per-person flag now, with no send, so 1.3.4 users do not send one extra View Content.
+        // Not for new B: a payer of new B reaches `done` with no price ever shown, and their first price must still send.
         if defaults.object(forKey: Self.adPaywallShownKey) == nil,
+           !defaults.bool(forKey: StartPathStore.newBKey),
            defaults.string(forKey: OnboardingFlowStore.stageKey) == OnboardingStage.done.rawValue {
             defaults.set(true, forKey: Self.adPaywallShownKey)
         }
@@ -527,10 +580,35 @@ final class Entitlements: ObservableObject {
             await self?.finishUnfinished()
             await self?.refresh()
         }
+        // The bundled iCloud prices are parsed on first use: not on the main actor.
+        Task.detached(priority: .utility) { _ = ICloudPriceTable.shared }
+        Task { [weak self, source] in
+            let code = await source.storefrontCountryCode()
+            if let self, self.storefrontCode == nil { self.storefrontCode = code }
+        }
+        storefrontTask = Task { [weak self, source] in
+            for await code in source.storefrontUpdates() { await self?.storefrontChanged(code) }
+        }
     }
 
     deinit {
         updatesTask?.cancel()
+        storefrontTask?.cancel()
+    }
+
+    /// The App Store country changed: the products are loaded once per process, so the shown price would be the old
+    /// country's. The answer REPLACES the list (a merge would keep an old-country price for a product it lacks); an
+    /// empty or failed answer keeps what is there, and the next refresh asks again.
+    func storefrontChanged(_ code: String) async {
+        if let loaded = try? await source.products(), !loaded.isEmpty {
+            products = loaded
+            productsLoadFailed = false
+            monthlyMissing = !loaded.contains { StoreProducts.isMonthly($0.id) }
+            productsAreFromOldStorefront = false
+        } else {
+            productsAreFromOldStorefront = true
+        }
+        storefrontCode = code
     }
 
     // MARK: - Cache
@@ -634,6 +712,7 @@ final class Entitlements: ObservableObject {
                 overrideToken = token
                 everPaid = (token == "lapsed")
                 apply(overridden, cache: false)
+                noteEnvironment(await source.appTransaction())
                 await loadProductsIfNeeded()
                 await refreshSubscriptionDerivedState()
                 return
@@ -652,6 +731,7 @@ final class Entitlements: ObservableObject {
         // legacy customer is never downgraded); Restore Purchases
         // is the one place that asks Apple again, with a sign-in if needed.
         let appTx = await source.appTransaction()
+        noteEnvironment(appTx)
         logInstallFactsIfNeeded(appTx)
         // `appTx` was read from StoreKit just now, not from the saved cache
         // (`lastAppTx`), so it can tell the usage log where this copy came from.
@@ -798,27 +878,35 @@ final class Entitlements: ObservableObject {
     @Published private(set) var monthlyMissing = false
     private var productRetries = 0
     private var productRetryTask: Task<Void, Never>?
+    /// The products are the old App Store country's: its reload failed. The next good load replaces them.
+    private var productsAreFromOldStorefront = false
 
     private func loadProductsIfNeeded() async {
         let haveMonthly = products.contains { StoreProducts.isMonthly($0.id) }
         let haveLifetime = products.contains { StoreProducts.isLifetime($0.id) }
-        guard !(haveMonthly && haveLifetime) else { return }
+        // Also while a one-time price of the price screen is missing (1.3.15), until the retries are used up.
+        guard productsAreFromOldStorefront || !(haveMonthly && haveLifetime)
+                || (!hasOfferedPrices && productRetries < 6) else { return }
         do {
             let loaded = try await source.products()
             if loaded.isEmpty {
                 logger.error("Product.products(for:) returned no unlock products")
-                productsLoadFailed = true
+                noteProductsLoadFailure()
             } else {
-                products = loaded
+                // The new answer wins, and a product that loaded before is never dropped, except an old country's.
+                products = productsAreFromOldStorefront
+                    ? loaded : loaded + products.filter { old in !loaded.contains { $0.id == old.id } }
+                productsAreFromOldStorefront = false
                 productsLoadFailed = false
             }
         } catch {
             logger.error("Failed to load unlock products: \(error.localizedDescription, privacy: .public)")
-            productsLoadFailed = true
+            noteProductsLoadFailure()
         }
         monthlyMissing = !products.isEmpty && !products.contains { StoreProducts.isMonthly($0.id) }
         // A partial load (a plan missing) is retried a few times, so a card that came back late fills in.
-        let partial = !products.isEmpty && (monthlyMissing || !products.contains { StoreProducts.isLifetime($0.id) })
+        let partial = !products.isEmpty
+            && (monthlyMissing || !products.contains { StoreProducts.isLifetime($0.id) } || !hasOfferedPrices)
         if partial, productRetries < 6, productRetryTask == nil {
             productRetries += 1
             productRetryTask = Task { [weak self] in
@@ -828,6 +916,20 @@ final class Entitlements: ObservableObject {
                 await self.refresh()
             }
         }
+    }
+
+    /// The one-time product this person's price screen wants, and the $9.99 one it falls back to.
+    private var hasOfferedPrices: Bool {
+        let wanted = StoreProducts.oneTimeID(forPlan: pricedPlanWord)
+        return products.contains { $0.id == wanted } && products.contains { $0.id == StoreProducts.legacyLifetime }
+    }
+
+    /// A failed or empty load. Not a dead end while a monthly and a one-time product are loaded: the price on screen
+    /// can sell, and the gate can still settle.
+    private func noteProductsLoadFailure() {
+        if products.contains(where: { StoreProducts.isMonthly($0.id) }),
+           products.contains(where: { StoreProducts.isLifetime($0.id) }) { return }
+        productsLoadFailed = true
     }
 
     @discardableResult
@@ -940,7 +1042,147 @@ final class Entitlements: ObservableObject {
     var offeredMonthlyID: String {
         StoreProducts.monthlyFallbackChain.first { id in products.contains { $0.id == id } } ?? StoreProducts.monthly
     }
-    /// The lifetime unlock the paywall and Settings sell: the offered one, else the first earlier one that loaded.
+    /// The plan word that prices this person (`2TB`, `6TB`, `12TB`, `SavingsPlanPrice`). No size and no money is saved.
+    private var savedPlanWord: String? { defaults.string(forKey: OnboardingFlowStore.savingsPlanKey) }
+
+    /// The plan that prices the screen: the test row's in a sandbox install, else the person's own.
+    private var pricedPlanWord: String? { testPlan?.analyticsName ?? testShownPlan?.analyticsName ?? savedPlanWord }
+
+    /// The one-time product the price screen sells (1.3.15): the price of the saved plan word; `lifetime.999` when that
+    /// one did not load or no word is saved; else the first earlier lifetime that loaded. Never a product the app cannot
+    /// sell, unless nothing is loaded yet.
+    var offeredOneTimeID: String {
+        let wanted = StoreProducts.oneTimeID(forPlan: pricedPlanWord)
+        let chain = [wanted, StoreProducts.legacyLifetime] + StoreProducts.lifetimeFallbackChain
+        return chain.first { id in products.contains { $0.id == id } } ?? wanted
+    }
+
+    /// The currency of the app's products, for the iCloud price row: the offered one-time product first, then monthly.
+    var productCurrency: String? {
+        let product = products.first(where: { $0.id == offeredOneTimeID }) ?? monthlyStatusProduct
+        return product?.priceFormatStyle.currencyCode
+    }
+
+    /// The price screen shows the amount of this product: the person keeps this price or a lower one. A test price is
+    /// not the person's own and is not kept.
+    func noteShownPrice(_ productID: String) {
+        guard !isTestPrice else { return }
+        SavingsPlanPrice.noteShown(productID: productID, defaults: defaults)
+    }
+
+    // MARK: Test rows (sandbox installs only, `AppReviewTestRows`)
+
+    static let testPlanKey = "test.savings.plan"
+    static let testVariantKey = "test.savings.variant"
+
+    /// `-cloudfull-sandbox` (DEBUG): the test rows on a simulator, for the UI test that walks App Review's steps.
+    private static var forcesSandbox: Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains("-cloudfull-sandbox")
+        #else
+        false
+        #endif
+    }
+
+    private func noteEnvironment(_ appTx: AppTransactionFacts?) {
+        // The environment of an install never changes, so a failed read takes nothing back.
+        guard !Self.forcesSandbox, let appTx, appTx.isVerified else { return }
+        let sandbox = appTx.environment == .sandbox
+        if sandbox != isSandbox { isSandbox = sandbox }
+    }
+
+    /// The chosen test plan, or nil: off, or not a sandbox install.
+    var testPlan: ICloudTier? {
+        isSandbox ? defaults.string(forKey: Self.testPlanKey).flatMap(SavingsPlanPrice.tier(named:)) : nil
+    }
+    var testPlanChoice: ICloudTier? { testPlan }
+    /// The price of this sandbox install is a test's (a chosen plan, or screens played), not the person's own.
+    var isTestPrice: Bool { testPlan != nil || testShownPlan != nil }
+    var testVariantChoice: SavingsVariant? {
+        isSandbox ? defaults.string(forKey: Self.testVariantKey).flatMap(SavingsVariant.init(rawValue:)) : nil
+    }
+    /// The version the test plays: the chosen one, else this install's own, else either.
+    var testVariant: SavingsVariant {
+        testVariantChoice ?? OnboardingFlowStore.savedVariant(defaults) ?? OnboardingFlowStore.randomSavingsVariant()
+    }
+
+    func setTestPlan(_ plan: ICloudTier?) {
+        guard isSandbox else { return }
+        objectWillChange.send()
+        testShownPlan = nil
+        defaults.set(plan?.analyticsName, forKey: Self.testPlanKey)
+    }
+
+    func setTestVariant(_ variant: SavingsVariant?) {
+        guard isSandbox else { return }
+        objectWillChange.send()
+        defaults.set(variant?.rawValue, forKey: Self.testVariantKey)
+    }
+
+    /// The offer of the test's screens: the chosen plan (off: this person's own), with that plan's real product and
+    /// Apple's real prices. Nil when the product is not loaded or no price row fits its currency.
+    func testOffer(table: ICloudPriceTable = .shared) -> SavingsOffer? {
+        guard isSandbox else { return nil }
+        let plan = testPlan ?? savedPlanWord.flatMap(SavingsPlanPrice.tier(named:)) ?? .tb2
+        let gigabytes: Int64 = switch plan {
+        case .tb6: 4_000
+        case .tb12: 9_000
+        default: 1_000
+        }
+        let run = LibraryEstimateRun(
+            estimate: LibraryEstimate(photos: 12_000, videos: 900, bytes: gigabytes * ICloudTier.bytesPerGB),
+            failure: nil, milliseconds: 0)
+        let id = StoreProducts.oneTimeID(forPlan: plan.analyticsName)
+        let product = products.first { $0.id == id }.map {
+            SavingsProduct(id: $0.id, price: $0.price, displayPrice: $0.displayPrice, priceFormatStyle: $0.priceFormatStyle)
+        }
+        let decision = SavingsDecision.make(
+            run: run,
+            storefront: SavingsStorefrontRead(countryCode: storefrontCode, productCurrency: product?.priceFormatStyle.currencyCode),
+            table: table) { _ in product }
+        guard case .show(let offer) = decision else { return nil }
+        return offer
+    }
+
+    /// The test's screens ran to their end, for this plan.
+    func testScreensPlayed(_ plan: ICloudTier) {
+        guard isSandbox else { return }
+        testShownPlan = plan
+    }
+
+    /// The saving for the band of a price screen that no savings path raised: only for a person who saw the path once
+    /// (a saved variant), never because of the plan word alone. Computed from the plan the path showed, the iCloud price table and the App Store country. Nil when the
+    /// country is not read, the plan is not in the row, or the currency differs from the offered product.
+    var laterSavingBand: String? {
+        // A test plan tells its own saving, and only after its screens were played.
+        if isTestPrice {
+            return testShownPlan.flatMap { plan in savingText(of: plan) }
+        }
+        guard defaults.string(forKey: OnboardingFlowStore.savingsVariantKey) != nil,
+              let word = defaults.string(forKey: SavingsPlanPrice.seenPlanKey) ?? savedPlanWord,
+              let plan = ICloudTier.allCases.first(where: { $0.analyticsName == word }) else { return nil }
+        return savingText(of: plan)
+    }
+
+    private func savingText(of plan: ICloudTier) -> String? {
+        guard let code = storefrontCode, let product = products.first(where: { $0.id == offeredOneTimeID }) else { return nil }
+        return Self.savingText(plan: plan, storefront: code, table: .shared, style: product.priceFormatStyle)
+    }
+
+    /// The pure part of `laterSavingBand`: the rounded year of the plan minus that of the next smaller one.
+    static func savingText(plan: ICloudTier, storefront: String, table: ICloudPriceTable,
+                           style: Decimal.FormatStyle.Currency) -> String? {
+        if table.readOn.isEmpty, storefront.uppercased() != "USA" { return nil }
+        let row = table.entry(forStorefront: storefront, productCurrency: style.currencyCode).entry
+        let smaller = SavingsMath.smaller(than: plan, in: row)
+        guard row.currency == style.currencyCode, row.monthly[plan] != nil, row.monthly[smaller] != nil else { return nil }
+        let digits = SavingsMath.digits(for: row)
+        let saving = SavingsMath.yearly(plan, in: row, digits: digits) - SavingsMath.yearly(smaller, in: row, digits: digits)
+        return PriceText.offer(saving, style: style, digits: digits)
+    }
+
+    /// The lifetime unlock Settings sells to a person with a monthly plan: the offered one, else the first earlier one
+    /// that loaded.
     var offeredLifetimeID: String {
         StoreProducts.lifetimeFallbackChain.first { id in products.contains { $0.id == id } } ?? StoreProducts.lifetime
     }
@@ -1067,6 +1309,27 @@ final class Entitlements: ObservableObject {
         paywallRequest = .eachOpen
     }
 
+    /// The price the person asks for with the Settings row, at any time with no plan, also before the first Empty Bin.
+    /// It has the close button. Like the hard cover it is counted when it appears (`paywallAppeared`).
+    /// Not while a restore runs: its result alert would take the price off the screen.
+    func raiseSettingsPrice() {
+        guard access == .locked, paywallRequest == nil, !isRestoring else { return }
+        purchasedThisVisit = false
+        purchaseInFlight = false
+        deadEndsThisVisit = []
+        priceAsked()
+        paywallRequest = .settings
+    }
+
+    /// The price from Settings is asked for, but nothing shows it (a raise lost, or the cover taken away by an alert
+    /// under it): drop the request, or the row, the sound and the messages stay blocked. It is not raised again, the
+    /// person taps the row. True when it was dropped. Called each second by `PermissionGateView`.
+    func dropLostSettingsPrice(sheetOpen: Bool) -> Bool {
+        guard paywallRequest == .settings, !paywallOnScreen, let ago = paywallRaisedAgo, ago >= (sheetOpen ? 12 : 3) else { return false }
+        clearPaywall()
+        return true
+    }
+
     /// The reason to record when the paywall raised now is a hard one (also the onboarding-end
     /// paywall), else `nil`.
     var hardReasonNow: String? {
@@ -1094,8 +1357,9 @@ final class Entitlements: ObservableObject {
         paywallRequest = nil
     }
 
-    /// The Continue on "Keep the best", the last onboarding screen: every new
-    /// person sees this paywall. Source `onboardingEnd` (V4); the old source
+    /// The Continue on "Keep the best", the last onboarding screen (new B: the
+    /// paywall step after Notifications): every new person sees this paywall.
+    /// Source `onboardingEnd` (V4); the old source
     /// `onboarding` (the opt-in "Subscribe now") keeps its meaning and is no
     /// longer raised. It sends the ad `paywallShown` event too. The
     /// `alreadyUnlocked` value comes from `isUnlockedForOnboarding`.
@@ -1201,11 +1465,8 @@ final class Entitlements: ObservableObject {
     /// hold now, not after the purchase: the sheet makes the scene
     /// inactive, and the `.active` refresh that follows it could unlock
     /// access and drop the paywall cover before `handlePurchase` runs.
-    /// `fromMessageSheet` (1.3.12): the trial button of the "Message me" sheet started this purchase. The flag lives
-    /// until `handlePurchase` ends, so the result keys (`...fromMessageSheet`) know the source.
-    func purchaseStarted(_ product: Product, fromMessageSheet: Bool = false) {
+    func purchaseStarted(_ product: Product) {
         guard let kind = Usage.purchaseProduct(for: product.id) else { return }
-        purchaseFromMessageSheet = fromMessageSheet && kind == .monthly
         purchaseSource = paywallRequest
         Usage.shared.purchaseStarted(kind, from: purchaseSource)
         Usage.shared.purchase(kind, .started, tier: StoreProducts.tier(of: product.id))
@@ -1310,8 +1571,7 @@ final class Entitlements: ObservableObject {
                     apply(proven)
                 }
                 await refresh()
-                Usage.shared.purchase(kind, .success, from: purchaseSource, tier: StoreProducts.tier(of: product.id), isTrial: transaction.offer?.type == .introductory, fromMessageSheet: purchaseFromMessageSheet)
-                purchaseFromMessageSheet = false
+                Usage.shared.purchase(kind, .success, from: purchaseSource, tier: StoreProducts.tier(of: product.id), isTrial: transaction.offer?.type == .introductory)
                 if kind == .lifetime, transaction.revocationDate == nil, let wasTrial = monthlyAtPurchaseStart {
                     if wasTrial { Usage.shared.lifetimeFromTrial() } else { Usage.shared.lifetimeFromMonthly() }
                 }
@@ -1323,7 +1583,7 @@ final class Entitlements: ObservableObject {
                 if access.isUnlocked { paywallRequest = nil }   // the hold set at start may have kept it up
                 return .success
             case .userCancelled:
-                Usage.shared.purchase(kind, .cancelled, tier: StoreProducts.tier(of: product.id), fromMessageSheet: purchaseFromMessageSheet)
+                Usage.shared.purchase(kind, .cancelled, tier: StoreProducts.tier(of: product.id))
                 Usage.shared.purchaseOutcomeFrom(kind, "cancelFrom", purchaseSource)
                 releasePurchaseAttempt()
                 return .userCancelled
@@ -1659,6 +1919,23 @@ struct LiveStoreFactsSource: StoreFactsSource {
 
     func products() async throws -> [Product] {
         try await Product.products(for: StoreProducts.unlockIDs)
+    }
+
+    func storefrontCountryCode() async -> String? {
+        #if DEBUG
+        if let override = OnboardingFlowLaunch.savingsStorefront { return override }
+        #endif
+        return await Storefront.current?.countryCode
+    }
+
+    func storefrontUpdates() -> AsyncStream<String> {
+        AsyncStream { continuation in
+            let task = Task {
+                for await storefront in Storefront.updates { continuation.yield(storefront.countryCode) }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
     }
 
     func isEligibleForIntroOffer(_ product: Product) async -> Bool {

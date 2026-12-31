@@ -55,26 +55,85 @@ struct LibraryEstimateRun: Equatable, Sendable {
     let estimate: LibraryEstimate?
     let failure: LibraryEstimateFailure?
     let milliseconds: Int
+    /// The run began as the early run for the plan-size ad events (one worker, so slower): `savings.estimateMs` is
+    /// not written from it.
+    var beganEarly = false
+}
+
+/// What a run has read so far. The run writes it after each full round; a caller that needs the answer before the end
+/// reads it. `onFirst` runs once, on the thread of the run, when the first answer is there.
+final class LibraryEstimateProgress: @unchecked Sendable {
+    private let lock = NSLock()
+    private var latest: LibraryEstimate?
+    private let onFirst: (@Sendable (LibraryEstimate) -> Void)?
+
+    /// A run that stays paused longer than this ends without an answer.
+    let pauseLimit: Duration
+
+    init(pauseLimit: Duration = .seconds(600), onFirst: (@Sendable (LibraryEstimate) -> Void)? = nil) {
+        self.pauseLimit = pauseLimit
+        self.onFirst = onFirst
+    }
+
+    var estimate: LibraryEstimate? { lock.withLock { latest } }
+
+    private var pausedByCaller = false
+
+    /// The caller asks the run to wait between two rounds (the bin closed and nobody waits for the answer). A paused
+    /// run keeps what it has read and goes on when this is false again. It looks once a second, and ends as cancelled
+    /// after `pauseLimit`.
+    var isPaused: Bool {
+        get { lock.withLock { pausedByCaller } }
+        set { lock.withLock { pausedByCaller = newValue } }
+    }
+
+    private var workerLimit: Int?
+
+    /// The number of parallel reads the caller wants from the next round on. Nil: the number the run started with.
+    var workers: Int? {
+        get { lock.withLock { workerLimit } }
+        set { lock.withLock { workerLimit = newValue } }
+    }
+
+    func publish(_ estimate: LibraryEstimate) {
+        let isFirst = lock.withLock {
+            let first = latest == nil
+            latest = estimate
+            return first
+        }
+        if isFirst { onFirst?(estimate) }
+    }
 }
 
 /// Estimates the library size WITHOUT walking the library (spec section 2.2).
 ///
 /// - Counts are exact: `count` on a lazy fetch result does not enumerate the library.
-/// - Photos: 40 assets at evenly spaced indexes of the list sorted by creation date.
-/// - Videos: four duration strata, 8 evenly spaced assets from each stratum that has assets.
-/// - Each sampled asset counts the bytes of all its resources.
-/// - The total is count times mean sample size, summed over the photos and the strata.
+/// - Five groups: all photos, and four video duration strata. Each sample is the middle of even steps of the group's
+///   list sorted by creation date. Each sampled asset counts the bytes of all its resources.
+/// - The total is count times mean sample size, summed over the groups.
+///
+/// The reads follow the bytes. The first round is an even plan of 72 reads (40 photos, 8 per stratum). From its means,
+/// the other reads are shared out in proportion to count times mean size, with at least 120 reads for each group (all of
+/// a smaller group). The spread of sizes compared with the mean is about the same in every group, and then this share
+/// gives the smallest error for a fixed number of reads. In a simulation of made-up libraries, 90 percent of the
+/// answers were within about 4 percent of the true size (about 5 percent with a fixed 400 / 100, 200, 300, 400).
 ///
 /// Each list is fetched once per run: photos, then the four video strata. The video count is the sum of the strata.
 ///
-/// At most 72 resource reads, spread over 4 parallel child tasks of one `.utility` task. The caller owns the time
-/// limit: onboarding cancels the run when the paywall is due, or at its safety limit. The estimator checks for
-/// cancellation between fetches and between reads.
+/// At most 1400 resource reads, spread over 4 parallel child tasks of one `.utility` task. 8 even rounds follow the
+/// first one. After each round the estimate from everything read so far goes to `LibraryEstimateProgress`, so a caller
+/// never waits for the end. The caller owns the time limit, and may pause the run between two rounds. The estimator
+/// checks for cancellation between fetches, rounds and reads.
 enum LibrarySizeEstimator {
-    /// The photo sample size.
-    nonisolated static let photoSampleCount = 40
-    /// The sample size of each video stratum.
-    nonisolated static let videoSamplesPerStratum = 8
+    /// The most resource reads of one run.
+    nonisolated static let maxReads = 1400
+    /// The fewest reads of a group that has this many assets. A smaller group is read whole.
+    nonisolated static let groupFloor = 120
+    /// The sample of the first round: photos, and each video stratum.
+    nonisolated static let firstPhotoSamples = 40
+    nonisolated static let firstVideoSamples = 8
+    /// The rounds after the first one.
+    nonisolated static let laterRounds = 8
     /// The number of parallel child tasks.
     nonisolated static let workerCount = 4
     /// A library with 20 photos or more needs at least this many photos with a readable size.
@@ -92,13 +151,14 @@ enum LibrarySizeEstimator {
     }
 
     /// One estimator run. `source` is the photo library (a fake in tests). `workers` is the number of parallel child
-    /// tasks.
+    /// tasks. `progress` gets the estimate after each round.
     nonisolated static func run(using source: any LibrarySizeSource = PhotoKitLibrarySource(),
-                                workers: Int = workerCount) async -> LibraryEstimateRun {
+                                workers: Int = workerCount,
+                                progress: LibraryEstimateProgress? = nil) async -> LibraryEstimateRun {
         let clock = ContinuousClock()
         let started = clock.now
         let task = Task.detached(priority: .utility) {
-            await gather(from: source, workers: workers)
+            await gather(from: source, workers: workers, progress: progress)
         }
         let gathered = await withTaskCancellationHandler {
             await task.value
@@ -106,15 +166,16 @@ enum LibrarySizeEstimator {
             task.cancel()
         }
         let elapsed = started.duration(to: clock.now).components
-        let milliseconds = Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000)
+        // The time the run was paused is not time the estimate took.
+        let milliseconds = max(Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000)
+            - (gathered?.pausedMilliseconds ?? 0), 0)
         #if DEBUG
         DiagnosticsLog.shared.log("OnboardingTiming", "estimate_run_ms_\(milliseconds)_cancelled_\(gathered == nil || Task.isCancelled)")
         #endif
         guard let gathered, !Task.isCancelled else {
             return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: milliseconds)
         }
-        let total = combine(photoCount: gathered.photos, photoSamples: gathered.photoSamples,
-                            strata: gathered.strata.map { (count: $0.count, samples: $0.samples) })
+        let total = combine(gathered)
         guard let total else {
             #if DEBUG
             log.info("estimate: too few samples, photos \(gathered.photos), videos \(gathered.videos), \(milliseconds) ms")
@@ -151,24 +212,90 @@ enum LibrarySizeEstimator {
         return Int64(total.rounded())
     }
 
-    /// `samples` indexes spread evenly over `count` assets: `i * count / samples`. This is random access on a lazy
-    /// fetch result, not a walk. When the list is no longer than `samples`, every index.
+    /// `samples` indexes spread evenly over `count` assets, each in the middle of its step:
+    /// `(2 * i + 1) * count / (2 * samples)`. This is random access on a lazy fetch result, not a walk. When the list
+    /// is no longer than `samples`, every index.
     nonisolated static func evenIndexes(count: Int, samples: Int) -> [Int] {
         guard count > 0, samples > 0 else { return [] }
         if count <= samples { return Array(0..<count) }
-        return (0..<samples).map { $0 * count / samples }
+        return (0..<samples).map { (2 * $0 + 1) * count / (2 * samples) }
     }
 
-    /// The reads to make: the photo indexes, then the indexes of each stratum that has assets.
-    nonisolated static func samplePlan(photoCount: Int, stratumCounts: [Int]) -> [(group: LibrarySampleGroup, indexes: [Int])] {
-        var plan: [(group: LibrarySampleGroup, indexes: [Int])] = []
-        let photoIndexes = evenIndexes(count: photoCount, samples: photoSampleCount)
-        if !photoIndexes.isEmpty { plan.append((.photos, photoIndexes)) }
-        for (stratum, count) in stratumCounts.enumerated() {
-            let indexes = evenIndexes(count: count, samples: videoSamplesPerStratum)
-            if !indexes.isEmpty { plan.append((.videos(stratum: stratum), indexes)) }
+    /// The groups of a plan, in order: the photos, then the video strata.
+    nonisolated static var groups: [LibrarySampleGroup] {
+        [.photos] + strata.indices.map { LibrarySampleGroup.videos(stratum: $0) }
+    }
+
+    /// The first round: an even sample of 40 photos and of 8 videos of each stratum. `counts` is in the order of
+    /// `groups`. A group with no assets adds no reads.
+    nonisolated static func firstRound(counts: [Int]) -> [(group: LibrarySampleGroup, indexes: [Int])] {
+        zip(groups, counts).compactMap { group, count in
+            let samples = group == .photos ? firstPhotoSamples : firstVideoSamples
+            let indexes = evenIndexes(count: count, samples: samples)
+            return indexes.isEmpty ? nil : (group: group, indexes: indexes)
         }
-        return plan
+    }
+
+    /// How many reads each group gets in all, the first round included. Each group first gets `groupFloor` reads (all
+    /// of a smaller group). What is left of `maxReads` is shared out in proportion to count times mean size, and never
+    /// more than the group has. `counts` and `means` are in the order of `groups`.
+    nonisolated static func allocation(counts: [Int], means: [Double]) -> [Int] {
+        var reads = counts.map { min(max($0, 0), groupFloor) }
+        let weights = zip(counts, means).map { count, mean in Double(max(count, 0)) * max(mean, 0) }
+        var left = maxReads - reads.reduce(0, +)
+        while left > 0 {
+            let open = reads.indices.filter { reads[$0] < counts[$0] && weights[$0] > 0 }
+            let total = open.reduce(0.0) { $0 + weights[$1] }
+            guard total > 0 else { break }
+            var added = 0
+            for group in open {
+                let share = min(Int(Double(left) * weights[group] / total), counts[group] - reads[group])
+                reads[group] += share
+                added += share
+            }
+            if added == 0 {
+                // Fewer reads left than groups: one more to the group with the most bytes for each read.
+                guard let best = open.max(by: {
+                    weights[$0] / Double(reads[$0] + 1) < weights[$1] / Double(reads[$1] + 1)
+                }) else { break }
+                reads[best] += 1
+                added = 1
+            }
+            left -= added
+        }
+        return reads
+    }
+
+    /// The reads after the first round: an even sample of each group, so that the group has about `reads` in all. An
+    /// index of the first round is not read twice.
+    nonisolated static func restPlan(counts: [Int], reads: [Int]) -> [(group: LibrarySampleGroup, indexes: [Int])] {
+        var first: [LibrarySampleGroup: Set<Int>] = [:]
+        for item in firstRound(counts: counts) { first[item.group] = Set(item.indexes) }
+        return zip(groups, zip(counts, reads)).compactMap { group, pair in
+            let (count, target) = pair
+            let done = first[group] ?? []
+            let picked = target >= count ? Array(0..<max(count, 0))
+                : evenIndexes(count: count, samples: target - done.count)
+            let indexes = picked.filter { !done.contains($0) }
+            return indexes.isEmpty ? nil : (group: group, indexes: indexes)
+        }
+    }
+
+    /// Cuts the rest of a plan into 8 rounds, every eighth index of a group in turn, so each round covers the whole
+    /// time line. Each index is in exactly one round.
+    nonisolated static func rounds(_ plan: [(group: LibrarySampleGroup, indexes: [Int])])
+        -> [[(group: LibrarySampleGroup, indexes: [Int])]] {
+        var rounds: [[(group: LibrarySampleGroup, indexes: [Int])]] = Array(repeating: [], count: laterRounds)
+        for item in plan {
+            var parts: [[Int]] = Array(repeating: [], count: laterRounds)
+            for (position, index) in item.indexes.enumerated() {
+                parts[position % laterRounds].append(index)
+            }
+            for (round, indexes) in parts.enumerated() where !indexes.isEmpty {
+                rounds[round].append((item.group, indexes))
+            }
+        }
+        return rounds.filter { !$0.isEmpty }
     }
 
     /// Deals the single reads of a plan to `workers` buckets, one at a time in turn, so each worker gets about the
@@ -214,6 +341,14 @@ enum LibrarySizeEstimator {
         var photoSamples: [Int64]
         var strata: [Stratum]
         var reads: Int
+        var pausedMilliseconds = 0
+
+        /// The mean good sample of each group, in the order of `groups`. 0 for a group with none.
+        var means: [Double] {
+            ([photoSamples] + strata.map(\.samples)).map { samples in
+                LibrarySizeEstimator.mean(samples.filter { $0 > 0 })
+            }
+        }
     }
 
     private struct GroupSizes: Sendable {
@@ -222,10 +357,16 @@ enum LibrarySizeEstimator {
         let milliseconds: Int
     }
 
-    /// One fetch per list, then the sampled reads on `workers` parallel child tasks. Nil when cancelled.
-    private nonisolated static func gather(from source: any LibrarySizeSource, workers: Int) async -> Gathered? {
+    private nonisolated static func combine(_ gathered: Gathered) -> Int64? {
+        combine(photoCount: gathered.photos, photoSamples: gathered.photoSamples,
+                strata: gathered.strata.map { (count: $0.count, samples: $0.samples) })
+    }
+
+    /// One fetch per list, then the sampled reads, round by round, on `workers` parallel child tasks. Nil when
+    /// cancelled.
+    private nonisolated static func gather(from source: any LibrarySizeSource, workers: Int,
+                                           progress: LibraryEstimateProgress?) async -> Gathered? {
         let clock = ContinuousClock()
-        let groups = [LibrarySampleGroup.photos] + strata.indices.map { LibrarySampleGroup.videos(stratum: $0) }
         var lists: [LibrarySampleGroup: any LibrarySampleList] = [:]
         var listCounts: [LibrarySampleGroup: Int] = [:]
         for group in groups {
@@ -242,16 +383,71 @@ enum LibrarySizeEstimator {
         let counts = strata.indices.map { listCounts[.videos(stratum: $0)] ?? 0 }
         let videos = counts.reduce(0, +)
 
-        let plan = samplePlan(photoCount: photos, stratumCounts: counts)
-        let buckets = distribute(plan, workers: workers)
         let shared = lists
-        let results = await withTaskGroup(of: [GroupSizes].self) { group -> [GroupSizes] in
+        var gathered = Gathered(photos: photos, videos: videos, photoSamples: [],
+                                strata: counts.map { Stratum(count: $0, samples: []) }, reads: 0)
+        #if DEBUG
+        var groupMilliseconds: [LibrarySampleGroup: Int] = [:]
+        #endif
+        let allCounts = [photos] + counts
+        var queue = [firstRound(counts: allCounts)].filter { !$0.isEmpty }
+        var isFirstRound = true
+        while !queue.isEmpty {
+            // The caller paused the run: wait between two rounds, with what is read kept. A long pause ends the run.
+            let pauseStarted = clock.now
+            while let progress, progress.isPaused {
+                if Task.isCancelled || pauseStarted.duration(to: clock.now) >= progress.pauseLimit { return nil }
+                let started = clock.now
+                try? await Task.sleep(for: min(.milliseconds(200), progress.pauseLimit))
+                gathered.pausedMilliseconds += milliseconds(since: started)
+            }
+            if Task.isCancelled { return nil }
+            let round = queue.removeFirst()
+            let results = await read(distribute(round, workers: progress?.workers ?? workers), from: shared)
+            if Task.isCancelled { return nil }
+            for result in results {
+                gathered.reads += result.sizes.count
+                let good = result.sizes.compactMap { $0 }
+                switch result.group {
+                case .photos:
+                    gathered.photoSamples += good
+                case .videos(let stratum):
+                    if gathered.strata.indices.contains(stratum) { gathered.strata[stratum].samples += good }
+                }
+                #if DEBUG
+                groupMilliseconds[result.group, default: 0] += result.milliseconds
+                #endif
+            }
+            if isFirstRound {
+                isFirstRound = false
+                let reads = allocation(counts: allCounts, means: gathered.means)
+                queue = rounds(restPlan(counts: allCounts, reads: reads))
+            }
+            // Only full rounds count: half a round would lean to the older items.
+            if let progress, let total = combine(gathered) {
+                progress.publish(LibraryEstimate(photos: photos, videos: videos, bytes: total))
+            }
+        }
+        #if DEBUG
+        // Summed over the workers that read the group, so the groups overlap in time.
+        for group in groups {
+            guard let sum = groupMilliseconds[group] else { continue }
+            DiagnosticsLog.shared.log("OnboardingTiming", "estimate_reads_\(name(group))_sum_ms_\(sum)")
+        }
+        #endif
+        return gathered
+    }
+
+    /// The reads of one round: one child task per bucket.
+    private nonisolated static func read(_ buckets: [[(group: LibrarySampleGroup, indexes: [Int])]],
+                                         from lists: [LibrarySampleGroup: any LibrarySampleList]) async -> [GroupSizes] {
+        await withTaskGroup(of: [GroupSizes].self) { group -> [GroupSizes] in
             for bucket in buckets where !bucket.isEmpty {
                 group.addTask {
                     var out: [GroupSizes] = []
                     for item in bucket {
                         if Task.isCancelled { break }
-                        guard let list = shared[item.group] else { continue }
+                        guard let list = lists[item.group] else { continue }
                         let started = ContinuousClock().now
                         let sizes = list.sizes(at: item.indexes)
                         out.append(GroupSizes(group: item.group, sizes: sizes, milliseconds: milliseconds(since: started)))
@@ -263,32 +459,6 @@ enum LibrarySizeEstimator {
             for await part in group { all += part }
             return all
         }
-        #if DEBUG
-        // Summed over the workers that read the group, so the groups overlap in time.
-        for group in groups {
-            let parts = results.filter { $0.group == group }
-            guard !parts.isEmpty else { continue }
-            DiagnosticsLog.shared.log("OnboardingTiming",
-                                      "estimate_reads_\(name(group))_sum_ms_\(parts.reduce(0) { $0 + $1.milliseconds })")
-        }
-        #endif
-        if Task.isCancelled { return nil }
-
-        var photoSamples: [Int64] = []
-        var strataSamples: [[Int64]] = Array(repeating: [], count: strata.count)
-        var reads = 0
-        for result in results {
-            reads += result.sizes.count
-            let good = result.sizes.compactMap { $0 }
-            switch result.group {
-            case .photos:
-                photoSamples += good
-            case .videos(let stratum):
-                if stratum >= 0, stratum < strataSamples.count { strataSamples[stratum] += good }
-            }
-        }
-        let strataOut = (0..<strata.count).map { Stratum(count: counts[$0], samples: strataSamples[$0]) }
-        return Gathered(photos: photos, videos: videos, photoSamples: photoSamples, strata: strataOut, reads: reads)
     }
 
     private nonisolated static func milliseconds(since started: ContinuousClock.Instant) -> Int {

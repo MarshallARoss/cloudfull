@@ -20,6 +20,15 @@ enum PriceText {
         let isWhole = rounded == price
         return price.formatted(isWhole ? style.precision(.fractionLength(0)) : style)
     }
+
+    /// Every amount of the savings path and the one-time price screen (1.3.15): the digits and the symbol of the
+    /// offered product's own style, with no thousands separator ("$1200", owner 2026-12-30). With `digits` nil a
+    /// product price reads as its `displayPrice`. Apple's year and the saving pass the decimals of the price row.
+    static func offer(_ amount: Decimal, style: Decimal.FormatStyle.Currency, digits: Int? = nil) -> String {
+        var plain = style.grouping(.never)
+        if let digits { plain = plain.precision(.fractionLength(digits)) }
+        return amount.formatted(plain)
+    }
 }
 
 extension Product {

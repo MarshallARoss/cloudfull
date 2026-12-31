@@ -298,7 +298,8 @@ struct FeedView: View {
     @ObservedObject private var feedHold = FeedHold.shared
     /// The streak full screen is up: the video pauses, as under the bin.
     @ObservedObject private var streakCover = StreakCover.shared
-    /// A first-run onboarding keeps the feed idle until its notifications stage.
+    /// A first-run onboarding keeps the feed idle until its notifications stage, or in new B until the videos are
+    /// counted behind "Keep the best".
     @ObservedObject private var feedGate = FeedStartGate.shared
     /// The pager id of the end-of-date page. Not a deck entry, so every
     /// `deck.firstIndex(where:)` lookup on it finds nothing.
@@ -774,7 +775,8 @@ struct FeedView: View {
         }
         .task(id: feedGate.isOpen) {
             // During a first-run onboarding the gate stays closed until the
-            // flow reaches the notifications stage; the task runs again then.
+            // flow reaches the notifications stage (new B: until the videos are
+            // counted behind "Keep the best"); the task runs again then.
             guard feedGate.isOpen else { return }
             #if DEBUG
             DiagnosticsLog.shared.log("OnboardingTiming", "feed_start_videos")
@@ -3714,7 +3716,9 @@ private struct FeedPageContent: View {
     }
 
     private var tipState: Bool? {
-        startPath.isB && isActive && rail.isSettled ? rail.canShrink : nil
+        guard startPath.isB, isActive, rail.isSettled else { return nil }
+        return StartTip.shrinkAnswer(canShrinkNow: rail.canShrink, isShrinkable: meta.isAboveShrinkThreshold,
+                                     done: startPath.done, canSwipe: viewModel.canSwipeForTips)
     }
 
     var body: some View {
@@ -4517,7 +4521,6 @@ private struct FeedPageContent: View {
         // accessibility identifier below instead of placing one.
         return VStack(spacing: spacing) {
             likeButton(rail)
-                .startSideTip(.keep, shows: tips.contains(.keep), mirrored: duoLayout.isMirrored)
             shareButton
                 .startSideTip(.share, shows: tips.contains(.share), mirrored: duoLayout.isMirrored)
             albumButton
@@ -4572,7 +4575,6 @@ private struct FeedPageContent: View {
             }
             likeButton(rail)
                 .duoGuideMark("rail.keep", color: .indigo, active: isActive)
-                .startSideTip(.keep, shows: tips.contains(.keep), mirrored: duoLayout.isMirrored)
             shareButton
                 .duoGuideMark("rail.share", color: .indigo, active: isActive)
                 .startSideTip(.share, shows: tips.contains(.share), mirrored: duoLayout.isMirrored)

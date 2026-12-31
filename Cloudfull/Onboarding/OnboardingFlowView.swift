@@ -26,20 +26,17 @@ struct OnboardingFlowView: View {
     /// The slide into the current screen has not finished (the walk-through's Skip waits).
     let isTransitioning: Bool
     let isCompact: Bool
-    /// The person already has access (a subscription, a purchase, legacy):
-    /// the last button says "Continue" instead of "The money part".
-    let alreadyPaid: Bool
-    /// The video count is slow: show a spinner on the sky.
+    /// The "Keep the best" button says "Continue" instead of "The money part": the person already has access (a
+    /// subscription, a purchase, legacy), or is new B, where no price follows the button.
+    let saysContinue: Bool
+    /// The video count is slow, or new B's paywall step waits: show a spinner on the sky.
     let showsSpinner: Bool
     let onButton: (OnboardingButton, OnboardingScreen) -> Void
     let onSlideFinished: (OnboardingScreen?) -> Void
     /// Reports from the walk-through screen.
     let onWalkthrough: (WalkthroughReport) -> Void
-    /// The numbers screen (1.3.12): the offer to show (nil: the screen has nothing to show), the selected years
-    /// (1, 5 or 10) and the tap on a year. The button goes through `onButton` as `.startSaving`.
+    /// The savings path: the offer its screens show (nil: they have nothing to show).
     let savingsOffer: SavingsOffer?
-    let savingsYears: Int
-    let onSavingsYears: (Int) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// What is on screen now. It follows `screen` inside an animation.
@@ -66,22 +63,18 @@ struct OnboardingFlowView: View {
     }
 
     init(screen: OnboardingScreen?, isBusy: Bool, isTransitioning: Bool = false, isCompact: Bool,
-         alreadyPaid: Bool = false,
+         saysContinue: Bool = false,
          showsSpinner: Bool = false,
          onButton: @escaping (OnboardingButton, OnboardingScreen) -> Void,
          onSlideFinished: @escaping (OnboardingScreen?) -> Void,
          onWalkthrough: @escaping (WalkthroughReport) -> Void,
-         savingsOffer: SavingsOffer? = nil,
-         savingsYears: Int = 5,
-         onSavingsYears: @escaping (Int) -> Void = { _ in }) {
+         savingsOffer: SavingsOffer? = nil) {
         self.savingsOffer = savingsOffer
-        self.savingsYears = savingsYears
-        self.onSavingsYears = onSavingsYears
         self.screen = screen
         self.isBusy = isBusy
         self.isTransitioning = isTransitioning
         self.isCompact = isCompact
-        self.alreadyPaid = alreadyPaid
+        self.saysContinue = saysContinue
         self.showsSpinner = showsSpinner
         self.onButton = onButton
         self.onSlideFinished = onSlideFinished
@@ -140,10 +133,11 @@ struct OnboardingFlowView: View {
         case .allowAccess: AllowAccessScreen(isBusy: isBusy, onButton: tap)
         case .walkthrough: WalkthroughScreen(isBusy: isBusy, isTransitioning: isTransitioning, onButton: tap, onEvent: onWalkthrough)
         case .notifications: DailyCleanUpScreen(isBusy: isBusy, onButton: tap)
-        case .subscribe: SubscribeOrTryScreen(isBusy: isBusy, alreadyPaid: alreadyPaid, onButton: tap)
-        case .savings:
+        case .subscribe: SubscribeOrTryScreen(isBusy: isBusy, saysContinue: saysContinue, onButton: tap)
+        case .savingsPay, .savingsGoal, .savingsAmount, .savingsChat, .savingsPile:
             if let savingsOffer {
-                SavingsScreen(offer: savingsOffer, years: savingsYears, isBusy: isBusy, onYears: onSavingsYears, onButton: tap)
+                SavingsPathScreen(screen: s, offer: savingsOffer, isBusy: isBusy,
+                                  isSettled: !isTransitioning && s == screen, onButton: tap)
             }
         }
     }

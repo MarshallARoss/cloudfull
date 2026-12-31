@@ -27,8 +27,12 @@ struct MessageGate: Equatable {
     var feedUp = true
     var onboardingUp = false
     var paywallUp = false
+    /// The price that is up has a close button (`Entitlements.paywallCanClose`).
+    var priceCanClose = false
     /// The price of path B is still due, or a hard price waits.
     var priceWaits = false
+    /// The store read of a path B person is still open, so `priceWaits` may be a guess. The reminder waits.
+    var storeReadOpen = false
     var accessReadSettled = true
     var sheetOpen = false
     var reminderCardUp = false
@@ -58,8 +62,9 @@ struct MessageGate: Equatable {
     /// Kept for the callers of the pill: the pill waits for the same things as the full screen.
     var isClearForPill: Bool { isClear }
 
-    /// The rule for the reminder: can the person use the app now? (Not stuck at a hard price.)
-    var personCanUseApp: Bool { photosReadable && !priceWaits && !paywallUp && !onboardingUp }
+    /// The rule for the reminder: can the person use the app now? (Not stuck at a hard price. A price that can be
+    /// closed does not count, also on the last onboarding screen: the person can leave the app with it up.)
+    var personCanUseApp: Bool { photosReadable && !priceWaits && (paywallUp ? priceCanClose : !onboardingUp) }
 }
 
 #if canImport(UIKit)
@@ -102,6 +107,13 @@ final class ForegroundAccessRead {
 }
 
 extension MessageGate {
+    /// What the price on screen says: is one up, and can it be closed?
+    @MainActor
+    mutating func readPrice(_ entitlements: Entitlements) {
+        paywallUp = entitlements.paywallRequest != nil
+        priceCanClose = entitlements.paywallCanClose
+    }
+
     /// The access read of this open is done. `waitsForStoreRead` is set for everybody when the app leaves, and only
     /// path B reads the store for it: everybody else waits for `ForegroundAccessRead` alone.
     @MainActor
@@ -109,19 +121,35 @@ extension MessageGate {
         firstReadDone && !(startPath.isB && startPath.waitsForStoreRead) && !returnReadPending
     }
 
-    /// The gate as the app is now.
+    /// Is the store read of this return still open for a path B person?
     @MainActor
-    static func live() -> MessageGate {
+    mutating func readStoreWait(_ startPath: StartPathStore) {
+        storeReadOpen = startPath.isB && startPath.waitsForStoreRead
+    }
+
+    /// Only the facts of `personCanUseApp` and `storeReadOpen`, as they are now.
+    @MainActor
+    static func liveUsability() -> MessageGate {
         let entitlements = Entitlements.shared
         let startPath = StartPathStore.shared
         let library = PhotoLibraryService.shared
         var gate = MessageGate()
         gate.photosReadable = PhotosAccess(library.authStatus).canReadPhotos
-        gate.feedUp = !FeedHold.shared.isHeld
         gate.onboardingUp = OnboardingFlowStore.shared.state.isPresented(photos: PhotosAccess(library.authStatus))
-        gate.paywallUp = entitlements.paywallRequest != nil
+        gate.readPrice(entitlements)
+        gate.readStoreWait(startPath)
         let locked = entitlements.plainGate == .hardPaywall
         gate.priceWaits = locked && (entitlements.gate == .hardPaywall || (startPath.isB && (startPath.priceIsDue || startPath.waitsForStoreRead)))
+        return gate
+    }
+
+    /// The gate as the app is now.
+    @MainActor
+    static func live() -> MessageGate {
+        let entitlements = Entitlements.shared
+        let startPath = StartPathStore.shared
+        var gate = liveUsability()
+        gate.feedUp = !FeedHold.shared.isHeld
         gate.accessReadSettled = accessReadSettled(firstReadDone: entitlements.firstReadDone, startPath: startPath,
                                                    returnReadPending: ForegroundAccessRead.shared.isPending)
         gate.sheetOpen = HardCoverGuard.sheetIsOpen()

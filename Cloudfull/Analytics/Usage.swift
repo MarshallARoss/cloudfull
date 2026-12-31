@@ -598,10 +598,7 @@ final class Usage {
         if productID.hasPrefix(StoreProducts.lifetimePrefix) { return .lifetime }
         return nil
     }
-    /// `fromMessageSheet` (1.3.12): the Apple sheet was opened by the trial button of the "Message me" sheet. It adds
-    /// `purchase.monthly.trialStart.fromMessageSheet` to a trial start and `purchase.monthly.cancelled.fromMessageSheet`
-    /// to a cancel. The old keys are unchanged.
-    func purchase(_ product: PurchaseProduct, _ outcome: PurchaseOutcome, from source: Entitlements.PaywallSource? = nil, tier: String? = nil, isTrial: Bool = false, fromMessageSheet: Bool = false) {
+    func purchase(_ product: PurchaseProduct, _ outcome: PurchaseOutcome, from source: Entitlements.PaywallSource? = nil, tier: String? = nil, isTrial: Bool = false) {
         // The plan tap and the Apple sheet open at the same moment: `started`.
         trailAdd(outcome == .started ? "plan.\(product.rawValue)" : (outcome == .success ? (isTrial ? "trial" : "paid") : outcome.rawValue))
         bump("purchase.\(product.rawValue).\(outcome.rawValue)")
@@ -609,21 +606,15 @@ final class Usage {
         // test can be filtered by plan and tier. The line above stays the
         // unchanged total.
         if let tier { bump("purchase.\(product.rawValue).\(tier).\(outcome.rawValue)") }
-        if outcome == .cancelled, product == .monthly, fromMessageSheet {
-            bump("purchase.monthly.cancelled.fromMessageSheet", userEvent: false, poseTwin: false)
-        }
         if outcome == .success {
             // 1.3.5: `purchase.monthly.success` counts a free-trial start too (since 1.3.3). This key counts the
             // trial starts alone, so a report can tell them from paid months. Buyers are still `firstPaid.*`.
             if product == .monthly, isTrial {
                 bump("purchase.monthly.trialStart")
                 if let tier { bump("purchase.monthly.\(tier).trialStart") }
-                // 1.3.12: the same trial start, on a paywall that showed the saving band (no join needed in the report).
-                // Only a sale from the numbers screen's paywall counts (`.onboardingEnd` or `.hardReplay`); a `Transaction.updates` sale has no source, a Settings sale has `.settings`.
-                if savingsBandVisit, source == .onboardingEnd || source == .hardReplay { bump("purchase.monthly.trialStart.afterSavings", userEvent: false, poseTwin: false) }
-                // 1.3.12: the same trial start, when the person began it from the "Message me" sheet.
-                if fromMessageSheet { bump("purchase.monthly.trialStart.fromMessageSheet", userEvent: false, poseTwin: false) }
             }
+            // Only a sale from the paywall the savings path raised (`.onboardingEnd` or `.hardReplay`): a
+            // `Transaction.updates` sale has no source, a Settings sale has `.settings`.
             if product == .lifetime, savingsBandVisit, source == .onboardingEnd || source == .hardReplay {
                 bump("purchase.lifetime.success.afterSavings", userEvent: false, poseTwin: false)
             }
@@ -736,10 +727,20 @@ final class Usage {
         set(key, value)
     }
     func installFact(_ key: String) -> String? { installFacts[key] }
+    #if DEBUG
+    /// `-cloudfull-start-reset`: forgets install facts of the start, so a re-test writes them again. Static, so it runs
+    /// before the first use of `shared`.
+    static func debugRemoveInstallFacts(_ keys: [String], defaults: UserDefaults = .standard) {
+        guard var facts = defaults.dictionary(forKey: installFactsKey) else { return }
+        for key in keys { facts[key] = nil }
+        defaults.set(facts, forKey: installFactsKey)
+    }
+    #endif
 
     // MARK: The start test (paths A and B, `StartPathStore`). New keys, no older key changes its meaning.
 
-    /// `start.path` (`A` or `B`) and `start.pathSource` (`apple` or `coin`) go into this session and every later one.
+    /// `start.path` (`A` or `B`) and `start.pathSource` (`all` from 1.3.15; `apple` or `coin` on older installs) go
+    /// into this session and every later one.
     func startPathDecided(_ letter: StartPath, source: String) {
         setInstallFact("start.path", letter.rawValue)
         setInstallFact("start.pathSource", source)
@@ -757,6 +758,32 @@ final class Usage {
     /// The app took its own Shrinkable filter off again because no video matched.
     func startFirstFilterDropped() { bump("start.firstFilter.dropped", userEvent: false, poseTwin: false) }
 
+    // MARK: New B, the price comes later (1.3.15). New keys only.
+
+    /// New B: an open came 48 h or more after the first feed and the bin was never emptied, so the price with no close
+    /// button comes now. The caller sends it once per install.
+    func startFreeTimeOver() { bump("start.freeTime.over", userEvent: false, poseTwin: false) }
+    /// New B: an open came 48 h or more after the first price behind the bin, so no price has an X from here. Once.
+    func startAfterBinOver() { bump("start.afterBin.over", userEvent: false, poseTwin: false) }
+    /// The price with no X was on screen for that reason. Each time.
+    func startNoBinHardPriceShown() { bump("start.noBin.hardPrice.shown", userEvent: false, poseTwin: false) }
+    /// The tail (the screens after the first Empty Bin) began.
+    func startLaterStarted() { bump("start.later.started", userEvent: false, poseTwin: false) }
+    /// The furthest step of the tail, as an install fact: a step that is not later than the saved one writes nothing.
+    func startLaterStage(_ stage: LaterStage) {
+        if let saved = installFact("start.later.stage").flatMap(LaterStage.init(rawValue:)), saved >= stage { return }
+        setInstallFact("start.later.stage", stage.rawValue)
+    }
+    /// A launch continued an unfinished tail, and where (`notifications` or `subscribe`).
+    func startLaterResumed(_ stage: OnboardingStage) {
+        bump("start.later.resumedAt.\(stage.rawValue)", userEvent: false, poseTwin: false)
+    }
+    /// The tail ended in the app.
+    func startLaterDone() {
+        bump("start.later.done", userEvent: false, poseTwin: false)
+        startLaterStage(.done)
+    }
+
     // MARK: The streak, the next plan, the bin tip (1.3.15). New keys only. "Seen" keys are not user events.
 
     /// The three install facts of the streak. Written into this session and every later one.
@@ -772,6 +799,7 @@ final class Usage {
         bump("streak.broken", userEvent: false, poseTwin: false)
     }
     func streakPillShown() { bump("streak.pill.shown", userEvent: false, poseTwin: false) }
+    func streakPillTapped() { bump("streak.pill.tapped", poseTwin: false) }
     func streakBigDayShown(_ day: Int) { bump("streak.bigDay.shown.\(day)", userEvent: false, poseTwin: false) }
     func streakBigDayShare() { bump("streak.bigDay.share", poseTwin: false) }
     func streakWelcomeBackShown() { bump("streak.welcomeBack.shown", userEvent: false, poseTwin: false) }
@@ -1164,38 +1192,33 @@ final class Usage {
     /// unlock arrived while it showed (`subscribe`). Not a user event.
     func onboardingClosedByUnlock(_ screen: OnboardingScreen) {
         bump("onboarding.screen.\(screen.rawValue).unlocked", userEvent: false)
-        // F4: the paywall step ended with no paywall, as an auto-skip does. The numbers screen is part of that step.
-        if screen == .subscribe || screen == .savings { setInstallFact("onboardingPaywallResult", "autoSkipped") }
+        // F4: the paywall step ended with no paywall, as an auto-skip does. The savings path is part of that step.
+        if screen == .subscribe || screen.isSavingsPath { setInstallFact("onboardingPaywallResult", "autoSkipped") }
     }
 
-    // MARK: Numbers screen (1.3.12)
-    // New keys only. Money amounts are never recorded: the tier and the price-table key give them. The shown GB are
-    // rounded (5 or 10 GB steps), as the person sees them.
+    // MARK: Savings path (1.3.15)
+    // Money amounts and library sizes are never recorded: the plan word and the price-table key give them.
 
-    /// The paywall was due from "Keep the best" (hard gate): the numbers screen showed (`shown`) or was skipped.
-    /// `savings.outcome` is an install fact: `shown` replaces a skip, a skip never replaces `shown`.
+    /// The paywall was due from "Keep the best", or in new B from the paywall step after Notifications (hard gate): the
+    /// savings path showed (`shown`) or was skipped.
+    /// `savingsPath.outcome` is an install fact: `shown` replaces a skip, a skip never replaces `shown`.
     func savingsDue(_ outcome: SavingsDueOutcome, replay: Bool) {
-        bump("savings.paywallDue", userEvent: false, poseTwin: false)
+        bump("savingsPath.due", userEvent: false, poseTwin: false)
         switch outcome {
-        case .shown(let offer):
-            if replay { bump("savings.shown.replay", userEvent: false, poseTwin: false) }
-            setInstallFact("savings.outcome", "shown")
-            setInstallFact("savings.tier", offer.fits.analyticsName)
-            setInstallFact("savings.prices", offer.pricesKey)
-            setInstallFact("savings.libraryGB", String(offer.libraryGB))
-            setInstallFact("savings.deleteGB", String(offer.deleteGB))
+        case .shown(let offer, let variant):
+            bump("savingsPath.shown", userEvent: false, poseTwin: false)
+            bump("savingsPath.shown.from.\(replay ? "hardReplay" : "onboardingEnd")", userEvent: false, poseTwin: false)
+            if installFact("savingsPath.variant") == nil { setInstallFact("savingsPath.variant", variant.rawValue) }
+            setInstallFact("savingsPath.plan", offer.fits.analyticsName)
+            setInstallFact("savingsPath.prices", offer.pricesKey)
+            setInstallFact("savingsPath.outcome", "shown")
         case .skipped(let reason):
-            bump("savings.skip.\(reason.rawValue)", userEvent: false, poseTwin: false)
-            if installFact("savings.outcome") != "shown" { setInstallFact("savings.outcome", "skip.\(reason.rawValue)") }
+            bump("savingsPath.skip.\(reason.rawValue)", userEvent: false, poseTwin: false)
+            if installFact("savingsPath.outcome") != "shown" { setInstallFact("savingsPath.outcome", "skip.\(reason.rawValue)") }
         }
     }
-    /// "Start saving" was tapped; `years` is the segment (1, 5 or 10). `replay` adds the hard-replay key.
-    func savingsStartSaving(years: Int, replay: Bool) {
-        if replay { bump("savings.startSaving.replay", userEvent: false, poseTwin: false) }
-        bump("savings.startSaving.years.\(years)", userEvent: false, poseTwin: false)
-    }
-    /// A tap that changed the segment (the caller sends only a real change).
-    func savingsYears(_ years: Int) { bump("savings.years.\(years)", userEvent: false, poseTwin: false) }
+    /// The price behind the last step of the path is on screen. `Entitlements` calls it once per visit.
+    func savingsPriceShown() { bump("savingsPath.priceShown", userEvent: false, poseTwin: false) }
     /// How long the estimator took, in milliseconds.
     func savingsEstimateMs(_ ms: Int) { set("savings.estimateMs", String(max(0, ms))) }
     /// The estimate was still running when the paywall was due, or at its safety limit.
@@ -1209,40 +1232,28 @@ final class Usage {
         bump("paywall.savingsBand.shown.from.\(source.rawValue)", userEvent: false, poseTwin: false)
         trailAdd("paywall.band")
     }
+    /// The band on a price screen that no savings path raised in this visit. It is not a "visit of the path": no
+    /// `afterSavings` key follows from it.
+    func savingsBandShownLater(source: Entitlements.PaywallSource) {
+        bump("paywall.savingsBand.later", userEvent: false, poseTwin: false)
+        bump("paywall.savingsBand.later.from.\(source.rawValue)", userEvent: false, poseTwin: false)
+    }
     /// The band was dropped on a short screen (375 x 667).
     func savingsBandDroppedCompact() { bump("paywall.savingsBand.droppedCompact", userEvent: false, poseTwin: false) }
 
-    // MARK: Message-me sheet (1.3.12)
-    // New keys only. The sheet shows once per install, after a cancelled Apple sheet for the monthly trial.
-
-    /// The sheet showed. `source` is the paywall that raised it. The install fact `paywall.messageSheet` = `1`
-    /// joins later records (`firstPaid.monthly`, `purchase.lifetime.success`) to "saw the sheet".
-    func messageSheetShown(source: Entitlements.PaywallSource) {
-        bump("paywall.messageSheet.shown", userEvent: false, poseTwin: false)
-        bump("paywall.messageSheet.shown.from.\(source.rawValue)", userEvent: false, poseTwin: false)
-        setInstallFact("paywall.messageSheet", "1")
-        trailAdd("paywall.messageSheet")
-    }
-    /// "Message Marshall" in the sheet was tapped (the paywall's own `paywall.link.support` counts it too).
-    func messageSheetMessage() {
-        bump("paywall.messageSheet.message", poseTwin: false)
-        trailAdd("messageSheet.message")
-    }
-    /// The trial button in the sheet was tapped (Apple's sheet opens).
-    func messageSheetTrial() {
-        bump("paywall.messageSheet.trial", poseTwin: false)
-        trailAdd("messageSheet.trial")
-    }
-    /// The sheet closed (swipe down) with no tap on either button.
-    func messageSheetClosed() {
-        bump("paywall.messageSheet.closed", userEvent: false, poseTwin: false)
-        trailAdd("messageSheet.closed")
-    }
     /// At the end of the first-run flow: was the feed under it already dealt?
     func onboardingFeedRevealed(mode: Mode, ready: Bool) {
         bump("onboarding.feedRevealed.\(mode.rawValue).\(ready ? "ready" : "loading")", userEvent: false)
     }
     func onboardingReplayFinished() { bump("onboardingReplay.finished") }
+    /// "Daily clean up": the person moved the time wheel, so the two buttons came. The screen calls it once per
+    /// showing. A Settings replay counts nothing, like the other keys of this screen.
+    func notificationsTimePicked() {
+        guard onboardingContext?.isReplayRun != true else { return }
+        bump("onboarding.notifications.timePicked", poseTwin: false)
+    }
+    /// The same on the shared record, for a view: `Usage.notificationsTimePicked()`.
+    static func notificationsTimePicked() { shared.notificationsTimePicked() }
     /// One mapping for every photo-permission fact and field.
     nonisolated static func permissionName(_ status: PHAuthorizationStatus) -> String {
         switch status {
@@ -1406,7 +1417,7 @@ final class Usage {
     private var paywallShownThisSession = 0
     /// True while the paywall visit in progress is a hard one (1.3.3). Cleared when the visit closes.
     private var hardPaywallVisit = false
-    /// True while the paywall visit in progress showed the numbers screen's band (1.3.12). `purchase` reads it. A close does
+    /// True while the paywall visit in progress showed the savings path's band (1.3.12). `purchase` reads it. A close does
     /// NOT clear it, because the success of a sale runs after the close; `paywallShown` clears it at the next raise.
     private var savingsBandVisit = false
     private let defaults: UserDefaults
@@ -2159,11 +2170,13 @@ extension Usage: OnboardingAnalyticsSink {
             bump("walkthrough.recount", userEvent: false)
             bump("walkthrough.recountFound.\(found.rawValue)", userEvent: false)
         case .savingsDue(let outcome, let replay): savingsDue(outcome, replay: replay)
-        case .savingsStartSaving(let years, let replay): savingsStartSaving(years: years, replay: replay)
-        case .savingsYears(let years): savingsYears(years)
         case .savingsEstimateMs(let ms): savingsEstimateMs(ms)
         case .savingsEstimateTimedOut: savingsEstimateTimedOut()
         case .savingsEstimateFewSamples: savingsEstimateFewSamples()
+        case .laterStarted: startLaterStarted()
+        case .laterStage(let stage): startLaterStage(stage)
+        case .laterResumed(let stage): startLaterResumed(stage)
+        case .laterDone: startLaterDone()
         }
     }
 }

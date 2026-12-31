@@ -45,6 +45,8 @@ struct PermissionGateView: View {
     @ObservedObject private var entitlements = Entitlements.shared
     /// The A/B test. Observed so the gate is read again when path B ends.
     @ObservedObject private var startPath = StartPathStore.shared
+    /// The size read for the plan-size ad events (1.3.15). Ticked once a second.
+    @State private var planSize = EarlyPlanSize(nextPlan: .shared)
 
     /// True while the onboarding overlay is on screen.
     private var overlayUp: Bool {
@@ -91,20 +93,21 @@ struct PermissionGateView: View {
                         isBusy: onboarding.state.busy != nil,
                         isTransitioning: onboarding.state.isTransitioning,
                         isCompact: isCompact,
-                        alreadyPaid: entitlements.access.isUnlockedForOnboarding,
+                        // New B has no price on this button: it opens the feed (part one), or ends a replay.
+                        saysContinue: entitlements.access.isUnlockedForOnboarding || onboarding.state.isNewB,
                         showsSpinner: onboarding.isCountSpinnerVisible,
                         onButton: { button, screen in onboarding.send(.tapped(button, on: screen)) },
                         onSlideFinished: { onboarding.send(.slideFinished($0)) },
                         onWalkthrough: { onboarding.send(.walkthrough($0)) },
-                        savingsOffer: onboarding.state.savingsOffer,
-                        savingsYears: onboarding.state.savingsYears,
-                        onSavingsYears: { onboarding.send(.savingsYearsChanged($0)) }
+                        savingsOffer: onboarding.state.savingsOffer
                     )
                     .zIndex(1)
                     .transition(.opacity)
                 }
             }
-            .animation(.easeInOut(duration: 0.25), value: overlayUp)
+            // New B, the screens after the first Empty Bin: the overlay stands at once under the closing bin. At their end
+            // `inTail` is false, so it still fades out.
+            .animation(onboarding.state.inTail ? nil : .easeInOut(duration: 0.25), value: overlayUp)
             #if DEBUG
             // `GateProbes` mounts here, not in `FeedView`. This keeps the
             // probes readable in every authorization state, including
@@ -146,12 +149,15 @@ struct PermissionGateView: View {
             if newPhase == .active, startPath.isB {
                 if entitlements.paywallRequest != nil { startPath.priceCameUp() }   // it is up already: this open has its price
                 enforceHardGate()
-                // The price of this open waits for a fresh look at the store, 5 seconds at most.
+                // The price of this open waits for a fresh look at the store, 5 seconds at most. New B: this read also
+                // decides whether the 48 hours ended.
                 let departure = startPath.departures
                 Task {
                     await Entitlements.shared.refresh()
                     startPath.storeWasRead(after: departure)
                     enforceHardGate()
+                    // New B with no saved verdict: look again at once, so the price is on time.
+                    if startPath.isNewB { onboarding.settleFactsQuietly() }
                 }
                 Task {
                     try? await Task.sleep(for: .seconds(5))
@@ -183,7 +189,7 @@ struct PermissionGateView: View {
                     openMuted: UserDefaults.standard.bool(forKey: "settings.openMuted"),
                     liveDefaultOn: UserDefaults.standard.object(forKey: "settings.liveDefaultOn") as? Bool ?? true,
                     reminderOn: DailyReminder.shared.isEnabled,
-                    reminderHour: DailyReminder.shared.isEnabled ? Calendar.current.component(.hour, from: DailyReminder.shared.time) : nil
+                    reminderHour: DailyReminder.shared.isEnabled ? DailyReminder.shared.clockMinutes / 60 : nil
                 )
                 Usage.shared.accessState(
                     Entitlements.shared.access.analyticsKind,
@@ -213,6 +219,11 @@ struct PermissionGateView: View {
                     Usage.shared.binState(items: trash.entries.count, bytes: trash.pendingBytes)
                 }
                 Usage.shared.flush()
+            }
+            // New B: a price of the last screens that came due in the background is raised now. After `appOpened`: a raise
+            // on the session that the background sealed is not counted. With no Photos access it goes on waiting.
+            if newPhase == .active, startPath.isNewB, PhotosAccess(library.authStatus).canReadPhotos {
+                onboarding.appCameToFront()
             }
             // The daily streak counts this open (a foreground, never a background launch).
             if newPhase == .active { StreakOpen.noted() }
@@ -256,18 +267,26 @@ struct PermissionGateView: View {
         }
         // The hard paywall (1.3.3): re-checked whenever a fact it depends on changes.
         // The flow follows the store facts alone: path B still ends its first run on the price screen.
-        .onChange(of: entitlements.plainGate, initial: true) { _, gate in
-            onboarding.send(.gateChanged(isHard: gate == .hardPaywall))
+        .onChange(of: entitlements.plainGate, initial: true) { _, _ in
+            sendGate()
             enforceHardGate()
         }
         .onChange(of: entitlements.gate) { _, _ in if startPath.isB { enforceHardGate() } }
+        // New B: the screens after the first Empty Bin need the notification answer of now, not of the launch.
+        .onChange(of: startPath.binEmptied) { _, _ in onboarding.refreshNotificationStatus() }
         .onChange(of: library.authStatus) { _, _ in enforceHardGate() }
-        .onChange(of: entitlements.firstReadDone) { _, _ in enforceHardGate() }
+        .onChange(of: entitlements.firstReadDone) { _, _ in
+            sendGate()
+            enforceHardGate()
+        }
         .onChange(of: entitlements.fullSettledTick) { _, _ in onboarding.send(.factsSettledFull) }
-        // While the gate is HARD, look every second for a sheet that opened (or closed) under the cover.
+        // While the gate is HARD, look every second for a sheet that opened (or closed) under the cover. Also while
+        // a price is asked for that can get lost.
         .onReceive(HardCoverGuard.ticker) { _ in
+            tickPlanSize()
+            repairLostTailPrice()
             let pathBNeedsPrice = startPath.isB && (startPath.priceIsDue || entitlements.paywallRequest == .eachOpen)
-            if entitlements.gate == .hardPaywall || pathBNeedsPrice { enforceHardGate() }
+            if entitlements.gate == .hardPaywall || pathBNeedsPrice || entitlements.paywallRequest == .settings { enforceHardGate() }
         }
         // A payment found while a restarted onboarding is up: it ends at once.
         .onChange(of: entitlements.paymentFoundTick) { _, _ in
@@ -307,15 +326,60 @@ struct PermissionGateView: View {
         // `.notDetermined` then gets no backfill after the user grants
         // access.
         .task(id: library.authStatus) {
+            #if DEBUG
+            SizeProbe.startIfAsked(library.authStatus)   // only with `-cloudfull-measure-size`
+            #endif
             await CloudKeyBackfillLauncher.shared.runIfNeeded(container: modelContext.container)
         }
+    }
+
+    /// Tells the flow whether the gate is HARD. New B: only after the first store read. No screen stands before its
+    /// price any more, so a saved never-paid verdict could show a price to a payer at a cold launch.
+    private func sendGate() {
+        let known = entitlements.firstReadDone || !startPath.isNewB
+        onboarding.send(.gateChanged(isHard: entitlements.plainGate == .hardPaywall && known))
+    }
+
+    /// New B, the price at the end of the tail: no screen stands under it, so a raise that was lost would leave the sky
+    /// with no way on. The flow then ends, and the price comes at the next open.
+    private func repairLostTailPrice() {
+        guard onboarding.state.inTail, onboarding.state.busy == .paywall, entitlements.paywallRequest == .onboardingEnd,
+              !entitlements.paywallOnScreen, UIApplication.shared.applicationState == .active,
+              let ago = entitlements.paywallRaisedAgo, ago >= (HardCoverGuard.sheetIsOpen() ? 12 : 3) else { return }
+        entitlements.clearPaywall()
     }
 
     /// Raises the hard paywall when the person is proven never-paid. Needs authorized photo
     /// access (the feed is what it covers) and no onboarding screen up (the flow raises its own
     /// paywall at its end).
+    /// The early size read starts only when nothing it could slow is going on. The cheap checks come first: the
+    /// window walk for an open sheet runs only while a read is still wanted.
+    private func tickPlanSize() {
+        guard !planSize.ended else { return }
+        // Not with a made-up size, nor under the UI-test shortcut.
+        guard !OnboardingFlowLaunch.usesDebugSavings, !OnboardingFlowLaunch.isTestShortcut else { return }
+        let wants = AdEvents.shared.wantsPlanSize
+            || (entitlements.access == .locked && SavingsPlanPrice.savedPlan(.standard) == nil)
+        guard wants || planSize.started else { return }
+        let allowed = wants
+            && scenePhase == .active
+            && library.authStatus == .authorized
+            && !overlayUp && !streakCover.isUp
+            && entitlements.paywallRequest == nil && !entitlements.paywallOnScreen
+            && !FeedHold.shared.isHeld
+            && !onboarding.isReadingLibrary
+            && (sessionHolder.current?.shrink.activeCount ?? 0) == 0
+            && onboarding.feedReadiness?()?.ready == true
+            && !HardCoverGuard.sheetIsOpen()
+        planSize.tick(EarlyPlanSize.Conditions(wantsPlanSize: wants, allowed: allowed,
+                                               isScrolling: ScrollPhaseGate.shared.isScrolling))
+    }
+
     private func enforceHardGate() {
         let canPresent = PhotosAccess(library.authStatus).canReadPhotos && !overlayUp
+        // The price from Settings, lost. The change of the request calls this function again.
+        if UIApplication.shared.applicationState == .active,
+           entitlements.dropLostSettingsPrice(sheetOpen: HardCoverGuard.sheetIsOpen()) { return }
         // A sheet or cover from a screen below blocks the paywall cover, or a raise was lost: fix it first.
         switch HardCoverGuard.action(gateHard: entitlements.gate == .hardPaywall && canPresent,
                                      requested: entitlements.paywallRequest != nil,
@@ -338,8 +402,9 @@ struct PermissionGateView: View {
         // A path B person never gets the onboarding again: the plain hard cover comes instead.
         if canPresent, entitlements.firstReadDone, entitlements.gate == .hardPaywall, entitlements.paywallRequest == nil,
            !startPath.isB, onboarding.restartForHardGate() { return }
-        // Path B before the first Empty Bin (owner, 2026-12-27): a person who has not paid sees the price each time they
-        // open the app, and can close it. Once per open, never over a sheet or an onboarding screen. It also comes when
+        // The price that can close (`StartPathStore.priceIsDue`). Old B before the first Empty Bin (owner, 2026-12-27): a
+        // person who has not paid sees it each time they open the app. New B: only after the screens behind the bin. Once
+        // per open, never over a sheet or an onboarding screen. It also comes when
         // "The money part" found no store facts (offline) and the flow ended with no price.
         // Only while the app is in front: the ticker still runs for a moment after the person left.
         if startPath.isB, UIApplication.shared.applicationState == .active {

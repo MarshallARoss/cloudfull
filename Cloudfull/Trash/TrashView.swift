@@ -32,8 +32,12 @@ struct TrashView: View {
     /// Path B of the start test: the tip on Empty Bin and the "You cleared" screen. Both stay off on path A.
     @ObservedObject private var startPath = StartPathStore.shared
     @ObservedObject private var nextPlan = NextPlanStore.shared
+    @Environment(\.scenePhase) private var scenePhase
     /// The screen after Empty Bin (every empty that freed space). Path B's first empty also holds `startPath.cleared`.
     @State private var clearedContent: ClearedContent?
+    @State private var clearedCounter = ClearedCounter()
+    /// Waits for the size of the library while "You cleared" is up.
+    @State private var planBarTask: Task<Void, Never>?
     @State private var cardWasCounted = false
     @State private var isEmptying = false
     @State private var freedMessage: String?
@@ -74,7 +78,8 @@ struct TrashView: View {
                             }
                     }
 
-                    if trashService.entries.isEmpty {
+                    // Not while Empty Bin still works: the rows are gone, but the screen is not finished.
+                    if Self.showsEmptyState(hasEntries: !trashService.entries.isEmpty, isEmptying: isEmptying) {
                         ContentUnavailableView(
                             "Bin Is Empty",
                             systemImage: "trash",
@@ -125,17 +130,19 @@ struct TrashView: View {
             // bin is empty adds no inset, so the empty state's layout is
             // unchanged.
             .safeAreaInset(edge: .bottom) {
-                if !trashService.entries.isEmpty {
+                // Stays while Empty Bin works, so "Emptying…" stays on screen.
+                if !Self.showsEmptyState(hasEntries: !trashService.entries.isEmpty, isEmptying: isEmptying) {
                     binChin
                 }
             }
             // Lets the chin leave smoothly once the bin is empty, the same
             // way `freedMessage` fades in after an empty. Keyed to
-            // `entries.isEmpty` only, so a plain restore — which never
+            // `entries.isEmpty` and `isEmptying` only, so a plain restore — which never
             // flips that value unless it is the last item — is not swept
             // into the animation; the grid still updates instantly, as
             // before.
             .animation(.default, value: trashService.entries.isEmpty)
+            .animation(.default, value: isEmptying)
             // Disables the whole grid, including every restore button, for
             // the entire batch delete, not only the Empty Bin button.
             // Without this, a restore tapped while `emptyBin()` awaits
@@ -152,13 +159,10 @@ struct TrashView: View {
                 }
             }
         }
-        // VoiceOver must not reach the bin list behind the "You cleared" overlay (the overlay is also modal).
-        .accessibilityHidden(clearedContent != nil)
-        // After every Empty Bin that freed space: what was cleared and the next stop, over the whole sheet.
-        .overlay {
-            if let clearedContent {
-                YouClearedView(content: clearedContent, onKeepGoing: closeCleared, onShown: { clearedScreenShown(clearedContent) })
-            }
+        // After every Empty Bin that freed space: what was cleared and the next stop, as a full screen (owner,
+        // 2026-12-30). The bin sheet presents it, so closing the sheet takes it along.
+        .fullScreenCover(item: $clearedContent) { content in
+            YouClearedView(content: content, onKeepGoing: closeCleared, onShown: clearedScreenShown)
         }
         // The bin is dark. Without this the sheet turned light for a moment while the light "You cleared" screen closed.
         .preferredColorScheme(.dark)
@@ -182,6 +186,8 @@ struct TrashView: View {
         }
         .onDisappear {
             startPath.binSheetIsUp = false
+            clearedScreenEnds()
+            nextPlan.binClosed()
             restoreFailed = false
             // Safety net: the sheet went away without Continue on "You cleared". No effect on path A.
             startPath.clearedClosed()
@@ -190,6 +196,11 @@ struct TrashView: View {
                 ReviewPrompt.shared.consider(.binEmptied(bytesFreed: freedBytesThisVisit))
                 freedBytesThisVisit = 0
             }
+        }
+        // The app goes away while "You cleared" waits for its plan: the screen was seen, and the visit ends now.
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .background, clearedContent != nil else { return }
+            clearedCounter.closes(clearedContent, nextPlan: nextPlan, usage: Usage.shared)
         }
         .sheet(item: $previewTarget) { target in
             TrashPreviewView(assetKey: target.id, trashService: trashService)
@@ -202,14 +213,46 @@ struct TrashView: View {
 
     // MARK: - After Empty Bin
 
+    /// The bin shows as empty only when it holds nothing and no Empty Bin is still at work.
+    nonisolated static func showsEmptyState(hasEntries: Bool, isEmptying: Bool) -> Bool {
+        !hasEntries && !isEmptying
+    }
+
     private var effectivePending: Int64 { BinTipRule.effectiveBytes(real: trashService.pendingBytes) }
 
     private var binCard: NextPlanMath.BinCard? {
         nextPlan.card(reclaimedTotal: trashService.reclaimedBytes, pendingBytes: effectivePending)
     }
 
-    /// Builds the screen after Empty Bin. It is counted only when the screen really shows (`clearedScreenShown`).
+    /// Shows the screen after Empty Bin at once. The size of the library can still be on its way: then the plan bar
+    /// comes in while the screen is up.
     private func showCleared(bytes: Int64, isEstimated: Bool, firstOfPathB: Bool) {
+        planBarTask?.cancel()
+        clearedCounter.start()
+        var content = makeCleared(bytes: bytes, isEstimated: isEstimated, firstOfPathB: firstOfPathB)
+        guard nextPlan.isEstimating,
+              nextPlan.mayGetABar(clearedNow: bytes, reclaimedTotal: trashService.reclaimedBytes) else {
+            clearedContent = content
+            return
+        }
+        content.planBar = .waiting
+        clearedContent = content
+        planBarTask = Task {
+            await nextPlan.waitForRun()
+            guard !Task.isCancelled, let shown = clearedContent, shown.planBar == .waiting else { return }
+            let answer = makeCleared(bytes: bytes, isEstimated: isEstimated, firstOfPathB: firstOfPathB)
+            if let tier = answer.reachedTier { nextPlan.saveAimIfLarger(tier) }   // the next empty shows "You did it!"
+            let filled = shown.filled(with: answer)
+            clearedContent = filled
+            clearedCounter.changed(filled, nextPlan: nextPlan, usage: Usage.shared)
+            #if DEBUG
+            DiagnosticsLog.shared.log("EmptyBin", "plan_bar_in_\(filled.screen.kind)")
+            #endif
+        }
+    }
+
+    /// What the screen after Empty Bin says. It is counted only when the screen really shows (`clearedCounter`).
+    private func makeCleared(bytes: Int64, isEstimated: Bool, firstOfPathB: Bool) -> ClearedContent {
         var screen = nextPlan.screen(clearedNow: bytes, reclaimedTotal: trashService.reclaimedBytes)
         var reachedTier: ICloudTier?
         if case .reached(let tier, _) = screen {
@@ -227,24 +270,37 @@ struct TrashView: View {
             if toGo > 0 { band = NextPlanMath.toGoBand(bytes: toGo) }
         default: break
         }
-        clearedContent = ClearedContent(bytes: bytes, isEstimated: isEstimated, total: trashService.reclaimedBytes,
-                                        screen: screen, showsShare: !firstOfPathB,
-                                        reachedTier: reachedTier, toGoBand: band)
+        return ClearedContent(bytes: bytes, isEstimated: isEstimated, total: trashService.reclaimedBytes,
+                              screen: screen, showsShare: !firstOfPathB,
+                              reachedTier: reachedTier, toGoBand: band)
     }
 
     /// The screen is on screen now: only here the plan is used up and the keys count.
-    private func clearedScreenShown(_ content: ClearedContent) {
-        ClearedCounting.shown(content, nextPlan: nextPlan, usage: Usage.shared)
+    private func clearedScreenShown() {
+        #if DEBUG
+        DiagnosticsLog.shared.log("EmptyBin", "cleared_screen_shown")
+        #endif
+        clearedCounter.shown(clearedContent, nextPlan: nextPlan, usage: Usage.shared)
     }
 
-    /// Keep going. Path B's first empty goes on to the price. Any other empty closes the bin when it is empty.
+    /// The screen goes: the plan bar comes no more, and a screen that still waited for it counts now.
+    private func clearedScreenEnds() {
+        planBarTask?.cancel()
+        clearedCounter.closes(clearedContent, nextPlan: nextPlan, usage: Usage.shared)
+    }
+
+    /// Keep going. An empty bin closes together with the screen; a bin that still holds something shows again. Path B's
+    /// first empty goes on: old B to the price, new B to the screens after it.
     private func closeCleared() {
-        let wasFirstOfPathB = startPath.cleared != nil
-        clearedContent = nil
-        if wasFirstOfPathB {
-            startPath.clearedClosed()
-        } else if trashService.entries.isEmpty {
+        clearedScreenEnds()
+        let newBGoesOn = startPath.cleared != nil && startPath.isNewB
+        // No effect on any other empty. New B: the next screens are up under the bin before it closes.
+        startPath.clearedClosed()
+        if newBGoesOn || trashService.entries.isEmpty {
+            // `clearedContent` stays set: closing only the screen first would show the bin list for a moment.
             dismiss()
+        } else {
+            clearedContent = nil
         }
     }
 
@@ -513,15 +569,20 @@ struct TrashView: View {
         Entitlements.shared.require(.emptyBin) { allowed = true }
         guard allowed else { return }
         isEmptying = true
+        // New B: a person who leaves at the iOS question must not meet the price in the middle of the delete.
+        startPath.binIsEmptying = true
+        defer { startPath.binIsEmptying = false }
         Usage.shared.binEmptyAttempted()   // Counts each Empty Bin tap that goes through (a person with no plan never reaches it: the cover is up). Compare with `binEmptied` to find how many users cancel the system dialog.
         // Record the bytes for each id before the delete. Do not read
         // `trashService.pendingBytes` after it. PhotoKit skips an id that
         // no longer resolves. The freed-space message counts only deleted
         // ids.
         let entriesBeingFreed = trashService.entries
-        let deletedIDs = await trashService.emptyBin()
-        isEmptying = false
-        guard let deletedIDs, !deletedIDs.isEmpty else { return }
+        let deletedIDs = await trashService.emptyBin(sizesFor: nextPlan)
+        guard let deletedIDs, !deletedIDs.isEmpty else {
+            isEmptying = false
+            return
+        }
 
         let freedEntries = entriesBeingFreed.filter { deletedIDs.contains($0.assetKey) }
         // Uses the same `max(bytes - replacementBytes, 0)` expression as
@@ -530,15 +591,15 @@ struct TrashView: View {
         let freedBytes = freedEntries.reduce(Int64(0)) { $0 + max($1.bytes - $1.replacementBytes, 0) }
         freedBytesThisVisit += freedBytes
         let isEstimated = freedEntries.contains { $0.isEstimatedBytes }
-        // The library is the estimate minus what was freed. The estimate is not made again on this screen.
-        nextPlan.binWasEmptied(freed: freedBytes)
-        // Path B, first Empty Bin: the "You cleared" screen shows, so no rating question on this visit.
-        let firstOfPathB = startPath.binWasEmptied(bytes: freedBytes, isEstimated: isEstimated)
+        let firstOfPathB = AfterEmptyBin.save(freed: freedBytes, gone: trashService.lastEmptied, isEstimated: isEstimated,
+                                              nextPlan: nextPlan, startPath: startPath)
         if firstOfPathB {
+            // Path B, first Empty Bin: the "You cleared" screen shows, so no rating question on this visit.
             freedBytesThisVisit = 0
             // The sheet went away while iOS asked: nobody can see "You cleared", so the price comes now.
             if !startPath.binSheetIsUp { startPath.clearedClosed() }
         }
+        isEmptying = false
         // Only while the bin sheet is up: with the sheet gone nobody sees the screen, so it is not made and not counted.
         if NextPlanMath.mayMakeScreen(freedBytes: freedBytes, firstOfPathB: firstOfPathB, binSheetIsUp: startPath.binSheetIsUp) {
             showCleared(bytes: freedBytes, isEstimated: isEstimated, firstOfPathB: firstOfPathB)

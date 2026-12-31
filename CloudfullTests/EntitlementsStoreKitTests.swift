@@ -72,6 +72,7 @@ struct EntitlementsStoreKitTests {
         AccessOverride.shared.value = .auto
         UserDefaults.standard.removeObject(forKey: "usage.installFacts")   // F4/F6 facts of one test must not reach the next
         FirstPayment.debugReset(defaults: .standard)   // a purchase test must not leave a first-payment marker behind
+        SavingsPlanPrice.reset(.standard)   // a price screen on screen saves the price it showed
     }
 
     /// Polls `condition` on the main actor until it is true or `timeout`
@@ -134,7 +135,7 @@ struct EntitlementsStoreKitTests {
     /// `Transaction.latest(for:)` is the more direct lookup for "the most
     /// recent transaction for this product," polled since StoreKit Test
     /// can still be catching up right after `buyProduct` returns.
-    private func verificationResult(for productID: String, timeout: TimeInterval = 5) async -> VerificationResult<Transaction>? {
+    func verificationResult(for productID: String, timeout: TimeInterval = 5) async -> VerificationResult<Transaction>? {
         let deadline = Date().addingTimeInterval(timeout)
         while true {
             if let result = await Transaction.latest(for: productID) { return result }

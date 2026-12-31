@@ -310,7 +310,11 @@ final class DeckViewModel: ObservableObject {
         let dealStarted = Date()
         defer {
             hasDealtFirstDeck = true
-            Usage.shared.firstDeal(mode: .videos, ms: Int(Date().timeIntervalSince(dealStarted) * 1000))
+            let ms = Int(Date().timeIntervalSince(dealStarted) * 1000)
+            Usage.shared.firstDeal(mode: .videos, ms: ms)
+            #if DEBUG
+            DiagnosticsLog.shared.log("OnboardingTiming", "first_deal_ms_\(ms)_count_\(index.count)")
+            #endif
         }
         didStart = true
         lastExtendedPosition = nil
@@ -532,6 +536,9 @@ final class DeckViewModel: ObservableObject {
     /// every filter change and every trip through a date sort.
     func apply(options newOptions: FeedOptions) {
         wdMark("apply")
+        // Before the first deal there is nothing to deal again: `start()` reads the saved options itself. Without this
+        // the library is read twice, on a black screen, when the filter of the first open is set under the onboarding.
+        guard didStart else { return }
         guard newOptions != options else { return }
         let previous = options
         options = newOptions

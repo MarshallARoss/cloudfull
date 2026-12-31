@@ -123,6 +123,17 @@ enum DiagnosticsGate {
     }
 }
 
+@MainActor
+extension DiagnosticsLog {
+    private static var writtenOnce = Set<String>()
+
+    /// `log`, the first time only in this process: the onboarding timing lines of the first page.
+    func logOnce(_ tag: String, _ message: String) {
+        guard Self.writtenOnce.insert("\(tag) \(message)").inserted else { return }
+        log(tag, message)
+    }
+}
+
 /// The app's own diagnostics file, at `Documents/diagnostics.log`. Copy
 /// it from a device over USB with `xcrun devicectl device copy from …
 /// --domain-type appDataContainer … --source Documents/diagnostics.log`.

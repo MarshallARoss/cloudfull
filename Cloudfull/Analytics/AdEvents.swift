@@ -246,7 +246,11 @@ extension AdEvent {
         case .paid: return "paid"
         case .tutorialCompleted: return "tutorialCompleted"
         case .libraryTier(let tier): return "library\(tier.rawValue)"
+        case .planTier(let tier): return tier.usageName
         case .photosAllowed: return "photosAllowed"
+        case .firstItemInBin: return "firstItemInBin"
+        case .firstEmptyBin: return "firstEmptyBin"
+        case .notificationsAllowed: return "notificationsAllowed"
         }
     }
 }
@@ -281,6 +285,32 @@ enum AdLibraryTier: String, CaseIterable, Equatable, Sendable {
     static func met(by count: Int) -> [AdLibraryTier] { allCases.filter { count >= $0.threshold } }
 }
 
+/// The Apple iCloud plan a person's library needs, as a yes/no tier (1.3.15). Meta can aim ads at one event only, so
+/// the tiers are cumulative: a library that needs 6 TB meets `2TB` and `6TB`. Never the size. One table: rename an
+/// event here only. A library of 200 GB or less meets none.
+enum AdPlanTier: String, CaseIterable, Equatable, Sendable {
+    case tb2 = "2TB"
+    case tb6 = "6TB"
+    case tb12 = "12TB"
+
+    /// The ONE table: the plan the library is over, and the event names.
+    private var row: (over: ICloudTier, meta: String, firebase: String, usage: String) {
+        switch self {
+        case .tb2: return (.gb200, "Needs2TBPlan", "needs_2tb_plan", "needs2TBPlan")
+        case .tb6: return (.tb2, "Needs6TBPlan", "needs_6tb_plan", "needs6TBPlan")
+        case .tb12: return (.tb6, "Needs12TBPlan", "needs_12tb_plan", "needs12TBPlan")
+        }
+    }
+    var metaName: String { row.meta }
+    var firebaseName: String { row.firebase }
+    var tiktokName: String { row.meta }
+    var usageName: String { row.usage }
+
+    /// Every tier a library of `bytes` meets, smallest first. Exact bytes against the plan sizes (over, not equal), so
+    /// it agrees with `SavingsMath.offer`. A library over 12 TB meets all three.
+    static func met(byBytes bytes: Int64) -> [AdPlanTier] { allCases.filter { bytes > $0.row.over.capacityBytes } }
+}
+
 /// What a sink receives. Never a transaction id, except inside the StoreKit
 /// `Transaction` that the Firebase sink hands to `Analytics.logTransaction`.
 enum AdEvent: Equatable, Sendable {
@@ -296,14 +326,26 @@ enum AdEvent: Equatable, Sendable {
     /// `subscribed` or `lifetimePurchased`. Never for a trial start, never for a person who paid
     /// before this event existed (`FirstPayment`).
     case paid(AdPurchase)
-    /// The first-run walk-through ended. Once per install (`AdEvents.tutorialCompleted()`).
+    /// The first-run walk-through ended, or on new B the first Empty Bin. Once per install (`AdEvents.tutorialCompleted()`).
     case tutorialCompleted
     /// The photo library is at least this big (`AdLibraryTier`). Once per tier per install
     /// (`AdEvents.checkLibraryTiers`). No value, no price, no count: the tier is the whole message.
     case libraryTier(AdLibraryTier)
+    /// The library needs this iCloud plan (`AdPlanTier`). Once per tier per install (`AdEvents.checkPlanTiers`).
+    /// No value, no price, no size.
+    case planTier(AdPlanTier)
     /// The person granted FULL photo library access. Once per install (`AdEvents.checkLibraryTiers`).
     /// Never for Limited or Denied. No value, no count.
     case photosAllowed
+    /// New B: the first item was put in the bin. Once per install (`AdEvents.firstItemInBin()`). No value, no
+    /// count, no item type.
+    case firstItemInBin
+    /// New B: the first Empty Bin that deleted something. Once per install (`AdEvents.firstEmptyBin()`). No value,
+    /// no count, no size.
+    case firstEmptyBin
+    /// The person allowed notifications in the question of iOS. Once per install (`AdEvents.notificationsAllowed()`).
+    /// Never for a "no". No value, no reminder time.
+    case notificationsAllowed
 }
 
 struct AdPurchase: Equatable, Sendable {
@@ -430,8 +472,18 @@ final class AdEvents {
     static let tutorialSentKey = "ads.tutorialSent"
     /// UserDefaults [String] of `AdLibraryTier` raw values already sent (or handed to a sink) for this install.
     static let libraryTiersSentKey = "ads.libraryTiersSent"
+    /// UserDefaults [String] of `AdPlanTier` raw values already sent (or handed to a sink) for this install.
+    static let planTiersSentKey = "ads.planTiersSent"
+    /// UserDefaults Bool: a finished size estimate was handed over with the gate open, so no early read is needed.
+    static let planSizeReadKey = "ads.planSizeRead"
     /// UserDefaults Bool: the "photos allowed" ad event was handed to the sinks for this install.
     static let photosAllowedSentKey = "ads.photosAllowedSent"
+    /// UserDefaults Bool: the "first item in bin" ad event was sent (or tried) for this install.
+    static let firstItemInBinSentKey = "ads.firstItemInBinSent"
+    /// UserDefaults Bool: the "first Empty Bin" ad event was sent (or tried) for this install.
+    static let firstEmptyBinSentKey = "ads.firstEmptyBinSent"
+    /// UserDefaults Bool: the "notifications allowed" ad event was sent (or tried) for this install.
+    static let notificationsAllowedSentKey = "ads.notificationsAllowedSent"
     #if DEBUG
     /// Debug builds only. Clears the first-payment marker and its day and seed keys at launch, so a
     /// second sandbox test can send `Paid` again (`FirstPayment.debugReset`).
@@ -809,12 +861,39 @@ final class AdEvents {
         sendOrHold(.paywallShown)
     }
 
-    /// The first-run walk-through ended. Sent once per install; a replay from Settings never calls this.
+    /// The first-run walk-through ended (new B: the first Empty Bin, see `firstEmptyBin`). Sent once per install; a replay
+    /// from Settings never calls this.
     /// The flag is set first, so a second call (or a held send that is lost) never sends twice.
     func tutorialCompleted() {
         guard !defaults.bool(forKey: Self.tutorialSentKey) else { return }
         defaults.set(true, forKey: Self.tutorialSentKey)
         sendOrHold(.tutorialCompleted)
+    }
+
+    /// The first item of this install went into the bin. The caller (new B only) may call it for every item: the
+    /// flag is set first, so it is sent once.
+    func firstItemInBin() {
+        guard !defaults.bool(forKey: Self.firstItemInBinSentKey) else { return }
+        defaults.set(true, forKey: Self.firstItemInBinSentKey)
+        sendOrHold(.firstItemInBin)
+    }
+
+    /// The first Empty Bin of this install deleted something (new B only). Once per install, like `firstItemInBin`.
+    /// It also sends `tutorialCompleted` (owner, 2026-12-30: "complete tutorial is first empty bin. Have both"): new B has
+    /// no walk-through, and the first Empty Bin is the end of its tips. That event keeps its own once-per-install flag.
+    func firstEmptyBin() {
+        guard !defaults.bool(forKey: Self.firstEmptyBinSentKey) else { return }
+        defaults.set(true, forKey: Self.firstEmptyBinSentKey)
+        sendOrHold(.firstEmptyBin)
+        tutorialCompleted()
+    }
+
+    /// The person asked for a reminder and iOS allows notifications (`DailyReminder.enable`, `StreakReminder.enable`).
+    /// Once per install, like `firstItemInBin`.
+    func notificationsAllowed() {
+        guard !defaults.bool(forKey: Self.notificationsAllowedSentKey) else { return }
+        defaults.set(true, forKey: Self.notificationsAllowedSentKey)
+        sendOrHold(.notificationsAllowed)
     }
 
     /// Reads the library size off the main thread, then sends each new tier. Cheap (a fetch count, no
@@ -852,6 +931,28 @@ final class AdEvents {
             usage.count("ads.libraryTier.\(tier.rawValue).sent")
             send(.libraryTier(tier))
         }
+    }
+
+    /// True while this install still has to read its size for the plan events: the gate is open and no finished
+    /// estimate was handed over yet. An off region never starts a read.
+    var wantsPlanSize: Bool {
+        launchDecided && !waitingForRegion && isSending && !defaults.bool(forKey: Self.planSizeReadKey)
+    }
+
+    /// Sends every plan tier that this install has not sent. Takes tiers, never bytes. As with the library tiers,
+    /// nothing is marked while the gate is closed or undecided. A finished estimate also sets `planSizeReadKey`, also
+    /// with no tier: nothing else goes to disk.
+    func checkPlanTiers(_ tiers: [AdPlanTier]) {
+        guard launchDecided, !waitingForRegion, isSending else { return }
+        for tier in tiers {
+            var sent = defaults.stringArray(forKey: Self.planTiersSentKey) ?? []
+            guard !sent.contains(tier.rawValue) else { continue }
+            sent.append(tier.rawValue)
+            defaults.set(sent, forKey: Self.planTiersSentKey)
+            usage.count("ads.planTier.\(tier.rawValue).sent")
+            send(.planTier(tier))
+        }
+        defaults.set(true, forKey: Self.planSizeReadKey)
     }
 
     private static func unsentTiers(defaults: UserDefaults) -> [AdLibraryTier] {
@@ -1176,8 +1277,8 @@ final class AdEvents {
 /// Which event each network receives for each app event. Pure, so a test pins it. The sinks only
 /// translate these cases to the vendor's own constants.
 enum AdEventMap {
-    enum Meta: Equatable { case libraryTier(AdLibraryTier), photosAllowed, viewedContent, initiatedCheckout, subscribeInitiatedCheckout, startTrial, subscribe, purchase, paid, completedTutorial }
-    enum Firebase: Equatable { case libraryTier(AdLibraryTier), photosAllowed, viewItem, beginCheckout, trialStarted, transaction, paid, tutorialComplete }
+    enum Meta: Equatable { case libraryTier(AdLibraryTier), planTier(AdPlanTier), photosAllowed, firstItemInBin, firstEmptyBin, notificationsAllowed, viewedContent, initiatedCheckout, subscribeInitiatedCheckout, startTrial, subscribe, purchase, paid, completedTutorial }
+    enum Firebase: Equatable { case libraryTier(AdLibraryTier), planTier(AdPlanTier), photosAllowed, firstItemInBin, firstEmptyBin, notificationsAllowed, viewItem, beginCheckout, trialStarted, transaction, paid, tutorialComplete }
 
     static func meta(_ event: AdEvent) -> Meta {
         switch event {
@@ -1189,7 +1290,11 @@ enum AdEventMap {
         case .paid: return .paid
         case .tutorialCompleted: return .completedTutorial
         case .libraryTier(let tier): return .libraryTier(tier)
+        case .planTier(let tier): return .planTier(tier)
         case .photosAllowed: return .photosAllowed
+        case .firstItemInBin: return .firstItemInBin
+        case .firstEmptyBin: return .firstEmptyBin
+        case .notificationsAllowed: return .notificationsAllowed
         }
     }
 
@@ -1204,7 +1309,11 @@ enum AdEventMap {
         case .paid: return .paid
         case .tutorialCompleted: return .tutorialComplete
         case .libraryTier(let tier): return .libraryTier(tier)
+        case .planTier(let tier): return .planTier(tier)
         case .photosAllowed: return .photosAllowed
+        case .firstItemInBin: return .firstItemInBin
+        case .firstEmptyBin: return .firstEmptyBin
+        case .notificationsAllowed: return .notificationsAllowed
         }
     }
 
@@ -1218,7 +1327,11 @@ enum AdEventMap {
         case .paid: return "Paid"
         case .tutorialCompleted: return TTEventName.completeTutorial.rawValue
         case .libraryTier(let tier): return tier.tiktokName
+        case .planTier(let tier): return tier.tiktokName
         case .photosAllowed: return "PhotosAllowed"
+        case .firstItemInBin: return "FirstItemInBin"
+        case .firstEmptyBin: return "FirstEmptyBin"
+        case .notificationsAllowed: return "NotificationsAllowed"
         }
     }
 }
@@ -1293,8 +1406,16 @@ private final class MetaAdSink: AdSink {
         case (.libraryTier(let tier), _):
             // A custom event, no value, no parameters: the name is the whole message.
             AppEvents.shared.logEvent(AppEvents.Name(tier.metaName))
+        case (.planTier(let tier), _):
+            AppEvents.shared.logEvent(AppEvents.Name(tier.metaName))
         case (.photosAllowed, _):
             AppEvents.shared.logEvent(AppEvents.Name("PhotosAllowed"))
+        case (.firstItemInBin, _):
+            AppEvents.shared.logEvent(AppEvents.Name("FirstItemInBin"))
+        case (.firstEmptyBin, _):
+            AppEvents.shared.logEvent(AppEvents.Name("FirstEmptyBin"))
+        case (.notificationsAllowed, _):
+            AppEvents.shared.logEvent(AppEvents.Name("NotificationsAllowed"))
         default:
             return false
         }
@@ -1382,8 +1503,20 @@ final class FirebaseAdSink: AdSink {
         case (.libraryTier(let tier), _):
             Analytics.logEvent(tier.firebaseName, parameters: nil)
             usage.sent(.google, event)
+        case (.planTier(let tier), _):
+            Analytics.logEvent(tier.firebaseName, parameters: nil)
+            usage.sent(.google, event)
         case (.photosAllowed, _):
             Analytics.logEvent("photos_allowed", parameters: nil)
+            usage.sent(.google, event)
+        case (.firstItemInBin, _):
+            Analytics.logEvent("first_item_in_bin", parameters: nil)
+            usage.sent(.google, event)
+        case (.firstEmptyBin, _):
+            Analytics.logEvent("first_empty_bin", parameters: nil)
+            usage.sent(.google, event)
+        case (.notificationsAllowed, _):
+            Analytics.logEvent("notifications_allowed", parameters: nil)
             usage.sent(.google, event)
         default:
             break
@@ -1581,7 +1714,9 @@ final class TikTokAdSink: AdSink {
         let purchase: AdPurchase?
         switch event {
         // `Paid` carries no value and no currency: the paired `Subscribe` or `Purchase` carries the money.
-        case .paywallShown, .tutorialCompleted, .paid, .libraryTier, .photosAllowed: purchase = nil
+        case .paywallShown, .tutorialCompleted, .paid, .libraryTier, .planTier, .photosAllowed, .firstItemInBin, .firstEmptyBin,
+             .notificationsAllowed:
+            purchase = nil
         case .checkoutStarted(let p), .trialStarted(let p), .subscribed(let p), .lifetimePurchased(let p): purchase = p
         }
         hooks.track(AdEventMap.tiktok(event), Self.properties(purchase))

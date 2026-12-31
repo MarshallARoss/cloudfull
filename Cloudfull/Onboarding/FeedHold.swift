@@ -26,7 +26,8 @@ final class FeedHold: ObservableObject {
 
 
 /// Tells the two feeds when they may start loading. A first-run onboarding
-/// keeps it closed until the flow reaches the notifications stage
+/// keeps it closed until the flow reaches the notifications stage, or in
+/// new B until the videos are counted behind "Keep the best"
 /// (`OnboardingFlowState.feedMayStart`); everywhere else it is open. The
 /// feeds watch this small object, not the whole onboarding store, so a
 /// spinner or a screen change does not redraw them.
@@ -35,5 +36,11 @@ final class FeedStartGate: ObservableObject {
     static let shared = FeedStartGate()
     @Published private(set) var isOpen: Bool
     init(isOpen: Bool = true) { self.isOpen = isOpen }
-    func set(_ open: Bool) { if isOpen != open { isOpen = open } }
+    func set(_ open: Bool) {
+        guard isOpen != open else { return }
+        #if DEBUG
+        if open { DiagnosticsLog.shared.log("OnboardingTiming", "feed_gate_open") }
+        #endif
+        isOpen = open
+    }
 }

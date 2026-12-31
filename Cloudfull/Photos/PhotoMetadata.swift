@@ -385,13 +385,10 @@ enum PhotoMetadata {
         (value as? NSNumber)?.doubleValue
     }
 
-    /// Formats with up to two decimal places and removes trailing
-    /// zeros and a trailing point, for example "1.78", "1.8", "2".
-    private static func trimmedNumberText(_ value: Double) -> String {
-        var text = String(format: "%.2f", value)
-        while text.hasSuffix("0") { text.removeLast() }
-        if text.hasSuffix(".") { text.removeLast() }
-        return text
+    /// Formats with up to two decimal places, no trailing zeros and no
+    /// grouping, with the locale's decimal mark: "1.8" or "1,8", "2".
+    static func trimmedNumberText(_ value: Double, locale: Locale = .current) -> String {
+        value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(locale))
     }
 
     /// Formats an exposure time below one second as a fraction, for

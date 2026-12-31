@@ -8,13 +8,17 @@
 
 import Foundation
 
-/// What the screen after Empty Bin shows. Pure math, Foundation only. Decimal GB (1e9), as `SavingsMath`.
+/// What the screen after Empty Bin shows. Pure math, Foundation only.
+///
+/// Two units. A library and a plan are compared in iCloud GB (binary, `gb`), as `SavingsMath`. The size of cleared
+/// files and the near goals are decimal GB (`fileGB`), as iOS shows file sizes.
 ///
 /// - `S`: the estimated library now, without what was just emptied.
 /// - `T`: all the bytes Empty Bin ever freed (`TrashService.reclaimedBytes`). It includes `C`.
 /// - `C`: the bytes freed just now.
 enum NextPlanScreen: Equatable {
-    /// Screen 3: the next stop is an iCloud plan. `toGoBytes` is at least 1 GB.
+    /// Screen 3: the next stop is an iCloud plan. `toGoBytes` is at least 1 GB, or 0 when the library already fits the
+    /// plan (the bar is full then). The screen shows it through `SavingsMath.deleteGB(excess:)`.
     case plan(tier: ICloudTier, toGoBytes: Int64, fraction: Double)
     /// Screen 4: the plan is far away, so the goal is a near one (25, 50, 100, 200, 300 ... GB cleared).
     case near(goalGB: Int, toGoBytes: Int64, fraction: Double)
@@ -35,7 +39,10 @@ enum NextPlanScreen: Equatable {
 }
 
 enum NextPlanMath {
-    static let gb: Double = 1e9
+    /// One iCloud GB: the library, the plans and "to go".
+    static let gb = Double(ICloudTier.bytesPerGB)
+    /// One GB of file size: what was cleared, the bin and the near goals.
+    static let fileGB: Double = 1e9
     /// The sold plans that a library can go down to: 50 GB or more.
     static let tiers: [ICloudTier] = [.gb50, .gb200, .tb2, .tb6, .tb12]
     /// The edge of "reached": the library must be at least this far under the plan (0.95).
@@ -43,9 +50,9 @@ enum NextPlanMath {
     /// Over this many GB to go, the screen shows a near goal.
     static let farGB: Double = 50
     /// A library bigger than this has no plan to go down to.
-    static let maxLibraryGB: Double = 12_000
+    static let maxLibraryGB = Double(ICloudTier.tb12.capacity)
     /// "About 1 GB to go" is the least the screen shows.
-    static let minToGoBytes: Int64 = 1_000_000_000
+    static let minToGoBytes: Int64 = ICloudTier.bytesPerGB
 
     /// The largest plan of 50 GB or more that is smaller than `gigabytes`. Nil for a small library.
     static func target(below gigabytes: Double) -> ICloudTier? {
@@ -72,12 +79,13 @@ enum NextPlanMath {
     ///
     /// The computed target (the largest plan under S + C) wins when it exists and is larger than the aim. With no
     /// computed target, or one smaller than an aim that is not reached yet, the aim is the target.
-    static func resolve(librarySize s: Int64?, clearedTotal t: Int64, clearedNow c: Int64,
+    /// - `libraryFreed`: the bytes that left the library just now, when they are known. Nil: `c`.
+    static func resolve(librarySize s: Int64?, clearedTotal t: Int64, clearedNow c: Int64, libraryFreed: Int64? = nil,
                         reachedBefore: Set<String> = [], aim: ICloudTier? = nil) -> (screen: NextPlanScreen, target: ICloudTier?) {
         guard let s else { return (.total, nil) }
         let library = Double(max(s, 0)) / gb
-        let total = Double(max(t, c, 0)) / gb
-        let before = library + Double(max(c, 0)) / gb          // S + C: the library before this empty
+        let total = Double(max(t, c, 0)) / fileGB
+        let before = library + Double(max(libraryFreed ?? c, 0)) / gb          // S + C: the library before this empty
         if before > maxLibraryGB { return (.total, nil) }
         let liveAim = aim.flatMap { reachedBefore.contains($0.analyticsName) ? nil : $0 }
         let computed = target(below: before)
@@ -116,13 +124,16 @@ enum NextPlanMath {
 
     private static func farOrPlan(library: Double, target: ICloudTier, total: Double) -> NextPlanScreen {
         let toGo = max(library - Double(target.capacity), 0)
+        // The library fits the plan, but not yet by the 5 percent of "You did it!": a full bar and no "to go", so this
+        // screen never says that there is still something to clear for a plan the savings screen says fits.
+        if toGo == 0 { return .plan(tier: target, toGoBytes: 0, fraction: 1) }
         let toGoBytes = max(Int64(toGo * gb), minToGoBytes)
         if toGo > farGB {
             let goal = nearGoal(above: total)
             return .near(goalGB: goal, toGoBytes: toGoBytes, fraction: clamp(total / Double(goal)))
         }
         // The bar uses the total, so it never goes back from one empty to the next.
-        let totalNow = total * gb
+        let totalNow = total * fileGB
         let fraction = totalNow / (totalNow + Double(toGoBytes))
         return .plan(tier: target, toGoBytes: toGoBytes, fraction: clamp(fraction))
     }
@@ -164,11 +175,11 @@ enum NextPlanMath {
         let toGo = library - Double(target.capacity)
         let pending = Double(p) / gb
         if toGo > farGB {
-            let total = Double(max(t, 0)) / gb
+            let total = Double(max(t, 0)) / fileGB
             let goal = nearGoal(above: total)
-            return BinCard(fraction: clamp((total + pending) / Double(goal)), isPlan: false, tier: nil, goalGB: goal)
+            return BinCard(fraction: clamp((total + Double(p) / fileGB) / Double(goal)), isPlan: false, tier: nil, goalGB: goal)
         }
-        return BinCard(fraction: clamp(pending / max(toGo, 1)), isPlan: true, tier: target, goalGB: nil)
+        return BinCard(fraction: toGo <= 0 ? 1 : clamp(pending / max(toGo, 1)), isPlan: true, tier: target, goalGB: nil)
     }
 
     /// `cleared.gbToGo`: the GB to the next plan as a band only.

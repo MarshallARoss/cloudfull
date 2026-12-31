@@ -7,7 +7,9 @@
 //
 
 import Foundation
+import Photos
 import SwiftData
+import UIKit
 import os
 
 /// The trash queue holds assets the user swiped to delete. The service has
@@ -105,6 +107,14 @@ final class TrashService: ObservableObject {
     /// "total bytes": a shrunk original's replacement permanently occupies
     /// part of that space. Not every byte in the queue is reclaimable.
     @Published private(set) var pendingBytes: Int64 = 0
+    /// What the last successful `emptyBin()` took from the library, for the library estimate.
+    private(set) var lastEmptied: [EmptiedAsset] = []
+
+    /// The most assets whose size is read before a delete. A bigger bin is scaled from an even sample.
+    nonisolated static let emptiedSizeReads = 100
+    /// The longest those reads hold the system question. What is read by then counts, the ratio fills the rest.
+    nonisolated static let emptiedSizeReadLimit: Duration = .milliseconds(500)
+
     /// The all-time total of bytes freed by completed `emptyBin()` passes.
     /// Each pass adds the same `max(bytes - replacementBytes, 0)`
     /// expression used by `pendingBytes`, evaluated from the pre-delete
@@ -289,6 +299,7 @@ final class TrashService: ObservableObject {
         // needs. This spot check is only consistency maintenance. The UI
         // does not wait for it.
         Task { [weak self] in await self?.refreshLiveness() }
+        StartPathStore.shared.itemWasQueued()
         return true
     }
 
@@ -347,9 +358,27 @@ final class TrashService: ObservableObject {
     /// the library, or if PhotoKit deleted none of the ids this method
     /// asked about. This counts as nothing to do, not success, so a stale
     /// queue can never report a delete that never happened.
+    ///
+    /// `sizesFor` is the library estimate that takes the sizes of the deleted assets (`lastEmptied`). With nil, or
+    /// with nothing to take them, no size is read.
     @discardableResult
-    func emptyBin() async -> Set<String>? {
+    func emptyBin(sizesFor estimate: NextPlanStore? = nil) async -> Set<String>? {
+        lastEmptied = []
+        #if DEBUG
+        // Where the time goes between the tap and the question of iOS, and until its answer.
+        let clock = ContinuousClock()
+        var mark = clock.now
+        func logStep(_ step: String) {
+            let now = clock.now
+            DiagnosticsLog.shared.log("EmptyBin", "\(step)_ms_\(Int((now - mark) / .milliseconds(1)))_rows_\(entries.count)")
+            mark = now
+        }
+        logStep("tap_measuring_\(estimate?.isEstimating ?? false)")
+        #endif
         await ensureResolverPrimedIfNeeded()
+        #if DEBUG
+        logStep("primed")
+        #endif
         guard PhotosAccess(library.authStatus).canReadPhotos, resolver.isDestructiveActionSafe else { return nil }
 
         // Plain copies of what the counts need, taken before the
@@ -384,6 +413,9 @@ final class TrashService: ObservableObject {
         // row is not skipped.
         let liveSnapshot = entries
         let (spotFound, spotResolvedByCloudKey, spotLibraryIsEmpty) = await spotCheckLiveness(for: liveSnapshot)
+        #if DEBUG
+        logStep("spotcheck_cloudkeys_\(liveSnapshot.filter { $0.cloudKey != nil }.count)")
+        #endif
         if !spotLibraryIsEmpty {
             feedPhotoSnapshot(liveSnapshot, found: spotFound, resolvedByCloudKey: spotResolvedByCloudKey)
             let deadNow = Set(liveSnapshot.compactMap { entry in
@@ -410,7 +442,39 @@ final class TrashService: ObservableObject {
         pendingEmptyIDs = Set(liveIDs).union(targets.map { $0.entry.assetKey })
         defer { pendingEmptyIDs = [] }
 
-        guard let deletedLiveIDs = await library.deleteAssets(ids: liveIDs) else {
+        // Read before the delete: a deleted asset can no longer be read.
+        var measured: [Int: Int64] = [:]
+        if let estimate, estimate.wantsEmptiedSizes {
+            let sizeIndexes = LibrarySizeEstimator.evenIndexes(count: targets.count, samples: Self.emptiedSizeReads)
+            estimate.readingBinSizes(true)
+            let sizes = await Self.allResourcesBytes(ids: sizeIndexes.map { targets[$0].liveID })
+            for index in sizeIndexes { measured[index] = sizes[targets[index].liveID] }
+        }
+        let filled = Self.libraryBytes(entryBytes: targets.map(\.entry.bytes), measured: measured)
+        let asTheLibraryLosesThem = zip(targets, filled).map { target, bytes in
+            (liveID: target.liveID, asset: EmptiedAsset(libraryBytes: bytes, replacementBytes: target.entry.replacementBytes,
+                                                        queuedAt: target.entry.queuedAt))
+        }
+
+        #if DEBUG
+        logStep("sizes_asks_ios_now")
+        defer { logStep("end") }
+        #endif
+        // The library estimate starts no new round until the question of iOS is up, so that fewer of its reads run
+        // next to the ask. It goes on while the person reads.
+        let question = DeleteQuestionWatch { isUp in
+            if isUp { estimate?.readingBinSizes(false) }
+            #if DEBUG
+            logStep(isUp ? "question_up" : "question_gone")
+            #endif
+        }
+        let answer = await library.deleteAssets(ids: liveIDs)
+        question.stop()
+        estimate?.readingBinSizes(false)
+        #if DEBUG
+        logStep("ios_answered_\(answer != nil)")
+        #endif
+        guard let deletedLiveIDs = answer else {
             // Cancelled or errored. Nothing changed. The queue stays
             // exactly as it was.
             return nil
@@ -424,6 +488,7 @@ final class TrashService: ObservableObject {
         }
 
         let deletedEntries = targets.filter { deletedLiveIDs.contains($0.liveID) }
+        lastEmptied = asTheLibraryLosesThem.filter { deletedLiveIDs.contains($0.liveID) }.map(\.asset)
         // Snapshot each deleted entry's contribution before the delete,
         // using the same `max(bytes - replacementBytes, 0)` expression
         // `load()` uses for `pendingBytes`. Every byte leaves
@@ -484,6 +549,58 @@ final class TrashService: ObservableObject {
             Usage.shared.binEmptied(mode: raw == TrashMediaKind.photo.rawValue ? .photos : .videos, items: all.count, sizedItems: sized.count, bytes: sized.reduce(Int64(0)) { $0 + $1.bytes })
         }
         return deletedAssetKeys
+    }
+
+    // MARK: - What the library loses
+
+    /// The bytes of all the resources of each asset, by local id, read off the main actor on 4 workers. It returns
+    /// after `emptiedSizeReadLimit` at the latest. An asset with no readable size, or none in time, has no entry.
+    private nonisolated static func allResourcesBytes(ids: [String]) async -> [String: Int64] {
+        let workers = LibrarySizeEstimator.workerCount
+        let parts = (0..<workers).map { worker in
+            stride(from: worker, to: ids.count, by: workers).map { ids[$0] }
+        }.filter { !$0.isEmpty }
+        return await sizes(of: parts, within: emptiedSizeReadLimit) { part, box in
+            PHAsset.fetchAssets(withLocalIdentifiers: part, options: nil).enumerateObjects { asset, _, stop in
+                if !box.add(asset.localIdentifier, PhotoLibraryService.allResourcesBytes(for: asset)) {
+                    stop.pointee = true
+                }
+            }
+        }
+    }
+
+    /// Runs `read` for each part on its own thread, and returns what is in the box when all parts ended or `limit`
+    /// passed. A read that hangs is not waited for: the box is closed, and `add` tells the reader to stop.
+    nonisolated static func sizes(of parts: [[String]], within limit: Duration,
+                                  read: @escaping @Sendable ([String], BinSizeBox) -> Void) async -> [String: Int64] {
+        let box = BinSizeBox()
+        let (done, finish) = AsyncStream<Void>.makeStream()
+        // Plain dispatch threads: a PhotoKit read blocks, and the time limit must not wait for a free task thread.
+        let queue = DispatchQueue.global(qos: .userInitiated)
+        let group = DispatchGroup()
+        for part in parts {
+            queue.async(group: group) { read(part, box) }
+        }
+        group.notify(queue: queue) { finish.finish() }
+        queue.asyncAfter(deadline: .now() + limit / .seconds(1)) { finish.finish() }
+        for await _ in done {}
+        return box.close()
+    }
+
+    /// The library bytes of each bin entry: the measured ones as they are. An entry with no measure gets its own size
+    /// (one resource) times the ratio of the measured ones, or their mean when it has no size yet.
+    nonisolated static func libraryBytes(entryBytes: [Int64], measured: [Int: Int64]) -> [Int64] {
+        var all = 0.0, one = 0.0, count = 0.0
+        for (index, bytes) in measured where entryBytes.indices.contains(index) && entryBytes[index] > 0 {
+            all += Double(bytes)
+            one += Double(entryBytes[index])
+            count += 1
+        }
+        return entryBytes.enumerated().map { index, bytes in
+            if let bytes = measured[index] { return bytes }
+            guard one > 0 else { return bytes }
+            return Int64(bytes > 0 ? Double(bytes) * all / one : all / count)
+        }
     }
 
     // MARK: - Bin liveness
@@ -839,4 +956,48 @@ final class TrashService: ObservableObject {
             return false
         }
     }
+}
+
+/// The sizes the readers of one Empty Bin found so far. `@unchecked Sendable`: the lock guards both values.
+final class BinSizeBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var sizes: [String: Int64] = [:]
+    private var isClosed = false
+
+    /// False: the time is over, so the reader stops.
+    @discardableResult
+    func add(_ id: String, _ bytes: Int64?) -> Bool {
+        lock.withLock {
+            guard !isClosed else { return false }
+            sizes[id] = bytes
+            return true
+        }
+    }
+
+    func close() -> [String: Int64] {
+        lock.withLock {
+            isClosed = true
+            return sizes
+        }
+    }
+}
+
+/// Tells when the app stops being active after the ask (iOS shows its delete question, or the person leaves the app)
+/// and when it is active again.
+@MainActor
+private final class DeleteQuestionWatch: NSObject {
+    private let changed: @MainActor (_ isUp: Bool) -> Void
+
+    init(changed: @escaping @MainActor (_ isUp: Bool) -> Void) {
+        self.changed = changed
+        super.init()
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(resigned), name: UIApplication.willResignActiveNotification, object: nil)
+        center.addObserver(self, selector: #selector(activated), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    func stop() { NotificationCenter.default.removeObserver(self) }
+
+    @objc private func resigned() { changed(true) }
+    @objc private func activated() { changed(false) }
 }

@@ -132,13 +132,15 @@ struct RootView: View {
         .accessibilityHidden(streakCover.isUp)
         // The bin tip waits for a clear app and shows at most once a day.
         .onChange(of: trash.pendingBytes) { _, _ in considerBinTip() }
-        // The 1 s tick runs only while the scene is active, and ends when it leaves.
+        // The 1 s tick runs only while the scene is active, and ends when it leaves. It serves the bin tip and the
+        // streak reminder.
         .task(id: scenePhase) {
             guard scenePhase == .active else { return }
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
                 if Task.isCancelled { break }
                 considerBinTip()
+                StreakEvaluation.tick()
             }
         }
         // The Limited-access bar (1.3.8). An inset, not an overlay: the feed lays out

@@ -13,14 +13,14 @@ import UIKit
 import Foundation
 @testable import Cloudfull
 
-/// 1.3.5 paywall and replay fixes: the link row never overlaps the trial button, the restart waits for the first
+/// 1.3.5 paywall and replay fixes: the link row never overlaps the pay button, the restart waits for the first
 /// entitlement read and the first seconds after launch, Settings "Buy Lifetime" tells the person what happened,
-/// and the trial wording does not flip after the plans load.
+/// and the trial stays possible in analytics and ad events while eligibility is unread.
 @Suite("Paywall + replay fixes (1.3.5)", .serialized)
 @MainActor
 struct PaywallReplayFixesTests {
 
-    // MARK: Item 5: links row vs trial button
+    // MARK: Item 5: links row vs pay button
 
     @Test("5: the link row goes under the button only with a one-row fit, a pinned bottom, no dead end, a home indicator")
     func linksBelowRule() {
@@ -68,6 +68,24 @@ struct PaywallReplayFixesTests {
             #expect(!PaywallView.linksBelow(pinsBottom: false, hasDeadEnd: false, safeBottom: 34, oneRowWidth: oneRowWidth(typeSize), columnWidth: column375))
         }
         #expect(oneRowWidth(.accessibility5) > column375)
+    }
+
+    // MARK: Link taps
+
+    @Test("A tap on each link of the price screen counts its own key, and another address counts nothing")
+    func linkTaps() {
+        let name = "PaywallReplayFixes.links.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let usage = Usage(defaults: defaults)
+        for address in ["https://cloudfull.app/terms/", "https://cloudfull.app/privacy/", "https://cloudfull.app/support/", "https://example.com/"] {
+            PaywallView.countLinkTap(URL(string: address)!, usage: usage)
+        }
+        PaywallView.countLinkTap(PaywallView.supportURL, usage: usage)
+        for key in ["paywall.link.terms", "paywall.link.privacy", "paywall.link.supportPage", "paywall.link.support"] {
+            #expect(usage.current.counts[key] == 1, "\(key)")
+        }
+        #expect(usage.current.counts.keys.filter { $0.hasPrefix("paywall.link.") }.count == 4)
     }
 
     // MARK: Item 6: the replay restarts only in the first seconds after launch
@@ -153,28 +171,27 @@ struct PaywallReplayFixesTests {
         #expect(Entitlements.lifetimeFeedback(for: .successCancelTrialPrompt) == nil)
     }
 
-    // MARK: Item 9: no flip of the trial wording after the plans load
+    // MARK: Item 9: no flip of the trial answer after the plans load
 
-    @Test("9: trial wording shows while eligibility is unread, and for an eligible person; not for an ineligible one")
-    func trialWordingDoesNotFlip() {
-        #expect(PaywallView.trialMayShow(eligibilityRead: false, eligible: false))
-        #expect(PaywallView.trialMayShow(eligibilityRead: true, eligible: true))
-        #expect(!PaywallView.trialMayShow(eligibilityRead: true, eligible: false))
+    @Test("9: a trial is possible while eligibility is unread, and for an eligible person; not for an ineligible one")
+    func trialAnswerDoesNotFlip() {
+        #expect(Entitlements.trialPossible(eligibilityRead: false, eligible: false, hasEarlierPlan: false))
+        #expect(Entitlements.trialPossible(eligibilityRead: true, eligible: true, hasEarlierPlan: false))
+        #expect(!Entitlements.trialPossible(eligibilityRead: true, eligible: false, hasEarlierPlan: false))
         // Unread, but the person paid before or had a trial: no false trial offer.
-        #expect(!PaywallView.trialMayShow(eligibilityRead: false, eligible: false, hasEarlierPlan: true))
-        #expect(PaywallView.trialMayShow(eligibilityRead: true, eligible: true, hasEarlierPlan: true), "a read answer wins over the earlier-plan guess")
+        #expect(!Entitlements.trialPossible(eligibilityRead: false, eligible: false, hasEarlierPlan: true))
+        #expect(Entitlements.trialPossible(eligibilityRead: true, eligible: true, hasEarlierPlan: true), "a read answer wins over the earlier-plan guess")
     }
 
-    @Test("9: the price line wraps from accessibility3 and shrinks to one line below it")
-    func priceLineWraps() {
+    @Test("9: the price wraps from accessibility3 and shrinks to one line below it")
+    func priceWraps() {
         func height(_ typeSize: DynamicTypeSize) -> CGFloat {
-            let view = PaywallPriceLine(text: Text("7 days free then $1 / month"))
-                .font(.system(size: 77, weight: .bold))
+            let view = PaywallOncePrice(text: "$59.99 once and some more words to fill the line", size: 77)
                 .environment(\.dynamicTypeSize, typeSize)
             let host = UIHostingController(rootView: view)
             return host.sizeThatFits(in: CGSize(width: 351, height: 10_000)).height
         }
-        #expect(height(.accessibility4) > height(.large) * 1.5, "at AX4 the line must wrap, not shrink to one line")
+        #expect(height(.accessibility4) > height(.large) * 1.5, "at AX4 the price must wrap, not shrink to one line")
     }
 }
 

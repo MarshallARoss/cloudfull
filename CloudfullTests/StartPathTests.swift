@@ -10,22 +10,6 @@ import Testing
 import Foundation
 @testable import Cloudfull
 
-/// Stands in for Apple's number: counts the asks and can hold the answer back.
-@MainActor
-private final class FakeApple {
-    var id: String
-    var asks = 0
-    var isHeld = false
-
-    init(_ id: String) { self.id = id }
-
-    func read() async -> String? {
-        asks += 1
-        while isHeld { try? await Task.sleep(for: .milliseconds(5)) }
-        return id
-    }
-}
-
 @Suite("StartPathTests")
 @MainActor
 struct StartPathTests {
@@ -37,21 +21,20 @@ struct StartPathTests {
         return defaults
     }
 
-    private func store(_ defaults: UserDefaults, apple: FakeApple, coin: @escaping () -> Bool = { true },
-                       debugLetter: StartPath? = nil) -> StartPathStore {
-        StartPathStore(defaults: defaults, takesPart: true, debugLetter: debugLetter,
-                       readID: { await apple.read() }, coin: coin, usage: nil)
+    private func store(_ defaults: UserDefaults, debugLetter: StartPath? = nil) -> StartPathStore {
+        StartPathStore(defaults: defaults, takesPart: true, debugLetter: debugLetter, adFirstItem: {}, adFirstEmpty: {},
+                       usage: nil)
     }
 
     private func storeB(_ defaults: UserDefaults) -> StartPathStore {
-        store(defaults, apple: FakeApple("1"), debugLetter: .b)
+        store(defaults, debugLetter: .b)
     }
 
     /// A store that reads the saved letter, as the app does at the next launch.
     private func savedB() -> (UserDefaults, StartPathStore) {
         let defaults = freshDefaults()
         defaults.set("B", forKey: StartPathStore.letterKey)
-        return (defaults, store(defaults, apple: FakeApple("1")))
+        return (defaults, store(defaults))
     }
 
     /// Waits at most 2 seconds for work that runs in the store's own task.
@@ -59,29 +42,11 @@ struct StartPathTests {
         for _ in 0..<400 where !done() { try? await Task.sleep(for: .milliseconds(5)) }
     }
 
-    private func id(withLetter letter: StartPath) -> String {
-        (0..<1_000).map { "id-\($0)" }.first { StartPath.letter(forAppTransactionID: $0) == letter }!
-    }
-
     // MARK: The letter
-
-    @Test("The same Apple number always gives the same letter")
-    func stable() {
-        for number in 0..<100 {
-            let id = "70\(number)"
-            #expect(StartPath.letter(forAppTransactionID: id) == StartPath.letter(forAppTransactionID: id))
-        }
-    }
-
-    @Test("Each letter gets between 48% and 52% of 10,000 numbers")
-    func evenSplit() {
-        let a = (0..<10_000).filter { StartPath.letter(forAppTransactionID: "\(700_000_000_000_000_000 + $0)") == .a }.count
-        #expect((4_800...5_200).contains(a))
-    }
 
     @Test("The price is due once for each time the app opens")
     func priceOncePerOpen() {
-        let paths = store(freshDefaults(), apple: FakeApple(id(withLetter: .b)))
+        let paths = storeB(freshDefaults())
         #expect(paths.priceIsDue)
         paths.priceCameUp()
         #expect(!paths.priceIsDue)
@@ -104,8 +69,9 @@ struct StartPathTests {
 
     // MARK: The first run
 
-    @Test("The flow counts the videos once; A shows the tutorial, B goes on without it", arguments: [StartPath.a, .b])
-    func oneCount(path: StartPath) async {
+    @Test("The flow counts the videos once; A shows the tutorial, old B goes on without it, new B stays on Keep the best",
+          arguments: [(StartPath.a, false), (.b, false), (.b, true)])
+    func oneCount(path: StartPath, newB: Bool) async {
         let defaults = freshDefaults()
         defaults.set("walkthrough", forKey: OnboardingFlowStore.stageKey)
         var counts = 0, filters = 0
@@ -114,13 +80,14 @@ struct StartPathTests {
             inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
             hold: FeedHold(), holdReleaseDelay: .zero,
             videoCounter: { counts += 1; return 12 }, presentPaywall: { _ in }, adTutorial: {}, candidatesPrefetch: {},
-            startPath: { path }, firstOpenFilter: { filters += 1 })
+            startPath: { path }, firstOpenFilter: { filters += 1 }, isNewB: newB)
         await wait { flow.state.videosFound != nil && filters > 0 }
         try? await Task.sleep(for: .milliseconds(100))
         #expect(counts == 1)
         #expect(filters == 1)
-        #expect(flow.state.stage == (path == .a ? .walkthrough : .notifications))
+        #expect(flow.state.stage == (path == .a || newB ? .walkthrough : .notifications))
         #expect((flow.state.screen == .walkthrough) == (path == .a))
+        #expect((flow.state.screen == .subscribe) == newB)
     }
 
     // MARK: Who sees the price
@@ -183,53 +150,25 @@ struct StartPathTests {
     @Test("An old install gets no letter and nothing is saved")
     func oldInstall() {
         let defaults = freshDefaults()
-        let apple = FakeApple(id(withLetter: .b))
-        let paths = store(defaults, apple: apple)
-        paths.begin(isNewInstall: false)
+        let paths = store(defaults)
+        paths.begin(isNewInstall: false, savedStage: nil)
         #expect(paths.letterNow() == .a)
         #expect(paths.letter == nil)
-        #expect(apple.asks == 0)
         #expect(defaults.string(forKey: StartPathStore.letterKey) == nil)
         #expect(defaults.object(forKey: StartPathStore.newInstallKey) == nil)
     }
 
-    @Test("A new install gets the letter of its Apple number, keeps it and does not ask again")
-    func newInstall() async {
-        for letter in [StartPath.a, .b] {
-            let defaults = freshDefaults()
-            let apple = FakeApple(id(withLetter: letter))
-            let first = store(defaults, apple: apple)
-            first.begin(isNewInstall: true)
-            await wait { first.letter != nil }
-            #expect(first.letter == letter)
-            #expect(defaults.string(forKey: StartPathStore.letterKey) == letter.rawValue)
-
-            let second = store(defaults, apple: apple)
-            second.begin(isNewInstall: false)
-            #expect(second.letterNow() == letter)
-            try? await Task.sleep(for: .milliseconds(50))
-            #expect(apple.asks == 1)
-        }
-    }
-
-    @Test("With no Apple number in time the coin decides once, and a late answer changes nothing")
-    func coinWhenAppleIsLate() async {
+    @Test("A new install always gets B and keeps it")
+    func newInstall() {
         let defaults = freshDefaults()
-        let apple = FakeApple(id(withLetter: .a))
-        apple.isHeld = true
-        var tosses = 0
-        let paths = store(defaults, apple: apple, coin: { tosses += 1; return true })
-        paths.begin(isNewInstall: true)
-        await wait { apple.asks == 1 }
-        #expect(paths.letterNow() == .b)
-        #expect(paths.letterNow() == .b)
-        #expect(tosses == 1)
+        let first = store(defaults)
+        first.begin(isNewInstall: true, savedStage: nil)
+        #expect(first.letter == .b)
         #expect(defaults.string(forKey: StartPathStore.letterKey) == "B")
 
-        apple.isHeld = false
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(paths.letter == .b)
-        #expect(defaults.string(forKey: StartPathStore.letterKey) == "B")
+        let second = store(defaults)
+        second.begin(isNewInstall: false, savedStage: .done)
+        #expect(second.letterNow() == .b)
     }
 
     // MARK: The tips on the feed
@@ -240,14 +179,15 @@ struct StartPathTests {
         #expect(StartTip.onFeed(done: [.keep, .delete, .filter], canShrinkHere: true, binCount: 1) == [.swipe])
     }
 
-    @Test("After the first swipe all four tools show at once")
+    @Test("After the first swipe all three tools show at once; Keep has no tip")
     func allTools() {
-        #expect(StartTip.onFeed(done: [.swipe], canShrinkHere: true, binCount: 0) == [.keep, .share, .shrink, .delete])
+        #expect(StartTip.onFeed(done: [.swipe], canShrinkHere: true, binCount: 0) == [.share, .shrink, .delete])
+        #expect(!StartTip.tools.contains(.keep))
     }
 
     @Test("No shrink tip on a video that cannot be shrunk")
     func noShrinkTip() {
-        #expect(StartTip.onFeed(done: [.swipe], canShrinkHere: false, binCount: 0) == [.keep, .share, .delete])
+        #expect(StartTip.onFeed(done: [.swipe], canShrinkHere: false, binCount: 0) == [.share, .delete])
     }
 
     @Test("Each used tool goes, also one that was used before the first swipe")
@@ -272,7 +212,7 @@ struct StartPathTests {
     @Test("One video and no end page: nothing to swipe to, so the tools come at once")
     func onePage() {
         #expect(!StartTip.canSwipe(deckCount: 1, hasEndPage: false))
-        #expect(StartTip.onFeed(done: [], canShrinkHere: true, binCount: 0, canSwipe: false) == [.keep, .share, .shrink, .delete])
+        #expect(StartTip.onFeed(done: [], canShrinkHere: true, binCount: 0, canSwipe: false) == [.share, .shrink, .delete])
     }
 
     @Test("Two videos, or one video and the end page: the swipe comes first")
@@ -284,14 +224,14 @@ struct StartPathTests {
 
     @Test("One video with the tools used: the filter, then the bin, with no swipe")
     func onePageUpToTheFilter() {
-        let done: Set<StartTip> = [.keep, .share, .shrink, .delete]
+        let done: Set<StartTip> = [.share, .shrink, .delete]
         #expect(StartTip.onFeed(done: done, canShrinkHere: false, binCount: 1, canSwipe: false) == [.filter])
         #expect(StartTip.onFeed(done: done.union([.filter]), canShrinkHere: false, binCount: 1, canSwipe: false) == [.bin])
     }
 
     @Test("With no video, the swipe and the tools do not hold up the filter and the bin")
     func noVideos() {
-        for done in [Set<StartTip>(), [.swipe], [.keep]] {
+        for done in [Set<StartTip>(), [.swipe], [.share]] {
             #expect(StartTip.onFeed(done: done, canShrinkHere: false, binCount: 0, hasVideos: false) == [.filter])
         }
         #expect(StartTip.onFeed(done: [.filter], canShrinkHere: false, binCount: 2, hasVideos: false) == [.bin])
@@ -301,7 +241,7 @@ struct StartPathTests {
     @Test("Closing the filter at its tip brings the bin tip, or Delete with an empty bin")
     func filterClosedAtTip() {
         let (_, paths) = savedB()
-        for tool in [StartTip.swipe, .keep, .share, .delete] { paths.did(tool) }
+        for tool in [StartTip.swipe, .share, .delete] { paths.did(tool) }
         #expect(paths.tips(canShrinkHere: false, binCount: 1) == [.filter])
         paths.filterMenuClosed(openedAtTip: false)
         #expect(paths.tips(canShrinkHere: false, binCount: 1) == [.filter])
@@ -311,9 +251,29 @@ struct StartPathTests {
         #expect(paths.tips(canShrinkHere: false, binCount: 0) == [.delete])
     }
 
+    @Test("Delete before Shrink: the deleted video does not bring the filter tip; the next video shows Shrink")
+    func deleteBeforeShrink() {
+        let done: Set<StartTip> = [.swipe, .share, .delete]
+        // The deleted video is in the bin, so it cannot be shrunk now. It gives no answer.
+        #expect(StartTip.shrinkAnswer(canShrinkNow: false, isShrinkable: true, done: done, canSwipe: true) == nil)
+        // The next video can be shrunk: Shrink, not the filter.
+        let next = StartTip.shrinkAnswer(canShrinkNow: true, isShrinkable: true, done: done, canSwipe: true)
+        #expect(next == true)
+        #expect(StartTip.onFeed(done: done, canShrinkHere: next ?? false, binCount: 1) == [.shrink])
+    }
+
+    @Test("The page answers when Shrink was used, when the video is not one to shrink, and when there is no other page")
+    func shrinkAnswers() {
+        let open: Set<StartTip> = [.swipe, .share, .delete]
+        #expect(StartTip.shrinkAnswer(canShrinkNow: false, isShrinkable: true, done: open.union([.shrink]), canSwipe: true) == false)
+        #expect(StartTip.shrinkAnswer(canShrinkNow: false, isShrinkable: false, done: open, canSwipe: true) == false)
+        #expect(StartTip.shrinkAnswer(canShrinkNow: false, isShrinkable: true, done: open, canSwipe: false) == false)
+        #expect(StartTip.shrinkAnswer(canShrinkNow: true, isShrinkable: true, done: [], canSwipe: false) == true)
+    }
+
     @Test("Shrink alone does not hold up the filter; then the bin, or Delete again with an empty bin")
     func filterThenBin() {
-        let done: Set<StartTip> = [.swipe, .keep, .share, .delete]
+        let done: Set<StartTip> = [.swipe, .share, .delete]
         #expect(StartTip.onFeed(done: done, canShrinkHere: true, binCount: 1) == [.shrink])
         #expect(StartTip.onFeed(done: done, canShrinkHere: false, binCount: 1) == [.filter])
         let filtered = done.union([.filter])
@@ -323,7 +283,7 @@ struct StartPathTests {
 
     // MARK: The store on path B
 
-    @Test("B holds the hard price until the You cleared screen is closed")
+    @Test("Old B holds the hard price until the You cleared screen is closed")
     func hardPriceOnB() {
         let (_, paths) = savedB()
         #expect(paths.holdsHardPrice)
@@ -335,11 +295,11 @@ struct StartPathTests {
         #expect(!paths.holdsHardPrice)
     }
 
-    @Test("After a relaunch on the You cleared screen the hard price is not held")
+    @Test("Old B: after a relaunch on the You cleared screen the hard price is not held")
     func hardPriceAfterRelaunch() {
         let (defaults, paths) = savedB()
         paths.binWasEmptied(bytes: 10, isEstimated: true)
-        let next = store(defaults, apple: FakeApple("1"))
+        let next = store(defaults)
         #expect(next.binEmptied)
         #expect(!next.holdsHardPrice)
     }
@@ -347,7 +307,7 @@ struct StartPathTests {
     @Test("A never holds the hard price, shows no cleared screen and counts no tip")
     func nothingOnA() {
         let defaults = freshDefaults()
-        let paths = store(defaults, apple: FakeApple("1"), debugLetter: .a)
+        let paths = store(defaults, debugLetter: .a)
         #expect(!paths.holdsHardPrice)
         paths.did(.keep)
         #expect(paths.done.isEmpty)

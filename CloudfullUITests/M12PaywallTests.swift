@@ -53,7 +53,7 @@ final class M12PaywallTests: FeedUITestCase {
         shot.name = "paywall_hard"
         shot.lifetime = .keepAlways
         add(shot)
-        for id in ["paywall_monthly", "paywall_lifetime", "paywall_restore", "paywall_terms", "paywall_privacy"] {
+        for id in ["paywall_lifetime", "paywall_lifetime_button", "paywall_restore", "paywall_terms", "paywall_privacy"] {
             XCTAssertTrue(element(id).waitForExistence(timeout: 5), "\(id) does not exist on the paywall")
         }
         XCTAssertFalse(element("paywall_close").exists, "the paywall has a close control")
@@ -159,7 +159,7 @@ final class M12PaywallTests: FeedUITestCase {
         // The gate flips to HARD about 14 s after launch: the sheet closes and the cover rises.
         XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 45), "the hard cover did not rise over the open sheet")
         XCTAssertFalse(element("paywall_close").exists)
-        XCTAssertTrue(element("paywall_monthly").exists)
+        XCTAssertTrue(element("paywall_lifetime").exists)
     }
 
     // MARK: - 7. The cover stays up and is raised exactly once
@@ -191,7 +191,7 @@ final class M12PaywallTests: FeedUITestCase {
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL",
         ])
         XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 20), "paywall_root did not appear at AX text size")
-        for id in ["paywall_monthly", "paywall_lifetime"] {
+        for id in ["paywall_lifetime", "paywall_lifetime_button"] {
             XCTAssertTrue(element(id).waitForExistence(timeout: 5), "\(id) does not exist at AX text size")
         }
         XCTAssertFalse(element("paywall_close").exists, "the paywall has a close control at AX text size")

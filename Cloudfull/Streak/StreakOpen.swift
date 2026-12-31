@@ -136,7 +136,7 @@ enum StreakOpen {
         Task { await StreakReminder.shared.refreshAuthorization() }
     }
 
-    /// One open of the app (every `.active`). Counts the day, writes the facts into the session, and sets the reminder.
+    /// One open of the app (every `.active`). Counts the day, writes the facts into the session, and sets the reminders.
     static func noted() {
         let store = StreakStore.shared
         store.noteOpen()
@@ -153,5 +153,7 @@ enum StreakOpen {
         if store.lastBrokenLength > 0 { Usage.shared.streakBroke(length: store.lastBrokenLength, daysAway: store.lastDaysAway) }
         // Reads iOS's answer on each open, then sets the notification and writes the session fact.
         Task { await StreakReminder.shared.refreshAuthorization() }
+        // The daily reminder too: after a flight with the app in memory, its time is made again from the saved values.
+        Task { await DailyReminder.shared.refreshAuthorization() }
     }
 }

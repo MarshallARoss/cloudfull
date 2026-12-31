@@ -231,8 +231,8 @@ struct SettingsView: View {
             .onChange(of: openMode) { _, _ in Usage.shared.settingChanged("defaultTab") }
             .onChange(of: openMuted) { _, _ in Usage.shared.settingChanged("openMuted") }
             .onChange(of: reminder.isEnabled) { _, _ in Usage.shared.settingChanged("dailyReminder") }
-            .onChange(of: reminder.time) { _, _ in Usage.shared.settingChanged("dailyReminderHour") }
-            .onChange(of: streakReminder.time) { _, _ in Usage.shared.settingChanged("streakReminderTime") }
+            .onChange(of: reminder.clockMinutes) { _, _ in Usage.shared.settingChanged("dailyReminderHour") }
+            .onChange(of: streakReminder.clockMinutes) { _, _ in Usage.shared.settingChanged("streakReminderTime") }
             // Analytics only — see `FeedView`'s identical `onChange`.
             // Known limit: this screen passes `hinge: nil` to
             // `resolvedDuoLayout`. Tent is only detected on the Videos
@@ -435,6 +435,13 @@ struct SettingsView: View {
     private var accessSection: some View {
         Section(PaywallCopy.settingsSectionHeader) {
             accessStatusRow
+            // No plan (never in a fork build, whose access is `.fork`): the price screen.
+            if entitlements.access == .locked {
+                Button(PaywallCopy.settingsRowUnlock) { entitlements.raiseSettingsPrice() }
+                    // A restore from this screen ends with an alert, and an alert under the price takes the price away.
+                    .disabled(entitlements.isRestoring)
+                    .accessibilityIdentifier("settings_unlock")
+            }
             if entitlements.hasLiveSubscription {
                 Button(PaywallCopy.settingsRowManageSubscription) {
                     showManageSubscriptions = true
@@ -458,6 +465,10 @@ struct SettingsView: View {
                 }
                 .disabled(entitlements.isBuyingLifetime)
                 .accessibilityIdentifier("settings_buy_lifetime")
+            }
+            // App Review and TestFlight only: every price and both versions of the savings screens.
+            if entitlements.isSandbox {
+                AppReviewTestRows(entitlements: entitlements)
             }
             if entitlements.access != .fork {
                 Button(PaywallCopy.settingsRowRestore) {

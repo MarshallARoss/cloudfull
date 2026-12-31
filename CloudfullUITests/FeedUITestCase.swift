@@ -55,7 +55,9 @@ class FeedUITestCase: XCTestCase {
 
             let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
             let allowButton = springboard.buttons["Allow Full Access"]
-            if allowButton.waitForExistence(timeout: 5) {
+            // On a busy Mac the question can need more than 5 s. With no
+            // answer, iOS saves "denied" and every later launch fails.
+            if allowButton.waitForExistence(timeout: 20) {
                 allowButton.tap()
             }
         }
@@ -135,6 +137,43 @@ class FeedUITestCase: XCTestCase {
             }
         } while Date() < deadline
         return lastSeen
+    }
+
+    /// After an Empty Bin that freed space, "You cleared" covers the screen. Keep going closes it, and the bin with it
+    /// when the bin is empty: this opens the bin again, for the checks inside it.
+    func leaveClearedAndReopenBin() {
+        let keepGoing = app.buttons["start_cleared_continue"]
+        XCTAssertTrue(keepGoing.waitForExistence(timeout: 60), "no You cleared screen after Empty Bin")
+        keepGoing.tap()
+        XCTAssertTrue(keepGoing.waitForNonExistence(timeout: 10), "You cleared did not close")
+        XCTAssertTrue(waitFor(timeout: 10) { !self.app.navigationBars["Bin"].exists }, "the empty bin did not close")
+        dismissReminderAskIfShown()
+        app.buttons["bin_open"].tap()
+    }
+
+    /// Taps Restore on a cell of the bin, on the round arrow in its top
+    /// right corner. iOS reports the frame of the whole cell for this
+    /// button, so `tap()` hits the middle of the cell. That opens the
+    /// preview. A person taps the arrow they see. A tap on a coordinate
+    /// does not scroll, so this first drags the list until the arrow is
+    /// between the title bar and the Empty Bin button.
+    func tapRestore(_ restore: XCUIElement) {
+        let arrow = restore.coordinate(withNormalizedOffset: CGVector(dx: 0.89, dy: 0.11))
+        let top = app.navigationBars["Bin"].frame.maxY + 20
+        let bottom = app.buttons["trash_empty"].frame.minY - 30
+        let low = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65))
+        let high = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+        for _ in 0..<12 {
+            let y = arrow.screenPoint.y
+            if y > bottom {
+                low.press(forDuration: 0.05, thenDragTo: high, withVelocity: .default, thenHoldForDuration: 0.2)
+            } else if y < top {
+                high.press(forDuration: 0.05, thenDragTo: low, withVelocity: .default, thenHoldForDuration: 0.2)
+            } else {
+                break
+            }
+        }
+        arrow.tap()
     }
 
     /// Polls `condition` until it is true or `timeout` elapses. A
@@ -319,8 +358,9 @@ class FeedUITestCase: XCTestCase {
             action()
             // The card shows once per install, after the first delete. Wait for it only after a delete,
             // and only until it has been checked once; the no-wait check above stays free.
+            // The app shows it 1.2 s after the delete (`DailyReminder.noteFirstDelete`), so 0.8 s is too short.
             if mayShowReminderAsk, !reminderAskChecked {
-                dismissReminderAskIfShown()
+                dismissReminderAskIfShown(wait: 4)
                 reminderAskChecked = true
             }
             var candidate = centeredPage(timeout: timeout)

@@ -466,6 +466,158 @@ struct AdEventsTests {
         #expect(AdEventMap.tiktok(.checkoutStarted(monthly)) == "Checkout")
         #expect(AdEventMap.tiktok(.subscribed(monthly)) == "Subscribe")
         #expect(AdEventMap.tiktok(.lifetimePurchased(lifetime)) == "Purchase")
+
+        #expect(AdEventMap.meta(.firstItemInBin) == .firstItemInBin)
+        #expect(AdEventMap.meta(.firstEmptyBin) == .firstEmptyBin)
+        #expect(AdEventMap.firebase(.firstItemInBin) == .firstItemInBin)
+        #expect(AdEventMap.firebase(.firstEmptyBin) == .firstEmptyBin)
+        #expect(AdEventMap.tiktok(.firstItemInBin) == "FirstItemInBin")
+        #expect(AdEventMap.tiktok(.firstEmptyBin) == "FirstEmptyBin")
+
+        #expect(AdEventMap.meta(.notificationsAllowed) == .notificationsAllowed)
+        #expect(AdEventMap.firebase(.notificationsAllowed) == .notificationsAllowed)
+        #expect(AdEventMap.tiktok(.notificationsAllowed) == "NotificationsAllowed")
+    }
+
+    // MARK: - Notifications allowed
+
+    @Test("Notifications allowed: one name for each network, once per install, no value, no conversion step")
+    func notificationsAllowedOnce() throws {
+        let (defaults, name) = makeSuite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let sink = FakeAdSink()
+        let events = sendingEvents(defaults, sink: sink)
+        events.notificationsAllowed()
+        events.notificationsAllowed()
+        #expect(sink.events == [.notificationsAllowed])
+        #expect(sink.events.map(\.usageName) == ["notificationsAllowed"])
+        #expect(AdConversionSchema.fact(for: .notificationsAllowed).isEmpty)
+        #expect(AdEvents.notificationsAllowedSentKey == "ads.notificationsAllowedSent")
+        // The next launch, on the same defaults, does not send it again.
+        let again = FakeAdSink()
+        sendingEvents(defaults, sink: again).notificationsAllowed()
+        #expect(again.events.isEmpty)
+
+        let hooks = TikTokHookLog()
+        let tiktok = TikTokAdSink(hooks: hooks.hooks)
+        tiktok.start(keys: allKeys)
+        tiktok.send(.notificationsAllowed)
+        #expect(hooks.tracked.map(\.0) == ["NotificationsAllowed"])
+        #expect(hooks.tracked.allSatisfy { $0.1.isEmpty })
+
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        func source(_ path: String) throws -> String {
+            try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
+        }
+        let ads = try source("Cloudfull/Analytics/AdEvents.swift")
+        #expect(ads.contains("AppEvents.shared.logEvent(AppEvents.Name(\"NotificationsAllowed\"))"))
+        #expect(ads.contains("Analytics.logEvent(\"notifications_allowed\", parameters: nil)"))
+        // Both reminders send it, and only when iOS says yes.
+        #expect(try source("Cloudfull/App/DailyReminder.swift")
+            .contains("if granted {\n            AdEvents.shared.notificationsAllowed()"))
+        #expect(try source("Cloudfull/Streak/StreakReminder.swift")
+            .contains("if granted { AdEvents.shared.notificationsAllowed() }"))
+    }
+
+    @Test("Notifications allowed: a closed gate sends nothing, an unknown region holds it until it is known")
+    func notificationsAllowedGateAndRegion() {
+        let (closed, closedName) = makeSuite()
+        defer { closed.removePersistentDomain(forName: closedName) }
+        let dropped = FakeAdSink()
+        let off = makeEvents(closed, sink: dropped)
+        off.apply(AdGateResult(sdksMayStart: false, appleAdsMayRun: true), keys: allKeys)
+        off.notificationsAllowed()
+        #expect(dropped.events.isEmpty)
+
+        let (waiting, waitingName) = makeSuite()
+        defer { waiting.removePersistentDomain(forName: waitingName) }
+        let held = FakeAdSink()
+        let events = makeEvents(waiting, sink: held)
+        events.apply(AdGateResult(sdksMayStart: false, appleAdsMayRun: true), keys: allKeys, waitingForRegion: true)
+        events.notificationsAllowed()
+        #expect(held.events.isEmpty)
+        events.startAfterRegionKnown(AdGateResult(sdksMayStart: true, appleAdsMayRun: true), keys: allKeys)
+        #expect(held.events == [.notificationsAllowed])
+    }
+
+    // MARK: - New B: the first item in the bin, the first Empty Bin
+
+    @Test("The two bin events: names for three networks, once per install, no number, no conversion step")
+    func newAdEvents() throws {
+        let (defaults, name) = makeSuite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let sink = FakeAdSink()
+        let events = sendingEvents(defaults, sink: sink)
+        events.firstItemInBin()
+        events.firstItemInBin()
+        events.firstEmptyBin()
+        events.firstEmptyBin()
+        // The cases carry nothing: no count, no size, no item type. The first Empty Bin is also the end of the tutorial.
+        #expect(sink.events == [.firstItemInBin, .firstEmptyBin, .tutorialCompleted])
+        #expect(sink.events.map(\.usageName) == ["firstItemInBin", "firstEmptyBin", "tutorialCompleted"])
+        #expect(sink.events.allSatisfy { AdConversionSchema.fact(for: $0).isEmpty })
+        #expect(AdEvents.firstItemInBinSentKey == "ads.firstItemInBinSent")
+        #expect(AdEvents.firstEmptyBinSentKey == "ads.firstEmptyBinSent")
+        #expect(defaults.bool(forKey: AdEvents.firstItemInBinSentKey))
+        #expect(defaults.bool(forKey: AdEvents.firstEmptyBinSentKey))
+        // The next launch, on the same defaults, sends neither again.
+        let again = FakeAdSink()
+        let next = sendingEvents(defaults, sink: again)
+        next.firstItemInBin()
+        next.firstEmptyBin()
+        #expect(again.events.isEmpty)
+
+        // A person who finished the walk-through before (an older start) sends Complete Tutorial only that one time.
+        let (older, olderName) = makeSuite()
+        defer { older.removePersistentDomain(forName: olderName) }
+        let olderSink = FakeAdSink()
+        let olderEvents = sendingEvents(older, sink: olderSink)
+        olderEvents.tutorialCompleted()
+        olderEvents.firstEmptyBin()
+        #expect(olderSink.events == [.tutorialCompleted, .firstEmptyBin])
+
+        // TikTok gets the two names with no properties.
+        let hooks = TikTokHookLog()
+        let tiktok = TikTokAdSink(hooks: hooks.hooks)
+        tiktok.start(keys: allKeys)
+        tiktok.send(.firstItemInBin)
+        tiktok.send(.firstEmptyBin)
+        #expect(hooks.tracked.map(\.0) == ["FirstItemInBin", "FirstEmptyBin"])
+        #expect(hooks.tracked.allSatisfy { $0.1.isEmpty })
+
+        // The Meta and Firebase sinks name their events in place (the SDKs cannot run here).
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("Cloudfull/Analytics/AdEvents.swift"), encoding: .utf8)
+        for call in ["AppEvents.shared.logEvent(AppEvents.Name(\"FirstItemInBin\"))",
+                     "AppEvents.shared.logEvent(AppEvents.Name(\"FirstEmptyBin\"))",
+                     "Analytics.logEvent(\"first_item_in_bin\", parameters: nil)",
+                     "Analytics.logEvent(\"first_empty_bin\", parameters: nil)"] {
+            #expect(source.contains(call), "missing \(call)")
+        }
+    }
+
+    @Test("The two bin events: a closed gate sends nothing, an unknown region holds them until it is known")
+    func newAdEventsGateAndRegion() {
+        let (closed, closedName) = makeSuite()
+        defer { closed.removePersistentDomain(forName: closedName) }
+        let dropped = FakeAdSink()
+        let off = makeEvents(closed, sink: dropped)
+        off.apply(AdGateResult(sdksMayStart: false, appleAdsMayRun: true), keys: allKeys)
+        off.firstItemInBin()
+        off.firstEmptyBin()
+        off.apply(AdGateResult(sdksMayStart: true, appleAdsMayRun: true), keys: allKeys)
+        #expect(dropped.events.isEmpty)
+
+        let (waiting, waitingName) = makeSuite()
+        defer { waiting.removePersistentDomain(forName: waitingName) }
+        let held = FakeAdSink()
+        let events = makeEvents(waiting, sink: held)
+        events.apply(AdGateResult(sdksMayStart: false, appleAdsMayRun: true), keys: allKeys, waitingForRegion: true)
+        events.firstItemInBin()
+        events.firstEmptyBin()
+        #expect(held.events.isEmpty)
+        events.startAfterRegionKnown(AdGateResult(sdksMayStart: true, appleAdsMayRun: true), keys: allKeys)
+        #expect(held.events == [.firstItemInBin, .firstEmptyBin, .tutorialCompleted])
     }
 
     // MARK: - TikTok sink

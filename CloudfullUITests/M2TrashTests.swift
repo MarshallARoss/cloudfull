@@ -86,7 +86,7 @@ final class M2TrashTests: FeedUITestCase {
         for assetID in toRestore {
             let restoreButton = app.buttons["trash_restore_\(assetID)"]
             XCTAssertTrue(restoreButton.waitForExistence(timeout: 5), "Missing trash_restore_ cell for \(assetID)")
-            restoreButton.tap()
+            tapRestore(restoreButton)
             XCTAssertTrue(
                 waitFor(timeout: 5) { !restoreButton.exists },
                 "\(assetID) still shows a restore cell after restoring it"
@@ -115,12 +115,12 @@ final class M2TrashTests: FeedUITestCase {
             "A second system dialog appeared — batch delete should show exactly one confirmation"
         )
 
-        // The bin does not auto-dismiss after Empty. It stays open,
-        // showing the freed message and the reclaimed pill, until Done or
-        // a swipe closes it (`TrashView.performEmpty`). Wait for the grid
-        // to report empty inside the still-open sheet. Then dismiss it
-        // explicitly, the same way `M5Tests` does after a restore. Do
-        // this before reading anything that lives behind the sheet.
+        // "You cleared" covers the screen, and Keep going closes it with
+        // the empty bin. Open the bin again and wait for the grid to report
+        // empty. Then dismiss it explicitly, the same way `M5Tests` does
+        // after a restore. Do this before reading anything that lives
+        // behind the sheet.
+        leaveClearedAndReopenBin()
         XCTAssertTrue(
             app.descendants(matching: .any)["trash_empty_state"].waitForExistence(timeout: 25),
             "trash_empty_state did not appear in the bin sheet after emptying"

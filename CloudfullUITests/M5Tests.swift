@@ -244,7 +244,7 @@ final class M5Tests: FeedUITestCase {
         }
         let restoreCell = app.descendants(matching: .any)[restoreID]
         XCTAssertTrue(restoreCell.waitForExistence(timeout: 5), "Restore cell did not resolve to a live element")
-        restoreCell.tap()
+        tapRestore(restoreCell)
         XCTAssertTrue(waitFor(timeout: 10) { !restoreCell.exists }, "Restored cell did not disappear")
 
         // `GateProbes` (space_probe_/trash_rows_/etc.) lives in
@@ -588,13 +588,11 @@ final class M5Tests: FeedUITestCase {
         // The access change can also post a PhotoKit library-change
         // notification that runs `reconcileWithLibrary()` under `.limited`.
         app.activate()
+        // Since 1.3.8 a person with Limited access goes on to the feed, with
+        // a small bar that opens Settings. There is no screen in the way.
         XCTAssertTrue(
-            app.buttons["permission_limited_settings"].waitForExistence(timeout: 15),
-            "permission_limited_settings did not appear after downgrading to Limited access"
-        )
-        XCTAssertTrue(
-            app.descendants(matching: .any)["permission_limited_steps"].exists,
-            "permission_limited_steps missing under Limited access"
+            app.buttons["limited_access_bar"].waitForExistence(timeout: 30),
+            "limited_access_bar did not appear after downgrading to Limited access"
         )
 
         // Poll for up to 90 seconds. This covers the 300 ms change
@@ -677,7 +675,7 @@ final class M5Tests: FeedUITestCase {
         for identifier in restoreCells {
             let cell = app.descendants(matching: .any)[identifier]
             if cell.waitForExistence(timeout: 5) {
-                cell.tap()
+                tapRestore(cell)
                 Thread.sleep(forTimeInterval: 1)
             }
         }
@@ -948,7 +946,7 @@ final class M5Tests: FeedUITestCase {
         app.buttons["bin_open"].tap()
         let restoreButtonB = app.buttons["trash_restore_\(b.id)"]
         XCTAssertTrue(restoreButtonB.waitForExistence(timeout: 5), "trash_restore_ cell for B did not appear")
-        restoreButtonB.tap()
+        tapRestore(restoreButtonB)
         XCTAssertTrue(waitFor(timeout: 10) { !restoreButtonB.exists }, "B's restore cell did not disappear")
         expected -= b.bytes
         // `space_probe_` (`GateProbes`, in `PermissionGateView`) and
@@ -981,9 +979,8 @@ final class M5Tests: FeedUITestCase {
         XCTAssertTrue(alert.exists, "No system delete confirmation appeared for Empty Bin")
         confirmSystemDelete(on: alert)
 
-        // The bin does not auto-dismiss after Empty. It stays open with the
-        // freed message and the reclaimed pill until Done or a swipe closes
-        // it (`TrashView.performEmpty`). The reclaimed pill
+        // "You cleared" covers the screen, and Keep going closes it with the
+        // empty bin, so the bin is opened again. The reclaimed pill
         // (`shrink_saved_counter`) lives in this sheet's own header
         // (`TrashView.headerCount`), not in `FeedView`'s top bar.
         // `space_probe_` and `space_counter` are behind the sheet.
@@ -992,6 +989,7 @@ final class M5Tests: FeedUITestCase {
         // dismiss the sheet and read `space_probe_` and `space_counter`.
         let reclaimedBaseline = space0.reclaimed // == 0, asserted at the top of this test
         let expectedReclaimed = reclaimedBaseline + expected
+        leaveClearedAndReopenBin()
         XCTAssertTrue(
             app.descendants(matching: .any)["trash_empty_state"].waitForExistence(timeout: 60),
             "trash_empty_state did not appear in the bin sheet after emptying"

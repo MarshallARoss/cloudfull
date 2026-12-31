@@ -41,13 +41,10 @@ struct PriceTextTests {
         #expect(yen.contains("150") && !yen.contains("."), "\(yen)")
     }
 
-    @Test("The copy: ' / month' with spaces, the lifetime line reads 'Lifetime: $10 one payment.'")
+    @Test("The copy: the price card keeps the digits of the product's price")
     func copy() {
-        #expect(PaywallCopy.perMonthSuffix == " / month")
-        let line = String(format: PaywallCopy.lifetimeLine, usd(10)).trimmingCharacters(in: .whitespaces)
-        #expect(line == "Lifetime: $10 one payment.")
-        let monthly = usd(1) + PaywallCopy.perMonthSuffix
-        #expect(monthly == "$1 / month")
+        let price = PriceText.offer(Decimal(string: "9.99")!, style: .currency(code: "USD").locale(Locale(identifier: "en_US")))
+        #expect(PaywallCopy.priceOnce(price) == "$9.99 once")
     }
 
     @Test("The checkout value and analytics read the numeric price, not the text")

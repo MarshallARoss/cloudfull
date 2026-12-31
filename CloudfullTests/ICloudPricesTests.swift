@@ -180,7 +180,7 @@ struct ICloudPricesTests {
         #expect(usa.key == "USA")
 
         // The euro prices make a sound offer.
-        let estimate = LibraryEstimate(photos: 10, videos: 10, bytes: 85_000_000_000)
+        let estimate = LibraryEstimate(photos: 10, videos: 10, bytes: 85 * ICloudTier.bytesPerGB)
         let offer = try SavingsMath.offer(estimate: estimate, prices: bulgariaEuro.entry, pricesKey: bulgariaEuro.key).get()
         #expect(offer.currency == "EUR")
         #expect(offer.yearlySaving == 24)

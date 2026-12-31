@@ -74,6 +74,20 @@ final class OnboardingFlowUITests: FeedUITestCase {
         button.tap()
     }
 
+    /// Screen 5 shows no button until the time wheel moved: moves it, as a person does.
+    private func moveReminderWheel(file: StaticString = #filePath, line: UInt = #line) {
+        let wheel = app.pickerWheels.firstMatch
+        XCTAssertTrue(wheel.waitForExistence(timeout: 5), "no time wheel", file: file, line: line)
+        XCTAssertFalse(app.buttons["onboarding_skip"].exists, "a button shows before the wheel moved", file: file, line: line)
+        // A drag from the middle of the wheel, as a finger does: `swipeUp()` on the wheel element does not reach it.
+        let before = wheel.value as? String
+        let middle = wheel.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.press(forDuration: 0.05, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: -90)),
+                     withVelocity: .slow, thenHoldForDuration: 0.1)
+        XCTAssertTrue(waitFor(timeout: 10) { (wheel.value as? String) != before }, "the time wheel did not move",
+                      file: file, line: line)
+    }
+
     /// True while the app's real share sheet (the walk-through's last beat)
     /// is up.
     private var shareSheetIsUp: Bool {
@@ -195,6 +209,7 @@ final class OnboardingFlowUITests: FeedUITestCase {
         }
         waitForScreen("onboarding_title_notifications")
         shot("5-daily-clean-up")
+        moveReminderWheel()
         let skip = app.buttons["onboarding_skip"]
         let enable = app.buttons["onboarding_enable_notifications"]
         XCTAssertTrue(skip.waitForExistence(timeout: 5) && enable.exists)
@@ -213,7 +228,7 @@ final class OnboardingFlowUITests: FeedUITestCase {
         Thread.sleep(forTimeInterval: 1.0)
         shot("6a-paywall-after-continue")
         XCTAssertFalse(element("paywall_close").exists, "the paywall has a close button")
-        XCTAssertTrue(element("paywall_monthly").exists && element("paywall_lifetime").exists)
+        XCTAssertTrue(element("paywall_lifetime").exists && element("paywall_lifetime_button").exists)
     }
 
     // MARK: B: Continue on "Keep the best" hands over to the loaded feed
@@ -277,6 +292,7 @@ final class OnboardingFlowUITests: FeedUITestCase {
         XCTAssertTrue(playWalkthroughIfShown(), "the replay did not play the walk-through")
         waitForScreen("onboarding_title_notifications")
         // Skip sits above Enable notifications.
+        moveReminderWheel()
         let skip = app.buttons["onboarding_skip"]
         let enable = app.buttons["onboarding_enable_notifications"]
         XCTAssertTrue(skip.waitForExistence(timeout: 5) && enable.exists)
@@ -320,7 +336,10 @@ final class OnboardingFlowUITests: FeedUITestCase {
         waitForScreen("onboarding_title_notifications")
         XCTAssertFalse(shareSheetIsUp, "Skip must not open the share sheet")
         shot("c2-after-skip")
-        app.buttons["onboarding_skip"].tap()
+        moveReminderWheel()
+        let skip5 = app.buttons["onboarding_skip"]
+        XCTAssertTrue(skip5.waitForExistence(timeout: 5), "no button after the wheel moved")
+        skip5.tap()
         waitForScreen("onboarding_title_subscribe")
         tapSubscribeContinue()
         if element("paywall_root").waitForExistence(timeout: 3) {
@@ -366,14 +385,14 @@ final class OnboardingFlowUITests: FeedUITestCase {
         XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 10), "The paywall did not open from screen 6")
         Thread.sleep(forTimeInterval: 1.0)
         shot("H1-hard-paywall-onboarding")
-        // The trial button sits exactly where the onboarding primary button was.
-        let trialFrame = element("paywall_monthly_button").frame
-        XCTAssertEqual(trialFrame.minX, onboardingFrame.minX, accuracy: 1.0, "trial button x \(trialFrame) vs onboarding \(onboardingFrame)")
-        XCTAssertEqual(trialFrame.maxY, onboardingFrame.maxY, accuracy: 1.0, "trial button bottom \(trialFrame) vs onboarding \(onboardingFrame)")
-        XCTAssertEqual(trialFrame.width, onboardingFrame.width, accuracy: 1.0)
-        XCTAssertEqual(trialFrame.height, onboardingFrame.height, accuracy: 1.0)
-        XCTAssertEqual(element("paywall_title").label, "Try & Buy Cloudfull")
-        XCTAssertTrue(element("paywall_monthly").exists && element("paywall_lifetime").exists && element("paywall_restore").exists)
+        // The pay button sits exactly where the onboarding primary button was.
+        let payFrame = element("paywall_lifetime_button").frame
+        XCTAssertEqual(payFrame.minX, onboardingFrame.minX, accuracy: 1.0, "pay button x \(payFrame) vs onboarding \(onboardingFrame)")
+        XCTAssertEqual(payFrame.maxY, onboardingFrame.maxY, accuracy: 1.0, "pay button bottom \(payFrame) vs onboarding \(onboardingFrame)")
+        XCTAssertEqual(payFrame.width, onboardingFrame.width, accuracy: 1.0)
+        XCTAssertEqual(payFrame.height, onboardingFrame.height, accuracy: 1.0)
+        XCTAssertEqual(element("paywall_title").label, "Buy Cloudfull")
+        XCTAssertTrue(element("paywall_lifetime").exists && element("paywall_lifetime_button").exists && element("paywall_restore").exists)
         XCTAssertFalse(element("paywall_close").exists, "the hard paywall has a close button")
         // Still up after a wait: nothing closes it.
         Thread.sleep(forTimeInterval: 2.0)
@@ -385,13 +404,13 @@ final class OnboardingFlowUITests: FeedUITestCase {
         XCTAssertTrue(element("paywall_root").waitForExistence(timeout: 20), "The hard paywall did not rise on its own")
         Thread.sleep(forTimeInterval: 1.0)
         shot("H2-hard-paywall-feed")
-        XCTAssertEqual(element("paywall_title").label, "Try & Buy Cloudfull")
+        XCTAssertEqual(element("paywall_title").label, "Buy Cloudfull")
         XCTAssertFalse(element("paywall_close").exists, "the hard paywall has a close button")
-        // No trial in the test store: "Subscribe" on the primary button, the lifetime line with "Buy now".
-        XCTAssertTrue(app.buttons["Subscribe"].exists || element("paywall_monthly_button").exists)
+        // One form: the one-time price, no monthly plan and no free week.
+        XCTAssertTrue(element("paywall_lifetime_button").exists)
         XCTAssertTrue(element("paywall_terms_text").exists)
         XCTAssertTrue(element("paywall_lifetime").exists)
-        XCTAssertFalse(element("paywall_trial_primary").exists, "trial wording shows with no introductory offer")
+        XCTAssertFalse(element("paywall_monthly").exists || element("paywall_monthly_button").exists, "the price screen offers a monthly plan")
     }
 
     func testH3_ActiveMonthlyIsFullWithNoPaywall() throws {

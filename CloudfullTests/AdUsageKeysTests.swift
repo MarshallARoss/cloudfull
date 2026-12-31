@@ -82,14 +82,15 @@ struct AdUsageKeysTests {
     @Test("Each facade event has one fixed name, and the key is ads.sent.<network>.<event>")
     func sentKeyShape() {
         let events: [AdEvent] = [.paywallShown, .checkoutStarted(purchase), .trialStarted(purchase), .subscribed(purchase), .lifetimePurchased(purchase),
-                                 .paid(purchase), .tutorialCompleted]
-        #expect(events.map(\.usageName) == ["paywallShown", "checkoutStarted", "trialStarted", "subscribed", "lifetimePurchased", "paid", "tutorialCompleted"])
+                                 .paid(purchase), .tutorialCompleted, .firstItemInBin, .firstEmptyBin, .notificationsAllowed]
+        #expect(events.map(\.usageName) == ["paywallShown", "checkoutStarted", "trialStarted", "subscribed", "lifetimePurchased", "paid", "tutorialCompleted",
+                                           "firstItemInBin", "firstEmptyBin", "notificationsAllowed"])
         #expect(AdNetwork.allCases.map(\.rawValue) == ["meta", "google", "tiktok"])
         let log = AdUsageLog()
         for network in AdNetwork.allCases { for event in events { log.usage.sent(network, event) } }
-        #expect(log.counts.count == 21)
+        #expect(log.counts.count == 30)
         #expect(log.counts.first == "ads.sent.meta.paywallShown")
-        #expect(log.counts.last == "ads.sent.tiktok.tutorialCompleted")
+        #expect(log.counts.last == "ads.sent.tiktok.notificationsAllowed")
         #expect(log.counts.contains("ads.sent.meta.paid"))
         #expect(log.counts.contains("ads.sent.google.subscribed"))
     }

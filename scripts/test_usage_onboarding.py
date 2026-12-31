@@ -259,10 +259,12 @@ class SourcesMatch(unittest.TestCase):
         self.assertTrue(ur and ud)
         self.assertEqual(ast.literal_eval(ur.group(1)), ast.literal_eval(ud.group(1)))
         self.assertIn("onboardingEnd", ast.literal_eval(ur.group(1)))
+        self.assertIn("eachOpen", ast.literal_eval(ur.group(1)))   # from 1.3.15 new B: only after the price behind the bin
         self.assertEqual(ast.literal_eval(ur.group(1)), U.ALL_SOURCES)
 
     def test_dashboard_labels_onboarding_end(self):
         self.assertIn('"onboardingEnd": "Onboarding end"', source_of("usage_dashboard.py"))
+        self.assertIn('"eachOpen": "Price at each open"', source_of("usage_dashboard.py"))
 
     def test_dashboard_stub_ignores_other_months(self):
         self.assertIn("usage_report.fetch = lambda env, month: S if month == args.month else []", source_of("usage_dashboard.py"))
@@ -533,7 +535,7 @@ class Cohorts(unittest.TestCase):
         out = printed(f1 + f2, self.ASOF)
         for f, per100 in (("1", "$1597"), ("2", "$598")):
             self.assertIn(f"  flow {f}: list-price money in the first 30 days per 100 installs: {per100} (installs 30+ days old only: 1, payers counted: 1; "
-                          "Lifetime one time ($10.00 tier 1000, $9.99 tier 999), Monthly one time ($1.00 tier 100, $2.99 tier 299) plus each renewal at its tier, each only when it happened on day 0 to 30 after the install; "
+                          "Lifetime one time ($10.00 tier 1000, $9.99 tier 999, $29.99 tier 2999, $59.99 tier 5999), Monthly one time ($1.00 tier 100, $2.99 tier 299) plus each renewal at its tier, each only when it happened on day 0 to 30 after the install; "
                           "flow 2 counts the first plan paid only; "
                           "US list price, not proceeds)", out)
         self.assertNotIn("first-payment", out)
@@ -917,7 +919,7 @@ class Dashboard(unittest.TestCase):
         self.assertIn("<td>Flow 1 · old</td><td>1</td><td>0</td><td>1</td><td>$1196</td><td>1</td><td>1</td>", page)
         self.assertIn("<td>Flow 2 · new</td><td>1</td><td>0</td><td>1</td><td>too early</td><td>0</td><td>0</td>", page)
         self.assertIn("List-price money in the first 30 days per 100 installs (installs 30+ days old only)", page)
-        self.assertIn("Money: Lifetime one time ($10.00 tier 1000, $9.99 tier 999), Monthly one time ($1.00 tier 100, $2.99 tier 299) plus each renewal at its tier, each only when it happened on day 0 to 30 after the install; flow 2 counts the first plan paid only.", page)
+        self.assertIn("Money: Lifetime one time ($10.00 tier 1000, $9.99 tier 999, $29.99 tier 2999, $59.99 tier 5999), Monthly one time ($1.00 tier 100, $2.99 tier 299) plus each renewal at its tier, each only when it happened on day 0 to 30 after the install; flow 2 counts the first plan paid only.", page)
         self.assertNotIn("first payment only", page)
         self.assertIn("real length on average n/a", build(None, S + [sess("w", app=NEW, facts=F2, counts={"onboarding.screen.walkthrough.shown": 1})], None, datetime.date(2027, 1, 10)))
 

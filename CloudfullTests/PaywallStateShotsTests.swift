@@ -46,13 +46,14 @@ extension EntitlementsStoreKitTests {
     ]
 
     /// Hosts the real paywall in a window of each size and writes one PNG per size.
-    private func shoot(_ state: String, entitlements: Entitlements, askToBuyPending: Bool = false, settle: UInt64 = 2_000_000_000) async {
+    private func shoot(_ state: String, entitlements: Entitlements, askToBuyPending: Bool = false, settle: UInt64 = 2_000_000_000,
+                       source: Entitlements.PaywallSource = .keep) async {
         guard let directory = Self.shotsDirectory else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         for size in Self.shotSizes {
             // The window is a scene window, which already has this simulator's own safe area. Drop it and
             // set the safe area of the size being drawn (a notch phone or a small phone), so the shot is true.
-            let root = PaywallView(source: .keep, entitlements: entitlements, askToBuyPending: askToBuyPending)
+            let root = PaywallView(source: source, entitlements: entitlements, askToBuyPending: askToBuyPending)
                 .safeAreaPadding(.top, size.safeTop)
                 .safeAreaPadding(.bottom, size.safeBottom)
                 .ignoresSafeArea()
@@ -91,6 +92,28 @@ extension EntitlementsStoreKitTests {
         let entitlements = Entitlements(source: FakeStoreFactsSource())
         await entitlements.refresh()
         await shoot("normal", entitlements: entitlements)
+    }
+
+    @Test("Shot: the price screen the savings path raised, with the band")
+    func shotBand() async {
+        defer { tearDown() }
+        guard Self.shotsDirectory != nil else { return }
+        let entitlements = Entitlements(source: FakeStoreFactsSource())
+        await entitlements.refresh()
+        entitlements.savingBand = SavingsPathBand(amount: "$84", currency: "USD")
+        // The path raises the price from an onboarding source; `.keep` would take the later band.
+        await shoot("band", entitlements: entitlements, source: .onboardingEnd)
+    }
+
+    @Test("Shot: only the monthly product loaded, so the card says the App Store did not answer")
+    func shotMonthlyOnly() async {
+        defer { tearDown() }
+        guard Self.shotsDirectory != nil else { return }
+        let fake = FakeStoreFactsSource()
+        fake.productsOverride = { try await LiveStoreFactsSource().products().filter { StoreProducts.isMonthly($0.id) } }
+        let entitlements = Entitlements(source: fake)
+        await entitlements.refresh()
+        await shoot("monthlyOnly", entitlements: entitlements, settle: 6_000_000_000)
     }
 
     @Test("Shot: loading, no plans yet and no failure")

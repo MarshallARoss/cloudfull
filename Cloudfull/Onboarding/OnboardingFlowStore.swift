@@ -91,7 +91,7 @@ extension PhotosAccess {
 /// DEBUG launch arguments that change the flow. Always inert in Release.
 enum OnboardingFlowLaunch {
     #if DEBUG
-    /// `-cloudfull-onboarding-stage=<photos|walkthrough|notifications|subscribe|done>`
+    /// `-cloudfull-onboarding-stage=<photos|walkthrough|feed|notifications|subscribe|done>`
     /// overwrites the persisted stage before the flow starts.
     static let stageArgument = "-cloudfull-onboarding-stage="
     #endif
@@ -115,18 +115,30 @@ enum OnboardingFlowLaunch {
         return nil
     }
 
-    // The numbers screen switches (1.3.12). DEBUG only; each one sits next to `-cloudfull-access=` and never replaces
-    // it. Each returns nil in Release.
+    // The savings path switches. DEBUG only; each one sits next to `-cloudfull-access=` and never replaces it. Each
+    // returns nil in Release.
 
     #if DEBUG
-    /// `-cloudfull-savings=<GB>`: no PhotoKit. The estimate is 44,801 photos, 3,412 videos and `GB` x 1e9 bytes.
+    /// `-cloudfull-savings=<GB>`: no PhotoKit. The estimate is 44,801 photos, 3,412 videos and `GB` iCloud GB
+    /// (binary), so `GB` is what the screen shows before its rounding.
     static let savingsArgument = "-cloudfull-savings="
-    /// `-cloudfull-savings-skip=<underFifty|overMax|noFullAccess|notReady>`: forces that skip.
+    /// `-cloudfull-savings-skip=<a SavingsSkipReason>`: forces that skip.
     static let savingsSkipArgument = "-cloudfull-savings-skip="
     /// `-cloudfull-savings-storefront=<USA|JPN|DEU|BRA|IND|ZZZ>`: replaces the storefront read (ZZZ = not in the table).
     static let savingsStorefrontArgument = "-cloudfull-savings-storefront="
     /// `-cloudfull-savings-slow=<seconds>`: delays the estimator (to test a slow estimate and `notReady`).
     static let savingsSlowArgument = "-cloudfull-savings-slow="
+    /// `-cloudfull-savings-variant=<chat|pile>`: that path, in memory only (the saved word stays as it is).
+    static let savingsVariantArgument = "-cloudfull-savings-variant="
+    /// `-cloudfull-savings-tier=<2TB|6TB|12TB>`: a made-up library that needs that plan (`-cloudfull-savings=` wins).
+    static let savingsTierArgument = "-cloudfull-savings-tier="
+    /// `-cloudfull-savings-reset`: forgets the saved variant and plan before the first read.
+    static let savingsResetArgument = "-cloudfull-savings-reset"
+
+    /// The made-up library size of `-cloudfull-savings-tier=`, in iCloud GB. Nil for any other word.
+    static func savingsGigabytes(forTier word: String) -> Double? {
+        ["2TB": 1_000, "6TB": 4_000, "12TB": 9_000][word]
+    }
 
     private static func value(of prefix: String) -> String? {
         for argument in ProcessInfo.processInfo.arguments where argument.hasPrefix(prefix) {
@@ -136,12 +148,40 @@ enum OnboardingFlowLaunch {
     }
     #endif
 
+    /// True with any `-cloudfull-savings*` argument: the numbers are not this library's.
+    static var usesDebugSavings: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains { $0.hasPrefix("-cloudfull-savings") }
+        #else
+        return false
+        #endif
+    }
+
     /// The library size in GB that replaces the estimate, or nil.
     static var savingsGigabytes: Double? {
         #if DEBUG
         return value(of: savingsArgument).flatMap { Double($0) }
+            ?? value(of: savingsTierArgument).flatMap(savingsGigabytes(forTier:))
         #else
         return nil
+        #endif
+    }
+
+    /// The variant that replaces the saved or drawn one, or nil.
+    static var savingsVariant: SavingsVariant? {
+        #if DEBUG
+        return value(of: savingsVariantArgument).flatMap(SavingsVariant.init(rawValue:))
+        #else
+        return nil
+        #endif
+    }
+
+    /// True with `-cloudfull-savings-reset`.
+    static var resetsSavings: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains(savingsResetArgument)
+        #else
+        return false
         #endif
     }
 
@@ -180,6 +220,10 @@ final class OnboardingFlowStore: ObservableObject {
     static let shared = OnboardingFlowStore()
     /// The UserDefaults key of the persisted `OnboardingStage`.
     nonisolated static let stageKey = "onboarding.flow.stage"
+    /// The variant of the savings path (`chat` or `pile`), saved the first time the path shows and never changed.
+    nonisolated static let savingsVariantKey = "savings.path.variant.v1"
+    /// The plan word of the last savings path that showed (`2TB`, `6TB`, `12TB`): it picks the one-time price.
+    nonisolated static let savingsPlanKey = "savings.path.plan.v1"
 
     /// The starting facts. Tests pass their own.
     struct Inputs {
@@ -206,6 +250,7 @@ final class OnboardingFlowStore: ObservableObject {
     let feedGate: FeedStartGate
     /// True while the video count has run longer than `spinnerDelay`: the
     /// overlay then shows a spinner on the sky. False again when it answers.
+    /// New B shows it for the waits of the paywall step instead (`noteSkyWait`).
     @Published private(set) var isCountSpinnerVisible = false
 
     private let defaults: UserDefaults
@@ -222,6 +267,8 @@ final class OnboardingFlowStore: ObservableObject {
     private var countToken = 0
     /// True while a video count runs (one at a time).
     private var countInFlight = false
+    /// New B: the count that waits for the filter of the first open. The time limit delivers it and not 0.
+    private var keptCount: (token: Int, videos: Int, ms: Int, recounted: Bool)?
     /// How long a video count may take before the flow goes on with 0.
     private let videoCountTimeout: Duration
     /// How long a count may run before the spinner shows (no flash when fast).
@@ -245,8 +292,34 @@ final class OnboardingFlowStore: ObservableObject {
     private let videoCounter: () async -> Int
     /// The letter of the A/B test, asked right before the video count of a first run is sent. A test store says A.
     private let startPath: () -> StartPath
-    /// Sets the filter of the first open. It runs next to the video count of a first run. A test store does nothing.
+    /// Sets the filter of the first open. A first run of path A or old B runs it next to the video count; new B waits for
+    /// it before the feed opens. A test store does nothing.
     private let firstOpenFilter: () async -> Void
+    /// New B: the first feed opens (`StartPathStore.firstFeedOpened`).
+    private let firstFeedOpened: () -> Void
+    /// New B: the tail ended (`StartPathStore.priceCameUp`).
+    private let tailEnded: () -> Void
+    /// New B: asks the store for the facts with no wait on screen.
+    private let quietSettle: () async -> Void
+    private var quietSettleRuns = false
+    /// New B: drops a price that is up, before the screens of the tail.
+    private let clearPrice: () -> Void
+    private let isInBackground: () -> Bool
+    /// The price of the tail that is not raised yet: it waits for the front, or for the closing bin.
+    private var priceWaitsForFront: (() -> Void)?
+    /// True while a sheet or cover is over the app (the bin that still closes).
+    private let sheetIsUp: () -> Bool
+    /// New B, the paywall step: how long the price waits for the library estimate.
+    private let estimateWait: Duration
+    /// Counts the waits for the estimate. A timer of an earlier wait does nothing.
+    private var estimateWaitToken = 0
+    /// True from the first look that finds the app in the background in that wait, until `appCameToFront`.
+    private var estimateWaitIsHeld = false
+    /// The decision that came in that time.
+    private var heldDecision: SavingsDecision?
+    /// True while the paywall step waits on the sky.
+    private var skyWaits = false
+    private var skyToken = 0
     /// Raises the paywall for an entry. Tests record it.
     private let presentPaywall: (OnboardingPaywallEntry) -> Void
     /// How long "The money part" waits for the settled facts before the person stays FULL.
@@ -269,10 +342,14 @@ final class OnboardingFlowStore: ObservableObject {
     /// True when the saved stage at launch was `done` (a restart for the hard paywall needs that).
     private var launchStageWasDone = false
 
-    // MARK: Numbers screen (1.3.12)
+    // MARK: Savings path
 
     /// Reads the library estimate (off the main actor). Nil: this store never estimates (a test store that passes none).
-    private let savingsEstimator: (() async -> LibraryEstimateRun)?
+    private let savingsEstimator: ((LibraryEstimateProgress) async -> LibraryEstimateRun)?
+    /// The estimate that the bin shares (`NextPlanStore`). Nil: this store only reads its own.
+    private let sharedEstimate: NextPlanStore?
+    /// What the store's own run has read so far.
+    private var savingsProgress: LibraryEstimateProgress?
     /// Reads the storefront and the product currency for the price row.
     private let savingsStorefront: () async -> SavingsStorefrontRead
     /// The bundled iCloud+ prices.
@@ -284,17 +361,28 @@ final class OnboardingFlowStore: ObservableObject {
     private let savingsEstimateLimit: Duration
     /// DEBUG: a skip reason from `-cloudfull-savings-skip=` that replaces the estimate. Nil in Release.
     private let savingsForcedSkip: SavingsSkipReason?
+    /// The loaded one-time product of a plan, or nil. Read at the decision: the products may load late.
+    private let savingsProduct: (ICloudTier) -> SavingsProduct?
+    /// `-cloudfull-savings-variant=`: never saved.
+    private let forcedVariant: SavingsVariant?
+    private var productsWatch: AnyCancellable?
     /// Raises the paywall with the band. Tests record it.
-    private let presentSavingsPaywall: (OnboardingPaywallEntry, String) -> Void
+    private let presentSavingsPaywall: (OnboardingPaywallEntry, SavingsPathBand) -> Void
     private var savingsToken = 0
     /// The estimate task, so the paywall or the safety limit can cancel it.
     private var savingsEstimateTask: Task<Void, Never>?
+    /// True while the savings path's estimate is being read: the early size read must not start next to it.
+    private(set) var isReadingLibrary = false
     /// Counts the waits for the facts. A timer of an earlier wait does nothing.
     private var factsToken = 0
     /// The currency of the app's products, read again when the offer is decided (the products may load late).
     private let savingsProductCurrency: () -> String?
     /// The estimator answer and the storefront read of the current estimate. The decision needs both.
     private var savingsRun: LibraryEstimateRun?
+    /// The run the newest offer came from, kept so that new prices can make the offer again. Memory only.
+    private var offeredRun: LibraryEstimateRun?
+    /// `savingsRun` is what an unfinished run had read so far.
+    private var savingsRunIsEarly = false
     private var savingsFront: SavingsStorefrontRead?
     /// True once `savingsStorefrontWait` passed for the current estimate.
     private var savingsStorefrontIsLate = false
@@ -324,19 +412,58 @@ final class OnboardingFlowStore: ObservableObject {
          factsWait: Duration = .seconds(10),
          factsCannotSettle: (() -> Bool)? = nil,
          settleFacts: (() async -> Void)? = nil,
-         savingsEstimator: (() async -> LibraryEstimateRun)? = nil,
+         savingsEstimator: ((LibraryEstimateProgress) async -> LibraryEstimateRun)? = nil,
+         sharedEstimate: NextPlanStore? = nil,
          savingsStorefront: (() async -> SavingsStorefrontRead)? = nil,
          savingsPrices: ICloudPriceTable? = nil,
          savingsStorefrontWait: Duration = .seconds(4),
          savingsEstimateLimit: Duration = .seconds(30),
          savingsProductCurrency: (() -> String?)? = nil,
-         presentSavingsPaywall: ((OnboardingPaywallEntry, String) -> Void)? = nil,
+         presentSavingsPaywall: ((OnboardingPaywallEntry, SavingsPathBand) -> Void)? = nil,
+         savingsProduct: ((ICloudTier) -> SavingsProduct?)? = nil,
+         randomVariant: (() -> SavingsVariant)? = nil,
          startPath: (() -> StartPath)? = nil,
-         firstOpenFilter: (() async -> Void)? = nil) {
+         firstOpenFilter: (() async -> Void)? = nil,
+         isNewB: Bool = false,
+         tailIsOwed: Bool = false,
+         firstFeedOpened: (() -> Void)? = nil,
+         tailEnded: (() -> Void)? = nil,
+         quietSettle: (() async -> Void)? = nil,
+         clearPrice: (() -> Void)? = nil,
+         isInBackground: (() -> Bool)? = nil,
+         estimateWait: Duration = .seconds(4),
+         sheetIsUp: (() -> Bool)? = nil) {
+        let gate = feedGate ?? (inputs != nil ? FeedStartGate() : FeedStartGate.shared)
         self.startPath = startPath ?? (inputs != nil ? { .a } : { StartPathStore.shared.letterNow() })
-        self.firstOpenFilter = firstOpenFilter ?? (inputs != nil ? {} : { await FirstOpenFilter.apply() })
-        self.savingsProductCurrency = savingsProductCurrency ?? (inputs != nil ? { nil } : { OnboardingFlowStore.currentProductCurrency() })
-        self.factsCannotSettle = factsCannotSettle ?? (inputs != nil ? { false } : { NetworkPath.shared.hasAnswer && !NetworkPath.shared.isSatisfied })
+        // New B: a filter that comes after the feed opened changes nothing, so the first video stays.
+        self.firstOpenFilter = firstOpenFilter ?? (inputs != nil ? {} : {
+            await FirstOpenFilter.apply(mayApply: { !(StartPathStore.shared.isNewB && gate.isOpen) })
+        })
+        self.firstFeedOpened = firstFeedOpened ?? (inputs != nil ? {} : { StartPathStore.shared.firstFeedOpened() })
+        self.tailEnded = tailEnded ?? (inputs != nil ? {} : { StartPathStore.shared.priceCameUp() })
+        self.quietSettle = quietSettle ?? (inputs != nil ? {} : {
+            // A saved verdict or a settled unlock: there is nothing to ask.
+            guard !Entitlements.shared.verdictSaved, !Entitlements.shared.access.isUnlockedForOnboarding else { return }
+            await Entitlements.shared.settleNow()
+        })
+        self.clearPrice = clearPrice ?? (inputs != nil ? {} : {
+            if Entitlements.shared.paywallRequest != nil { Entitlements.shared.clearPaywall() }
+        })
+        self.isInBackground = isInBackground ?? (inputs != nil ? { false } : { UIApplication.shared.applicationState == .background })
+        self.estimateWait = estimateWait
+        self.sheetIsUp = sheetIsUp ?? (inputs != nil ? { false } : { HardCoverGuard.sheetIsOpen() })
+        self.savingsProductCurrency = savingsProductCurrency ?? (inputs != nil ? { nil } : { Entitlements.shared.productCurrency })
+        self.savingsProduct = savingsProduct ?? (inputs != nil ? { _ in nil } : { OnboardingFlowStore.liveSavingsProduct($0) })
+        self.forcedVariant = inputs != nil ? nil : OnboardingFlowLaunch.savingsVariant
+        if inputs == nil, OnboardingFlowLaunch.resetsSavings {
+            defaults.removeObject(forKey: Self.savingsVariantKey)
+            SavingsPlanPrice.reset(defaults)
+        }
+        let draw = randomVariant ?? (inputs != nil ? { .chat } : { OnboardingFlowStore.randomSavingsVariant() })
+        self.factsCannotSettle = factsCannotSettle ?? (inputs != nil ? { false } : {
+            Self.factsCannotSettle(offline: NetworkPath.shared.hasAnswer && !NetworkPath.shared.isSatisfied,
+                                   isNewB: StartPathStore.shared.isNewB, verdictSaved: Entitlements.shared.verdictSaved)
+        })
         self.factsWait = factsWait
         self.settleFacts = settleFacts ?? (inputs != nil ? {} : { await Entitlements.shared.settleNow() })
         let facts = inputs ?? Inputs(
@@ -386,7 +513,7 @@ final class OnboardingFlowStore: ObservableObject {
         }
         self.presentPaywall = raisePaywall
         // The band text is set just before the same paywall is raised; `Entitlements` clears it when the paywall closes.
-        let liveSavingsPaywall: (OnboardingPaywallEntry, String) -> Void = inputs != nil
+        let liveSavingsPaywall: (OnboardingPaywallEntry, SavingsPathBand) -> Void = inputs != nil
             ? { entry, _ in raisePaywall(entry) }
             : { entry, band in
                 Entitlements.shared.savingBand = band
@@ -394,8 +521,12 @@ final class OnboardingFlowStore: ObservableObject {
             }
         self.presentSavingsPaywall = presentSavingsPaywall ?? liveSavingsPaywall
         // A test store never reads the library or StoreKit: with no estimator passed it never estimates.
-        let liveEstimator: (() async -> LibraryEstimateRun)? = inputs != nil ? nil : Self.liveSavingsEstimator()
+        let liveEstimator: ((LibraryEstimateProgress) async -> LibraryEstimateRun)? =
+            inputs != nil ? nil : Self.liveSavingsEstimator()
         self.savingsEstimator = savingsEstimator ?? liveEstimator
+        // The DEBUG savings arguments make their own numbers: nothing is shared then.
+        let usesDebugEstimate = OnboardingFlowLaunch.savingsGigabytes != nil || OnboardingFlowLaunch.savingsSlowSeconds != nil
+        self.sharedEstimate = sharedEstimate ?? (inputs != nil || usesDebugEstimate ? nil : NextPlanStore.shared)
         let liveStorefront: () async -> SavingsStorefrontRead = inputs != nil ? Self.emptySavingsStorefront : Self.liveSavingsStorefront()
         self.savingsStorefront = savingsStorefront ?? liveStorefront
         self.savingsPricesOverride = savingsPrices
@@ -403,7 +534,7 @@ final class OnboardingFlowStore: ObservableObject {
         self.savingsEstimateLimit = savingsEstimateLimit
         self.savingsForcedSkip = inputs != nil ? nil : OnboardingFlowLaunch.savingsForcedSkip
         self.adTutorial = adTutorial ?? { AdEvents.shared.tutorialCompleted() }
-        self.feedGate = feedGate ?? (inputs != nil ? FeedStartGate() : FeedStartGate.shared)
+        self.feedGate = gate
         // A test store never touches the real album list.
         self.candidatesPrefetch = candidatesPrefetch
             ?? (inputs != nil ? {} : { WalkthroughCandidatesPrefetch.shared.start() })
@@ -414,7 +545,7 @@ final class OnboardingFlowStore: ObservableObject {
         // saves a stage.
         if inputs == nil {
             StartPathStore.shared.begin(isNewInstall: savedStage == nil && facts.photos == .notDetermined
-                                        && !facts.testShortcut)
+                                        && !facts.testShortcut, savedStage: savedStage)
         }
         // F3, once per install, BEFORE the first launch step: the first-payment
         // seed waits for this key (`FirstPayment.seedIfNeeded`).
@@ -429,17 +560,24 @@ final class OnboardingFlowStore: ObservableObject {
             unlock: facts.unlock,
             testShortcut: facts.testShortcut,
             videosFound: facts.videosFound,
-            walkthroughCounted: Self.loadWalkthroughCounted(defaults))
+            walkthroughCounted: Self.loadWalkthroughCounted(defaults),
+            // The saved word, else a draw held in memory: it is saved only when the path is about to show.
+            savingsVariant: forcedVariant ?? Self.savedVariant(defaults) ?? draw())
         // A visit to iOS Settings that a cold launch followed (iOS ended the app meanwhile): the saved flag comes back
         // into the state, so the next read of `allowed` still continues as allowed. Only for an unfinished first run.
-        if savedStage != nil, savedStage != .done, defaults.bool(forKey: Self.notificationSettingsKey) {
+        if savedStage != nil, savedStage != .done, savedStage != .feed, defaults.bool(forKey: Self.notificationSettingsKey) {
             initial.notificationSettingsOpened = true
-        } else if savedStage == .done {
+        } else if savedStage == .done || savedStage == .feed {
             defaults.removeObject(forKey: Self.notificationSettingsKey)
         }
-        // A resumed first run keeps the letter it has. A new one gets it with the video count.
-        if inputs == nil, savedStage != nil, savedStage != .done {
+        // The letter is there before the first frame (`begin` above), so new B never shows "How it works".
+        if inputs == nil {
             initial.startPath = StartPathStore.shared.letter ?? .a
+            initial.isNewB = StartPathStore.shared.isNewB
+            initial.tailIsOwed = StartPathStore.shared.tailIsOwed
+        } else {
+            initial.isNewB = isNewB
+            initial.tailIsOwed = tailIsOwed
         }
         let effects = OnboardingFlow.reduce(&initial, .launched)
         // A saved never-paid verdict at a cold launch of a finished person with full Photos: the onboarding
@@ -457,6 +595,7 @@ final class OnboardingFlowStore: ObservableObject {
                 Self.hardReplayStartedThisProcess = true
                 self.state = initial
                 self.feedGate.set(initial.feedMayStart)
+                if inputs == nil { connectStartPath(); watchProducts() }
                 run(effects)
                 run(started)
                 noteStill(initial, oldScreen: nil, wasTransitioning: true)
@@ -469,17 +608,122 @@ final class OnboardingFlowStore: ObservableObject {
         }
         self.state = initial
         self.feedGate.set(initial.feedMayStart)
+        if inputs == nil { connectStartPath(); watchProducts() }
         run(effects)
         noteStill(initial, oldScreen: nil, wasTransitioning: true)
         pushContext()
         self.hold.set(initial.holdsFeed)
         if inputs == nil { refreshNotificationStatus() }
         requestVideoCountIfNeeded()
+        noteSkyWait(state.waitsOnSky)
+    }
+
+    /// A plan's price that loads while the savings answer waits for it (`noProduct`) decides at once. `@Published`
+    /// fires before the value is set, hence the hop.
+    private func watchProducts() {
+        productsWatch = Entitlements.shared.$products.dropFirst().map { _ in () }
+            .merge(with: Entitlements.shared.$storefrontCode.dropFirst().map { _ in () })
+            .sink { [weak self] _ in
+                Task { @MainActor in self?.savingsProductsDidChange() }
+            }
+    }
+
+    /// The saved variant, or nil (also for an unknown word).
+    nonisolated static func savedVariant(_ defaults: UserDefaults) -> SavingsVariant? {
+        defaults.string(forKey: savingsVariantKey).flatMap(SavingsVariant.init(rawValue:))
+    }
+
+    /// Half `chat`, half `pile`.
+    nonisolated static func randomSavingsVariant() -> SavingsVariant { Bool.random() ? .chat : .pile }
+
+    private static func liveSavingsProduct(_ plan: ICloudTier) -> SavingsProduct? {
+        let id = StoreProducts.oneTimeID(forPlan: plan.analyticsName)
+        return Entitlements.shared.products.first { $0.id == id }.map {
+            SavingsProduct(id: $0.id, price: $0.price, displayPrice: $0.displayPrice, priceFormatStyle: $0.priceFormatStyle)
+        }
+    }
+
+    /// New B: the first Empty Bin and the end of "You cleared" come from `StartPathStore`.
+    private func connectStartPath() {
+        StartPathStore.shared.onFirstEmpty = { [weak self] in self?.send(.firstBinEmptied) }
+        StartPathStore.shared.onTailDue = { [weak self] in self?.send(.tailDue) }
+    }
+
+    /// New B: the store's facts, asked early and quietly, so the price of a later open is on time. One at a time.
+    func settleFactsQuietly() {
+        guard !quietSettleRuns else { return }
+        quietSettleRuns = true
+        let settle = quietSettle
+        Task { [weak self] in
+            await settle()
+            self?.quietSettleRuns = false
+        }
+    }
+
+    /// Offline the facts cannot settle. New B with a saved never-paid verdict: they still do, because its gate only waits
+    /// for the first store read (5 s at most).
+    nonisolated static func factsCannotSettle(offline: Bool, isNewB: Bool, verdictSaved: Bool) -> Bool {
+        offline && !(isNewB && verdictSaved)
+    }
+
+    /// The app is in front again: a decision and a price of the tail that waited for it go on now.
+    func appCameToFront() {
+        estimateWaitIsHeld = false
+        if let decision = heldDecision {
+            heldDecision = nil
+            send(.savingsDecided(decision))
+        }
+        raiseWaitingPrice()
+    }
+
+    /// New B, the wait for the estimate: nothing is decided in the background. iOS may stop the read there, and the
+    /// session that ended counts nothing.
+    private func estimateWaitHolds() -> Bool {
+        if isInBackground() { estimateWaitIsHeld = true }
+        return estimateWaitIsHeld
+    }
+
+    /// The price at the end of the tail (new B). It is never raised in the background, where the raise can be lost and
+    /// nothing would repair it under the overlay. The saved stage is `done` from here ON DISK ONLY: a kill on the price
+    /// gives the price at the next open, with a close button for 48 hours, and a purchase still ends the flow through
+    /// `finish()`. It is also not raised while the bin still closes: with Notifications allowed the price comes due at
+    /// once, and a raise under a closing sheet can be lost.
+    private func raiseTailPrice(_ raise: @escaping () -> Void) {
+        priceWaitsForFront = { [weak self] in
+            raise()
+            #if DEBUG
+            DiagnosticsLog.shared.log("OnboardingTiming", "tail_price_raised")
+            #endif
+            self?.analytics.track(.laterStage(.price))
+            self?.defaults.set(OnboardingStage.done.rawValue, forKey: Self.stageKey)
+        }
+        raiseWaitingPrice()
+    }
+
+    private func raiseWaitingPrice(after looks: Int = 0) {
+        guard let waiting = priceWaitsForFront else { return }
+        guard state.busy == .paywall else { priceWaitsForFront = nil; return }
+        guard !isInBackground() else { return }        // `appCameToFront` looks again
+        if sheetIsUp(), looks < 50 {                   // the bin is still closing: 5 s at most
+            Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(100))
+                self?.raiseWaitingPrice(after: looks + 1)
+            }
+            return
+        }
+        priceWaitsForFront = nil
+        waiting()
     }
 
     // MARK: Events
 
     func send(_ event: OnboardingEvent) {
+        if event == .paywallClosed, priceWaitsForFront != nil { return }   // no price is up yet: nothing closed
+        if case .savingsDecided(let decision) = event, state.busy == .estimate, estimateWaitHolds() {
+            heldDecision = decision   // `appCameToFront` sends it
+            return
+        }
+        decideIfAboutToBeDue(event)
         let oldCounted = state.walkthroughCounted
         let oldScreen = state.screen
         let wasTransitioning = state.isTransitioning
@@ -489,12 +733,15 @@ final class OnboardingFlowStore: ObservableObject {
         if next.isUnlocked {
             // Access became known while the estimate ran: the reads stop, and nothing of it is counted.
             savingsHeldFacts = []
+            savingsRun = nil
+            offeredRun = nil
             if savingsEstimateTask != nil { stopSavingsEstimate() }
         } else if next.unlock == .locked {
             trackHeldSavingsFacts()
         }
         applyHold(next.holdsFeed)
         run(effects)
+        noteSkyWait(state.waitsOnSky)
         // One step can leave the same screen with a new slide (welcome -> nil -> welcome):
         // the view sees no change then, so the fallback must arm.
         if next.isTransitioning, next.screen != oldScreen || !wasTransitioning { armSlideFallback() }
@@ -538,7 +785,7 @@ final class OnboardingFlowStore: ObservableObject {
         switch stage {
         case .notifications?, .subscribe?: return "1.5"
         case .done?: return "1"
-        case .photos?, .walkthrough?: return "2"
+        case .photos?, .walkthrough?, .feed?: return "2"
         case nil: return photos == .notDetermined ? "2" : "1"
         }
     }
@@ -557,7 +804,7 @@ final class OnboardingFlowStore: ObservableObject {
             screen: state.screen,
             // A finished person (stage done) who resets Photos privacy sees only
             // Allow access: that is not "left the app during onboarding".
-            isReplay: state.isReplay || state.stage == .done,
+            isReplay: state.isReplay || state.stage == .done || state.stage == .feed,
             isReplayRun: state.isReplay,
             busy: state.busy,
             slideEndedAt: slideEnded.flatMap { $0.screen == state.screen ? $0.at : nil },
@@ -574,6 +821,7 @@ final class OnboardingFlowStore: ObservableObject {
     /// a paywall close or a known count start nothing.
     private func requestVideoCountIfNeeded() {
         guard state.videosFound == nil, !countInFlight else { return }
+        guard !(state.isReplay && state.isNewB) else { return }   // the replay of new B has no walk-through
         // A replay always needs the count (also under the UI-test shortcut:
         // without it the replay would wait on the sky).
         guard state.isReplay
@@ -586,10 +834,12 @@ final class OnboardingFlowStore: ObservableObject {
     /// ignored. A spinner shows if the wait passes `spinnerDelay`.
     private func requestVideoCount() {
         // The walk-through's candidate read starts with the count, in parallel.
-        // Only here: the count is requested for full access only.
-        if state.photos.canReadPhotos { candidatesPrefetch() }
+        // Only here: the count is requested for full access only. New B has no walk-through.
+        let isNewB = state.isNewB
+        if state.photos.canReadPhotos, !isNewB { candidatesPrefetch() }
         countToken += 1
         countInFlight = true
+        keptCount = nil
         let token = countToken
         let counter = videoCounter
         let started = ContinuousClock.now
@@ -614,7 +864,24 @@ final class OnboardingFlowStore: ObservableObject {
                 n = await counter()
                 recounted = true
                 // The first candidate read ran while the library had not loaded and may have cached an empty answer.
-                if n > 0 { me.candidatesRestart() }
+                if n > 0, !isNewB { me.candidatesRestart() }
+            }
+            if isNewB, !isReplay {
+                // New B: the feed opens with its filter. The filter starts only after the count (right after the grant
+                // PhotoKit can answer 0, and the filter would save that for ever). The count is kept, so the time limit
+                // delivers it and not 0.
+                let elapsed = started.duration(to: .now).components
+                let ms = firstMs ?? (Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000))
+                guard let me = self, token == me.countToken else { return }
+                guard me.countInFlight else {
+                    // The count was too late and the feed is open: the filter changes nothing now, it only records that.
+                    await filter()
+                    return
+                }
+                me.keptCount = (token, n, ms, recounted)
+                await filter()
+                me.deliverCount(n, token: token, timedOut: false, since: started, isReplay: isReplay, firstCountMs: ms, recounted: recounted)
+                return
             }
             // A first run also sets the filter of the first open. It starts after the count and the flow never waits
             // for it, so path A keeps its times.
@@ -624,12 +891,35 @@ final class OnboardingFlowStore: ObservableObject {
         let timeout = videoCountTimeout
         Task { [weak self] in
             try? await Task.sleep(for: timeout)
+            if let me = self, let kept = me.keptCount, kept.token == token {
+                // Counted, and only the filter is late: the feed opens now.
+                me.deliverCount(kept.videos, token: token, timedOut: false, since: started, isReplay: isReplay,
+                                firstCountMs: kept.ms, recounted: kept.recounted)
+                return
+            }
             self?.deliverCount(0, token: token, timedOut: true, since: started, isReplay: isReplay)
         }
         let delay = spinnerDelay
         Task { [weak self] in
             try? await Task.sleep(for: delay)
-            guard let self, token == self.countToken, self.countInFlight else { return }
+            // New B: "Keep the best" is up during its count, so nothing waits on the sky and VoiceOver says nothing.
+            guard !isNewB, let self, token == self.countToken, self.countInFlight else { return }
+            self.showSpinner()
+        }
+    }
+
+    /// New B, the paywall step: the spinner on the sky while it waits for the facts or the estimate. One spinner
+    /// across both waits.
+    private func noteSkyWait(_ waits: Bool) {
+        guard waits != skyWaits else { return }
+        skyWaits = waits
+        skyToken += 1
+        guard waits else { hideSpinner(); return }
+        let token = skyToken
+        let delay = spinnerDelay
+        Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, token == self.skyToken else { return }
             self.showSpinner()
         }
     }
@@ -729,20 +1019,20 @@ final class OnboardingFlowStore: ObservableObject {
         }
     }
 
-    // MARK: Numbers screen estimate (1.3.12)
+    // MARK: Savings path estimate
 
     /// The live estimator. DEBUG: `-cloudfull-savings=<GB>` replaces the PhotoKit read, `-cloudfull-savings-slow=<s>`
     /// delays it.
-    private static func liveSavingsEstimator() -> () async -> LibraryEstimateRun {
+    private static func liveSavingsEstimator() -> (LibraryEstimateProgress) async -> LibraryEstimateRun {
         let gigabytes = OnboardingFlowLaunch.savingsGigabytes
         let slow = OnboardingFlowLaunch.savingsSlowSeconds
-        return {
+        return { progress in
             if let slow, slow > 0 { try? await Task.sleep(for: .seconds(slow)) }
             if let gigabytes {
-                let estimate = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: Int64(gigabytes * 1e9))
+                let estimate = LibraryEstimate(photos: 44_801, videos: 3_412, bytes: Int64(gigabytes * Double(ICloudTier.bytesPerGB)))
                 return LibraryEstimateRun(estimate: estimate, failure: nil, milliseconds: 0)
             }
-            return await LibrarySizeEstimator.run()
+            return await LibrarySizeEstimator.run(progress: progress)
         }
     }
 
@@ -750,26 +1040,19 @@ final class OnboardingFlowStore: ObservableObject {
     private static func emptySavingsStorefront() async -> SavingsStorefrontRead { SavingsStorefrontRead() }
 
     /// The live storefront read: the code from StoreKit (DEBUG: `-cloudfull-savings-storefront=` replaces it) and the
-    /// currency of the app's monthly product when the products are loaded.
+    /// currency of the app's products when they are loaded.
     private static func liveSavingsStorefront() -> () async -> SavingsStorefrontRead {
         let override = OnboardingFlowLaunch.savingsStorefront
         return {
             let code: String?
             if let override { code = override } else { code = await Storefront.current?.countryCode }
-            return SavingsStorefrontRead(countryCode: code, productCurrency: currentProductCurrency())
+            return SavingsStorefrontRead(countryCode: code, productCurrency: Entitlements.shared.productCurrency)
         }
     }
 
-    /// The currency StoreKit reports for the app's monthly product, or nil while the products are not loaded.
-    private static func currentProductCurrency() -> String? {
-        let products = Entitlements.shared.products
-        let monthly = products.first(where: { $0.id == Entitlements.shared.offeredMonthlyID })
-            ?? products.first(where: { StoreProducts.isMonthly($0.id) })
-        return monthly?.priceFormatStyle.currencyCode
-    }
-
     /// Starts the estimate and the storefront read in parallel, with their time limits. Only the newest start counts,
-    /// and a late answer is dropped.
+    /// and a late answer is dropped. The estimate is the bin's shared one when there is one (or one on its way); only
+    /// else does the store read the library itself.
     private func startSavingsEstimate() {
         if let forced = savingsForcedSkip {
             // Not a direct `send`: this effect can run inside `init`.
@@ -780,6 +1063,8 @@ final class OnboardingFlowStore: ObservableObject {
         savingsToken += 1
         let token = savingsToken
         savingsRun = nil
+        offeredRun = nil
+        savingsRunIsEarly = false
         savingsFront = nil
         savingsStorefrontIsLate = false
         let reader = savingsStorefront
@@ -787,8 +1072,18 @@ final class OnboardingFlowStore: ObservableObject {
         if savingsPricesOverride == nil { Task.detached(priority: .utility) { _ = ICloudPriceTable.shared } }
         savingsEstimateTask?.cancel()
         let recount = recountDelay
+        let progress = LibraryEstimateProgress()
+        savingsProgress = progress
+        let shared = sharedEstimate
+        let read: @MainActor () async -> LibraryEstimateRun = {
+            if let run = await shared?.sharedRun() { return run }
+            // Cancelled while it waited for the shared run: no run of its own then.
+            if Task.isCancelled { return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0) }
+            return await estimator(progress)
+        }
+        isReadingLibrary = true
         savingsEstimateTask = Task { [weak self] in
-            var run = await estimator()
+            var run = await read()
             // The estimate starts right after the access grant, when PhotoKit may not have loaded the library yet:
             // no photos (the videos may answer already), or sizes that cannot be read. Read once more.
             if let recount, run.estimate?.photos == 0 || run.failure == .fewSamples {
@@ -796,7 +1091,7 @@ final class OnboardingFlowStore: ObservableObject {
                 // Cancelled during the wait: a cancelled run, so nothing of the first read is counted.
                 run = Task.isCancelled
                     ? LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: run.milliseconds)
-                    : await estimator()
+                    : await read()
             }
             self?.savingsEstimateFinished(run, token: token)
         }
@@ -817,9 +1112,11 @@ final class OnboardingFlowStore: ObservableObject {
     }
 
     private func savingsEstimateFinished(_ run: LibraryEstimateRun, token: Int) {
+        if token == savingsToken { isReadingLibrary = false }
         // The time is a fact of the run, so even a late run reports it. A person who is already unlocked adds nothing.
         if run.failure != .cancelled {
-            trackSavingsFact(.savingsEstimateMs(run.milliseconds))
+            // A run that began as the early one had one worker: its time says nothing about the estimate.
+            if !run.beganEarly { trackSavingsFact(.savingsEstimateMs(run.milliseconds)) }
             if run.failure == .fewSamples { trackSavingsFact(.savingsEstimateFewSamples) }
         }
         #if DEBUG
@@ -827,6 +1124,12 @@ final class OnboardingFlowStore: ObservableObject {
         #endif
         guard token == savingsToken, state.savingsDecision == nil else { return }
         savingsRun = run
+        savingsRunIsEarly = false
+        // Only a finished answer is shared: an early one is coarse, and the bin makes its own full run.
+        if let library = run.estimate {
+            SavingsPlanPrice.note(bytes: library.bytes, defaults: defaults)
+            sharedEstimate?.adopt(library)
+        }
         decideSavingsIfReady()
     }
 
@@ -845,10 +1148,18 @@ final class OnboardingFlowStore: ObservableObject {
 
     /// The safety limit: no estimate yet is `notReady`, and the reads stop.
     private func savingsLimitPassed(token: Int) {
-        guard token == savingsToken, state.savingsDecision == nil else { return }
+        // New B's wait for the estimate has its own limit, which does not run in the background.
+        guard token == savingsToken, state.savingsDecision == nil, state.busy != .estimate else { return }
+        savingsStorefrontIsLate = true
+        decideFromWhatIsRead()
+        if state.savingsDecision != nil {
+            stopSavingsEstimate()
+            return
+        }
+        // The answer waits for the plan's product: the reads stop, the run is kept.
         if savingsRun != nil {
-            savingsStorefrontIsLate = true
-            decideSavingsIfReady()
+            if savingsRunIsEarly { trackSavingsFact(.savingsEstimateTimedOut) }
+            stopSavingsEstimate()
             return
         }
         trackSavingsFact(.savingsEstimateTimedOut)
@@ -856,11 +1167,43 @@ final class OnboardingFlowStore: ObservableObject {
         send(.savingsDecided(.skip(.notReady)))
     }
 
+    /// The answer is needed now: the finished run, or else what is read so far (the run's last full round). With no
+    /// round done, or no storefront answer within its wait, there is no decision. `final`: the price is due now, so a
+    /// product that has not loaded is the answer `noProduct`.
+    private func decideFromWhatIsRead(final: Bool = false) {
+        guard state.savingsDecision == nil else { return }
+        if savingsRun == nil {
+            // A read of its own with no photos yet may be the library still loading right after the grant: it waits
+            // for the second read, as before.
+            guard savingsFront != nil || savingsStorefrontIsLate,
+                  let library = sharedEstimate?.sharedEstimate
+                    ?? savingsProgress?.estimate.flatMap({ $0.photos > 0 ? $0 : nil }) else { return }
+            savingsRun = LibraryEstimateRun(estimate: library, failure: nil, milliseconds: 0)
+            savingsRunIsEarly = true
+        }
+        decideSavingsIfReady(final: final)
+    }
+
+    /// Before an event that makes the paywall due with no decision yet: decide from what is read. The reducer is pure,
+    /// so a dry run tells whether this event is that one.
+    private func decideIfAboutToBeDue(_ event: OnboardingEvent) {
+        // The decision itself: a dry run of it under `.estimate` with a failed run would decide again, with no end.
+        if case .savingsDecided = event { return }
+        guard savingsEstimateTask != nil || savingsRun != nil, state.savingsDecision == nil else { return }
+        var probe = state
+        let isDue = OnboardingFlow.reduce(&probe, event).contains {
+            if case .track(.savingsDue(.skipped(.notReady), _)) = $0 { return true }
+            return false
+        }
+        if isDue { decideFromWhatIsRead(final: true) }
+    }
+
     /// The paywall is due, so the person is a settled never-paid one and the decision is final. An estimate that
     /// still runs counts `timedOut` and stops.
     private func savingsPaywallWasDue() {
         trackHeldSavingsFacts()
         if savingsEstimateTask != nil, savingsRun == nil { analytics.track(.savingsEstimateTimedOut) }
+        savingsRun = nil
         stopSavingsEstimate()
     }
 
@@ -869,6 +1212,7 @@ final class OnboardingFlowStore: ObservableObject {
         savingsToken += 1
         savingsEstimateTask?.cancel()
         savingsEstimateTask = nil
+        isReadingLibrary = false
     }
 
     /// Estimate analytics. The unlock is often unknown this early: the event waits for the facts.
@@ -886,18 +1230,64 @@ final class OnboardingFlowStore: ObservableObject {
         held.forEach { analytics.track($0) }
     }
 
-    private func decideSavingsIfReady() {
+    /// The products or the App Store country changed. A held answer (the products loaded late) is decided now. An
+    /// offer that exists is made again, so the path never shows one country's amounts before another's price.
+    func savingsProductsDidChange() {
+        if state.savingsDecision == nil {
+            if savingsRun != nil { decideSavingsIfReady() }
+            return
+        }
+        guard case .show? = state.savingsDecision, offeredRun != nil else { return }
+        let reader = savingsStorefront
+        Task { [weak self] in
+            let front = await reader()
+            self?.savingsPricesRead(front)
+        }
+    }
+
+    private func savingsPricesRead(_ front: SavingsStorefrontRead) {
+        guard case .show(let old)? = state.savingsDecision, let run = offeredRun else { return }
+        let decision = makeSavingsDecision(run: run, front: front)
+        guard decision != .show(old) else { return }
+        if state.screen?.isSavingsPath == true {
+            if case .show(let offer) = decision { send(.savingsOfferChanged(offer)) } else { send(.savingsOfferLost) }
+            return
+        }
+        // Before the path starts: decide again from the same numbers, as for the first answer.
+        send(.savingsDecisionDropped)
+        offeredRun = nil
+        savingsRun = run
+        savingsRunIsEarly = false
+        savingsFront = front
+        decideSavingsIfReady()
+    }
+
+    private func makeSavingsDecision(run: LibraryEstimateRun, front: SavingsStorefrontRead) -> SavingsDecision {
+        var front = front
+        // The products may have loaded after the storefront was read: the euro row needs the product currency now.
+        if let currency = savingsProductCurrency() { front.productCurrency = currency }
+        return SavingsDecision.make(run: run, storefront: front,
+                                    table: savingsPricesOverride ?? ICloudPriceTable.shared) { plan in
+            // A person who has seen a lower price keeps it.
+            savingsProduct(SavingsPlanPrice.priceTier(for: plan, defaults: defaults))
+        }
+    }
+
+    /// Decides once the run and the storefront are there. `noProduct` is held until the price is due (`final`): the
+    /// product of the plan may still load.
+    private func decideSavingsIfReady(final: Bool = false) {
         guard let run = savingsRun else { return }
         if run.estimate == nil {
             savingsToken += 1
             send(.savingsDecided(.skip(.notReady)))
             return
         }
-        guard var front = savingsFront ?? (savingsStorefrontIsLate ? SavingsStorefrontRead() : nil) else { return }
-        // The products may have loaded after the storefront was read: the euro row needs the product currency now.
-        if let currency = savingsProductCurrency() { front.productCurrency = currency }
+        guard let front = savingsFront ?? (savingsStorefrontIsLate ? SavingsStorefrontRead() : nil) else { return }
+        let decision = makeSavingsDecision(run: run, front: front)
+        if case .skip(.noProduct) = decision, !final { return }
         savingsToken += 1
-        send(.savingsDecided(SavingsDecision.make(run: run, storefront: front, table: savingsPricesOverride ?? ICloudPriceTable.shared)))
+        if case .show = decision { offeredRun = run }
+        send(.savingsDecided(decision))
     }
 
     // MARK: Effects
@@ -907,7 +1297,7 @@ final class OnboardingFlowStore: ObservableObject {
     private func applyHold(_ held: Bool) {
         holdToken += 1
         if held || holdReleaseDelay == .zero || !hold.isHeld {
-            hold.set(held)
+            setHold(held)
             return
         }
         let token = holdToken
@@ -915,8 +1305,15 @@ final class OnboardingFlowStore: ObservableObject {
             guard let self else { return }
             try? await Task.sleep(for: holdReleaseDelay)
             guard token == holdToken else { return }
-            hold.set(false)
+            setHold(false)
         }
+    }
+
+    private func setHold(_ held: Bool) {
+        #if DEBUG
+        if !held, hold.isHeld { DiagnosticsLog.shared.log("OnboardingTiming", "feed_hold_released") }
+        #endif
+        hold.set(held)
     }
 
     /// A slide that never reports its end (Reduce Motion, nothing to
@@ -943,6 +1340,9 @@ final class OnboardingFlowStore: ObservableObject {
                     Usage.shared.gateLeft(.welcome, via: "continue")
                     let asked = Date()
                     let status = await PhotoLibraryService.shared.requestAccess()
+                    #if DEBUG
+                    DiagnosticsLog.shared.log("OnboardingTiming", "photos_granted_\(PhotosAccess(status))")
+                    #endif
                     Usage.shared.permissionAnswered(status, secondsToAnswer: Int(Date().timeIntervalSince(asked)))
                     // Tell the flow the new answer first. The view reports it
                     // on a later frame, and a Continue tapped in between
@@ -966,12 +1366,45 @@ final class OnboardingFlowStore: ObservableObject {
             case .enableReminderAfterSettings:
                 Task { _ = await reminder.enable() }
             case .presentPaywall(let entry):
-                presentPaywall(entry)
+                let present = presentPaywall
+                if state.inTail { raiseTailPrice { present(entry) } } else { present(entry) }
             case .presentSavingsPaywall(let entry, let band):
-                presentSavingsPaywall(entry, band)
+                let present = presentSavingsPaywall
+                if state.inTail { raiseTailPrice { present(entry, band) } } else { present(entry, band) }
             case .startSavingsEstimate:
                 startSavingsEstimate()
+            case .savingsPathStarted(let variant, let plan):
+                if forcedVariant == nil, Self.savedVariant(defaults) == nil {
+                    defaults.set(variant.rawValue, forKey: Self.savingsVariantKey)
+                }
+                SavingsPlanPrice.notePathStarted(fits: plan, defaults: defaults)
+            case .settleFactsQuietly:
+                settleFactsQuietly()
+            case .clearPrice:
+                clearPrice()
+            case .firstPartDone:
+                // First: the 48 hours start and this open has had "its price", before anything can raise one.
+                firstFeedOpened()
+                albumPrewarm()
+                let reading = feedReadiness?()
+                #if DEBUG
+                DiagnosticsLog.shared.log("OnboardingTiming",
+                                          "continue_tapped_feed_\(reading.map { $0.ready ? "ready" : "loading" } ?? "nil")")
+                #endif
+                if let reading {
+                    Usage.shared.onboardingFeedRevealed(mode: reading.mode, ready: reading.ready)
+                }
+            case .tailFinished:
+                // A tail that ended offline had no price: it comes at the next open, not in the middle of this one.
+                tailEnded()
+                savingsRun = nil
+                offeredRun = nil
+                stopSavingsEstimate()
+                albumPrewarm()
             case .waitForFacts:
+                #if DEBUG
+                DiagnosticsLog.shared.log("OnboardingTiming", "paywall_step_facts")
+                #endif
                 let settle = settleFacts
                 Task { await settle() }
                 let wait = factsWait
@@ -991,10 +1424,35 @@ final class OnboardingFlowStore: ObservableObject {
                     guard let self, waitToken == self.factsToken else { return }   // a later wait owns the state now
                     self.send(.factsWaitTimedOut)
                 }
+            case .waitForEstimate:
+                #if DEBUG
+                DiagnosticsLog.shared.log("OnboardingTiming", "paywall_step_estimate")
+                #endif
+                estimateWaitToken += 1
+                estimateWaitIsHeld = false
+                let token = estimateWaitToken
+                let wait = savingsEstimator == nil ? Duration.zero : estimateWait
+                Task { [weak self] in          // always a Task: this effect can run inside `init`
+                    // Counted in short steps, in front only: a clock goes on while iOS holds the app and its read.
+                    let tick = Duration.milliseconds(100)
+                    var waited = Duration.zero
+                    while waited < wait {
+                        try? await Task.sleep(for: min(tick, wait - waited))
+                        guard let self, token == self.estimateWaitToken, self.state.busy == .estimate else { return }
+                        if !self.estimateWaitHolds() { waited += tick }
+                    }
+                    guard let self, token == self.estimateWaitToken, self.state.busy == .estimate else { return }
+                    // The limit: what is read so far decides, else the price comes with no savings path.
+                    self.savingsStorefrontIsLate = true
+                    self.decideFromWhatIsRead(final: true)
+                    if self.state.busy == .estimate, self.heldDecision == nil { self.send(.savingsDecided(.skip(.notReady))) }
+                }
             case .tutorialCompleted:
                 adTutorial()
             case .finished(let replay):
                 // No paywall can follow: the reads must not run next to the feed, and nothing is `timedOut`.
+                savingsRun = nil
+                offeredRun = nil
                 stopSavingsEstimate()
                 // The first-run overlay is leaving: the album list may load now.
                 albumPrewarm()
