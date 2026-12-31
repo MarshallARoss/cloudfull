@@ -2238,7 +2238,7 @@ def new_b_lines(sessions, asof=None, start=None, today=None, closed=False):
     return lines
 
 STREAK_BANDS = (("1", 1, 1), ("2", 2, 2), ("3-6", 3, 6), ("7-29", 7, 29), ("30+", 30, None))
-STREAK_COUNT_KEYS = ("streak.pill.shown", "streak.welcomeBack.shown", "streak.broken", "streak.bigDay.share",
+STREAK_COUNT_KEYS = ("streak.pill.shown", "streak.pill.tapped", "streak.welcomeBack.shown", "streak.broken", "streak.bigDay.share",
                      "binTip.shown", "binTip.tapped", "binCard.shown", "cleared.closed", "cleared.share",
                      "nextPlan.showMeHow", "nextPlan.planLink", "streakReminder.on", "streakReminder.off")
 CLEARED_KINDS = ("plan", "near", "total", "reached")
@@ -2295,7 +2295,7 @@ def streak_lines(sessions):
     lines.append(f"  Broken streaks: {broken}; opened the app again on a later day after that: {back} ({pct(back, broken)})")
     kinds = "  ".join(f"{k}={n('cleared.shown.' + k)}" for k in CLEARED_KINDS)
     lines.append(f"  After Empty Bin: shown {kinds}  closed={n('cleared.closed')}  share taps={n('cleared.share')}")
-    lines.append(f"  Streak messages: pill={n('streak.pill.shown')}  welcome back={n('streak.welcomeBack.shown')}  "
+    lines.append(f"  Streak messages: pill={n('streak.pill.shown')}  pill taps={n('streak.pill.tapped')}  welcome back={n('streak.welcomeBack.shown')}  "
                  f"big days " + " ".join(f"{d}={n(f'streak.bigDay.shown.{d}')}" for d in (3, 7, 30, 100))
                  + f"  big day share taps={n('streak.bigDay.share')}")
     lines.append(f"  Bin tip: shown={n('binTip.shown')} tapped={n('binTip.tapped')} ({pct(n('binTip.tapped'), n('binTip.shown'))})  bin card shown={n('binCard.shown')}")

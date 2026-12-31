@@ -435,6 +435,11 @@ struct SettingsView: View {
     private var accessSection: some View {
         Section(PaywallCopy.settingsSectionHeader) {
             accessStatusRow
+            // No plan (never in a fork build, whose access is `.fork`): the price screen.
+            if entitlements.access == .locked {
+                Button(PaywallCopy.settingsRowUnlock) { entitlements.raiseSettingsPrice() }
+                    .accessibilityIdentifier("settings_unlock")
+            }
             if entitlements.hasLiveSubscription {
                 Button(PaywallCopy.settingsRowManageSubscription) {
                     showManageSubscriptions = true

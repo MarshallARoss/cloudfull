@@ -110,12 +110,21 @@ struct StreakNumberCard: View {
     }
 }
 
-/// The pill (screens 7 and 8). It takes no touch and goes away by itself.
+/// The pill (screens 7 and 8). A tap on it opens Settings; left alone, it goes away by itself. Only the capsule takes
+/// touches.
 struct StreakPill: View {
     let text: String
+    let onTap: () -> Void
     @ScaledMetric(relativeTo: .subheadline) private var iconSize: CGFloat = 13
 
     var body: some View {
+        Button(action: onTap) { capsule }
+            .buttonStyle(.plain)
+            .accessibilityLabel(text)
+            .accessibilityIdentifier("streak_pill")
+    }
+
+    private var capsule: some View {
         HStack(spacing: 6) {
             StreakBolt(size: iconSize, color: OnboardingStyle.navy)
             Text(text)
@@ -128,10 +137,7 @@ struct StreakPill: View {
         .padding(.vertical, 9)
         .background(Capsule().fill(OnboardingStyle.skyLight))
         .shadow(color: .black.opacity(0.18), radius: 8, y: 3)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(text)
-        .accessibilityIdentifier("streak_pill")
+        .contentShape(Capsule())
     }
 }
 
@@ -315,8 +321,24 @@ enum ShareImage {
 final class StreakCover: ObservableObject {
     static let shared = StreakCover()
     private let count: @MainActor (StreakMessage) -> Void
+    private let countPillSeen: @MainActor () -> Void
+    private let countPillTap: @MainActor () -> Void
+    private let openSettings: @MainActor () -> Void
 
-    init(count: @escaping @MainActor (StreakMessage) -> Void = StreakCover.liveCount) { self.count = count }
+    init(count: @escaping @MainActor (StreakMessage) -> Void = StreakCover.liveCount,
+         countPillSeen: @escaping @MainActor () -> Void = StreakCover.livePillSeen,
+         countPillTap: @escaping @MainActor () -> Void = { Usage.shared.streakPillTapped() },
+         openSettings: @escaping @MainActor () -> Void = { AppModeStore.shared.select(.settings) }) {
+        self.count = count
+        self.countPillSeen = countPillSeen
+        self.countPillTap = countPillTap
+        self.openSettings = openSettings
+    }
+
+    @MainActor static func livePillSeen() {
+        StreakStore.shared.shown()
+        Usage.shared.streakPillShown()
+    }
 
     @MainActor static func liveCount(_ message: StreakMessage) {
         StreakStore.shared.shown()
@@ -357,7 +379,29 @@ final class StreakCover: ObservableObject {
         dismiss()
     }
 
-    func setPill(_ up: Bool) { if pillUp != up { pillUp = up } }
+    /// The pill that is up was counted as shown (and used up).
+    private var pillCounted = false
+
+    func setPill(_ up: Bool) {
+        if up, !pillUp { pillCounted = false }
+        if pillUp != up { pillUp = up }
+    }
+
+    /// Counts the pill that is up as shown, once: after 0.5 s on screen, or when the person taps it earlier.
+    func countPill() {
+        guard pillUp, !pillCounted else { return }
+        pillCounted = true
+        countPillSeen()
+    }
+
+    /// A tap on the pill: the message is used up, the pill goes and Settings opens.
+    func tapPill() {
+        guard pillUp else { return }
+        countPill()
+        countPillTap()
+        setPill(false)
+        openSettings()
+    }
 
     /// The full screen of an earlier day closes (a new day began under it). The new day's message follows the rules.
     func dismissIfNotOf(day: String) {
@@ -390,13 +434,12 @@ struct StreakHost: View {
         ZStack {
             if let pill {
                 VStack {
-                    StreakPill(text: pill)
+                    StreakPill(text: pill, onTap: tapPill)
                         .padding(.top, 30)
                         .padding(.horizontal, 24)
                     Spacer()
                 }
                 .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-                .allowsHitTesting(false)
             }
         }
         .animation(.easeInOut(duration: 0.25), value: pill)
@@ -425,6 +468,12 @@ struct StreakHost: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification).receive(on: DispatchQueue.main)) { _ in dayChanged() }
         .onReceive(NotificationCenter.default.publisher(for: .NSSystemTimeZoneDidChange).receive(on: DispatchQueue.main)) { _ in dayChanged() }
         .onAppear { evaluate() }
+    }
+
+    private func tapPill() {
+        pillToken += 1   // the timers of this pill do nothing more
+        pill = nil
+        cover.tapPill()
     }
 
     private func later() {
@@ -464,8 +513,7 @@ struct StreakHost: View {
                     if token == pillToken { pill = nil; cover.setPill(false) }
                     return
                 }
-                streak.shown()
-                Usage.shared.streakPillShown()
+                cover.countPill()
                 try? await Task.sleep(for: .seconds(max(StreakLaunch.pillSeconds - Self.seenSeconds, 0)))
                 if token == pillToken { pill = nil; cover.setPill(false) }
             }

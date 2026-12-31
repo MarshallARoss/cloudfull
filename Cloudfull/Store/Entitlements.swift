@@ -230,9 +230,15 @@ final class Entitlements: ObservableObject {
     private let hardPriceAppeared: @MainActor () -> Void
     /// New B: a price is on screen (`StartPathStore.priceAppeared`, which starts the clock behind the bin).
     private let priceAppeared: @MainActor () -> Void
+    /// The person asked for the price (`StartPathStore.priceCameUp`): this open gets no price on its own after it.
+    private let priceAsked: @MainActor () -> Void
     /// True when the price screen that is up has a close button: old B before the first Empty Bin; new B for 48 hours
     /// after the price behind the bin.
-    var paywallCanClose: Bool { paywallRequest != nil && plainGate == .hardPaywall && gate == .full }
+    /// The price asked for in Settings always has it while the gate lets the person in, also before the store facts
+    /// settled.
+    var paywallCanClose: Bool {
+        paywallRequest != nil && gate == .full && (plainGate == .hardPaywall || paywallRequest == .settings)
+    }
     /// What the last payment-history read said (read only for a person who looks locked). For the hard reason.
     private var lastHistory = PaymentHistory.empty
     static let everPaidKey = "store.everPaid.v1"
@@ -265,7 +271,9 @@ final class Entitlements: ObservableObject {
                 }
                 // A hard cover (or the path B price at an open) that never appeared was never counted as shown, so it
                 // has no close to count.
-                if !((oldValue == .hardGate || oldValue == .eachOpen) && !hardCoverAppeared) { Usage.shared.paywallClosed(close) }
+                if !((oldValue == .hardGate || oldValue == .eachOpen || oldValue == .settings) && !hardCoverAppeared) {
+                    Usage.shared.paywallClosed(close)
+                }
                 hardCoverAppeared = false
                 deadEndsThisVisit = []
                 pendingPaywallClose = nil
@@ -287,8 +295,10 @@ final class Entitlements: ObservableObject {
     func paywallAppeared() {
         paywallOnScreenCount += 1
         // Before the guard, which leaves for `onboardingEnd`. Here the price is on screen; at the raise it is not sure.
-        if paywallRequest != nil { priceAppeared() }
-        guard let request = paywallRequest, request == .hardGate || request == .eachOpen, !hardCoverAppeared else { return }
+        // Not the price asked for in Settings: it starts no clock.
+        if paywallRequest != nil, paywallRequest != .settings { priceAppeared() }
+        guard let request = paywallRequest, request == .hardGate || request == .eachOpen || request == .settings,
+              !hardCoverAppeared else { return }
         hardCoverAppeared = true
         Usage.shared.paywallShown(request, hardReason: hardReasonNow)
         // The ad event goes once per person: this cover re-raises on its own and at every launch.
@@ -485,10 +495,12 @@ final class Entitlements: ObservableObject {
          startPathHolds: @escaping @MainActor () -> Bool = { StartPathStore.shared.holdsHardPrice },
          hardPriceAppeared: @escaping @MainActor () -> Void = { StartPathStore.shared.hardPriceAppeared() },
          priceAppeared: @escaping @MainActor () -> Void = { StartPathStore.shared.priceAppeared() },
+         priceAsked: @escaping @MainActor () -> Void = { StartPathStore.shared.priceCameUp() },
          installKindNote: @escaping @MainActor (AppTransactionFacts) -> Void = { InstallKind.note($0) }) {
         self.startPathHolds = startPathHolds
         self.hardPriceAppeared = hardPriceAppeared
         self.priceAppeared = priceAppeared
+        self.priceAsked = priceAsked
         self.installKindNote = installKindNote
         self.firstReadCap = firstReadCap
         #if DEBUG
@@ -1083,6 +1095,17 @@ final class Entitlements: ObservableObject {
         purchaseInFlight = false
         deadEndsThisVisit = []
         paywallRequest = .eachOpen
+    }
+
+    /// The price the person asks for with the Settings row, at any time with no plan, also before the first Empty Bin.
+    /// It has the close button. Like the hard cover it is counted when it appears (`paywallAppeared`).
+    func raiseSettingsPrice() {
+        guard access == .locked, paywallRequest == nil else { return }
+        purchasedThisVisit = false
+        purchaseInFlight = false
+        deadEndsThisVisit = []
+        priceAsked()
+        paywallRequest = .settings
     }
 
     /// The reason to record when the paywall raised now is a hard one (also the onboarding-end

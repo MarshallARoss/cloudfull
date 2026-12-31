@@ -808,6 +808,7 @@ final class Usage {
         bump("streak.broken", userEvent: false, poseTwin: false)
     }
     func streakPillShown() { bump("streak.pill.shown", userEvent: false, poseTwin: false) }
+    func streakPillTapped() { bump("streak.pill.tapped", poseTwin: false) }
     func streakBigDayShown(_ day: Int) { bump("streak.bigDay.shown.\(day)", userEvent: false, poseTwin: false) }
     func streakBigDayShare() { bump("streak.bigDay.share", poseTwin: false) }
     func streakWelcomeBackShown() { bump("streak.welcomeBack.shown", userEvent: false, poseTwin: false) }
