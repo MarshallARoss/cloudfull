@@ -619,7 +619,7 @@ struct PaywallView: View {
 
     // MARK: - The saving band (1.3.12)
 
-    /// The yearly saving ("$24") for the band under the Monthly card, or nil. It shows only for the paywall that the
+    /// The saving ("$120") for the band under the Monthly card, or nil. It shows only for the paywall that the
     /// numbers screen's "Start saving" raises (`Entitlements.savingBand`) and only for the two onboarding sources.
     private var savingBandText: String? {
         Self.savingBandText(band: entitlements.savingBand, source: entitlements.paywallRequest ?? source,
@@ -913,17 +913,17 @@ struct PaywallSupportText: View {
 
 // MARK: - The saving band (1.3.12)
 
-/// The navy band at the bottom of the Monthly card: "Cloudfull can save you $24 a year", with the amount and the
-/// period in a heavier weight. Internal for the layout tests.
+/// The navy band at the bottom of the Monthly card: "Cloudfull can save you $120", with the amount in a heavier
+/// weight. Internal for the layout tests.
 struct PaywallSavingBand: View {
-    /// The formatted yearly saving, for example "$24".
+    /// The formatted saving, for example "$120": the amount of the numbers screen.
     let amount: String
 
     @ScaledMetric(relativeTo: .headline) private var iconSize: CGFloat = 22
 
-    /// The localized sentence with the markdown bold part (`**%@ a year**`) set in heavy (800).
+    /// The localized sentence with the markdown bold part (`**%@**`) set in heavy (800).
     static func sentence(_ amount: String, font: Font = .headline) -> AttributedString {
-        var text = AttributedString(localized: "Cloudfull can save you **\(amount) a year**")
+        var text = AttributedString(localized: "Cloudfull can save you **\(amount)**")
         for run in text.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
             text[run.range].font = font.weight(.heavy)
         }
@@ -986,7 +986,7 @@ private struct PaywallMonthlyCardStyle: ProductViewStyle {
     let eyebrow: String
     let priceSize: CGFloat
     var trial: PaywallTrialLine?
-    /// The yearly saving ("$24") for the navy band at the bottom of the card (1.3.12). nil = no band.
+    /// The saving ("$120") for the navy band at the bottom of the card (1.3.12). nil = no band.
     var savingBand: String? = nil
     var onUnavailable: (Usage.PurchaseProduct) -> Void = { _ in }
     /// Try again, for a monthly product that did not load.

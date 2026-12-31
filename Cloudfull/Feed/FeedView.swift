@@ -4517,7 +4517,6 @@ private struct FeedPageContent: View {
         // accessibility identifier below instead of placing one.
         return VStack(spacing: spacing) {
             likeButton(rail)
-                .startSideTip(.keep, shows: tips.contains(.keep), mirrored: duoLayout.isMirrored)
             shareButton
                 .startSideTip(.share, shows: tips.contains(.share), mirrored: duoLayout.isMirrored)
             albumButton
@@ -4572,7 +4571,6 @@ private struct FeedPageContent: View {
             }
             likeButton(rail)
                 .duoGuideMark("rail.keep", color: .indigo, active: isActive)
-                .startSideTip(.keep, shows: tips.contains(.keep), mirrored: duoLayout.isMirrored)
             shareButton
                 .duoGuideMark("rail.share", color: .indigo, active: isActive)
                 .startSideTip(.share, shows: tips.contains(.share), mirrored: duoLayout.isMirrored)

@@ -8519,6 +8519,77 @@
         }
       }
     },
+    "Cloudfull can save you **%@**" : {
+      "comment" : "Paywall: navy band under the Monthly card. %@ = the saving with its currency, e.g. \"$120\", the same amount as the numbers screen before it. No period (a year, 5 years) in the words. Keep the ** markers: the words between them are shown in a heavier weight. Two lines are allowed, but never one or two words alone on the last line. Keep Cloudfull as it is.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull kann dir **%@** sparen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull can save you **%@**"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull puede ahorrarte **%@**"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull puede ahorrarte **%@**"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull peut vous faire économiser **%@**"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull può aiutarti a risparmiare **%@**"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfullで**%@**節約できます"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull로 **%@** 아낄 수 있어요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Com o Cloudfull, você pode economizar **%@**"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 可为你省下 **%@**"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloudfull 可為你省下 **%@**"
+          }
+        }
+      }
+    },
     "Cloudfull Needs Your Whole Library" : {
       "comment" : "Photo permission gate: title when access is limited.",
       "localizations" : {
@@ -8645,77 +8716,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Cloudfull 可為你省下"
-          }
-        }
-      }
-    },
-    "Cloudfull can save you **%@ a year**" : {
-      "comment" : "Paywall: navy band under the Monthly card. %@ = the yearly saving with its currency, e.g. \"$24\". Keep the ** markers: the words between them are shown in a heavier weight. Two lines are allowed, but never one or two words alone on the last line. Keep Cloudfull as it is.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull kann dir **%@ im Jahr** sparen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull can save you **%@ a year**"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull puede ahorrarte **%@ al año**"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull puede ahorrarte **%@ al año**"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull peut vous faire économiser **%@ par an**"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull può aiutarti a risparmiare **%@ l’anno**"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfullで年間**%@**節約できます"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull로 연간 **%@** 아낄 수 있어요"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Com o Cloudfull, você pode economizar **%@ por ano**"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull 每年可为你省下 **%@**"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cloudfull 每年可為你省下 **%@**"
           }
         }
       }
@@ -13933,6 +13933,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "我清理了 %@！"
+          }
+        }
+      }
+    },
+    "I like overpaying" : {
+      "comment" : "Onboarding, screen 5: button that skips the daily reminder. A joke about paying too much for iCloud: translate the joke, not the words. Keep it short.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ich zahle gern drauf"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Me encanta pagar de más"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Me encanta pagar de más"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "J’adore payer trop cher"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adoro pagare troppo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "払いすぎるのが好き"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "돈 더 내는 게 좋아요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adoro pagar mais caro"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我就爱多花钱"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我就愛多花錢"
           }
         }
       }
@@ -19338,6 +19403,136 @@
         }
       }
     },
+    "People with a daily reminder\nclean %lldx more storage and\npay less for iCloud." : {
+      "comment" : "Onboarding, screen 5: the navy band in 3 lines. Fixed line breaks: choose your own break points (\\n) or leave them out. Same words as the one-line entry.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit täglicher Erinnerung räumst\ndu %lld-mal so viel Speicher frei\nund zahlst weniger für iCloud."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con un aviso diario se libera\n%lld veces más espacio y se\npaga menos por iCloud."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con un aviso diario se libera\n%lld veces más espacio y se\npaga menos por iCloud."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec un rappel quotidien, on\nlibère %lld fois plus d’espace et\non paie moins pour iCloud."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chi ha un promemoria al giorno\nlibera %lld volte più spazio e\npaga meno per iCloud."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "毎日リマインダーを使う人は、\n空ける容量が%lld倍。\niCloudの支払いも減らせます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매일 알림을 받는 사람은\n저장 공간을 %lld배 더 비우고\niCloud 요금을 덜 내요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quem usa um lembrete diário\nlibera %lld vezes mais espaço\ne paga menos pelo iCloud."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启每日提醒的人，\n清理出的空间是其他人的 %lld 倍，\niCloud 花费也更少。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟每日提醒的人，\n清出的空間是其他人的 %lld 倍，\niCloud 費用也更少。"
+          }
+        }
+      }
+    },
+    "People with a daily reminder clean %lldx more storage and pay less for iCloud." : {
+      "comment" : "Onboarding, screen 5: navy band under the time wheel. %lld = how many times more storage (10). Keep the number as %lld. At most 4 short lines, never one or two words alone on the last line. Keep iCloud as it is.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit täglicher Erinnerung räumst du %lld-mal so viel Speicher frei und zahlst weniger für iCloud."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con un aviso diario se libera %lld veces más espacio y se paga menos por iCloud."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con un aviso diario se libera %lld veces más espacio y se paga menos por iCloud."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Avec un rappel quotidien, on libère %lld fois plus d’espace et on paie moins pour iCloud."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chi ha un promemoria al giorno libera %lld volte più spazio e paga meno per iCloud."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "毎日リマインダーを使う人は、空ける容量が%lld倍。iCloudの支払いも減らせます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매일 알림을 받는 사람은 저장 공간을 %lld배 더 비우고 iCloud 요금을 덜 내요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quem usa um lembrete diário libera %lld vezes mais espaço e paga menos pelo iCloud."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启每日提醒的人，清理出的空间是其他人的 %lld 倍，iCloud 花费也更少。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟每日提醒的人，清出的空間是其他人的 %lld 倍，iCloud 費用也更少。"
+          }
+        }
+      }
+    },
     "Photo" : {
       "comment" : "media type: filter, and bin item (VoiceOver).",
       "localizations" : {
@@ -19724,6 +19919,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "照片也能滑"
+          }
+        }
+      }
+    },
+    "Pick a reminder time" : {
+      "comment" : "Onboarding, screen 5: header of the box with the time wheel. One line.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle eine Uhrzeit"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige la hora del aviso"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige la hora del aviso"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choisissez l’heure du rappel"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scegli l’ora del promemoria"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リマインダーの時刻を選ぶ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "알림 시간을 골라 주세요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escolha a hora do lembrete"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择提醒时间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選擇提醒時間"
           }
         }
       }
@@ -23433,6 +23693,136 @@
         }
       }
     },
+    "Set a daily notification to sort\nwhat you shot on this date." : {
+      "comment" : "Onboarding: screen 5 text in 2 lines. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richte eine tägliche Mitteilung ein, um\nAufnahmen von diesem Tag zu sortieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa un aviso diario para ordenar\nlo que capturaste en esta fecha."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa un aviso diario para ordenar\nlo que capturaste en esta fecha."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activez une notification par jour pour trier\nce que vous avez pris à cette date."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attiva una notifica al giorno per riordinare\nciò che hai ripreso in questa data."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "毎日の通知で、\n過去の今日に撮ったものを整理しよう。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매일 알림을 설정하고\n과거의 오늘 찍은 것들을 정리해 보세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ative um aviso diário para organizar\no que você registrou nesta data."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置每日通知，\n整理往年今天拍的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定每日通知，\n整理往年今天拍的內容。"
+          }
+        }
+      }
+    },
+    "Set a daily notification to sort what you shot on this date." : {
+      "comment" : "Onboarding: screen 5 text.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richte eine tägliche Mitteilung ein, um Aufnahmen von diesem Tag zu sortieren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa un aviso diario para ordenar lo que capturaste en esta fecha."
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa un aviso diario para ordenar lo que capturaste en esta fecha."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activez une notification par jour pour trier ce que vous avez pris à cette date."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attiva una notifica al giorno per riordinare ciò che hai ripreso in questa data."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "毎日の通知で、過去の今日に撮ったものを整理しよう。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "매일 알림을 설정하고 과거의 오늘 찍은 것들을 정리해 보세요."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ative um aviso diário para organizar o que você registrou nesta data."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置每日通知，整理往年今天拍的内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "設定每日通知，整理往年今天拍的內容。"
+          }
+        }
+      }
+    },
     "Settings" : {
       "comment" : "Settings: the app's Settings tab name.",
       "localizations" : {
@@ -27009,71 +27399,6 @@
         }
       }
     },
-    "Tap to keep" : {
-      "comment" : "Start tip bubble pointing at the Keep button. Keep it very short.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tippen: Behalten"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toca para conservar"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toca para conservar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Touchez pour garder"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tocca: Tieni"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "タップでキープ"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "탭해서 보관"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toque para guardar"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "轻点保留"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "點一下保留"
-          }
-        }
-      }
-    },
     "Tap to share" : {
       "comment" : "Start tip bubble pointing at the Share button. Keep it very short.",
       "localizations" : {
@@ -30135,136 +30460,6 @@
         }
       }
     },
-    "Want a daily notification to sort\nwhat you shot on this date?" : {
-      "comment" : "Onboarding: screen 5 text in 2 lines. Fixed line breaks for this screen: choose your own break points (\\n) or leave them out. Same words as the one-line entry.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lust auf eine tägliche Mitteilung, um\nAufnahmen von diesem Tag zu sortieren?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Quieres un aviso diario para ordenar\nlo que capturaste en esta fecha?"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Quieres un aviso diario para ordenar\nlo que capturaste en esta fecha?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Une notification par jour pour trier\nce que vous avez pris à cette date ?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vuoi una notifica al giorno per riordinare\nciò che hai ripreso in questa data?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "過去の今日に撮ったものを整理する通知を\n毎日受け取りますか？"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "과거의 오늘 찍은 것들을 정리하는\n알림을 매일 받아 볼래요?"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quer um aviso diário para organizar\no que você registrou nesta data?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要不要每天收到通知，\n整理往年今天拍的内容？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要不要每天收到通知，\n整理往年今天拍的內容？"
-          }
-        }
-      }
-    },
-    "Want a daily notification to sort what you shot on this date?" : {
-      "comment" : "Onboarding: screen 5 text.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lust auf eine tägliche Mitteilung, um Aufnahmen von diesem Tag zu sortieren?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Quieres un aviso diario para ordenar lo que capturaste en esta fecha?"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Quieres un aviso diario para ordenar lo que capturaste en esta fecha?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Une notification par jour pour trier ce que vous avez pris à cette date ?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vuoi una notifica al giorno per riordinare ciò che hai ripreso in questa data?"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "過去の今日に撮ったものを整理する通知を、毎日受け取りますか？"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "과거의 오늘 찍은 것들을 정리하는 알림을 매일 받아 볼래요?"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quer um aviso diário para organizar o que você registrou nesta data?"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要不要每天收到通知，整理往年今天拍的内容？"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "要不要每天收到通知，整理往年今天拍的內容？"
-          }
-        }
-      }
-    },
     "Want a daily “On this day”?" : {
       "comment" : "Done-for-today page: question about the daily notification.",
       "localizations" : {
@@ -32239,67 +32434,67 @@
         }
       }
     },
-    "Your bin is full of stuff. Tap it" : {
-      "comment" : "Start tip bubble pointing at the bin button once things were deleted. Keep it short.",
+    "Your bin is full of stuff. Empty it" : {
+      "comment" : "Start tip bubble pointing at the bin button once things were deleted. Keep it short. Use the same word for \"empty\" as the button Empty Bin.",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein Müll ist voll. Tippe drauf"
+            "value" : "Dein Müll ist voll. Leere ihn"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu papelera está llena. Tócala"
+            "value" : "Tu papelera está llena. Vacíala"
           }
         },
         "es-419" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu papelera está llena. Tócala"
+            "value" : "Tu papelera está llena. Vacíala"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Corbeille pleine. Touchez-la"
+            "value" : "Corbeille pleine. Videz-la"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il cestino è pieno. Toccalo"
+            "value" : "Il cestino è pieno. Svuotalo"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ゴミ箱がいっぱい。タップ"
+            "value" : "ゴミ箱がいっぱい。空にしよう"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "휴지통이 가득해요. 탭하세요"
+            "value" : "휴지통이 가득해요. 비워 주세요"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sua Lixeira está cheia. Toque"
+            "value" : "Sua Lixeira está cheia. Esvazie"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "垃圾桶满了，点它"
+            "value" : "垃圾桶满了，清空它"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "垃圾桶滿了，點它"
+            "value" : "垃圾桶滿了，清空它"
           }
         }
       }

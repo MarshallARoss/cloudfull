@@ -468,7 +468,7 @@ private struct Machine {
         // The visit was already counted when the numbers screen showed, so this branch does not count it again.
         if s.screen == .savings, case .show(let offer)? = s.savingsDecision {
             s.busy = .paywall
-            fx.append(.presentSavingsPaywall(entry: entry, band: offer.bandText))
+            fx.append(.presentSavingsPaywall(entry: entry, band: offer.savingText(years: s.savingsYears)))
             return
         }
         guard s.screen == .subscribe else {
@@ -501,7 +501,7 @@ private struct Machine {
         let entry = s.pendingPaywall ?? .onboardingEnd
         if s.gateHard {
             s.busy = .paywall
-            fx.append(.presentSavingsPaywall(entry: entry, band: offer.bandText))
+            fx.append(.presentSavingsPaywall(entry: entry, band: offer.savingText(years: s.savingsYears)))
         } else {
             s.busy = .facts
             fx.append(.waitForFacts)

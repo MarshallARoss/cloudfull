@@ -29,18 +29,19 @@ enum StartPath: String {
 enum StartTip: String, CaseIterable {
     case swipe, keep, share, shrink, delete, filter, bin, emptyBin
 
-    /// The tips that show at the same time, after the first swipe.
-    static let tools: [StartTip] = [.keep, .share, .shrink, .delete]
+    /// The tips that show at the same time, after the first swipe. Keep has none (owner, 2026-12-30); its case stays
+    /// for the word that old installs saved and for the count of the people who used Keep.
+    static let tools: [StartTip] = [.share, .shrink, .delete]
 
     var text: String {
         switch self {
         case .swipe: return String(localized: "Swipe up to scroll")
-        case .keep: return String(localized: "Tap to keep")
+        case .keep: return ""   // no bubble
         case .share: return String(localized: "Tap to share")
         case .shrink: return String(localized: "Tap to shrink")
         case .delete: return String(localized: "Tap to delete")
         case .filter: return String(localized: "Choose what you see")
-        case .bin: return String(localized: "Your bin is full of stuff. Tap it")
+        case .bin: return String(localized: "Your bin is full of stuff. Empty it")
         case .emptyBin: return String(localized: "Tap Empty Bin")
         }
     }
@@ -59,7 +60,7 @@ enum StartTip: String, CaseIterable {
 
     /// The tips on the video feed now. Pure, for the tests.
     ///
-    /// The swipe comes first, alone. Then the four tools, all at once, and each one goes when it was used (also when
+    /// The swipe comes first, alone. Then the three tools, all at once, and each one goes when it was used (also when
     /// that was before the first swipe). Shrink shows only on a video that can be shrunk; on any other video it does
     /// not hold up the next tip. Then the filter. Then the bin, which stays until the bin was emptied. With nothing in
     /// the bin there is nothing to empty, so Delete shows again.
