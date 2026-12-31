@@ -462,6 +462,10 @@ class NewBMainLines(unittest.TestCase):
         self.assertEqual([N["week"]["rows"][k] for k in ("feed", "swiped", "emptied", "price", "later")], [1, 0, 0, 0, 0])
         self.assertEqual([N["ever"]["rows"][k] for k in ("feed", "swiped", "emptied", "price", "later")], [2, 2, 2, 2, 1])
 
+    def test_a_price_from_settings_is_a_price(self):
+        self.assertFalse(U.ab_flags([sess("s", app=APP, day=DAY, counts=FEED)])["price"])
+        self.assertTrue(U.ab_flags([sess("s", app=APP, day=DAY, counts={**FEED, "paywall.shown.settings": 1})])["price"])
+
     def test_a_payment_on_day_9_after_a_trial_is_in_the_14_day_line_only(self):
         paid = {"firstPaid.monthly": 1}
         S = [nb("d9", TRIAL, day0()), nb("d9", paid, day0({"daysToFirst.paid": "9"}), day="2027-01-13", dsi=9),

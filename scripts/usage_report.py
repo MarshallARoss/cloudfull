@@ -1942,7 +1942,8 @@ def ab_flags(rs):
     return {"photos": _allowed_photos(rs), "feed": has("onboarding.completed"),
             "swiped": has("swipes.videos", "swipes.photos"), "tool": action("keep", "share", "shrink", "delete"),
             "binned": action("delete") or has("shrink.done"), "emptied": has("bin.emptiedCount"),
-            "price": has("paywall.shown.onboardingEnd", "paywall.shown.eachOpen", "paywall.shown.hardGate"),
+            "price": has("paywall.shown.onboardingEnd", "paywall.shown.eachOpen", "paywall.shown.hardGate",
+                          "paywall.shown.settings"),
             "later": any((valid_dsi(r) or 0) >= 1 for r in rs),
             "trial": trial, "paidNoTrial": monthly_paid_install(rs) and not trial,
             "lifetime": has("purchase.lifetime.success", "firstPaid.lifetime")}
