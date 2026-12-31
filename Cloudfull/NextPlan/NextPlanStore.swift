@@ -408,6 +408,14 @@ final class NextPlanStore: ObservableObject {
         return result.screen
     }
 
+    /// Whether the run that is on its way can still end in a bar, as far as its rounds say now. No round yet: yes. A
+    /// small library has no plan to go down to, so its screen shows no bar that waits.
+    func mayGetABar(clearedNow: Int64, reclaimedTotal: Int64) -> Bool {
+        guard let estimate else { return true }
+        return NextPlanMath.resolve(librarySize: estimate, clearedTotal: reclaimedTotal, clearedNow: clearedNow,
+                                    libraryFreed: lastLibraryFreed, reachedBefore: reachedTiers, aim: aim).target != nil
+    }
+
     /// The bin card, or nil.
     func card(reclaimedTotal: Int64, pendingBytes: Int64) -> NextPlanMath.BinCard? {
         let live = aim.flatMap { reachedTiers.contains($0.analyticsName) ? nil : $0 }

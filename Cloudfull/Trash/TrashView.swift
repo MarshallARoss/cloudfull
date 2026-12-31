@@ -230,7 +230,8 @@ struct TrashView: View {
         planBarTask?.cancel()
         clearedCounter.start()
         var content = makeCleared(bytes: bytes, isEstimated: isEstimated, firstOfPathB: firstOfPathB)
-        guard nextPlan.isEstimating else {
+        guard nextPlan.isEstimating,
+              nextPlan.mayGetABar(clearedNow: bytes, reclaimedTotal: trashService.reclaimedBytes) else {
             clearedContent = content
             return
         }

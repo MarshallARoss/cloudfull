@@ -364,6 +364,25 @@ struct BinTipTests {
         }
     }
 
+    @Test("No bar waits for a small library: the first round already says that there is no plan to go down to")
+    func smallLibraryHasNoWaitingBar() async throws {
+        for (library, bar) in [(Int64(20), false), (60, true)] {
+            let store = NextPlanStore(defaults: defaults(), estimator: { progress in
+                try? await Task.sleep(for: .milliseconds(100))
+                progress.publish(LibraryEstimate(photos: 10, videos: 5, bytes: Self.gib(library)))
+                try? await Task.sleep(for: .milliseconds(400))
+                return Self.run(library)
+            }, isFullAccess: { true })
+            store.startEstimate()
+            #expect(store.mayGetABar(clearedNow: gib(2), reclaimedTotal: gib(2)), "no round yet")
+            try await Task.sleep(for: .milliseconds(250))
+            store.binWasEmptied(freed: gib(2))
+            #expect(store.isEstimating)
+            #expect(store.mayGetABar(clearedNow: gib(2), reclaimedTotal: gib(2)) == bar)
+            await store.waitForRun()
+        }
+    }
+
     private func cleared(_ screen: NextPlanScreen, bar: ClearedContent.PlanBar = .known, reached: ICloudTier? = nil,
                          band: String? = nil) -> ClearedContent {
         ClearedContent(bytes: 2_000_000_000, isEstimated: false, total: 2_000_000_000, screen: screen, showsShare: false,
