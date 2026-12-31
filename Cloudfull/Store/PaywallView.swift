@@ -942,9 +942,18 @@ struct PaywallOncePrice: View {
     let size: CGFloat
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    #if DEBUG
+    /// Picture tests only: an amount in another country's money, shown in place of the loaded product's own, because
+    /// the simulated store sells in US dollars. Nothing outside the tests sets it.
+    static var picturePrice: (amount: Decimal, style: Decimal.FormatStyle.Currency)?
+    #endif
+
     /// The product's price in its own style with no thousands separator, or "—" while it is not loaded.
     static func price(_ configuration: ProductViewStyleConfiguration) -> String {
         if case .success(let product) = configuration.state {
+            #if DEBUG
+            if let picturePrice { return PriceText.offer(picturePrice.amount, style: picturePrice.style) }
+            #endif
             return PriceText.offer(product.price, style: product.priceFormatStyle)
         }
         return PaywallCopy.pricePlaceholder
