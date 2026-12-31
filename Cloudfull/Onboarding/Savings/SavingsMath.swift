@@ -32,6 +32,7 @@ struct SavingsOffer: Equatable, Sendable {
     let fits: ICloudTier
     /// The next smaller tier. The person can reach it by deleting `deleteGB`.
     let smaller: ICloudTier
+    /// In GB of file size (decimal), not in iCloud GB as `libraryGB`.
     let deleteGB: Int
     /// ISO 4217 code of the storefront's price row.
     let currency: String
@@ -86,13 +87,13 @@ enum SavingsMath {
         min(max(shownGB(bytes: bytes), 5 * (smallerCapacity / 5 + 1)), 5 * (capacity / 5))
     }
 
-    /// The GB to delete to fit the smaller tier: the next multiple of 5 strictly above the excess, of the shown size
-    /// and of the exact size. So `library - result` is below `smallerCapacity`, and the exact library minus `result`
-    /// is below it too (a size that was rounded down does not promise too little).
+    /// The GB to delete to fit the smaller tier, in the GB of file sizes (1,000,000,000 bytes), as the app counts every
+    /// deleted byte (`Fmt.bytes`). The excess is taken from the larger of the exact bytes and the shown iCloud size,
+    /// and the result is the next multiple of 5 strictly above it. So a person who clears this much fits the plan.
     static func deleteGB(library: Int, smallerCapacity: Int, bytes: Int64 = 0) -> Int {
-        let exact = Int((gigabytes(bytes) - Double(smallerCapacity)).rounded(.down))
-        let excess = max(library - smallerCapacity, exact, 0)
-        return 5 * (excess / 5 + 1)
+        let shown = Int64(library) * ICloudTier.bytesPerGB
+        let excess = max(max(bytes, shown) - Int64(smallerCapacity) * ICloudTier.bytesPerGB, 0)
+        return 5 * (Int(excess / 5_000_000_000) + 1)
     }
 
     /// The decimals a currency shows. JPY and KRW have no minor unit, so they use 0. A currency where a year of the

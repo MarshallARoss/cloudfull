@@ -93,13 +93,16 @@ struct NextPlanMathTests {
         // 47.5 GB is exactly 0.95 of 50 GB: reached. The bin held 15 GB, so the library was 62.5 GB before.
         let atEdge = screen(s: 47.5, t: 15, c: 15)
         #expect(atEdge == .reached(tier: .gb50, fitsBefore: .gb200))
-        // Just above 0.95: not "You did it!". The least shown is About 1 GB to go.
+        // Just above 0.95: not "You did it!". The library fits the plan, so there is no "to go": a full bar.
         guard case .plan(let tier, let toGo, _) = screen(s: 47.6, t: 15, c: 15) else { Issue.record("not a plan screen"); return }
         #expect(tier == .gb50)
-        #expect(toGo == ICloudTier.bytesPerGB)
-        // Exactly 50 GB or just under, and the library was over before: still "1 GB to go".
-        guard case .plan(_, let toGoAtTarget, _) = screen(s: 50, t: 15, c: 15) else { Issue.record("not a plan screen"); return }
-        #expect(toGoAtTarget == ICloudTier.bytesPerGB)
+        #expect(toGo == 0)
+        // Exactly the plan, and the library was over before: still a full bar.
+        guard case .plan(_, let toGoAtTarget, let full) = screen(s: 50, t: 15, c: 15) else { Issue.record("not a plan screen"); return }
+        #expect(toGoAtTarget == 0 && full == 1)
+        // Just over the plan: the least shown is About 1 GB to go.
+        guard case .plan(_, let toGoOver, _) = screen(s: 50.2, t: 15, c: 15) else { Issue.record("not a plan screen"); return }
+        #expect(toGoOver == ICloudTier.bytesPerGB)
         // The library was not over the plan before this empty: nothing was reached now.
         #expect(screen(s: 40, t: 5, c: 5) == .total)
         // A 200 GB plan, from a 220 GB library; a 2 TB plan, from a 2,090 GB library.

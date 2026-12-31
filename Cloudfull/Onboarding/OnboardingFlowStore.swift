@@ -315,6 +315,8 @@ final class OnboardingFlowStore: ObservableObject {
     private let savingsProductCurrency: () -> String?
     /// The estimator answer and the storefront read of the current estimate. The decision needs both.
     private var savingsRun: LibraryEstimateRun?
+    /// `savingsRun` is what an unfinished run had read so far.
+    private var savingsRunIsEarly = false
     private var savingsFront: SavingsStorefrontRead?
     /// True once `savingsStorefrontWait` passed for the current estimate.
     private var savingsStorefrontIsLate = false
@@ -899,6 +901,7 @@ final class OnboardingFlowStore: ObservableObject {
         savingsToken += 1
         let token = savingsToken
         savingsRun = nil
+        savingsRunIsEarly = false
         savingsFront = nil
         savingsStorefrontIsLate = false
         let reader = savingsStorefront
@@ -955,6 +958,7 @@ final class OnboardingFlowStore: ObservableObject {
         #endif
         guard token == savingsToken, state.savingsDecision == nil else { return }
         savingsRun = run
+        savingsRunIsEarly = false
         decideSavingsIfReady()
     }
 
@@ -996,6 +1000,7 @@ final class OnboardingFlowStore: ObservableObject {
                   let library = sharedEstimate?.sharedEstimate
                     ?? savingsProgress?.estimate.flatMap({ $0.photos > 0 ? $0 : nil }) else { return }
             savingsRun = LibraryEstimateRun(estimate: library, failure: nil, milliseconds: 0)
+            savingsRunIsEarly = true
         }
         decideSavingsIfReady()
     }
@@ -1053,7 +1058,8 @@ final class OnboardingFlowStore: ObservableObject {
         // The products may have loaded after the storefront was read: the euro row needs the product currency now.
         if let currency = savingsProductCurrency() { front.productCurrency = currency }
         savingsToken += 1
-        if let library = run.estimate { sharedEstimate?.adopt(library) }
+        // Only a finished answer is shared: an early one is coarse, and the bin makes its own full run.
+        if !savingsRunIsEarly, let library = run.estimate { sharedEstimate?.adopt(library) }
         send(.savingsDecided(SavingsDecision.make(run: run, storefront: front, table: savingsPricesOverride ?? ICloudPriceTable.shared)))
     }
 
