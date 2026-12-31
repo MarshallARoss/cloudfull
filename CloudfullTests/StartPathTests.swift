@@ -250,6 +250,26 @@ struct StartPathTests {
         #expect(paths.tips(canShrinkHere: false, binCount: 0) == [.delete])
     }
 
+    @Test("Delete before Shrink: the deleted video does not bring the filter tip; the next video shows Shrink")
+    func deleteBeforeShrink() {
+        let done: Set<StartTip> = [.swipe, .share, .delete]
+        // The deleted video is in the bin, so it cannot be shrunk now. It gives no answer.
+        #expect(StartTip.shrinkAnswer(canShrinkNow: false, isShrinkable: true, done: done, canSwipe: true) == nil)
+        // The next video can be shrunk: Shrink, not the filter.
+        let next = StartTip.shrinkAnswer(canShrinkNow: true, isShrinkable: true, done: done, canSwipe: true)
+        #expect(next == true)
+        #expect(StartTip.onFeed(done: done, canShrinkHere: next ?? false, binCount: 1) == [.shrink])
+    }
+
+    @Test("The page answers when Shrink was used, when the video is not one to shrink, and when there is no other page")
+    func shrinkAnswers() {
+        let open: Set<StartTip> = [.swipe, .share, .delete]
+        #expect(StartTip.shrinkAnswer(canShrinkNow: false, isShrinkable: true, done: open.union([.shrink]), canSwipe: true) == false)
+        #expect(StartTip.shrinkAnswer(canShrinkNow: false, isShrinkable: false, done: open, canSwipe: true) == false)
+        #expect(StartTip.shrinkAnswer(canShrinkNow: false, isShrinkable: true, done: open, canSwipe: false) == false)
+        #expect(StartTip.shrinkAnswer(canShrinkNow: true, isShrinkable: true, done: [], canSwipe: false) == true)
+    }
+
     @Test("Shrink alone does not hold up the filter; then the bin, or Delete again with an empty bin")
     func filterThenBin() {
         let done: Set<StartTip> = [.swipe, .share, .delete]
