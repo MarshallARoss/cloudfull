@@ -122,6 +122,45 @@ struct CloudfullApp: App {
     /// Launch argument `-cloudfull-review-force`: the App Store rating policy treats the person as entitled,
     /// old enough and never asked, so a Debug build can show the prompt. See `ReviewPrompt`. Debug builds only.
     static let reviewForceArgument = "-cloudfull-review-force"
+
+    // New B (1.3.15). `-cloudfull-start-path=newB` or `=newBKeep` goes with them, see `StartPathStore`.
+
+    /// Forgets the start of this install: the letter, the tips, the bin, the 48 hours, the saved flow stage and the two
+    /// ad events. With Photos allowed, the app then runs the rest of the first part again.
+    static let startResetArgument = "-cloudfull-start-reset"
+    /// The bin was emptied and the screens after it are owed: the app starts at Notifications. First launch only.
+    static let startTailArgument = "-cloudfull-start-tail"
+    /// The first feed was 49 hours ago.
+    static let start48hArgument = "-cloudfull-start-48h-over"
+
+    /// The order matters: the reset first, then the two states, then the saved `newBKeep`.
+    private static func applyStartArguments(_ arguments: [String] = ProcessInfo.processInfo.arguments,
+                                            defaults: UserDefaults = .standard) {
+        if arguments.contains(startResetArgument) {
+            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix("start.") {
+                defaults.removeObject(forKey: key)
+            }
+            for key in [OnboardingFlowStore.stageKey, FirstPayment.flowVersionKey, Entitlements.adPaywallShownKey,
+                        AdEvents.firstItemInBinSentKey, AdEvents.firstEmptyBinSentKey, StartPathStore.debugPathKey] {
+                defaults.removeObject(forKey: key)
+            }
+            Usage.debugRemoveInstallFacts(["start.firstFilter", "start.later.stage"], defaults: defaults)
+            let photos = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+            if photos == .authorized || photos == .limited {
+                defaults.set(OnboardingStage.photos.rawValue, forKey: OnboardingFlowStore.stageKey)
+            }
+        }
+        if arguments.contains(startTailArgument) {
+            defaults.set(true, forKey: StartPathStore.emptiedKey)
+            defaults.set(OnboardingStage.feed.rawValue, forKey: OnboardingFlowStore.stageKey)
+        }
+        if arguments.contains(start48hArgument) {
+            defaults.set(Date().addingTimeInterval(-49 * 3600), forKey: StartPathStore.firstFeedKey)
+        }
+        if arguments.contains(StartPathStore.launchArgument + "newBKeep") {
+            defaults.set("newBKeep", forKey: StartPathStore.debugPathKey)
+        }
+    }
     #endif
 
     init() {
@@ -166,6 +205,8 @@ struct CloudfullApp: App {
             UserDefaults.standard.removeObject(forKey: Entitlements.everPaidKey)
             UserDefaults.standard.removeObject(forKey: Entitlements.askToBuyPendingKey)
         }
+        // New B test states, before any `.shared` store reads them.
+        Self.applyStartArguments()
         // Rotate the keys here, before any view exists. The rotated rows
         // are then in place before `DeckViewModel.start()` deals the
         // deck.

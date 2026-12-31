@@ -736,6 +736,15 @@ final class Usage {
         set(key, value)
     }
     func installFact(_ key: String) -> String? { installFacts[key] }
+    #if DEBUG
+    /// `-cloudfull-start-reset`: forgets install facts of the start, so a re-test writes them again. Static, so it runs
+    /// before the first use of `shared`.
+    static func debugRemoveInstallFacts(_ keys: [String], defaults: UserDefaults = .standard) {
+        guard var facts = defaults.dictionary(forKey: installFactsKey) else { return }
+        for key in keys { facts[key] = nil }
+        defaults.set(facts, forKey: installFactsKey)
+    }
+    #endif
 
     // MARK: The start test (paths A and B, `StartPathStore`). New keys, no older key changes its meaning.
 
