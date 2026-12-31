@@ -49,7 +49,7 @@ final class NextPlanStore: ObservableObject {
     /// One estimate is kept this long in memory (1 hour), minus what was emptied.
     static let keepSeconds: TimeInterval = 3_600
     /// The longest "You cleared" waits for a run that is still on its way.
-    static let emptyWaitLimit: Duration = .seconds(3)
+    nonisolated static let emptyWaitLimit: Duration = .seconds(3)
 
     /// S: the estimated library now, in bytes. Includes the bin until it is emptied. Nil: not ready, limited access, or
     /// the estimate failed.
