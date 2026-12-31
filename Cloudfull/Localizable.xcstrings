@@ -16111,7 +16111,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eine Zahlung. Kein Abo.\nDanke, dass du ein kleines Business unterstützt."
+            "value" : "Eine Zahlung. Kein Abo.\nDanke, dass du ein kleines Unternehmen unterstützt."
           }
         },
         "es" : {
@@ -16176,7 +16176,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eine Zahlung. Kein Abo. Danke, dass du ein kleines Business unterstützt."
+            "value" : "Eine Zahlung. Kein Abo. Danke, dass du ein kleines Unternehmen unterstützt."
           }
         },
         "es" : {
@@ -28166,7 +28166,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nous facturons\nune seule fois."
+            "value" : "Nous vous\nfacturons une\nseule fois."
           }
         },
         "it" : {
@@ -28231,7 +28231,7 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nous facturons une seule fois : %@."
+            "value" : "Nous vous facturons une seule fois : %@."
           }
         },
         "it" : {
