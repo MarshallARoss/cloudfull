@@ -753,11 +753,12 @@ struct SavingsFlowTests {
 
     @Test("Store: a late answer after the paywall was due changes nothing, and timedOut is counted once")
     func storeLateAfterPaywallDue() async {
-        final class Box { var answered = false }
+        final class Box { var started = false; var answered = false }
         let box = Box()
         let calls = Calls()
         let sink = RecordingSink()
         let s = store(calls: calls, sink: sink, limit: .milliseconds(500), estimator: {
+            box.started = true
             // Ignores the cancel, as a slow PhotoKit call does.
             await withCheckedContinuation { done in
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { done.resume() }
@@ -765,6 +766,7 @@ struct SavingsFlowTests {
             box.answered = true
             return self.readyRun(87)
         })
+        #expect(await pollUntil { box.started }, "a read that has not started is not started after the cancel")
         makePaywallDue(s)
         #expect(calls.paywalls == [.onboardingEnd])
         #expect(s.state.savingsDecision == .skip(.notReady))
@@ -883,13 +885,15 @@ struct SavingsFlowTests {
 
     @Test("Store: a flow that ends with no paywall stops the reads and counts no timedOut")
     func finishStopsEstimate() async {
-        final class Box { var cancelled = false }
+        final class Box { var started = false; var cancelled = false }
         let box = Box()
         let sink = RecordingSink()
         let s = store(sink: sink, limit: .milliseconds(400), estimator: {
+            box.started = true
             do { try await Task.sleep(for: .seconds(5)) } catch { box.cancelled = true }
             return LibraryEstimateRun(estimate: nil, failure: .cancelled, milliseconds: 0)
         })
+        #expect(await pollUntil { box.started })
         s.send(.slideFinished(.subscribe))
         s.send(.tapped(.continue, on: .subscribe))
         s.send(.factsSettledFull)
