@@ -701,7 +701,12 @@ final class OnboardingFlowStore: ObservableObject {
                 // delivers it and not 0.
                 let elapsed = started.duration(to: .now).components
                 let ms = firstMs ?? (Int(elapsed.seconds) * 1000 + Int(elapsed.attoseconds / 1_000_000_000_000_000))
-                guard let me = self, token == me.countToken, me.countInFlight else { return }
+                guard let me = self, token == me.countToken else { return }
+                guard me.countInFlight else {
+                    // The count was too late and the feed is open: the filter changes nothing now, it only records that.
+                    await filter()
+                    return
+                }
                 me.keptCount = (token, n, ms, recounted)
                 await filter()
                 me.deliverCount(n, token: token, timedOut: false, since: started, isReplay: isReplay, firstCountMs: ms, recounted: recounted)

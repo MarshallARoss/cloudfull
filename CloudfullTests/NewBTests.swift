@@ -869,6 +869,24 @@ struct NewBTests {
         #expect(sink.events.filter { if case .walkthroughCountMs = $0 { return true } else { return false } }.count == 1)
     }
 
+    @Test("A count later than the time limit: the feed opens, and the filter still runs, too late to change anything")
+    func lateCount() async {
+        let defaults = freshDefaults(), sink = Sink(), gate = FeedStartGate()
+        saveStage(.walkthrough, defaults)
+        var openWhenFiltered: [Bool] = []
+        let flow = OnboardingFlowStore(
+            defaults: defaults, analytics: sink,
+            inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
+            hold: FeedHold(), holdReleaseDelay: .zero,
+            videoCounter: { try? await Task.sleep(for: .milliseconds(400)); return 12 }, adTutorial: {},
+            videoCountTimeout: .milliseconds(100), feedGate: gate, startPath: { .b },
+            firstOpenFilter: { openWhenFiltered.append(gate.isOpen) }, isNewB: true, firstFeedOpened: {})
+        await wait { flow.state.stage == .feed }
+        #expect(sink.events.filter { $0 == .walkthroughCountTimedOut }.count == 1)
+        await wait { !openWhenFiltered.isEmpty }
+        #expect(openWhenFiltered == [true])
+    }
+
     @Test("New B asks for the facts quietly, one look at a time")
     func quietLook() async {
         let defaults = freshDefaults(), log = Log()

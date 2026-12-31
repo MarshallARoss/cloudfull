@@ -69,8 +69,9 @@ struct StartPathTests {
 
     // MARK: The first run
 
-    @Test("The flow counts the videos once; A shows the tutorial, B goes on without it", arguments: [StartPath.a, .b])
-    func oneCount(path: StartPath) async {
+    @Test("The flow counts the videos once; A shows the tutorial, old B goes on without it, new B opens the feed",
+          arguments: [(StartPath.a, false), (.b, false), (.b, true)])
+    func oneCount(path: StartPath, newB: Bool) async {
         let defaults = freshDefaults()
         defaults.set("walkthrough", forKey: OnboardingFlowStore.stageKey)
         var counts = 0, filters = 0
@@ -79,12 +80,12 @@ struct StartPathTests {
             inputs: .init(photos: .full, unlock: .locked, testShortcut: false, stageOverride: nil),
             hold: FeedHold(), holdReleaseDelay: .zero,
             videoCounter: { counts += 1; return 12 }, presentPaywall: { _ in }, adTutorial: {}, candidatesPrefetch: {},
-            startPath: { path }, firstOpenFilter: { filters += 1 })
+            startPath: { path }, firstOpenFilter: { filters += 1 }, isNewB: newB)
         await wait { flow.state.videosFound != nil && filters > 0 }
         try? await Task.sleep(for: .milliseconds(100))
         #expect(counts == 1)
         #expect(filters == 1)
-        #expect(flow.state.stage == (path == .a ? .walkthrough : .notifications))
+        #expect(flow.state.stage == (path == .a ? .walkthrough : newB ? .feed : .notifications))
         #expect((flow.state.screen == .walkthrough) == (path == .a))
     }
 
