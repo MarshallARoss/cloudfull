@@ -594,7 +594,8 @@ events above. `Usage` only counts what it handed over (`ads.sent.<network>.paid`
   `tutorial_complete`, TikTok its complete-tutorial event. A replay from
   Settings never sends it. Meaning shift, 1.3.2: people who tap Skip never
   send it, and it fires at the end of the demo with no share-sheet close
-  before it. From 1.3.15 no new install sends it: new B has no tutorial.
+  before it. From 1.3.15 a new install (new B)
+  sends it at the first Empty Bin, because new B has no walk-through.
 - The conversion value table does not change: `Paid` always comes with
   `Subscribe` (40) or `Purchase` (50).
 
