@@ -550,6 +550,8 @@ struct PaywallView: View {
     /// The layout that was drawn tells the truth. The path's band counts `paywall.savingsBand.shown` once per visit,
     /// or `.droppedCompact` when the fixed layout could not hold it. A later band counts `paywall.savingsBand.later`.
     private func reportSavingBand(shown: Bool) {
+        // A test price of a sandbox install counts nothing.
+        guard entitlements.testPlan == nil else { return }
         switch band {
         case .path:
             if shown {

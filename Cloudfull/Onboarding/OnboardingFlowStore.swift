@@ -603,7 +603,7 @@ final class OnboardingFlowStore: ObservableObject {
     }
 
     /// The saved variant, or nil (also for an unknown word).
-    nonisolated private static func savedVariant(_ defaults: UserDefaults) -> SavingsVariant? {
+    nonisolated static func savedVariant(_ defaults: UserDefaults) -> SavingsVariant? {
         defaults.string(forKey: savingsVariantKey).flatMap(SavingsVariant.init(rawValue:))
     }
 

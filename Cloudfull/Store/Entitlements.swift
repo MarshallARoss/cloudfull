@@ -470,6 +470,11 @@ final class Entitlements: ObservableObject {
     /// alongside `access`, and reused by `AccessResolver`'s
     /// never-downgrade rule when a later refresh comes back thin.
     private var lastAppTx: AppTransactionFacts?
+    /// This install's App Store environment is sandbox (App Review, TestFlight, a development install), read from a
+    /// verified `AppTransaction`. Not known: false. Only then do the test rows of Settings exist and count.
+    @Published private(set) var isSandbox = false
+    /// The plan whose screens the test rows played last, for the band of the price after them. Memory only.
+    private var testShownPlan: ICloudTier?
     private var loggedInstallFacts = false
     /// True between a lifetime purchase that still has a monthly plan
     /// auto-renewing and the user's answer to the cancel-your-trial
@@ -703,6 +708,7 @@ final class Entitlements: ObservableObject {
                 overrideToken = token
                 everPaid = (token == "lapsed")
                 apply(overridden, cache: false)
+                noteEnvironment(await source.appTransaction())
                 await loadProductsIfNeeded()
                 await refreshSubscriptionDerivedState()
                 return
@@ -721,6 +727,7 @@ final class Entitlements: ObservableObject {
         // legacy customer is never downgraded); Restore Purchases
         // is the one place that asks Apple again, with a sign-in if needed.
         let appTx = await source.appTransaction()
+        noteEnvironment(appTx)
         logInstallFactsIfNeeded(appTx)
         // `appTx` was read from StoreKit just now, not from the saved cache
         // (`lastAppTx`), so it can tell the usage log where this copy came from.
@@ -904,7 +911,7 @@ final class Entitlements: ObservableObject {
 
     /// The one-time product this person's price screen wants, and the $9.99 one it falls back to.
     private var hasOfferedPrices: Bool {
-        let wanted = StoreProducts.oneTimeID(forPlan: savedPlanWord)
+        let wanted = StoreProducts.oneTimeID(forPlan: pricedPlanWord)
         return products.contains { $0.id == wanted } && products.contains { $0.id == StoreProducts.legacyLifetime }
     }
 
@@ -1029,11 +1036,14 @@ final class Entitlements: ObservableObject {
     /// The plan word that prices this person (`2TB`, `6TB`, `12TB`, `SavingsPlanPrice`). No size and no money is saved.
     private var savedPlanWord: String? { defaults.string(forKey: OnboardingFlowStore.savingsPlanKey) }
 
+    /// The plan that prices the screen: the test row's in a sandbox install, else the person's own.
+    private var pricedPlanWord: String? { testPlan?.analyticsName ?? testShownPlan?.analyticsName ?? savedPlanWord }
+
     /// The one-time product the price screen sells (1.3.15): the price of the saved plan word; `lifetime.999` when that
     /// one did not load or no word is saved; else the first earlier lifetime that loaded. Never a product the app cannot
     /// sell, unless nothing is loaded yet.
     var offeredOneTimeID: String {
-        let wanted = StoreProducts.oneTimeID(forPlan: savedPlanWord)
+        let wanted = StoreProducts.oneTimeID(forPlan: pricedPlanWord)
         let chain = [wanted, StoreProducts.legacyLifetime] + StoreProducts.lifetimeFallbackChain
         return chain.first { id in products.contains { $0.id == id } } ?? wanted
     }
@@ -1044,19 +1054,98 @@ final class Entitlements: ObservableObject {
         return product?.priceFormatStyle.currencyCode
     }
 
-    /// The price screen shows the amount of this product: the person keeps this price or a lower one.
+    /// The price screen shows the amount of this product: the person keeps this price or a lower one. A test price is
+    /// not the person's own and is not kept.
     func noteShownPrice(_ productID: String) {
+        guard testPlan == nil, testShownPlan == nil else { return }
         SavingsPlanPrice.noteShown(productID: productID, defaults: defaults)
+    }
+
+    // MARK: Test rows (sandbox installs only, `AppReviewTestRows`)
+
+    static let testPlanKey = "test.savings.plan"
+    static let testVariantKey = "test.savings.variant"
+
+    private func noteEnvironment(_ appTx: AppTransactionFacts?) {
+        // The environment of an install never changes, so a failed read takes nothing back.
+        guard let appTx, appTx.isVerified else { return }
+        let sandbox = appTx.environment == .sandbox
+        if sandbox != isSandbox { isSandbox = sandbox }
+    }
+
+    /// The chosen test plan, or nil: off, or not a sandbox install.
+    var testPlan: ICloudTier? {
+        isSandbox ? defaults.string(forKey: Self.testPlanKey).flatMap(SavingsPlanPrice.tier(named:)) : nil
+    }
+    var testPlanChoice: ICloudTier? { testPlan }
+    var testVariantChoice: SavingsVariant? {
+        isSandbox ? defaults.string(forKey: Self.testVariantKey).flatMap(SavingsVariant.init(rawValue:)) : nil
+    }
+    /// The version the test plays: the chosen one, else this install's own, else either.
+    var testVariant: SavingsVariant {
+        testVariantChoice ?? OnboardingFlowStore.savedVariant(defaults) ?? OnboardingFlowStore.randomSavingsVariant()
+    }
+
+    func setTestPlan(_ plan: ICloudTier?) {
+        guard isSandbox else { return }
+        objectWillChange.send()
+        testShownPlan = nil
+        defaults.set(plan?.analyticsName, forKey: Self.testPlanKey)
+    }
+
+    func setTestVariant(_ variant: SavingsVariant?) {
+        guard isSandbox else { return }
+        objectWillChange.send()
+        defaults.set(variant?.rawValue, forKey: Self.testVariantKey)
+    }
+
+    /// The offer of the test's screens: the chosen plan (off: this person's own), with that plan's real product and
+    /// Apple's real prices. Nil when the product is not loaded or no price row fits its currency.
+    func testOffer(table: ICloudPriceTable = .shared) -> SavingsOffer? {
+        guard isSandbox else { return nil }
+        let plan = testPlan ?? savedPlanWord.flatMap(SavingsPlanPrice.tier(named:)) ?? .tb2
+        let gigabytes: Int64 = switch plan {
+        case .tb6: 4_000
+        case .tb12: 9_000
+        default: 1_000
+        }
+        let run = LibraryEstimateRun(
+            estimate: LibraryEstimate(photos: 12_000, videos: 900, bytes: gigabytes * ICloudTier.bytesPerGB),
+            failure: nil, milliseconds: 0)
+        let id = StoreProducts.oneTimeID(forPlan: plan.analyticsName)
+        let product = products.first { $0.id == id }.map {
+            SavingsProduct(id: $0.id, price: $0.price, displayPrice: $0.displayPrice, priceFormatStyle: $0.priceFormatStyle)
+        }
+        let decision = SavingsDecision.make(
+            run: run,
+            storefront: SavingsStorefrontRead(countryCode: storefrontCode, productCurrency: product?.priceFormatStyle.currencyCode),
+            table: table) { _ in product }
+        guard case .show(let offer) = decision else { return nil }
+        return offer
+    }
+
+    /// The test's screens ran to their end, for this plan.
+    func testScreensPlayed(_ plan: ICloudTier) {
+        guard isSandbox else { return }
+        testShownPlan = plan
     }
 
     /// The saving for the band of a price screen that no savings path raised: only for a person who saw the path once
     /// (a saved variant), never because of the plan word alone. Computed from the plan the path showed, the iCloud price table and the App Store country. Nil when the
     /// country is not read, the plan is not in the row, or the currency differs from the offered product.
     var laterSavingBand: String? {
+        // A test plan tells its own saving, and only after its screens were played.
+        if testPlan != nil || testShownPlan != nil {
+            return testShownPlan.flatMap { plan in savingText(of: plan) }
+        }
         guard defaults.string(forKey: OnboardingFlowStore.savingsVariantKey) != nil,
               let word = defaults.string(forKey: SavingsPlanPrice.seenPlanKey) ?? savedPlanWord,
-              let plan = ICloudTier.allCases.first(where: { $0.analyticsName == word }),
-              let code = storefrontCode, let product = products.first(where: { $0.id == offeredOneTimeID }) else { return nil }
+              let plan = ICloudTier.allCases.first(where: { $0.analyticsName == word }) else { return nil }
+        return savingText(of: plan)
+    }
+
+    private func savingText(of plan: ICloudTier) -> String? {
+        guard let code = storefrontCode, let product = products.first(where: { $0.id == offeredOneTimeID }) else { return nil }
         return Self.savingText(plan: plan, storefront: code, table: .shared, style: product.priceFormatStyle)
     }
 

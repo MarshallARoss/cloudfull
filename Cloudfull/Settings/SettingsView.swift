@@ -466,6 +466,10 @@ struct SettingsView: View {
                 .disabled(entitlements.isBuyingLifetime)
                 .accessibilityIdentifier("settings_buy_lifetime")
             }
+            // App Review and TestFlight only: every price and both versions of the savings screens.
+            if entitlements.isSandbox {
+                AppReviewTestRows(entitlements: entitlements)
+            }
             if entitlements.access != .fork {
                 Button(PaywallCopy.settingsRowRestore) {
                     Task {
