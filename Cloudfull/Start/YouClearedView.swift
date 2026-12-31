@@ -10,7 +10,9 @@ import SwiftUI
 import UIKit
 
 /// What the screen after Empty Bin shows. Made when the bin was emptied.
-struct ClearedContent: Equatable {
+struct ClearedContent: Equatable, Identifiable {
+    /// For the full screen cover. All bytes ever freed grow with each empty that shows a screen.
+    var id: Int64 { total }
     /// C: the bytes freed just now.
     let bytes: Int64
     let isEstimated: Bool

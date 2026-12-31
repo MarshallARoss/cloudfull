@@ -152,13 +152,10 @@ struct TrashView: View {
                 }
             }
         }
-        // VoiceOver must not reach the bin list behind the "You cleared" overlay (the overlay is also modal).
-        .accessibilityHidden(clearedContent != nil)
-        // After every Empty Bin that freed space: what was cleared and the next stop, over the whole sheet.
-        .overlay {
-            if let clearedContent {
-                YouClearedView(content: clearedContent, onKeepGoing: closeCleared, onShown: { clearedScreenShown(clearedContent) })
-            }
+        // After every Empty Bin that freed space: what was cleared and the next stop, as a full screen (owner,
+        // 2026-12-30). The bin sheet presents it, so closing the sheet takes it along.
+        .fullScreenCover(item: $clearedContent) { content in
+            YouClearedView(content: content, onKeepGoing: closeCleared, onShown: { clearedScreenShown(content) })
         }
         // The bin is dark. Without this the sheet turned light for a moment while the light "You cleared" screen closed.
         .preferredColorScheme(.dark)
@@ -237,21 +234,17 @@ struct TrashView: View {
         ClearedCounting.shown(content, nextPlan: nextPlan, usage: Usage.shared)
     }
 
-    /// Keep going. Path B's first empty goes on to the price. Any other empty closes the bin when it is empty.
+    /// Keep going. An empty bin closes together with the screen; a bin that still holds something shows again. Path B's
+    /// first empty goes on: old B to the price, new B to the screens after it.
     private func closeCleared() {
-        let wasFirstOfPathB = startPath.cleared != nil
-        if wasFirstOfPathB, startPath.isNewB {
-            // New B: the screens after this one are up under the bin before it closes. The content stays, so the bin
-            // list does not flash.
-            startPath.clearedClosed()
+        let newBGoesOn = startPath.cleared != nil && startPath.isNewB
+        // No effect on any other empty. New B: the next screens are up under the bin before it closes.
+        startPath.clearedClosed()
+        if newBGoesOn || trashService.entries.isEmpty {
+            // `clearedContent` stays set: closing only the screen first would show the bin list for a moment.
             dismiss()
-            return
-        }
-        clearedContent = nil
-        if wasFirstOfPathB {
-            startPath.clearedClosed()
-        } else if trashService.entries.isEmpty {
-            dismiss()
+        } else {
+            clearedContent = nil
         }
     }
 
