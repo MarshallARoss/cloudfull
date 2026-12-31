@@ -212,11 +212,13 @@ final class NextPlanStore: ObservableObject {
 
     /// The run pauses while Empty Bin reads sizes and asks iOS (`readingBinSizes`), and while the bin is closed and nobody waits for the answer. The
     /// early run goes on with the bin closed while `earlyMayRun`, with one worker; a bin or a screen that waits takes
-    /// the normal count from the next round.
+    /// the normal count from the next round. A run that saw an Empty Bin goes on to its end, with one worker: its answer
+    /// saves the plan that this empty reached.
     private func applyPause() {
         let nobodyWaits = waiters == 0 && binIsClosed
-        progress?.workers = runIsEarly && nobodyWaits ? 1 : nil
-        progress?.isPaused = readsBinSizes || (nobodyWaits && !(runIsEarly && earlyMayRun))
+        let owesAPlan = freedSinceStart > 0
+        progress?.workers = nobodyWaits && (runIsEarly || owesAPlan) ? 1 : nil
+        progress?.isPaused = readsBinSizes || (nobodyWaits && !owesAPlan && !(runIsEarly && earlyMayRun))
     }
 
     /// Somebody uses the sizes of the deleted assets: full access, and an estimate or a run to take them from.
@@ -233,10 +235,12 @@ final class NextPlanStore: ObservableObject {
     private func waitForRunToEnd(upTo limit: Duration?) async {
         waiters += 1
         applyPause()
-        let clock = ContinuousClock()
-        let end = limit.map { clock.now.advanced(by: $0) }
-        while running != nil, !Task.isCancelled, end.map({ clock.now < $0 }) ?? true {
-            try? await Task.sleep(for: .milliseconds(50))
+        // Steps, not a clock: the time that the app is away does not use up the limit.
+        let step = Duration.milliseconds(50)
+        var waited = Duration.zero
+        while running != nil, !Task.isCancelled, limit.map({ waited < $0 }) ?? true {
+            try? await Task.sleep(for: step)
+            waited += step
         }
         waiters -= 1
         applyPause()
@@ -312,7 +316,10 @@ final class NextPlanStore: ObservableObject {
         lastLibraryFreed = lost
         let bytes = lost
         if let estimate { self.estimate = max(estimate - bytes, 0) }
-        if running != nil { freedSinceStart += max(bytes, 0) }
+        if running != nil {
+            freedSinceStart += max(bytes, 0)
+            applyPause()
+        }
         recount = Task { [weak self, counter] in
             if let counts = await counter() { self?.recounted = counts }
         }

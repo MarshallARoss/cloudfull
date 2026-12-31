@@ -341,6 +341,29 @@ struct BinTipTests {
         #expect(store.estimate == gib(78), "the answer minus what was emptied")
     }
 
+    @Test("A run that saw an Empty Bin goes on after the bin closed, and saves the plan that this empty reached")
+    func runGoesOnAfterAQuickKeepGoing() async throws {
+        final class Box { var progress: LibraryEstimateProgress? }
+        for empties in [true, false] {
+            let box = Box()
+            let store = NextPlanStore(defaults: defaults(), estimator: { progress in
+                await MainActor.run { box.progress = progress }
+                try? await Task.sleep(for: .milliseconds(300))
+                return Self.run(51)
+            }, isFullAccess: { true })
+            store.startEstimate()
+            try await Task.sleep(for: .milliseconds(50))
+            if empties { store.binWasEmptied(freed: gib(3)) }
+            store.binClosed()
+            let progress = try #require(box.progress)
+            #expect(progress.isPaused == !empties)
+            #expect(progress.workers == (empties ? 1 : nil))
+            guard empties else { continue }
+            try await Task.sleep(for: .milliseconds(500))
+            #expect(store.aim == .gb50, "51 GB before this empty: the next empty can show \"You did it!\"")
+        }
+    }
+
     private func cleared(_ screen: NextPlanScreen, bar: ClearedContent.PlanBar = .known, reached: ICloudTier? = nil,
                          band: String? = nil) -> ClearedContent {
         ClearedContent(bytes: 2_000_000_000, isEstimated: false, total: 2_000_000_000, screen: screen, showsShare: false,
@@ -354,7 +377,8 @@ struct BinTipTests {
         #expect(waiting.filled(with: cleared(plan, band: "0-10")) == cleared(plan, bar: .late, band: "0-10"))
         #expect(waiting.filled(with: cleared(.total)) == cleared(.total, bar: .late), "no answer: the bar goes away")
         let reached = cleared(.reached(tier: .gb50, fitsBefore: .gb200), reached: .gb50)
-        #expect(waiting.filled(with: reached) == cleared(.total, bar: .late), "the plan is not used up")
+        #expect(waiting.filled(with: reached) == cleared(.plan(tier: .gb50, toGoBytes: 0, fraction: 1), bar: .late),
+                "a full bar, and the plan is not used up")
         #expect(waiting.filled(with: cleared(plan)).id == waiting.id, "the same screen, not a new one")
     }
 
@@ -396,6 +420,11 @@ struct BinTipTests {
         #expect(counts { c, u in
             c.shown(waiting, nextPlan: plan, usage: u)
             c.closes(waiting, nextPlan: plan, usage: u)
+        } == ["cleared.shown.total": 1])
+        #expect(counts { c, u in   // the app went away in the wait, and the plan came after that
+            c.shown(waiting, nextPlan: plan, usage: u)
+            c.closes(waiting, nextPlan: plan, usage: u)
+            c.changed(filled, nextPlan: plan, usage: u)
         } == ["cleared.shown.total": 1])
         #expect(counts { c, u in   // the plan came before the screen was up
             c.changed(filled, nextPlan: plan, usage: u)

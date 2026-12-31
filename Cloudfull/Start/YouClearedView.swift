@@ -36,12 +36,15 @@ struct ClearedContent: Equatable, Identifiable {
         case late
     }
 
-    /// The screen that is up takes the late answer. "You did it!" does not replace a screen that somebody reads: the
-    /// plan stays saved, and the next Empty Bin shows it.
+    /// The screen that is up takes the late answer. "You did it!" does not replace a screen that somebody reads: its bar
+    /// is full, the plan is not used up, and the next Empty Bin shows it.
     func filled(with answer: ClearedContent) -> ClearedContent {
         var content = self
         content.planBar = .late
-        if case .reached = answer.screen { return content }
+        if case .reached(let tier, _) = answer.screen {
+            content.screen = .plan(tier: tier, toGoBytes: 0, fraction: 1)
+            return content
+        }
         content.screen = answer.screen
         content.toGoBand = answer.toGoBand
         return content
@@ -217,6 +220,10 @@ struct YouClearedView: View {
         .accessibilityIdentifier("start_cleared")
         .task(id: content) { await loadSaving() }
         .onAppear { onShown() }
+        .onChange(of: content.planBar) {
+            // The plan came while the screen was up: VoiceOver says it.
+            if let bar { AccessibilityNotification.Announcement("\(bar.title). \(bar.right)").post() }
+        }
     }
 
     private var layout: OnboardingLayout {
@@ -237,35 +244,43 @@ struct YouClearedView: View {
 
     // MARK: The middle of each screen
 
-    @ViewBuilder private var middle: some View {
+    /// What the bar card says: a plan, a near goal, or an empty bar that waits for its plan. Nil: no bar.
+    private struct Bar {
+        let title: String
+        let fraction: Double
+        let right: String
+        var isWaiting = false
+    }
+
+    private var bar: Bar? {
         switch content.screen {
         case .plan(let tier, let toGo, let fraction):
-            ClearedBarCard(title: ClearedCopy.nextStopPlan(tier.displaySize), fraction: fraction,
-                           left: leftLabel,
-                           // A full bar with no "to go": path B's first empty on a plan that was reached.
-                           right: toGo == 0 ? ClearedCopy.plan(tier.displaySize) : ClearedCopy.aboutToGo(SavingsCopy.gb(SavingsMath.deleteGB(excess: toGo))))
-                .padding(.top, 8)
-            streakCard.padding(.top, 12)
-            note(ClearedCopy.estimatedNote)
+            // A full bar with no "to go": the plan was reached, and "You did it!" has no place on this screen.
+            return Bar(title: ClearedCopy.nextStopPlan(tier.displaySize), fraction: fraction,
+                       right: toGo == 0 ? ClearedCopy.plan(tier.displaySize) : ClearedCopy.aboutToGo(SavingsCopy.gb(SavingsMath.deleteGB(excess: toGo))))
         case .near(let goal, _, let fraction):
-            ClearedBarCard(title: ClearedCopy.nextStopCleared(SavingsCopy.gb(goal)), fraction: fraction,
-                           left: leftLabel, right: SavingsCopy.gb(goal))
-                .padding(.top, 8)
-            streakCard.padding(.top, 12)
-            note(ClearedCopy.estimatedNote)
+            return Bar(title: ClearedCopy.nextStopCleared(SavingsCopy.gb(goal)), fraction: fraction, right: SavingsCopy.gb(goal))
         case .total where content.planBar == .waiting:
-            ClearedBarCard(title: ClearedCopy.nextStopPlan(ICloudTier.gb200.displaySize), fraction: 0,
-                           left: leftLabel, right: "", isWaiting: true)
-                .padding(.top, 8)
-            streakCard.padding(.top, 12)
-            note(ClearedCopy.estimatedNote)
-        case .total:
-            if content.total > content.bytes, Fmt.bytes(content.total) != Fmt.bytes(content.bytes) {
+            return Bar(title: ClearedCopy.nextStopPlan(ICloudTier.gb200.displaySize), fraction: 0, right: "", isWaiting: true)
+        case .total, .reached:
+            return nil
+        }
+    }
+
+    @ViewBuilder private var middle: some View {
+        switch content.screen {
+        case .plan, .near, .total:
+            // One card for all: a bar that waits fills up when its plan comes, and nothing else moves.
+            if let bar {
+                ClearedBarCard(title: bar.title, fraction: bar.fraction, left: leftLabel, right: bar.right, isWaiting: bar.isWaiting)
+                    .padding(.top, 8)
+                    .transition(.opacity)
+            } else if content.total > content.bytes, Fmt.bytes(content.total) != Fmt.bytes(content.bytes) {
                 BalancedText(text: ClearedCopy.sinceStart(Fmt.bytes(content.total))).font(.body.leading(.tight)).foregroundStyle(OnboardingStyle.body)
                     .padding(.bottom, 4)
             }
             streakCard.padding(.top, 12)
-            note(ClearedCopy.frees)
+            note(bar == nil ? ClearedCopy.frees : ClearedCopy.estimatedNote)
         case .reached(let tier, _):
             fitsText(tier)
                 .padding(.bottom, 16)

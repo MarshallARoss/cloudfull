@@ -32,6 +32,7 @@ struct TrashView: View {
     /// Path B of the start test: the tip on Empty Bin and the "You cleared" screen. Both stay off on path A.
     @ObservedObject private var startPath = StartPathStore.shared
     @ObservedObject private var nextPlan = NextPlanStore.shared
+    @Environment(\.scenePhase) private var scenePhase
     /// The screen after Empty Bin (every empty that freed space). Path B's first empty also holds `startPath.cleared`.
     @State private var clearedContent: ClearedContent?
     @State private var clearedCounter = ClearedCounter()
@@ -196,6 +197,11 @@ struct TrashView: View {
                 freedBytesThisVisit = 0
             }
         }
+        // The app goes away while "You cleared" waits for its plan: the screen was seen, and the visit ends now.
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .background, clearedContent != nil else { return }
+            clearedCounter.closes(clearedContent, nextPlan: nextPlan, usage: Usage.shared)
+        }
         .sheet(item: $previewTarget) { target in
             TrashPreviewView(assetKey: target.id, trashService: trashService)
         }
@@ -233,7 +239,9 @@ struct TrashView: View {
         planBarTask = Task {
             await nextPlan.waitForRun()
             guard !Task.isCancelled, let shown = clearedContent, shown.planBar == .waiting else { return }
-            let filled = shown.filled(with: makeCleared(bytes: bytes, isEstimated: isEstimated, firstOfPathB: firstOfPathB))
+            let answer = makeCleared(bytes: bytes, isEstimated: isEstimated, firstOfPathB: firstOfPathB)
+            if let tier = answer.reachedTier { nextPlan.saveAimIfLarger(tier) }   // the next empty shows "You did it!"
+            let filled = shown.filled(with: answer)
             clearedContent = filled
             clearedCounter.changed(filled, nextPlan: nextPlan, usage: Usage.shared)
             #if DEBUG
