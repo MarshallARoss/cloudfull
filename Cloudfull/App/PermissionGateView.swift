@@ -188,7 +188,7 @@ struct PermissionGateView: View {
                     openMuted: UserDefaults.standard.bool(forKey: "settings.openMuted"),
                     liveDefaultOn: UserDefaults.standard.object(forKey: "settings.liveDefaultOn") as? Bool ?? true,
                     reminderOn: DailyReminder.shared.isEnabled,
-                    reminderHour: DailyReminder.shared.isEnabled ? Calendar.current.component(.hour, from: DailyReminder.shared.time) : nil
+                    reminderHour: DailyReminder.shared.isEnabled ? DailyReminder.shared.clockMinutes / 60 : nil
                 )
                 Usage.shared.accessState(
                     Entitlements.shared.access.analyticsKind,

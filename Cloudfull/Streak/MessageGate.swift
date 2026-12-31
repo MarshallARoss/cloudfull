@@ -31,6 +31,8 @@ struct MessageGate: Equatable {
     var priceCanClose = false
     /// The price of path B is still due, or a hard price waits.
     var priceWaits = false
+    /// The store read of a path B person is still open, so `priceWaits` may be a guess. The reminder waits.
+    var storeReadOpen = false
     var accessReadSettled = true
     var sheetOpen = false
     var reminderCardUp = false
@@ -61,8 +63,8 @@ struct MessageGate: Equatable {
     var isClearForPill: Bool { isClear }
 
     /// The rule for the reminder: can the person use the app now? (Not stuck at a hard price. A price that can be
-    /// closed does not count: the person can leave the app with it up.)
-    var personCanUseApp: Bool { photosReadable && !priceWaits && !(paywallUp && !priceCanClose) && !onboardingUp }
+    /// closed does not count, also on the last onboarding screen: the person can leave the app with it up.)
+    var personCanUseApp: Bool { photosReadable && !priceWaits && (paywallUp ? priceCanClose : !onboardingUp) }
 }
 
 #if canImport(UIKit)
@@ -119,7 +121,13 @@ extension MessageGate {
         firstReadDone && !(startPath.isB && startPath.waitsForStoreRead) && !returnReadPending
     }
 
-    /// Only the facts of `personCanUseApp`, as they are now.
+    /// Is the store read of this return still open for a path B person?
+    @MainActor
+    mutating func readStoreWait(_ startPath: StartPathStore) {
+        storeReadOpen = startPath.isB && startPath.waitsForStoreRead
+    }
+
+    /// Only the facts of `personCanUseApp` and `storeReadOpen`, as they are now.
     @MainActor
     static func liveUsability() -> MessageGate {
         let entitlements = Entitlements.shared
@@ -129,6 +137,7 @@ extension MessageGate {
         gate.photosReadable = PhotosAccess(library.authStatus).canReadPhotos
         gate.onboardingUp = OnboardingFlowStore.shared.state.isPresented(photos: PhotosAccess(library.authStatus))
         gate.readPrice(entitlements)
+        gate.readStoreWait(startPath)
         let locked = entitlements.plainGate == .hardPaywall
         gate.priceWaits = locked && (entitlements.gate == .hardPaywall || (startPath.isB && (startPath.priceIsDue || startPath.waitsForStoreRead)))
         return gate

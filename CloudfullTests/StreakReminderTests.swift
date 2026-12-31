@@ -90,6 +90,20 @@ struct StreakReminderTests {
         #expect(next.month == 3 && next.day == 8 && next.hour == 19)
     }
 
+    @Test("The trigger's calendar follows the phone's zone, and the zone of the app only picks tomorrow")
+    func triggerFollowsThePhone() {
+        var tokyo = Calendar(identifier: .gregorian)
+        tokyo.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        // One instant, two days: Dec 28 21:30 in Los Angeles is Dec 29 14:30 in Tokyo.
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 28, hour: 21, minute: 30))!
+        for (calendar, day) in [(cal, 29), (tokyo, 30)] {
+            let parts = StreakReminder.fireDate(now: now, hour: 19, minute: 0, calendar: calendar)
+            #expect(parts.calendar?.timeZone == TimeZone.autoupdatingCurrent)
+            #expect(parts.timeZone == nil, "no fixed zone beside the calendar")
+            #expect(parts.day == day && parts.hour == 19 && parts.minute == 0)
+        }
+    }
+
     @Test("The default is ON only when iOS already says authorized, and the app never asks by itself")
     func defaultFollowsIOS() async {
         let (on, onNotifier, _, _) = make(.authorized)
@@ -333,6 +347,72 @@ struct StreakReminderTests {
             tick(MessageGate())
             #expect(notifier.added.count == added + 1 && notifier.removed.count == removed, "no work when nothing changed")
         }
+    }
+
+    @Test("A price with a close button keeps the reminder also on the last onboarding screen; a hard one removes it")
+    func priceOnTheOnboarding() {
+        var gate = MessageGate()
+        gate.onboardingUp = true
+        gate.paywallUp = true
+        gate.priceCanClose = true
+        #expect(gate.personCanUseApp)
+        gate.priceCanClose = false
+        #expect(!gate.personCanUseApp)
+        gate.priceCanClose = true
+        #expect(!gate.isClear, "no message over the price or the onboarding")
+        gate.priceWaits = true
+        #expect(!gate.personCanUseApp)
+    }
+
+    @Test("While the store read of a path B person is open the last answer stays; a hard price is found after it")
+    func storeReadOpenKeepsTheReminder() async {
+        let paths = StartPathStore(defaults: defaults(), takesPart: true, adFirstItem: {}, adFirstEmpty: {}, usage: nil)
+        paths.begin(isNewInstall: true, savedStage: nil)
+        let (reminder, notifier, _, _) = make(.authorized)
+        await reminder.refreshAuthorization()
+        var last: Bool?
+        func tick(priceWaits: Bool) {
+            var gate = MessageGate()
+            gate.readStoreWait(paths)
+            gate.priceWaits = priceWaits
+            StreakEvaluation.syncReminder(appState: .active, gate: gate, reminder: reminder, lastUsable: &last)
+        }
+        tick(priceWaits: false)
+        let added = notifier.added.count
+        let removed = notifier.removed.count
+        paths.appWentToBackground()
+        tick(priceWaits: true)   // the return: the price is only a guess until the store was read
+        #expect(last == true)
+        #expect(notifier.added.count == added && notifier.removed.count == removed)
+        paths.storeWasRead(after: paths.departures)
+        tick(priceWaits: true)
+        #expect(last == false)
+        #expect(notifier.removed.count == removed + 1 && notifier.added.count == added)
+    }
+
+    @Test("Each open makes the daily time again, and the open event reads the saved hour")
+    func dailyTimeAtEachOpen() async throws {
+        var zone = cal.timeZone
+        let calendar: () -> Calendar = {
+            var c = Calendar(identifier: .gregorian)
+            c.timeZone = zone
+            return c
+        }
+        let d = defaults()
+        let reminder = DailyReminder(defaults: d, calendar: calendar)
+        zone = TimeZone(identifier: "America/New_York")!
+        await reminder.refreshAuthorization()   // what an open calls
+        let shown = calendar().dateComponents([.hour, .minute], from: reminder.time)
+        #expect(shown.hour == 9 && shown.minute == 2)
+        #expect(d.object(forKey: "reminder.hour") == nil, "no write: the person chose nothing")
+
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Cloudfull")
+        let source = try String(contentsOf: app.appendingPathComponent("Streak/StreakOpen.swift"), encoding: .utf8)
+        let noted = source.components(separatedBy: "static func noted()").last
+        #expect(noted?.contains("DailyReminder.shared.refreshAuthorization()") == true)
+        let gate = try String(contentsOf: app.appendingPathComponent("App/PermissionGateView.swift"), encoding: .utf8)
+        #expect(gate.contains("reminderHour: DailyReminder.shared.isEnabled ? DailyReminder.shared.clockMinutes / 60 : nil"))
     }
 
     @Test("French has a no-break space before the colon and the exclamation mark")
