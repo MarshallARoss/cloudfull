@@ -739,7 +739,8 @@ final class Usage {
 
     // MARK: The start test (paths A and B, `StartPathStore`). New keys, no older key changes its meaning.
 
-    /// `start.path` (`A` or `B`) and `start.pathSource` (`apple` or `coin`) go into this session and every later one.
+    /// `start.path` (`A` or `B`) and `start.pathSource` (`all` from 1.3.15; `apple` or `coin` on older installs) go
+    /// into this session and every later one.
     func startPathDecided(_ letter: StartPath, source: String) {
         setInstallFact("start.path", letter.rawValue)
         setInstallFact("start.pathSource", source)
@@ -756,6 +757,30 @@ final class Usage {
     func startFirstFilter(shrinkable: Bool) { setInstallFact("start.firstFilter", shrinkable ? "shrinkable" : "none") }
     /// The app took its own Shrinkable filter off again because no video matched.
     func startFirstFilterDropped() { bump("start.firstFilter.dropped", userEvent: false, poseTwin: false) }
+
+    // MARK: New B, the price comes later (1.3.15). New keys only.
+
+    /// New B: an open came 48 h or more after the first feed and the bin was never emptied, so the X is gone from
+    /// here. The caller sends it once per install.
+    func startFreeTimeOver() { bump("start.freeTime.over", userEvent: false, poseTwin: false) }
+    /// The price with no X was on screen for that reason. Each time.
+    func startNoBinHardPriceShown() { bump("start.noBin.hardPrice.shown", userEvent: false, poseTwin: false) }
+    /// The tail (the screens after the first Empty Bin) began.
+    func startLaterStarted() { bump("start.later.started", userEvent: false, poseTwin: false) }
+    /// The furthest step of the tail, as an install fact: a step that is not later than the saved one writes nothing.
+    func startLaterStage(_ stage: LaterStage) {
+        if let saved = installFact("start.later.stage").flatMap(LaterStage.init(rawValue:)), saved >= stage { return }
+        setInstallFact("start.later.stage", stage.rawValue)
+    }
+    /// A launch continued an unfinished tail, and where (`notifications` or `subscribe`).
+    func startLaterResumed(_ stage: OnboardingStage) {
+        bump("start.later.resumedAt.\(stage.rawValue)", userEvent: false, poseTwin: false)
+    }
+    /// The tail ended in the app.
+    func startLaterDone() {
+        bump("start.later.done", userEvent: false, poseTwin: false)
+        startLaterStage(.done)
+    }
 
     // MARK: The streak, the next plan, the bin tip (1.3.15). New keys only. "Seen" keys are not user events.
 
@@ -1243,6 +1268,14 @@ final class Usage {
         bump("onboarding.feedRevealed.\(mode.rawValue).\(ready ? "ready" : "loading")", userEvent: false)
     }
     func onboardingReplayFinished() { bump("onboardingReplay.finished") }
+    /// "Daily clean up": the person moved the time wheel, so the two buttons came. The screen calls it once per
+    /// showing. A Settings replay counts nothing, like the other keys of this screen.
+    func notificationsTimePicked() {
+        guard onboardingContext?.isReplayRun != true else { return }
+        bump("onboarding.notifications.timePicked", poseTwin: false)
+    }
+    /// The same on the shared record, for a view: `Usage.notificationsTimePicked()`.
+    static func notificationsTimePicked() { shared.notificationsTimePicked() }
     /// One mapping for every photo-permission fact and field.
     nonisolated static func permissionName(_ status: PHAuthorizationStatus) -> String {
         switch status {
@@ -2164,6 +2197,10 @@ extension Usage: OnboardingAnalyticsSink {
         case .savingsEstimateMs(let ms): savingsEstimateMs(ms)
         case .savingsEstimateTimedOut: savingsEstimateTimedOut()
         case .savingsEstimateFewSamples: savingsEstimateFewSamples()
+        case .laterStarted: startLaterStarted()
+        case .laterStage(let stage): startLaterStage(stage)
+        case .laterResumed(let stage): startLaterResumed(stage)
+        case .laterDone: startLaterDone()
         }
     }
 }

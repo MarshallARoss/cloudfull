@@ -185,6 +185,10 @@ extension OnboardingTrail {
         case .notificationAllowedFromSettings: return "notif.allowedFromSettings"
         case .savingsDue(.skipped(let reason), _): return "savings.skip.\(reason.rawValue)"
         case .savingsYears(let years): return "savings.y\(years)"
+        case .laterStarted: return "later"
+        case .laterStage(let stage): return "later.\(stage.rawValue)"
+        case .laterResumed(let stage): return "later.\(stage.rawValue)"
+        case .laterDone: return "later.done"
         // The shown screen and "Start saving" come from `screenShown(.savings)` and `screenLeft(.savings, ...)`.
         case .savingsDue(.shown, _), .savingsStartSaving, .savingsEstimateMs, .savingsEstimateTimedOut,
              .savingsEstimateFewSamples:

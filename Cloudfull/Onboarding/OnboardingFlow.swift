@@ -242,6 +242,16 @@ enum OnboardingEvent: Equatable {
     case savingsYearsChanged(Int)
 }
 
+/// The steps of the tail: the screens new B shows after the first Empty Bin, in their order. The raw values are
+/// the values of the install fact `start.later.stage`, which only moves forward.
+enum LaterStage: String, CaseIterable, Comparable {
+    case notifications, subscribe, savings, price, done
+
+    static func < (a: LaterStage, b: LaterStage) -> Bool {
+        allCases.firstIndex(of: a)! < allCases.firstIndex(of: b)!
+    }
+}
+
 enum OnboardingAnalyticsEvent: Equatable {
     case screenShown(OnboardingScreen)
     case screenLeft(OnboardingScreen, via: OnboardingButton)
@@ -308,6 +318,14 @@ enum OnboardingAnalyticsEvent: Equatable {
     case savingsEstimateTimedOut
     /// Too few file sizes could be read for an estimate.
     case savingsEstimateFewSamples
+    /// New B: the tail began (Notifications is due after You cleared). `start.later.started`.
+    case laterStarted
+    /// New B: the tail reached this step.
+    case laterStage(LaterStage)
+    /// New B: a launch continued an unfinished tail, at this stage.
+    case laterResumed(OnboardingStage)
+    /// New B: the tail ended in the app (bought, already has a plan, or the store never answered).
+    case laterDone
 }
 
 enum OnboardingEffect: Equatable {

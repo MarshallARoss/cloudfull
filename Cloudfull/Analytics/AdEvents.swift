@@ -247,6 +247,8 @@ extension AdEvent {
         case .tutorialCompleted: return "tutorialCompleted"
         case .libraryTier(let tier): return "library\(tier.rawValue)"
         case .photosAllowed: return "photosAllowed"
+        case .firstItemInBin: return "firstItemInBin"
+        case .firstEmptyBin: return "firstEmptyBin"
         }
     }
 }
@@ -304,6 +306,12 @@ enum AdEvent: Equatable, Sendable {
     /// The person granted FULL photo library access. Once per install (`AdEvents.checkLibraryTiers`).
     /// Never for Limited or Denied. No value, no count.
     case photosAllowed
+    /// New B: the first item was put in the bin. Once per install (`AdEvents.firstItemInBin()`). No value, no
+    /// count, no item type.
+    case firstItemInBin
+    /// New B: the first Empty Bin that deleted something. Once per install (`AdEvents.firstEmptyBin()`). No value,
+    /// no count, no size.
+    case firstEmptyBin
 }
 
 struct AdPurchase: Equatable, Sendable {
@@ -432,6 +440,10 @@ final class AdEvents {
     static let libraryTiersSentKey = "ads.libraryTiersSent"
     /// UserDefaults Bool: the "photos allowed" ad event was handed to the sinks for this install.
     static let photosAllowedSentKey = "ads.photosAllowedSent"
+    /// UserDefaults Bool: the "first item in bin" ad event was sent (or tried) for this install.
+    static let firstItemInBinSentKey = "ads.firstItemInBinSent"
+    /// UserDefaults Bool: the "first Empty Bin" ad event was sent (or tried) for this install.
+    static let firstEmptyBinSentKey = "ads.firstEmptyBinSent"
     #if DEBUG
     /// Debug builds only. Clears the first-payment marker and its day and seed keys at launch, so a
     /// second sandbox test can send `Paid` again (`FirstPayment.debugReset`).
@@ -817,6 +829,21 @@ final class AdEvents {
         sendOrHold(.tutorialCompleted)
     }
 
+    /// The first item of this install went into the bin. The caller (new B only) may call it for every item: the
+    /// flag is set first, so it is sent once.
+    func firstItemInBin() {
+        guard !defaults.bool(forKey: Self.firstItemInBinSentKey) else { return }
+        defaults.set(true, forKey: Self.firstItemInBinSentKey)
+        sendOrHold(.firstItemInBin)
+    }
+
+    /// The first Empty Bin of this install deleted something (new B only). Once per install, like `firstItemInBin`.
+    func firstEmptyBin() {
+        guard !defaults.bool(forKey: Self.firstEmptyBinSentKey) else { return }
+        defaults.set(true, forKey: Self.firstEmptyBinSentKey)
+        sendOrHold(.firstEmptyBin)
+    }
+
     /// Reads the library size off the main thread, then sends each new tier. Cheap (a fetch count, no
     /// enumeration), and it runs after the ad launch decision, never on the onboarding path. Safe to
     /// call at every foreground: it ends at once when every tier was sent already.
@@ -1176,8 +1203,8 @@ final class AdEvents {
 /// Which event each network receives for each app event. Pure, so a test pins it. The sinks only
 /// translate these cases to the vendor's own constants.
 enum AdEventMap {
-    enum Meta: Equatable { case libraryTier(AdLibraryTier), photosAllowed, viewedContent, initiatedCheckout, subscribeInitiatedCheckout, startTrial, subscribe, purchase, paid, completedTutorial }
-    enum Firebase: Equatable { case libraryTier(AdLibraryTier), photosAllowed, viewItem, beginCheckout, trialStarted, transaction, paid, tutorialComplete }
+    enum Meta: Equatable { case libraryTier(AdLibraryTier), photosAllowed, firstItemInBin, firstEmptyBin, viewedContent, initiatedCheckout, subscribeInitiatedCheckout, startTrial, subscribe, purchase, paid, completedTutorial }
+    enum Firebase: Equatable { case libraryTier(AdLibraryTier), photosAllowed, firstItemInBin, firstEmptyBin, viewItem, beginCheckout, trialStarted, transaction, paid, tutorialComplete }
 
     static func meta(_ event: AdEvent) -> Meta {
         switch event {
@@ -1190,6 +1217,8 @@ enum AdEventMap {
         case .tutorialCompleted: return .completedTutorial
         case .libraryTier(let tier): return .libraryTier(tier)
         case .photosAllowed: return .photosAllowed
+        case .firstItemInBin: return .firstItemInBin
+        case .firstEmptyBin: return .firstEmptyBin
         }
     }
 
@@ -1205,6 +1234,8 @@ enum AdEventMap {
         case .tutorialCompleted: return .tutorialComplete
         case .libraryTier(let tier): return .libraryTier(tier)
         case .photosAllowed: return .photosAllowed
+        case .firstItemInBin: return .firstItemInBin
+        case .firstEmptyBin: return .firstEmptyBin
         }
     }
 
@@ -1219,6 +1250,8 @@ enum AdEventMap {
         case .tutorialCompleted: return TTEventName.completeTutorial.rawValue
         case .libraryTier(let tier): return tier.tiktokName
         case .photosAllowed: return "PhotosAllowed"
+        case .firstItemInBin: return "FirstItemInBin"
+        case .firstEmptyBin: return "FirstEmptyBin"
         }
     }
 }
@@ -1295,6 +1328,10 @@ private final class MetaAdSink: AdSink {
             AppEvents.shared.logEvent(AppEvents.Name(tier.metaName))
         case (.photosAllowed, _):
             AppEvents.shared.logEvent(AppEvents.Name("PhotosAllowed"))
+        case (.firstItemInBin, _):
+            AppEvents.shared.logEvent(AppEvents.Name("FirstItemInBin"))
+        case (.firstEmptyBin, _):
+            AppEvents.shared.logEvent(AppEvents.Name("FirstEmptyBin"))
         default:
             return false
         }
@@ -1384,6 +1421,12 @@ final class FirebaseAdSink: AdSink {
             usage.sent(.google, event)
         case (.photosAllowed, _):
             Analytics.logEvent("photos_allowed", parameters: nil)
+            usage.sent(.google, event)
+        case (.firstItemInBin, _):
+            Analytics.logEvent("first_item_in_bin", parameters: nil)
+            usage.sent(.google, event)
+        case (.firstEmptyBin, _):
+            Analytics.logEvent("first_empty_bin", parameters: nil)
             usage.sent(.google, event)
         default:
             break
@@ -1581,7 +1624,8 @@ final class TikTokAdSink: AdSink {
         let purchase: AdPurchase?
         switch event {
         // `Paid` carries no value and no currency: the paired `Subscribe` or `Purchase` carries the money.
-        case .paywallShown, .tutorialCompleted, .paid, .libraryTier, .photosAllowed: purchase = nil
+        case .paywallShown, .tutorialCompleted, .paid, .libraryTier, .photosAllowed, .firstItemInBin, .firstEmptyBin:
+            purchase = nil
         case .checkoutStarted(let p), .trialStarted(let p), .subscribed(let p), .lifetimePurchased(let p): purchase = p
         }
         hooks.track(AdEventMap.tiktok(event), Self.properties(purchase))

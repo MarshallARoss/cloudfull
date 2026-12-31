@@ -205,6 +205,9 @@ struct AdConversionValueTests {
         #expect(AdConversionSchema.fact(for: .paid(monthly)) == .subscribed)
         #expect(AdConversionSchema.fact(for: .paid(lifetime)) == .lifetimePurchased)
         #expect(AdConversionSchema.fact(for: .tutorialCompleted).isEmpty)
+        // The two bin events of new B add no step either.
+        #expect(AdConversionSchema.fact(for: .firstItemInBin).isEmpty)
+        #expect(AdConversionSchema.fact(for: .firstEmptyBin).isEmpty)
     }
 
     @Test("No fact set, also with unknown stored bits, gives a fine value off the ladder 0, 10, 20, 30, 35, 40, 50")
