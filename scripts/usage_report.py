@@ -2550,6 +2550,25 @@ def streak_lines(sessions):
     lines.append("")
     return lines
 
+def seen_everything_lines(S):
+    """Pure. How many installs got to the last page of a feed (everything was seen once), and what they did there.
+    The base is the installs that saw a post of that feed on a version that has the page: the first version in S
+    with a seenAllPage key, and newer. A reinstall is a new install."""
+    version = lambda r: tuple(int(x) for x in re.findall(r"\d+", str(r.get("app", "")).split("(")[0]))
+    first = min((version(r) for r in S if any(k.startswith("seenAllPage.") for k in r["counts"])), default=None)
+    if first is None: return ["  seen everything: nobody yet"]
+    lines = []
+    for m, other in (("videos", "toPhotos"), ("photos", "toVideos")):
+        new = [r for r in S if version(r) >= first]
+        people = lambda key: {r["install"] for r in new if r["counts"].get(key, 0) > 0}
+        reached = people(f"seenAllPage.{m}.reached")
+        base = people(f"postsSeen.{m}") | reached
+        times = sum(r["counts"].get(f"seenAllPage.{m}.reached", 0) for r in new)
+        lines.append(f"  seen everything, {m}: {len(reached)} of {len(base)} installs got to the last page ({pct(len(reached), len(base))}), {times} times"
+                     f"   Start again: {len(people(f'seenAllPage.{m}.startAgain'))} installs   other feed: {len(people(f'seenAllPage.{m}.{other}'))} installs")
+    return lines
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--env", default="development", choices=["development", "production"])
@@ -2745,7 +2764,7 @@ def main():
     print(f"  iOS 'Allow notifications?' box: allowed={C.get('notificationPermission.allowed',0)} denied={C.get('notificationPermission.denied',0)}   taps " + "  ".join(f"{k.split('.',1)[1]}={n}" for k,n in C.items() if k.startswith('notificationTap.')) + f"   opened near reminder {C.get('openedNearDailyReminder',0)}")
     for m in ("videos","photos"):
         print(f"  end page {m}: reached={C.get(f'onThisDateEndPage.{m}.reached',0)} keepScrolling={C.get(f'onThisDateEndPage.{m}.keepScrolling',0)} toOtherMode={C.get(f'onThisDateEndPage.{m}.toPhotos' if m == 'videos' else f'onThisDateEndPage.{m}.toVideos',0)}")
-    print("  seen everything: " + "   ".join(f"{m}: last page reached={C.get(f'seenAllPage.{m}.reached',0)} startAgain={C.get(f'seenAllPage.{m}.startAgain',0)} toOtherMode={C.get('seenAllPage.videos.toPhotos' if m == 'videos' else 'seenAllPage.photos.toVideos',0)}" for m in ("videos","photos")))
+    print("\n".join(seen_everything_lines(S)))
     print(f"  app's Shrinkable filter taken off: no match={C.get('start.firstFilter.dropped',0)}   all seen={C.get('start.firstFilter.finished',0)}")
     print("  mode switches: " + "  ".join(f"{v}={C.get(f'modeSwitch.{v}',0)}" for v in ("chin","quickAction","notification","endPage")) +
           f"   quick actions v={C.get('quickAction.videos',0)} p={C.get('quickAction.photos',0)}\n")
