@@ -820,7 +820,12 @@ struct SeenRuleTests {
 
     @Test("The words of the last page are in all languages")
     func pageWordsAreInAllLanguages() throws {
-        let words = ["Start again", "Go to Photos", "Go to Videos"]
+        let words = [
+            "You\u{2019}ve scrolled your\nwhole camera roll",
+            "wow...I didn\u{2019}t know that was possible.\nstart again from the top\nor switch to photos",
+            "wow...I didn\u{2019}t know that was possible.\nstart again from the top\nor switch to videos",
+            "Start again", "Go to Photos", "Go to Videos",
+        ]
         let languages = Bundle.main.localizations.filter { $0 != "Base" && $0 != "en" }
         #expect(languages.count == 10)
         for language in languages {

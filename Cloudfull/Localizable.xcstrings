@@ -28793,10 +28793,134 @@
       }
     },
     "wow...I didn’t know that was possible.\nstart again from the top\nor switch to photos" : {
-      "comment" : "Last page of the video feed: 3 lines under the title. Small letters on purpose."
+      "comment" : "Last page of the video feed: 3 lines under the title. Small letters on purpose.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "huch... wusste gar nicht, dass das geht.\nnochmal ganz von vorn\noder rüber zu den Fotos?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "anda... no sabía que esto se podía hacer.\nempieza otra vez desde el principio\no pásate a las fotos"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wow... ni yo sabía que eso se podía.\ndale otra vez desde el principio\no pásate a las fotos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "euh... je ne savais pas que c’était possible.\non reprend depuis le début\nou on passe aux photos ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ah però... non sapevo si potesse fare.\nsi riparte da capo\no si passa alle foto?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "え…これ、終わりあったんだ。\nまた最初から見ます？\nそれとも写真にします？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "어… 이게 되는 거였어요?\n처음부터 다시 보거나\n사진으로 넘어가도 돼요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eita... nem sabia que dava pra fazer isso.\nquer voltar lá pro começo\nou mudar pras fotos?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "呃…原来这是能刷完的啊。\n要不从头再刷一遍？\n改看照片也行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欸…原來這個滑得完喔？\n不然從頭再滑一次？\n改看照片也可以"
+          }
+        }
+      }
     },
     "wow...I didn’t know that was possible.\nstart again from the top\nor switch to videos" : {
-      "comment" : "Last page of the photo feed: 3 lines under the title. Small letters on purpose."
+      "comment" : "Last page of the photo feed: 3 lines under the title. Small letters on purpose.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "huch... wusste gar nicht, dass das geht.\nnochmal ganz von vorn\noder rüber zu den Videos?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "anda... no sabía que esto se podía hacer.\nempieza otra vez desde el principio\no pásate a los vídeos"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "wow... ni yo sabía que eso se podía.\ndale otra vez desde el principio\no pásate a los videos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "euh... je ne savais pas que c’était possible.\non reprend depuis le début\nou on passe aux vidéos ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ah però... non sapevo si potesse fare.\nsi riparte da capo\no si passa ai video?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "え…これ、終わりあったんだ。\nまた最初から見ます？\nそれともビデオにします？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "어… 이게 되는 거였어요?\n처음부터 다시 보거나\n동영상으로 넘어가도 돼요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eita... nem sabia que dava pra fazer isso.\nquer voltar lá pro começo\nou mudar pros vídeos?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "呃…原来这是能刷完的啊。\n要不从头再刷一遍？\n改看视频也行"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "欸…原來這個滑得完喔？\n不然從頭再滑一次？\n改看影片也可以"
+          }
+        }
+      }
     },
     "Yes" : {
       "comment" : "Done-for-today page: button.",
@@ -30903,7 +31027,69 @@
       }
     },
     "You’ve scrolled your\nwhole camera roll" : {
-      "comment" : "Last page of the feed: title, on 2 lines."
+      "comment" : "Last page of the feed: title, on 2 lines.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast durch alle\nAufnahmen gescrollt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has hecho scroll\npor todo tu carrete"
+          }
+        },
+        "es-419" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recorriste todo\ntu rollo de fotos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vous avez scrollé\ntoute votre pellicule"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hai scorso tutto\nil tuo rullino"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カメラロール全部\n見ちゃいましたね"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "카메라 롤을\n끝까지 다 봤네요"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você rolou todo\no seu rolo da câmera"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整个相册\n都被你刷完了"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "整個相簿\n都被你滑完了"
+          }
+        }
+      }
     },
     "You’ve seen everything from %@." : {
       "comment" : "Done-for-today page: %@ = month and day.",
