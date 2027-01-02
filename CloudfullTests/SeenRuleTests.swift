@@ -818,6 +818,30 @@ struct SeenRuleTests {
         #expect(deck.restingPageID == deck.currentEntryID)
     }
 
+    @Test("A page that is alone counts once, also when a new feed leaves it by Start again")
+    func lonePageCountsOnceAcrossFeeds() async throws {
+        func count() -> Int { Usage.shared.current.counts["seenAllPage.videos.reached"] ?? 0 }
+        let install = try Install()
+        try install.addRows((0..<5).map { "v\($0)" })
+        let deck = install.deck(videos(5))
+        await start(deck)
+        let trash = TrashService(library: PhotoLibraryService.shared, modelContext: install.context)
+        let shrink = ShrinkService(library: PhotoLibraryService.shared)
+        func feed() async throws -> HostedFeed {
+            try await HostedFeed(FeedView(viewModel: deck, trashService: trash, shrinkService: shrink)
+                .modelContainer(install.container))
+        }
+        let before = count()
+        try await feed().close()
+        let second = try await feed()
+        #expect(count() == before + 1)
+        deck.startAgain()
+        await deck.drainForTests()
+        try await HostedFeed.settle()
+        #expect(count() == before + 1)
+        try await second.close()
+    }
+
     @Test("The words of the last page are in all languages")
     func pageWordsAreInAllLanguages() throws {
         let words = [

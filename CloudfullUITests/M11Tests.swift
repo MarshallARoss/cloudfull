@@ -1356,4 +1356,27 @@ final class M11Tests: FeedUITestCase {
         other.tap()
         expectPage("Go to Videos", "the last page of the photos was lost")
     }
+
+    /// Back on the photo page after a switch, the feed still knows that the person is at the end. About 32 photos,
+    /// so that posts from the top of the feed exist to be taken for the current one.
+    func testPhotoLastPageKeepsThePlaceOnEveryReturn() throws {
+        launch(resettingState: true)   // Photos access first: the seen rows need it
+        app.terminate()
+        launch(resettingState: true, extraArguments: ["-cloudfull-unseen=32"])
+        let other = app.buttons["seen_all_other_mode"]
+        selectChinNavTab("chin_nav_photos")
+        for _ in 0..<60 where !(other.exists && other.isHittable) {
+            Thread.sleep(forTimeInterval: 1)
+            app.swipeUp()
+        }
+        XCTAssertTrue(other.waitForExistence(timeout: 20), "no last page of the photos")
+        for round in 0..<4 {
+            other.tap()
+            Thread.sleep(forTimeInterval: 2)
+            selectChinNavTab("chin_nav_photos")
+            Thread.sleep(forTimeInterval: 3)
+            XCTAssertTrue(other.isHittable, "the last page was lost, return \(round)")
+            XCTAssertTrue(snapshotExists("photo_deck_next_end"), "not at the last post, return \(round)")
+        }
+    }
 }

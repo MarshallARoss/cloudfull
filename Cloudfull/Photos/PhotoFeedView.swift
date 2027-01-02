@@ -55,7 +55,7 @@ final class PhotoRowFrameStore {
 /// `FeedView`'s video pager.
 struct PhotoFeedView: View {
     @ObservedObject private var library = PhotoLibraryService.shared
-    @ObservedObject private var deck = PhotoDeck.shared
+    @ObservedObject private var deck: PhotoDeck
     /// A first-run onboarding keeps the feed idle until its notifications stage, or in new B until the videos are
     /// counted behind "Keep the best".
     @ObservedObject private var feedGate = FeedStartGate.shared
@@ -127,6 +127,9 @@ struct PhotoFeedView: View {
     /// animation completes. Mirrors `FeedView.isAdvancing`. See that
     /// property's comment.
     @State private var isAdvancing = false
+    /// True until a new feed is back where the person was. A new scroll view starts at its top, and its settle
+    /// must not take the first post as the current one.
+    @State private var isRestoring = true
     /// The id of the post being pinched right now, or nil.
     ///
     /// This value has two jobs. It locks the pager for the whole span of
@@ -278,7 +281,8 @@ struct PhotoFeedView: View {
     }
     #endif
 
-    init(trashService: TrashService) {
+    init(trashService: TrashService, deck: PhotoDeck = .shared) {
+        self.deck = deck
         _trashService = StateObject(wrappedValue: trashService)
         _shareCoordinator = StateObject(wrappedValue: ShareCoordinator())
     }
@@ -654,15 +658,12 @@ struct PhotoFeedView: View {
             // `reanchorNonce` handler, rather than a second scroll
             // mechanism. The yield lets the `LazyVStack` lay its rows out
             // first; without it the proxy has nothing to scroll to yet.
-            if deck.isOnLastPage, !deck.entries.isEmpty {
-                await Task.yield()
-                scrollProxy?.scrollTo(DeckViewModel.seenAllPageID, anchor: .top)
-            } else if let restoreID = deck.currentEntryID,
-               deck.entries.first?.id != restoreID {
-                await Task.yield()
-                guard currentPostID == restoreID else { return }
-                reanchorNonce += 1
+            if deck.isOnLastPage, let last = deck.entries.last {
+                await restore(DeckViewModel.seenAllPageID, current: last.id)
+            } else if let restoreID = deck.currentEntryID, deck.entries.first?.id != restoreID {
+                await restore(restoreID, current: restoreID)
             }
+            isRestoring = false
             #if DEBUG
             // Switching modes reaches the photo feed. The watchdog's
             // `-cloudfull-reset-stalls` window, armed by `FeedView`'s own
@@ -802,6 +803,8 @@ struct PhotoFeedView: View {
                         isMirrored: isMirrored
                     )
                     .id(entry.id)
+                    // A row that left reports no more frames. Its last one must not answer "what is in the centre".
+                    .onDisappear { rowFrames.frames[entry.id] = nil }
                     // The pinched row outranks every other row for as
                     // long as the pinch lasts. The zoom then paints over
                     // the posts below it instead of under them.
@@ -889,6 +892,7 @@ struct PhotoFeedView: View {
                                 return
                             }
                             deck.lastPageArrived()
+                            recomputeGeometry(viewportHeight: viewportHeight, force: true)
                             deck.lastPageIsUp()
                         }
                         .id(DeckViewModel.seenAllPageID)
@@ -952,10 +956,10 @@ struct PhotoFeedView: View {
         // `currentPostID` to its own target. That path calls
         // `pageBecameCurrent` itself.
         .onChange(of: scrollAnchorID, initial: true) { _, newValue in
-            guard let newValue, !isAdvancing else { return }
+            guard let newValue, !isAdvancing, !isRestoring else { return }
             Task { @MainActor in
                 await ScrollPhaseGate.shared.waitUntilIdle()
-                guard scrollAnchorID == newValue, !isAdvancing else { return }
+                guard scrollAnchorID == newValue, !isAdvancing, !isRestoring else { return }
                 guard currentPostID != newValue else { return }
                 #if DEBUG
                 currentLiveState = nil
@@ -1000,6 +1004,17 @@ struct PhotoFeedView: View {
             }
         }
         }
+    }
+
+    /// Scrolls a new feed back to `target`, with `current` as the post the person is on.
+    private func restore(_ target: String, current: String) async {
+        await Task.yield()
+        scrollProxy?.scrollTo(target, anchor: .top)
+        currentPostID = current
+        scrollAnchorID = current
+        deck.pageBecameCurrent(current)
+        // The rows report their new places before a settle counts again.
+        try? await Task.sleep(for: .milliseconds(200))
     }
 
     /// The current post and its immediate neighbours, as a set of entry
@@ -1048,7 +1063,10 @@ struct PhotoFeedView: View {
         // changes only when a post crosses the screen's center third.
         // Most of these ticks publish nothing. An unconditional
         // assignment would re-run the body every time instead.
-        let anchor = Self.nearestCenterID(frames: frames, viewportHeight: viewportHeight)
+        // With the last page up the person is at the last post. No post holds the centre then, and rows that
+        // are off screen can tie for the most visible one.
+        let anchor = deck.isOnLastPage ? deck.entries.last?.id
+            : Self.nearestCenterID(frames: frames, viewportHeight: viewportHeight)
         if anchor != scrollAnchorID { scrollAnchorID = anchor }
         let band = Self.centerBandMembership(frames: frames, viewportHeight: viewportHeight)
         if band != centerBandIDs { centerBandIDs = band }

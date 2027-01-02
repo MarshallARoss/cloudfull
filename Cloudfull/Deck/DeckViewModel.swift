@@ -929,7 +929,7 @@ final class DeckViewModel: ObservableObject {
             }
         }
         if pageID == Self.seenAllPageID {
-            lastPageArrived()
+            if isSeenAll { lastPageArrived() }   // a page that "Start again" just took away is not counted
             // Was the last video really seen? If not, it comes once more. Its second turn counts, so this ends.
             if isSeenAll, let last = deck.last?.assetID, !markedSeenThisSession.contains(last), resolver.isEligible(last) {
                 enqueueDeckWork { [weak self] in _ = await self?.extendDeckAfterExhaustion() }

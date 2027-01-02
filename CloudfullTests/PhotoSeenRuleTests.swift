@@ -9,7 +9,50 @@
 import Testing
 import Foundation
 import SwiftData
+import SwiftUI
 @testable import Cloudfull
+
+/// A real feed on screen. `close` and a new one is what a switch of mode does.
+@MainActor
+struct HostedFeed {
+    private let window: UIWindow
+
+    init(_ feed: some View) async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        window = UIWindow(windowScene: scene)
+        window.windowLevel = .alert
+        window.rootViewController = UIHostingController(rootView: feed)
+        window.isHidden = false
+        try await Self.settle()
+    }
+
+    static func settle() async throws { try await Task.sleep(nanoseconds: 1_200_000_000) }
+
+    private func scrollView() throws -> UIScrollView {
+        func find(_ view: UIView) -> UIScrollView? { view as? UIScrollView ?? view.subviews.lazy.compactMap(find).first }
+        return try #require(find(window))
+    }
+
+    func scrollUp(_ points: CGFloat) async throws {
+        try scrollView().contentOffset.y -= points
+        try await Self.settle()
+    }
+
+    func scrollToTheEnd() async throws {
+        let scroll = try scrollView()
+        for _ in 0..<5 {   // a lazy list learns its height as it goes
+            scroll.contentOffset.y = scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom
+            try await Task.sleep(nanoseconds: 300_000_000)
+        }
+        try await Self.settle()
+    }
+
+    func close() async throws {
+        window.rootViewController = nil
+        window.isHidden = true
+        try await Task.sleep(nanoseconds: 300_000_000)
+    }
+}
 
 /// "Show everything once", Photos. These tests drive a real `PhotoDeck` with a made-up library
 /// (`PhotoLibraryPool(testIDs:)`), its own store, resolver and options.
@@ -116,6 +159,61 @@ struct PhotoSeenRuleTests {
             resolver.noteLiked(assetKey: id, cloudKey: nil)
             deck.noteKept(assetID: id)
             await deck.drainForTests()
+        }
+    }
+
+    // MARK: - A new feed after a switch of mode
+
+    private func hosted(_ install: Install) async throws -> HostedFeed {
+        let trash = TrashService(library: PhotoLibraryService.shared, modelContext: install.context)
+        return try await HostedFeed(PhotoFeedView(trashService: trash, deck: install.deck).modelContainer(install.container))
+    }
+
+    @Test("A new feed on the last page knows where it is, and each new photo brings the page back")
+    func newFeedOnTheLastPageKeepsThePlace() async throws {
+        let install = try Install(32)
+        await install.start()
+        await install.watch()
+        await install.onTheLastPage()
+        install.deck.lastPageArrived()
+        var feed = try await hosted(install)
+        for round in 0..<3 {
+            try await feed.close()
+            feed = try await hosted(install)
+            #expect(install.deck.currentIndex == install.deck.entries.count - 1, "return \(round)")
+        }
+        for swipe in 0..<3 {
+            try await feed.scrollUp(560)
+            #expect(install.deck.currentIndex >= install.deck.entries.count - 2 - swipe, "swipe up \(swipe)")
+        }
+        try await feed.scrollToTheEnd()
+        for n in 0..<2 {
+            await install.pool.setTestIDs(Self.ids(0..<32) + (0...n).map { "n\($0)" })
+            install.deck.refreshPoolAfterExternalChange()
+            await install.deck.drainForTests()
+            try await HostedFeed.settle()
+            let new = try #require(install.deck.entries.last)
+            #expect(new.assetID == "n\(n)")
+            await install.see(new)
+            try await feed.scrollToTheEnd()
+            await install.deck.drainForTests()
+            #expect(install.deck.currentIndex == install.deck.entries.count - 1, "new photo \(n)")
+            #expect(install.deck.isSeenAll, "new photo \(n)")
+            #expect(install.deck.isOnLastPage, "new photo \(n)")
+        }
+        try await feed.close()
+    }
+
+    @Test("A new feed in the middle of the photos opens on the same post")
+    func newFeedInTheMiddleKeepsThePlace() async throws {
+        let install = try Install(100)
+        await install.start()
+        await install.watch(15)
+        let current = install.deck.currentEntryID
+        for round in 0..<3 {
+            let feed = try await hosted(install)
+            #expect(install.deck.currentEntryID == current, "return \(round)")
+            try await feed.close()
         }
     }
 
