@@ -17,20 +17,34 @@ import SwiftUI
 struct HostedFeed {
     private let window: UIWindow
 
-    init(_ feed: some View) async throws {
+    /// `settled: false` returns at once, while the feed still finds its place.
+    init(_ feed: some View, settled: Bool = true) async throws {
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         window = UIWindow(windowScene: scene)
         window.windowLevel = .alert
         window.rootViewController = UIHostingController(rootView: feed)
         window.isHidden = false
-        try await Self.settle()
+        if settled { try await Self.settle() }
     }
 
     static func settle() async throws { try await Task.sleep(nanoseconds: 1_200_000_000) }
 
-    private func scrollView() throws -> UIScrollView {
+    private func foundScrollView() -> UIScrollView? {
         func find(_ view: UIView) -> UIScrollView? { view as? UIScrollView ?? view.subviews.lazy.compactMap(find).first }
-        return try #require(find(window))
+        return find(window)
+    }
+
+    private func scrollView() throws -> UIScrollView { try #require(foundScrollView()) }
+
+    /// A swipe right after a new feed has jumped back to the person's place, before it is done with that.
+    func swipeDownAtTheJump(_ points: CGFloat) async throws {
+        for _ in 0..<1000 where (foundScrollView()?.contentOffset.y ?? 0) < points {
+            try await Task.sleep(nanoseconds: 2_000_000)
+        }
+        let scroll = try scrollView()
+        try #require(scroll.contentOffset.y >= points)
+        scroll.contentOffset.y += points
+        try await Self.settle()
     }
 
     func scrollUp(_ points: CGFloat) async throws {
@@ -215,6 +229,20 @@ struct PhotoSeenRuleTests {
             #expect(install.deck.currentEntryID == current, "return \(round)")
             try await feed.close()
         }
+    }
+
+    @Test("A swipe while a new feed still finds its place counts")
+    func swipeDuringTheRestoreCounts() async throws {
+        let install = try Install(100)
+        await install.start()
+        await install.watch(15)
+        let before = install.deck.currentIndex
+        let trash = TrashService(library: PhotoLibraryService.shared, modelContext: install.context)
+        let feed = try await HostedFeed(PhotoFeedView(trashService: trash, deck: install.deck)
+            .modelContainer(install.container), settled: false)
+        try await feed.swipeDownAtTheJump(600)
+        #expect(install.deck.currentIndex > before)
+        try await feed.close()
     }
 
     // MARK: - The seen record

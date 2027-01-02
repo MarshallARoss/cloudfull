@@ -955,11 +955,13 @@ struct PhotoFeedView: View {
         // advance, `advanceToNextPost` below, is already driving
         // `currentPostID` to its own target. That path calls
         // `pageBecameCurrent` itself.
-        .onChange(of: scrollAnchorID, initial: true) { _, newValue in
-            guard let newValue, !isAdvancing, !isRestoring else { return }
+        // The value is nil while a new feed finds its place. When that ends, the anchor arrives here once more,
+        // so a swipe made in that time is not lost.
+        .onChange(of: isRestoring ? nil : scrollAnchorID, initial: true) { _, newValue in
+            guard let newValue, !isAdvancing else { return }
             Task { @MainActor in
                 await ScrollPhaseGate.shared.waitUntilIdle()
-                guard scrollAnchorID == newValue, !isAdvancing, !isRestoring else { return }
+                guard scrollAnchorID == newValue, !isAdvancing else { return }
                 guard currentPostID != newValue else { return }
                 #if DEBUG
                 currentLiveState = nil
