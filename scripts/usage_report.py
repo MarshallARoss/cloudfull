@@ -2745,6 +2745,7 @@ def main():
     for m in ("videos","photos"):
         print(f"  end page {m}: reached={C.get(f'onThisDateEndPage.{m}.reached',0)} keepScrolling={C.get(f'onThisDateEndPage.{m}.keepScrolling',0)} toOtherMode={C.get(f'onThisDateEndPage.{m}.toPhotos' if m == 'videos' else f'onThisDateEndPage.{m}.toVideos',0)}")
     print("  seen everything: " + "   ".join(f"{m}: last page reached={C.get(f'seenAllPage.{m}.reached',0)} startAgain={C.get(f'seenAllPage.{m}.startAgain',0)}" for m in ("videos","photos")))
+    print(f"  app's Shrinkable filter taken off: no match={C.get('start.firstFilter.dropped',0)}   all seen={C.get('start.firstFilter.finished',0)}")
     print("  mode switches: " + "  ".join(f"{v}={C.get(f'modeSwitch.{v}',0)}" for v in ("chin","quickAction","notification","endPage")) +
           f"   quick actions v={C.get('quickAction.videos',0)} p={C.get('quickAction.photos',0)}\n")
 

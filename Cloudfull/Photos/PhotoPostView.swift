@@ -30,6 +30,8 @@ struct PhotoPostView: View {
     /// dwells here long enough, and it stops the instant it leaves the
     /// band.
     let isInCenterBand: Bool
+    /// The part of `PhotoFeedView.viewportSpace` that shows a picture: below the top chrome, to the screen's end.
+    let visibleArea: ClosedRange<CGFloat>
     let containerWidth: CGFloat
     @ObservedObject var trashService: TrashService
     @ObservedObject var shareCoordinator: ShareCoordinator
@@ -89,6 +91,7 @@ struct PhotoPostView: View {
     /// on a placeholder for a request that already finished, never
     /// started, or returned nothing.
     @State private var tier2Pending = false
+    @State private var isPictureInView = false
     /// Double optional. Outer `nil` means the lookup has not resolved yet.
     /// `.some(nil)` means it resolved with no place. `.some(x)` means it
     /// resolved with `x`. This matches `PlaceLookup`'s own cache shape.
@@ -711,11 +714,11 @@ struct PhotoPostView: View {
             guard !Task.isCancelled else { return }
             tier2Pending = false
         }
-        // Marks the post seen after half a second as the current post or in the middle of the screen,
+        // Marks the post seen after half a second as the current post or with its picture on screen,
         // with nothing over the feed. Two short posts can share a screen.
-        .task(id: "\(isCurrent || isInCenterBand)|\(entry.assetID)") {
-            guard isCurrent || isInCenterBand, await FeedHold.halfSecondInView() else { return }
-            PhotoDeck.shared.markSeen(entry.assetID)
+        .task(id: "\(isCurrent || isPictureInView)|\(entry.assetID)") {
+            guard isCurrent || isPictureInView, await FeedHold.halfSecondInView() else { return }
+            PhotoDeck.shared.markSeen(entry)
         }
         // Starts 0.25 seconds after the post's frame enters the middle
         // third of the screen, independently of whether the post is
@@ -911,6 +914,12 @@ struct PhotoPostView: View {
         return CGFloat(height / width)
     }
 
+    /// True when at least 80% of the picture's height is inside `area`.
+    nonisolated static func isMostlyVisible(_ picture: CGRect, in area: ClosedRange<CGFloat>) -> Bool {
+        let shown = min(picture.maxY, area.upperBound) - max(picture.minY, area.lowerBound)
+        return picture.height > 0 && shown >= picture.height * 0.8
+    }
+
     @ViewBuilder
     private func photoArea(_ tier1: PhotoMetadata.Tier1) -> some View {
         let photoHeight = containerWidth * pixelAspectRatio(tier1)
@@ -1000,6 +1009,9 @@ struct PhotoPostView: View {
         .frame(width: containerWidth, height: photoHeight)
         .background(Color.black)
         .contentShape(Rectangle())
+        .onGeometryChange(for: Bool.self) { [visibleArea] proxy in
+            Self.isMostlyVisible(proxy.frame(in: .named(PhotoFeedView.viewportSpace)), in: visibleArea)
+        } action: { isPictureInView = $0 }
         // `.scaleEffect` is a visual transform only. It does not change
         // this view's reported size, so the `LazyVStack` row above and
         // below never reflow while a pinch is live. The anchor is where

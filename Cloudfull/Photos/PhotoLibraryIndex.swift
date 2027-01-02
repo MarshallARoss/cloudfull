@@ -135,7 +135,9 @@ actor PhotoLibraryPool {
     /// union runs on this actor's executor.
     func seedConsumed(_ ids: Set<String>) { consumed.formUnion(ids) }
 
-    func noteSeen(_ id: String) { consumed.insert(id) }
+    /// True for a photo that was not seen before.
+    @discardableResult
+    func noteSeen(_ id: String) -> Bool { consumed.insert(id).inserted }
 
     /// A new deck: nothing is dealt yet.
     func startDeal(holdingBack: Set<String>) {

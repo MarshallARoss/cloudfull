@@ -980,6 +980,7 @@ struct FeedView: View {
         } else if viewModel.deck.isEmpty, viewModel.isSeenAll {
             seenAllPage
                 .ignoresSafeArea()   // the same place as in the pager
+                .onAppear { Usage.shared.seenAllReached(mode: .videos) }
         } else if viewModel.deck.isEmpty {
             // An empty deck means one of two things. The user needs to
             // know which: no videos exist, or the filters hid every

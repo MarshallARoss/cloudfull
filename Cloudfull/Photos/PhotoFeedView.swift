@@ -288,7 +288,7 @@ struct PhotoFeedView: View {
     /// row's `frame(in: .named(Self.viewportSpace))` is already
     /// screen-relative: it moves as the row scrolls, but the space itself
     /// does not.
-    private static let viewportSpace = "photoFeedViewport"
+    nonisolated static let viewportSpace = "photoFeedViewport"
     /// Caps how often a scroll frame's geometry turns into
     /// `scrollAnchorID`/`centerBandIDs`: about 20 Hz, well under the
     /// 0.25 s Live dwell window. No start or stop decision is ever delayed
@@ -732,6 +732,7 @@ struct PhotoFeedView: View {
             }
         } else if deck.entries.isEmpty, deck.isSeenAll {
             SeenAllPage(mode: .photos, onStartAgain: deck.startAgain)
+                .onAppear { Usage.shared.seenAllReached(mode: .photos) }
         } else if deck.entries.isEmpty {
             emptyState
         } else {
@@ -759,6 +760,9 @@ struct PhotoFeedView: View {
             // body pass, so O(n²) overall. Computing it once here avoids
             // that.
             let nearIDs = nearEntryIDs
+            // `topClearance` counts from the screen's top, the rows from the safe area's.
+            let visibleTop = min(topClearance(safeAreaTop: safeAreaTop, topRow: topRow) - safeAreaTop, viewportHeight)
+            let visibleArea = visibleTop...viewportHeight
             LazyVStack(spacing: 0) {
                 ForEach(deck.entries) { entry in
                     PhotoPostView(
@@ -767,6 +771,7 @@ struct PhotoFeedView: View {
                         isLiveOn: isLiveOn,
                         isNear: nearIDs.contains(entry.id),
                         isInCenterBand: centerBandIDs.contains(entry.id),
+                        visibleArea: visibleArea,
                         containerWidth: containerWidth,
                         trashService: trashService,
                         shareCoordinator: shareCoordinator,
@@ -868,7 +873,9 @@ struct PhotoFeedView: View {
                             let frame = proxy.frame(in: .named(Self.viewportSpace))
                             return frame.minY <= viewportHeight * 0.25 && frame.maxY >= viewportHeight * 0.75
                         } action: { _, showing in
-                            if showing { deck.lastPageIsUp() }
+                            guard showing else { return }
+                            Usage.shared.seenAllReached(mode: .photos)
+                            deck.lastPageIsUp()
                         }
                 }
             }
@@ -959,6 +966,8 @@ struct PhotoFeedView: View {
         // (`PhotoDeck.pruneHistory`). Removing rows above the viewport
         // shrinks the content above it, so this needs the same re-anchor
         // a delete prune already applies, for the same reason.
+        // An extra turn below can leave the deck. Its frame must not stay in the geometry.
+        .onChange(of: deck.entries.count) { _, _ in pruneStaleRowFrames() }
         .onChange(of: deck.historyPruneNonce) { _, _ in
             pruneStaleRowFrames()
             reanchorNonce += 1
@@ -1065,7 +1074,7 @@ struct PhotoFeedView: View {
     /// Which posts have their own center band — the middle third of
     /// their own height — overlapping the screen's center third.
     /// Independent of `currentPostID`.
-    private static func centerBandMembership(frames: [String: CGRect], viewportHeight: CGFloat) -> Set<String> {
+    nonisolated static func centerBandMembership(frames: [String: CGRect], viewportHeight: CGFloat) -> Set<String> {
         guard viewportHeight > 0 else { return [] }
         let screenBandStart = viewportHeight / 3
         let screenBandEnd = viewportHeight * 2 / 3

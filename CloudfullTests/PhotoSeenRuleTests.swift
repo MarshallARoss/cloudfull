@@ -31,16 +31,17 @@ struct PhotoSeenRuleTests {
         let deck: PhotoDeck
         private var at: String?
 
-        init(_ count: Int, limited: Bool = false) throws {
+        /// `after`: the next launch of that install.
+        init(_ count: Int, limited: Bool = false, after: Install? = nil) throws {
             let schema = Schema([DeckState.self, DeckOrder.self, SeenEntry.self, LikedEntry.self, TrashEntry.self,
                                  PhotoDeckState.self, PhotoSeenEntry.self, PhotoMetaRecord.self])
-            container = try ModelContainer(for: schema, configurations: ModelConfiguration(isStoredInMemoryOnly: true,
-                                                                                          cloudKitDatabase: .none))
+            container = try after?.container ?? ModelContainer(for: schema, configurations: ModelConfiguration(
+                isStoredInMemoryOnly: true, cloudKitDatabase: .none))
             context = ModelContext(container)
             let suite = "PhotoSeenRuleTests.\(UUID().uuidString)"
             let defaults = UserDefaults(suiteName: suite)!
             defaults.removePersistentDomain(forName: suite)
-            options = PhotoOptionsStore(defaults: defaults)
+            options = after?.options ?? PhotoOptionsStore(defaults: defaults)
             pool = PhotoLibraryPool(testIDs: PhotoSeenRuleTests.ids(0..<count))
             deck = PhotoDeck(pool: pool, resolver: resolver, optionsStore: options)
             deck.limitedOverrideForTests = limited
@@ -67,6 +68,19 @@ struct PhotoSeenRuleTests {
             guard let at else { return deck.entries.first }
             guard let i = deck.entries.firstIndex(where: { $0.id == at }), deck.entries.indices.contains(i + 1) else { return nil }
             return deck.entries[i + 1]
+        }
+
+        /// The half second of one post, on screen.
+        func see(_ entry: PhotoDeckEntry) async {
+            deck.markSeen(entry)
+            await deck.drainForTests()
+        }
+
+        func bin(_ entry: PhotoDeckEntry) async {
+            resolver.noteQueued(assetKey: entry.assetID, cloudKey: nil)
+            deck.removeFromFuture(assetID: entry.assetID, keepingEntryID: entry.id)
+            deck.markCollapsed(entry.id, keeping: 0)
+            await deck.drainForTests()
         }
 
         /// A new deck on screen: the person starts at its top.
@@ -301,7 +315,7 @@ struct PhotoSeenRuleTests {
         #expect(install.deck.isSeenAll)
     }
 
-    @Test("A new photo takes the last page away")
+    @Test("A new photo shows, with the last page below it")
     func newPhotoTakesThePageAway() async throws {
         let install = try Install(5)
         try install.addRows(Self.ids(0..<5))
@@ -311,7 +325,7 @@ struct PhotoSeenRuleTests {
         install.deck.refreshPoolAfterExternalChange()
         await install.deck.drainForTests()
         #expect(install.deck.entries.map(\.assetID) == ["p5"])
-        #expect(!install.deck.isSeenAll)
+        #expect(install.deck.isSeenAll)
     }
 
     @Test("Everything kept: no last page")
@@ -343,5 +357,132 @@ struct PhotoSeenRuleTests {
         await install.deck.drainForTests()
         #expect(install.deck.entries.isEmpty)
         #expect(!install.deck.isSeenAll)
+    }
+
+    // MARK: - Review repairs
+
+    @Test("A filter plays again when more photos are kept outside it than it matches")
+    func filterEndIgnoresPhotosKeptOutsideIt() async throws {
+        let install = try Install(30)
+        try install.addRows(Self.ids(0..<10))
+        await install.start()
+        for id in Self.ids(10..<22) { await install.keep(id) }
+        await install.pool.setTestIDs(Self.ids(0..<10))   // what the filter matches
+        install.options.toggleFavoritesOnly()
+        install.deck.apply(options: install.options.options)
+        await install.deck.drainForTests()
+        #expect(Set(install.deck.entries.map(\.assetID)) == Set(Self.ids(0..<10)))
+    }
+
+    @Test("Limited access keeps its end card after a library change, with everything kept or binned")
+    func limitedEndStaysWhenEverythingIsKeptOrBinned() async throws {
+        let install = try Install(5, limited: true)
+        await install.start()
+        await install.watch()
+        #expect(install.deck.isLimitedEnd)
+        for entry in install.deck.entries.prefix(3) { await install.bin(entry) }
+        for entry in install.deck.entries.suffix(2) { await install.keep(entry.assetID) }
+        await install.pool.setTestIDs(install.deck.entries.suffix(2).map(\.assetID))   // the bin is emptied
+        install.deck.refreshAfterLimitedChange()
+        await install.deck.drainForTests()
+        #expect(install.deck.isLimitedEnd)
+    }
+
+    @Test("One new photo after a launch on the last page brings the page back")
+    func onePhotoAfterTheLastPageHasThePageBelowIt() async throws {
+        let install = try Install(5)
+        try install.addRows(Self.ids(0..<5))
+        await install.start()
+        await install.pool.setTestIDs(Self.ids(0..<6))
+        install.deck.refreshPoolAfterExternalChange()
+        await install.deck.drainForTests()
+        // The first post of a deck never calls `pageBecameCurrent` in the view.
+        await install.see(try #require(install.deck.entries.first))
+        #expect(install.deck.entries.map(\.assetID) == ["p5"])
+        #expect(install.deck.isSeenAll)
+    }
+
+    @Test("A flung past photo that is watched on the way back does not wait again below")
+    func watchedOnTheWayBackLosesItsExtraTurn() async throws {
+        let install = try Install(30)
+        await install.start()
+        await install.pass(30)
+        #expect(install.deck.entries.count > 30)
+        let back = Array(install.deck.entries.prefix(9))
+        for entry in back {
+            install.deck.pageBecameCurrent(entry.id)
+            await install.see(entry)
+        }
+        let below = install.deck.entries.dropFirst(9).map(\.assetID)
+        #expect(Set(below).isDisjoint(with: back.map(\.assetID)))
+        await install.watch()
+        await install.onTheLastPage()
+        #expect(install.deck.isSeenAll)
+    }
+
+    @Test("The post above the current one loses its extra turn too")
+    func postAboveLosesItsExtraTurn() async throws {
+        let install = try Install(5)
+        await install.start()
+        await install.pass(4)
+        let above = install.deck.entries[2]
+        #expect(install.deck.entries.dropFirst(4).contains { $0.assetID == above.assetID })
+        await install.see(above)
+        #expect(!install.deck.entries.dropFirst(3).contains { $0.assetID == above.assetID })
+    }
+
+    @Test("Two short posts on one screen both count as seen")
+    func bothShortPostsOnAScreenCount() {
+        // 402 x 778 viewport, two 16:9 photos: posts of 394 pt at 33 and 427, the picture 44 pt down and 226 pt high.
+        let posts = ["first": CGRect(x: 0, y: 33, width: 402, height: 394),
+                     "second": CGRect(x: 0, y: 427, width: 402, height: 394)]
+        #expect(!PhotoFeedView.centerBandMembership(frames: posts, viewportHeight: 778).contains("second"))
+        for post in posts.values {
+            let picture = CGRect(x: 0, y: post.minY + 44, width: 402, height: 226)
+            #expect(PhotoPostView.isMostlyVisible(picture, in: 56...778))
+        }
+        #expect(!PhotoPostView.isMostlyVisible(CGRect(x: 0, y: 700, width: 402, height: 226), in: 56...778))
+        #expect(!PhotoPostView.isMostlyVisible(CGRect(x: 0, y: -100, width: 402, height: 226), in: 56...778))
+    }
+
+    @Test("A photo binned before its half second and restored takes the last page away")
+    func restoredLastPhotoTakesThePageAway() async throws {
+        let install = try Install(5)
+        await install.start()
+        await install.watch(4)
+        let last = install.deck.entries[4]
+        install.deck.pageBecameCurrent(last.id)
+        await install.bin(last)
+        await install.onTheLastPage()
+        #expect(install.deck.isSeenAll)
+        install.resolver.noteUnqueued(assetKey: last.assetID, cloudKey: nil)
+        install.deck.refreshPoolAfterExternalChange()
+        await install.deck.drainForTests()
+        #expect(!install.deck.isSeenAll)
+        #expect(install.deck.entries.last?.assetID == last.assetID)
+        #expect(install.deck.entries.count == 6)
+    }
+
+    @Test("A date sort writes one row for each photo, over two launches")
+    func dateSortWritesOneRowForEachPhoto() async throws {
+        let first = try Install(20)
+        first.options.setSort(.dateNewest)
+        await first.start()
+        #expect(await first.watch().count == 20)
+        let second = try Install(20, after: first)
+        await second.start()
+        #expect(await second.watch().count == 20)
+        #expect(try second.rows() == 20)
+    }
+
+    @Test("Start again holds back different photos, not rows")
+    func startAgainHoldsBackDifferentPhotos() async throws {
+        let install = try Install(100)
+        try install.addRows(Self.ids(0..<100))
+        for turn in 1...10 { try install.addRows(Self.ids(90..<100), from: turn * 1000) }
+        await install.start()
+        install.deck.startAgain()
+        await install.deck.drainForTests()
+        #expect(Set(install.deck.entries.map(\.assetID)) == Set(Self.ids(0..<50)))
     }
 }

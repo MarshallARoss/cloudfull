@@ -9,6 +9,7 @@
 import Testing
 import Foundation
 import SwiftData
+import SwiftUI
 @testable import Cloudfull
 
 /// "Show everything once": an item comes back only after everything was seen. These tests drive a real
@@ -799,5 +800,29 @@ struct SeenRuleTests {
                 #expect(bundle.localizedString(forKey: word, value: nil, table: nil) != word, "\(language): \(word)")
             }
         }
+    }
+
+    @Test("The last page counts when the person gets to it, not when it is mounted")
+    func lastPageCountsOnArrival() async throws {
+        let key = "seenAllPage.videos.reached"
+        func count() -> Int { Usage.shared.current.counts[key] ?? 0 }
+        let (deck, person) = await watchedToTheEnd(5, try Install())
+        person.go(to: try #require(deck.deck.last))
+        var before = count()
+        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: SeenAllPage(mode: .videos, onStartAgain: {}))
+        window.isHidden = false
+        try await Task.sleep(nanoseconds: 500_000_000)
+        window.isHidden = true
+        #expect(count() == before)
+
+        before = count()
+        await person.goToLastPage()
+        await person.goToLastPage()
+        #expect(count() == before + 1)
+        person.go(to: try #require(deck.deck.last))
+        await person.goToLastPage()
+        #expect(count() == before + 2)
     }
 }

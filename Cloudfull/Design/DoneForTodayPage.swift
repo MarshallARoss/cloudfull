@@ -139,7 +139,7 @@ struct SeenAllPage: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("seen_all_page")
-        .onAppear { Usage.shared.seenAllReached(mode: mode) }
+        // Not counted on appear: a pager mounts this page while it is still below the screen.
     }
 }
 

@@ -917,8 +917,10 @@ final class DeckViewModel: ObservableObject {
                 }
             }
         }
+        let wasOnLastPage = isOnLastPage
         isOnLastPage = pageID == Self.seenAllPageID
         if isOnLastPage {
+            if !wasOnLastPage { Usage.shared.seenAllReached(mode: .videos) }
             // Was the last video really seen? If not, it comes once more. Its second turn counts, so this ends.
             if isSeenAll, let last = deck.last?.assetID, !markedSeenThisSession.contains(last), resolver.isEligible(last) {
                 enqueueDeckWork { [weak self] in _ = await self?.extendDeckAfterExhaustion() }

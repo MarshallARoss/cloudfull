@@ -557,7 +557,9 @@ final class PhotoDeck: ObservableObject {
             let newest = await seenStore.newestSeenKeys(limit: 2_000)
             let live = await self.pool.existingPhotoIdentifiers(among: newest)
             let gone = self.excludedIDs()
-            let recent = newest.filter { live.contains($0) && !gone.contains($0) }.prefix(min(self.poolCount / 2, 500))
+            var taken = Set<String>()   // one photo can have several rows
+            let recent = newest.filter { live.contains($0) && !gone.contains($0) && taken.insert($0).inserted }
+                .prefix(min(self.poolCount / 2, 500))
             await self.clearCycle()
             await self.dealWindow(replacingDeck: true, holdingBack: Set(recent))
         }
@@ -627,7 +629,8 @@ final class PhotoDeck: ObservableObject {
 
     /// Called by the post after it has been on screen for 0.5 seconds, in any sort. O(1)
     /// on the main actor: a set insert, plus a hand-off to the pool and to `PhotoSeenStore`.
-    func markSeen(_ assetID: String) {
+    /// A photo that the pool already knows as seen gets no second row: a date sort shows it at each launch.
+    func markSeen(_ assetID: String, hasNoRow: Bool = false) {
         let isNew = markedSeenThisSession.insert(assetID).inserted
         if isNew { seenRowEstimate += 1 }
         // Chained onto `seenWork`, same reasoning as
@@ -637,9 +640,24 @@ final class PhotoDeck: ObservableObject {
         seenWork = Task { @MainActor [pool, seenStore] in
             await previous?.value
             // Also for a photo marked before: a reset under Limited access empties the pool's set.
-            await pool.noteSeen(assetID)
-            if isNew { await seenStore?.markSeen(assetID) }
+            let isFirst = await pool.noteSeen(assetID)
+            if isNew, isFirst || hasNoRow { await seenStore?.markSeen(assetID) }
         }
+    }
+
+    /// The same, from the post on screen. A photo that was flung past has a second turn below. Now that
+    /// it was seen, that turn goes. The post itself can lie below the current one, so only later turns count.
+    func markSeen(_ entry: PhotoDeckEntry) {
+        markSeen(entry.assetID)
+        guard !isSortedMode, !isReplayingFilter else { return }
+        let before = entries.count
+        for index in entries.indices.reversed() where index > currentIndex && entries[index].assetID == entry.assetID
+            && entries[index].position > entry.position && collapsedHeights[entries[index].id] == nil {
+            entries.remove(at: index)
+        }
+        guard entries.count != before else { return }
+        lastExtendedPosition = nil   // the last page can be due now
+        extendIfNearEnd()
     }
 
     // MARK: - Keep / bin exclusion
@@ -686,7 +704,7 @@ final class PhotoDeck: ObservableObject {
     /// may have grown or shrunk. Refreshes the pool, drops upcoming photos the person stopped sharing, clears the end
     /// card, and deals a window of the newly shared photos (consumed ones are excluded, so only
     /// new photos appear). Changes nothing on disk.
-    private func refreshAfterLimitedChange() {
+    func refreshAfterLimitedChange() {
         enqueueDeckWork { [weak self] in
             guard let self, self.isLimited || self.isSeenAll else { return }
             self.assetCount = await self.pool.refresh()
@@ -996,6 +1014,7 @@ final class PhotoDeck: ObservableObject {
         // reflow under the user's finger when the image arrives.
         PhotoImagePipeline.shared.noteAspects(deal.items)
 
+        let wasEmpty = entries.isEmpty
         if replacingDeck {
             #if DEBUG
             let before = entries.count
@@ -1027,18 +1046,21 @@ final class PhotoDeck: ObservableObject {
         #if DEBUG
         PhotoPerfProbe.shared.noteDeckSize(pool: poolCount, entries: entries.count)
         #endif
-        // A short first deal: the first post never calls `pageBecameCurrent`, so a library of 1 or 2
-        // photos would have no last page.
-        if replacingDeck, !activeOptions.filters.onThisDate { extendIfNearEnd() }
+        // A short first deal, or a first photo in an empty deck: the first post never calls
+        // `pageBecameCurrent`, so a library of 1 or 2 photos would have no last page.
+        if replacingDeck || wasEmpty, !activeOptions.filters.onThisDate { extendIfNearEnd() }
     }
 
     /// A deal found nothing. Is the round over? Returns more photos, or an empty deal.
     private func dealAtTheEnd(replacingDeck: Bool, onLastPage: Bool, excluded: Set<String>,
                               isFiltered: Bool, seed: UInt64) async -> PhotoWindowDeal {
         await seenWork?.value
-        let waiting: Set<String> = replacingDeck || onLastPage ? [] : Set(entries.dropFirst(currentIndex).map(\.assetID))
+        // A crushed row does not wait: a restore of its photo must be able to deal it again.
+        let waiting: Set<String> = replacingDeck || onLastPage ? []
+            : Set(entries.dropFirst(currentIndex).filter { collapsedHeights[$0.id] == nil }.map(\.assetID))
         if !isReplayingFilter {
-            for id in await pool.giveUnseenAnotherTurn(except: waiting) { markSeen(id) }
+            // These are in the pool's seen set already, and have no row yet.
+            for id in await pool.giveUnseenAnotherTurn(except: waiting) { markSeen(id, hasNoRow: true) }
         }
         // Nothing else reads the library again during a round. A photo taken in the meantime would
         // be missing, and the page would be false.
@@ -1053,10 +1075,11 @@ final class PhotoDeck: ObservableObject {
         }
         let nothing = PhotoWindowDeal(items: [], assetCount: assetCount, materialisations: 0, sampleMs: 0)
         while let task = binIDsTask { await task.value }   // the count of kept photos is ready only then
-        // Everything is kept or in the bin: the page would be false.
-        guard poolCount > 0 else { return nothing }
         switch Self.cycleEndAction(isLimited: isLimited, isFiltered: isFiltered, replacingDeck: replacingDeck) {
         case .showSeenAll:
+            // Everything is kept or in the bin: the page would be false. Only here: `poolCount` takes the kept
+            // photos of the whole library off the count, so it is not the size of a filtered pool.
+            guard poolCount > 0 else { return nothing }
             isSeenAll = true
             return nothing
         case .showLimitedEnd:
@@ -1070,8 +1093,12 @@ final class PhotoDeck: ObservableObject {
         }
         // Do not open the next pass with a photo from a moment ago. The cap at half the pool is
         // necessary: without it, a small library rejects every photo, and the feed stops.
-        let recent = Set(entries.suffix(min(historyWindow, poolCount / 2)).map(\.assetID))
-        return await pool.sample(need: windowSize, excluding: excluded, avoiding: recent,
+        let recent = Set(entries.suffix(min(historyWindow, assetCount / 2)).map(\.assetID))
+        let next = await pool.sample(need: windowSize, excluding: excluded, avoiding: recent,
+                                     ignoringConsumed: isReplayingFilter, sweepAll: true, seed: nextSeed)
+        // With most of a filter kept or binned, the recent photos can be all that is left.
+        guard next.items.isEmpty else { return next }
+        return await pool.sample(need: windowSize, excluding: excluded,
                                  ignoringConsumed: isReplayingFilter, sweepAll: true, seed: nextSeed)
     }
 
