@@ -44,3 +44,25 @@ final class FeedStartGate: ObservableObject {
         isOpen = open
     }
 }
+
+extension FeedHold {
+    /// The bin, the album or the share sheet of the photo feed is up. Video pages pause themselves for the bin, and
+    /// play on under the other two, so only the photo feed sets this.
+    static var isPhotoSheetUp = false
+
+
+    /// The price screen lies over the feed without suspending it, so it is asked for here.
+    private static var isCovered: Bool {
+        shared.isHeld || isPhotoSheetUp || StreakCover.shared.isUp || Entitlements.shared.paywallRequest != nil
+    }
+
+    /// Half a second with nothing over the feed. False when the page was left first.
+    static func halfSecondInView() async -> Bool {
+        while true {
+            let wasClear = !isCovered
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if Task.isCancelled { return false }
+            if wasClear, !isCovered { return true }
+        }
+    }
+}

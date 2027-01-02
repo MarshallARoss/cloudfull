@@ -62,10 +62,9 @@ struct LimitedPassThroughTests {
         for isFiltered in [false, true] {
             #expect(PhotoDeck.cycleEndAction(isLimited: true, isFiltered: isFiltered, replacingDeck: true) == .resetInMemoryOnly)
             #expect(PhotoDeck.cycleEndAction(isLimited: true, isFiltered: isFiltered, replacingDeck: false) == .showLimitedEnd)
-            #expect(PhotoDeck.usesCountTest(isLimited: true, isFiltered: isFiltered))
         }
-        #expect(PhotoDeck.cycleEndAction(isLimited: false, isFiltered: false, replacingDeck: true) == .clearSeenHistory)
-        #expect(PhotoDeck.cycleEndAction(isLimited: false, isFiltered: false, replacingDeck: false) == .clearSeenHistory)
+        #expect(PhotoDeck.cycleEndAction(isLimited: false, isFiltered: false, replacingDeck: true) == .showSeenAll)
+        #expect(PhotoDeck.cycleEndAction(isLimited: false, isFiltered: false, replacingDeck: false) == .showSeenAll)
     }
 
     @Test("The item count starts nil and the refresh that the bar's task runs fills it")
@@ -106,14 +105,18 @@ struct LimitedPassThroughTests {
 @MainActor
 struct LimitedFollowUpTests {
 
-    @Test("N1: limited, every shared video seen: the deal ignores seen history (and clears nothing)")
-    func limitedAllSeenDealsAgain() {
-        let pool = ["a", "b"]
-        let seen: Set<String> = ["a", "b", "z"]
-        #expect(DeckViewModel.seenKeysForDeal(isLimited: true, poolIDs: pool, seenKeys: seen).isEmpty)
-        #expect(DeckViewModel.seenKeysForDeal(isLimited: true, poolIDs: pool, seenKeys: ["a"]) == ["a"], "not all seen: unchanged")
-        #expect(DeckViewModel.seenKeysForDeal(isLimited: false, poolIDs: pool, seenKeys: seen) == seen, "full access: unchanged")
-        #expect(DeckViewModel.seenKeysForDeal(isLimited: true, poolIDs: [], seenKeys: seen) == seen, "empty pool: unchanged")
+    @Test("N1: limited, every shared video seen: the deal plays them again (and clears nothing)")
+    func limitedAllSeenDealsAgain() async throws {
+        let install = try SeenRuleTests.Install()
+        try install.addRows(["v0", "v1"])
+        let library = (0..<2).map {
+            VideoFacts(id: "v\($0)", pixelWidth: 1920, pixelHeight: 1080, duration: 10, mediaSubtypes: [], creationDate: nil)
+        }
+        let deck = install.deck(library, limited: true)
+        deck.start()
+        await deck.drainForTests()
+        #expect(deck.deck.count == 2)
+        #expect(try install.rows() == 2)
     }
 
     @Test("N3: markReprimePending makes the resolver unsafe at once; priming again makes it safe")

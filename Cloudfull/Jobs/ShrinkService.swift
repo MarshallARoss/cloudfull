@@ -98,6 +98,8 @@ final class ShrinkService: ObservableObject {
     /// after the last like check. `runJob` must then report
     /// `.doneOriginalKept`, never a false `.done`.
     var onOriginalReadyToTrash: ((String, Int64) -> Bool)?
+    /// Called with the new asset id as soon as the shrunk copy is in the library, also when the original is kept.
+    var onCopySaved: ((String) -> Void)?
     /// This closure lets `ShrinkService` check whether an asset is currently
     /// liked, without the service owning any like or deck state itself. The
     /// pipeline consults it before starting an export, and again immediately
@@ -462,6 +464,8 @@ final class ShrinkService: ObservableObject {
             fail(assetID, reason: "Could not save the shrunk video.")
             return
         }
+
+        onCopySaved?(newAssetID)
 
         try? FileManager.default.removeItem(at: tempURL)
         let savedBytes = max(referenceBytes - newBytes, 0)

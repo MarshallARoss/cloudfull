@@ -392,7 +392,8 @@ struct FeedView: View {
                                   canSwipe: viewModel.canSwipeForTips)
         }
         // "No videos match" and the last page have no rail, but the top row is there.
-        guard viewModel.deck.isEmpty || currentPageID == Self.doneForTodayPageID else { return [] }
+        guard viewModel.deck.isEmpty || currentPageID == Self.doneForTodayPageID
+                || currentPageID == DeckViewModel.seenAllPageID else { return [] }
         return startPath.tips(canShrinkHere: false, binCount: trashService.count, hasVideos: !viewModel.deck.isEmpty,
                               canSwipe: viewModel.canSwipeForTips)
     }
@@ -789,7 +790,7 @@ struct FeedView: View {
             // the main actor. A first run waits for the end of the
             // onboarding (`OnboardingFlowStore` prewarms then).
             if OnboardingFlowStore.shared.state.albumsMayPrewarm { AlbumListCache.shared.prewarm() }
-            currentPageID = viewModel.currentEntryID
+            currentPageID = viewModel.restingPageID
             #if DEBUG
             // A no-op unless `-cloudfull-reset-stalls` was passed at
             // launch. When it was, the watchdog zeroes its counters and
@@ -817,6 +818,14 @@ struct FeedView: View {
             if let newValue, newValue != currentPageID {
                 currentPageID = newValue
             }
+        }
+        // The last page went and nothing took its place: back to a video.
+        .onChange(of: viewModel.isSeenAll) { _, isUp in
+            guard !isUp, currentPageID == DeckViewModel.seenAllPageID else { return }
+            let current = viewModel.deck.first { $0.id == viewModel.currentEntryID } ?? viewModel.deck.last
+            guard let current else { return }   // an empty deck shows the empty branch
+            currentPageID = current.id
+            reanchorNonce += 1
         }
         // Cancels an in-flight share resolution the instant the pager moves
         // to a different page than the one sharing started on. The modal
@@ -968,6 +977,10 @@ struct FeedView: View {
                     guard !viewModel.hasDealtFirstDeck else { return }
                     withAnimation(.easeIn(duration: 0.15)) { showVideosLoading = true }
                 }
+        } else if viewModel.deck.isEmpty, viewModel.isSeenAll {
+            seenAllPage
+                .ignoresSafeArea()   // the same place as in the pager
+                .onAppear { viewModel.lastPageArrived() }
         } else if viewModel.deck.isEmpty {
             // An empty deck means one of two things. The user needs to
             // know which: no videos exist, or the filters hid every
@@ -980,6 +993,10 @@ struct FeedView: View {
         } else {
             pager(safeAreaTop: safeAreaTop, fullscreenSafeArea: fullscreenSafeArea, duoLayout: duoLayout, containerSize: containerSize)
         }
+    }
+
+    private var seenAllPage: SeenAllPage {
+        SeenAllPage(mode: .videos, onStartAgain: viewModel.startAgain)
     }
 
     /// `safeAreaTop` is the real inset, measured once in `body`. It is
@@ -1153,6 +1170,11 @@ struct FeedView: View {
                     .containerRelativeFrame([.horizontal, .vertical])
                         .id(Self.doneForTodayPageID)
                 }
+                if viewModel.isSeenAll {
+                    seenAllPage
+                        .containerRelativeFrame([.horizontal, .vertical])
+                        .id(DeckViewModel.seenAllPageID)
+                }
             }
             .scrollTargetLayout()
         }
@@ -1216,7 +1238,7 @@ struct FeedView: View {
             // A page change counts as one post seen and, after the first
             // change, one swipe. A swipe back is when the new page sits
             // above the old one.
-            Usage.shared.postSeen(mode: .videos)
+            if newValue != DeckViewModel.seenAllPageID { Usage.shared.postSeen(mode: .videos) }
             // Not while the trash tap's own advance is moving the pager.
             // That is not a swipe, and it must not consume the 5 s
             // after-delete window.
@@ -1229,7 +1251,8 @@ struct FeedView: View {
                 // The path B swipe tip also counts a drag to or from the end page, which is not in the deck: under
                 // "On this date" with one video that is the only swipe there is.
                 if userDragged, StartTip.dragIsASwipe(from: oldValue, to: newValue, deck: viewModel.deck.map(\.id),
-                                                      endPage: Self.doneForTodayPageID) {
+                                                      endPage: viewModel.isSeenAll ? DeckViewModel.seenAllPageID
+                                                                                   : Self.doneForTodayPageID) {
                     userDragged = false
                     StartPathStore.shared.did(.swipe)
                 }
@@ -3055,8 +3078,14 @@ struct FeedView: View {
     private func advanceToNextPage(from entry: DeckEntry) {
         guard let index = viewModel.deck.firstIndex(where: { $0.id == entry.id }) else { return }
         let nextIndex = index + 1
-        guard viewModel.deck.indices.contains(nextIndex) else { return }
-        let nextID = viewModel.deck[nextIndex].id
+        let nextID: String
+        if viewModel.deck.indices.contains(nextIndex) {
+            nextID = viewModel.deck[nextIndex].id
+        } else if viewModel.isSeenAll {
+            nextID = DeckViewModel.seenAllPageID
+        } else {
+            return
+        }
         // The deck prunes the binned page only after the pager stops on
         // `nextID`. `isAdvancing` tells the `currentPageID` handler to
         // skip the swipe count and the prune. See
@@ -4939,7 +4968,7 @@ extension FeedPageContent.PageMeta {
 private extension DeckViewModel {
     /// Path B's swipe tip shows only when there is a page to swipe to.
     var canSwipeForTips: Bool {
-        StartTip.canSwipe(deckCount: deck.count, hasEndPage: showsDoneForTodayAtEnd)
+        StartTip.canSwipe(deckCount: deck.count, hasEndPage: showsDoneForTodayAtEnd || isSeenAll)
     }
 }
 

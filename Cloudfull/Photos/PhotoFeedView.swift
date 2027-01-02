@@ -55,7 +55,7 @@ final class PhotoRowFrameStore {
 /// `FeedView`'s video pager.
 struct PhotoFeedView: View {
     @ObservedObject private var library = PhotoLibraryService.shared
-    @ObservedObject private var deck = PhotoDeck.shared
+    @ObservedObject private var deck: PhotoDeck
     /// A first-run onboarding keeps the feed idle until its notifications stage, or in new B until the videos are
     /// counted behind "Keep the best".
     @ObservedObject private var feedGate = FeedStartGate.shared
@@ -127,6 +127,9 @@ struct PhotoFeedView: View {
     /// animation completes. Mirrors `FeedView.isAdvancing`. See that
     /// property's comment.
     @State private var isAdvancing = false
+    /// True until a new feed is back where the person was. A new scroll view starts at its top, and its settle
+    /// must not take the first post as the current one.
+    @State private var isRestoring = true
     /// The id of the post being pinched right now, or nil.
     ///
     /// This value has two jobs. It locks the pager for the whole span of
@@ -278,7 +281,8 @@ struct PhotoFeedView: View {
     }
     #endif
 
-    init(trashService: TrashService) {
+    init(trashService: TrashService, deck: PhotoDeck = .shared) {
+        self.deck = deck
         _trashService = StateObject(wrappedValue: trashService)
         _shareCoordinator = StateObject(wrappedValue: ShareCoordinator())
     }
@@ -288,7 +292,7 @@ struct PhotoFeedView: View {
     /// row's `frame(in: .named(Self.viewportSpace))` is already
     /// screen-relative: it moves as the row scrolls, but the space itself
     /// does not.
-    private static let viewportSpace = "photoFeedViewport"
+    nonisolated static let viewportSpace = "photoFeedViewport"
     /// Caps how often a scroll frame's geometry turns into
     /// `scrollAnchorID`/`centerBandIDs`: about 20 Hz, well under the
     /// 0.25 s Live dwell window. No start or stop decision is ever delayed
@@ -622,7 +626,10 @@ struct PhotoFeedView: View {
         // Photos unmounts the moment the chin nav leaves it, since
         // `RootView` switches on the mode. This is the exact edge on
         // which every photo download must stop, and later start again.
-        .onDisappear { deck.suspendBackgroundWork() }
+        .onDisappear {
+            deck.suspendBackgroundWork()
+            FeedHold.isPhotoSheetUp = false
+        }
         .task(id: feedGate.isOpen) {
             // See `FeedView`: closed during a first run until notifications.
             guard feedGate.isOpen else { return }
@@ -651,12 +658,12 @@ struct PhotoFeedView: View {
             // `reanchorNonce` handler, rather than a second scroll
             // mechanism. The yield lets the `LazyVStack` lay its rows out
             // first; without it the proxy has nothing to scroll to yet.
-            if let restoreID = deck.currentEntryID,
-               deck.entries.first?.id != restoreID {
-                await Task.yield()
-                guard currentPostID == restoreID else { return }
-                reanchorNonce += 1
+            if deck.isOnLastPage, let last = deck.entries.last {
+                await restore(DeckViewModel.seenAllPageID, current: last.id)
+            } else if let restoreID = deck.currentEntryID, deck.entries.first?.id != restoreID {
+                await restore(restoreID, current: restoreID)
             }
+            isRestoring = false
             #if DEBUG
             // Switching modes reaches the photo feed. The watchdog's
             // `-cloudfull-reset-stalls` window, armed by `FeedView`'s own
@@ -704,6 +711,10 @@ struct PhotoFeedView: View {
         .onChange(of: showTrash) { _, open in
             if open { StartPathStore.shared.did(.bin) }   // path B: the bin tip counts here too
         }
+        // The half second of a post does not run behind a sheet.
+        .onChange(of: showTrash || shareCoordinator.albumPickerTarget != nil || shareCoordinator.probeState != .idle) { _, up in
+            FeedHold.isPhotoSheetUp = up
+        }
         .sheet(isPresented: $showTrash) {
             TrashView(trashService: trashService)
         }
@@ -730,6 +741,9 @@ struct PhotoFeedView: View {
                     loadingIndicator
                 }
             }
+        } else if deck.entries.isEmpty, deck.isSeenAll {
+            SeenAllPage(mode: .photos, onStartAgain: deck.startAgain)
+                .onAppear { deck.lastPageArrived() }
         } else if deck.entries.isEmpty {
             emptyState
         } else {
@@ -757,6 +771,9 @@ struct PhotoFeedView: View {
             // body pass, so O(n²) overall. Computing it once here avoids
             // that.
             let nearIDs = nearEntryIDs
+            // `topClearance` counts from the screen's top, the rows from the safe area's.
+            let visibleTop = min(topClearance(safeAreaTop: safeAreaTop, topRow: topRow) - safeAreaTop, viewportHeight)
+            let visibleArea = visibleTop...viewportHeight
             LazyVStack(spacing: 0) {
                 ForEach(deck.entries) { entry in
                     PhotoPostView(
@@ -765,6 +782,7 @@ struct PhotoFeedView: View {
                         isLiveOn: isLiveOn,
                         isNear: nearIDs.contains(entry.id),
                         isInCenterBand: centerBandIDs.contains(entry.id),
+                        visibleArea: visibleArea,
                         containerWidth: containerWidth,
                         trashService: trashService,
                         shareCoordinator: shareCoordinator,
@@ -785,6 +803,8 @@ struct PhotoFeedView: View {
                         isMirrored: isMirrored
                     )
                     .id(entry.id)
+                    // A row that left reports no more frames. Its last one must not answer "what is in the centre".
+                    .onDisappear { rowFrames.frames[entry.id] = nil }
                     // The pinched row outranks every other row for as
                     // long as the pinch lasts. The zoom then paints over
                     // the posts below it instead of under them.
@@ -859,6 +879,24 @@ struct PhotoFeedView: View {
                     }
                     .onDisappear { isEndPageShowing = false }
                 }
+                if deck.isSeenAll {
+                    SeenAllPage(mode: .photos, onStartAgain: deck.startAgain)
+                        .containerRelativeFrame([.horizontal, .vertical])
+                        .onGeometryChange(for: Bool.self) { proxy in
+                            let frame = proxy.frame(in: .named(Self.viewportSpace))
+                            return frame.minY <= viewportHeight * 0.25 && frame.maxY >= viewportHeight * 0.75
+                        } action: { wasShowing, showing in
+                            // Only a real leave clears it: a new scroll view first reports "not showing".
+                            guard showing else {
+                                if wasShowing { deck.lastPageLeft() }
+                                return
+                            }
+                            deck.lastPageArrived()
+                            recomputeGeometry(viewportHeight: viewportHeight, force: true)
+                            deck.lastPageIsUp()
+                        }
+                        .id(DeckViewModel.seenAllPageID)
+                }
             }
             // Placed inside the scroll content, so walking up from this
             // view's superview reaches the `UIScrollView` SwiftUI built.
@@ -917,7 +955,9 @@ struct PhotoFeedView: View {
         // advance, `advanceToNextPost` below, is already driving
         // `currentPostID` to its own target. That path calls
         // `pageBecameCurrent` itself.
-        .onChange(of: scrollAnchorID, initial: true) { _, newValue in
+        // The value is nil while a new feed finds its place. When that ends, the anchor arrives here once more,
+        // so a swipe made in that time is not lost.
+        .onChange(of: isRestoring ? nil : scrollAnchorID, initial: true) { _, newValue in
             guard let newValue, !isAdvancing else { return }
             Task { @MainActor in
                 await ScrollPhaseGate.shared.waitUntilIdle()
@@ -947,6 +987,8 @@ struct PhotoFeedView: View {
         // (`PhotoDeck.pruneHistory`). Removing rows above the viewport
         // shrinks the content above it, so this needs the same re-anchor
         // a delete prune already applies, for the same reason.
+        // An extra turn below can leave the deck. Its frame must not stay in the geometry.
+        .onChange(of: deck.entries.count) { _, _ in pruneStaleRowFrames() }
         .onChange(of: deck.historyPruneNonce) { _, _ in
             pruneStaleRowFrames()
             reanchorNonce += 1
@@ -964,6 +1006,17 @@ struct PhotoFeedView: View {
             }
         }
         }
+    }
+
+    /// Scrolls a new feed back to `target`, with `current` as the post the person is on.
+    private func restore(_ target: String, current: String) async {
+        await Task.yield()
+        scrollProxy?.scrollTo(target, anchor: .top)
+        currentPostID = current
+        scrollAnchorID = current
+        deck.pageBecameCurrent(current)
+        // The rows report their new places before a settle counts again.
+        try? await Task.sleep(for: .milliseconds(200))
     }
 
     /// The current post and its immediate neighbours, as a set of entry
@@ -1012,7 +1065,10 @@ struct PhotoFeedView: View {
         // changes only when a post crosses the screen's center third.
         // Most of these ticks publish nothing. An unconditional
         // assignment would re-run the body every time instead.
-        let anchor = Self.nearestCenterID(frames: frames, viewportHeight: viewportHeight)
+        // With the last page up the person is at the last post. No post holds the centre then, and rows that
+        // are off screen can tie for the most visible one.
+        let anchor = deck.isOnLastPage ? deck.entries.last?.id
+            : Self.nearestCenterID(frames: frames, viewportHeight: viewportHeight)
         if anchor != scrollAnchorID { scrollAnchorID = anchor }
         let band = Self.centerBandMembership(frames: frames, viewportHeight: viewportHeight)
         if band != centerBandIDs { centerBandIDs = band }
@@ -1053,7 +1109,7 @@ struct PhotoFeedView: View {
     /// Which posts have their own center band — the middle third of
     /// their own height — overlapping the screen's center third.
     /// Independent of `currentPostID`.
-    private static func centerBandMembership(frames: [String: CGRect], viewportHeight: CGFloat) -> Set<String> {
+    nonisolated static func centerBandMembership(frames: [String: CGRect], viewportHeight: CGFloat) -> Set<String> {
         guard viewportHeight > 0 else { return [] }
         let screenBandStart = viewportHeight / 3
         let screenBandEnd = viewportHeight * 2 / 3

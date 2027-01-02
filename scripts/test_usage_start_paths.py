@@ -272,9 +272,33 @@ class Verdict(unittest.TestCase):
         self.assertIsNone(U.newcombe_diff(0, 0, 1, 10))
 
 
+class SeenEverything(unittest.TestCase):
+    def test_counts_installs_not_visits(self):
+        new = "1.3.16 (1)"
+        S = [inst("a", app=new, counts={"postsSeen.videos": 9, "seenAllPage.videos.reached": 3, "seenAllPage.videos.startAgain": 1}),
+             inst("a", app=new, counts={"postsSeen.videos": 2, "seenAllPage.videos.reached": 1}),
+             inst("b", app=new, counts={"postsSeen.videos": 5}),
+             inst("c", app=new, counts={"postsSeen.photos": 5, "seenAllPage.photos.reached": 1, "seenAllPage.photos.toVideos": 1}),
+             inst("old", app="1.3.15 (1)", counts={"postsSeen.videos": 5})]
+        videos, photos = U.seen_everything_lines(S)
+        self.assertIn("videos: 1 of 2 installs", videos)
+        self.assertIn("4 times", videos)
+        self.assertIn("Start again: 1 installs", videos)
+        self.assertIn("other feed: 0 installs", videos)
+        self.assertIn("photos: 1 of 1 installs", photos)
+        self.assertIn("other feed: 1 installs", photos)
+
+    def test_nobody_yet(self):
+        self.assertEqual(U.seen_everything_lines([inst("a", counts={"postsSeen.videos": 5})]), ["  seen everything: nobody yet"])
+
+
 class Keys(unittest.TestCase):
     def test_every_new_key_counts_as_read(self):
         keys = [f"start.tip.{t}" for t in U.START_TIPS] + ["start.cleared.shown", "start.cleared.closed", "start.firstFilter.dropped",
+                "start.firstFilter.finished",
+                "seenAllPage.videos.reached", "seenAllPage.videos.startAgain",
+                "seenAllPage.photos.reached", "seenAllPage.photos.startAgain",
+                "seenAllPage.videos.toPhotos", "seenAllPage.photos.toVideos",
                 "paywall.shown.eachOpen", "purchase.monthly.from.eachOpen", "purchase.lifetime.from.eachOpen",
                 "paywall.dismissed.from.eachOpen", "firstPaid.monthly.from.eachOpen"]
         for k in keys:

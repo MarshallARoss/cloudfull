@@ -134,7 +134,8 @@ final class AssetKeyResolver: ObservableObject {
     /// limit. No code uses this constant yet.
     private static let candidateResolutionTimeout: UInt64 = 1_500_000_000
 
-    private init() {}
+    /// The app uses only `.shared`. A test makes its own.
+    init() {}
 
     /// False while `state` is `.pending`, `.partial`, or `.unprimed`. Every
     /// destructive path checks this value, including `TrashService.queue`,

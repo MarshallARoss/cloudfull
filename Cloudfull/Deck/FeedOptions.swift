@@ -321,10 +321,22 @@ final class FeedOptionsStore: ObservableObject {
     /// no video matches. A filter the person chose stays. Returns true when it did.
     @discardableResult
     func dropAppShrinkableIfNothingMatches() -> Bool {
+        guard dropAppShrinkable() else { return false }
+        Usage.shared.startFirstFilterDropped()
+        return true
+    }
+
+    /// The same, when every video it matches was seen, kept or binned.
+    func dropAppShrinkableWhenAllSeen() -> Bool {
+        guard dropAppShrinkable() else { return false }
+        Usage.shared.startFirstFilterFinished()
+        return true
+    }
+
+    private func dropAppShrinkable() -> Bool {
         guard defaults.bool(forKey: Key.shrinkableByApp), options.filters.shrinkable else { return false }
         forgetAppShrinkable()
         update(counted: false) { $0.filters.shrinkable = false }
-        Usage.shared.startFirstFilterDropped()
         return true
     }
 
