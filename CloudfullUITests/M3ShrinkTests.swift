@@ -213,6 +213,11 @@ final class M3ShrinkTests: FeedUITestCase {
             XCTFail("poolTotal baseline read returned nil — the pool-recovery proof cannot be skipped")
             return
         }
+        Thread.sleep(forTimeInterval: 2)   // the row of this page, then the probe's next read
+        guard let seenBefore = seenRowCount() else {
+            XCTFail("rowcount_ probe never appeared")
+            return
+        }
         app.buttons["rail_shrink"].tap()
         XCTAssertTrue(app.buttons["shrink_confirm"].waitForExistence(timeout: 5), "Shrink confirm sheet did not reappear")
         app.buttons["shrink_confirm"].tap()
@@ -255,6 +260,12 @@ final class M3ShrinkTests: FeedUITestCase {
             recovered, poolBefore,
             "Pool total never returned to its pre-shrink baseline (\(poolBefore)) — " +
             "no replacement asset appears to have been created"
+        )
+
+        // The shrunk copy counts as seen: one row for it, and one for each of the 3 pages swiped to above.
+        XCTAssertTrue(
+            waitFor(timeout: 5) { self.seenRowCount() == seenBefore + 4 },
+            "The shrunk copy got no seen row: \(seenBefore) before, \(seenRowCount() ?? -1) after"
         )
 
         // The replacement must be a 1080p-class copy stamped with the
@@ -515,6 +526,13 @@ final class M3ShrinkTests: FeedUITestCase {
     }
 
     // MARK: - Helpers
+
+    /// The seen number of "rowcount_<seen>_<liked>_<trash>".
+    private func seenRowCount() -> Int? {
+        let probe = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "rowcount_")).firstMatch
+        guard probe.waitForExistence(timeout: 5) else { return nil }
+        return Int(probe.identifier.dropFirst("rowcount_".count).split(separator: "_")[0])
+    }
 
     /// Swipes forward one page with `recordPages`, which retries and waits
     /// for the page to settle. `recordPages` already calls `XCTFail` if the

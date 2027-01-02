@@ -413,29 +413,44 @@ final class DeckViewModel: ObservableObject {
         // sorted mode, falls through to a fresh deal for that mode.
         if !isLimited, readDeckSignature() == options.probeToken,
            order.schemaVersion == 1, let restored = rebuildDeck(order: order, libraryIDs: ids) {
-            let dealtIDs = Set(restored.map(\.assetID))
-            deck = restored
-            // The cursor is an absolute slot number, so resuming means
-            // searching for the first surviving slot at or past it. No index
-            // rebasing is needed, and a slot removed while the app was closed
-            // simply falls forward to the next one.
-            currentIndex = deck.firstIndex { $0.position >= state.cursor } ?? max(deck.count - 1, 0)
-            refreshPreloadableSlots()
-            // Drop the slots the user already scrolled past in earlier
-            // sessions. Do not carry every cycle ever dealt back into
-            // memory and into the persisted order.
-            trimConsumedHistory(order: order)
-            // Merge in anything imported since the deck was last saved, such
-            // as a video recorded while the app was closed. This keeps it
-            // visible before exhaustion, rather than invisible until then.
-            mergeNewImports(order: order, libraryIDs: ids, alreadyDealt: dealtIDs, seenKeys: next.seen)
-            currentEntryID = deck.indices.contains(currentIndex) ? deck[currentIndex].id : nil
-            saveDeck()
+            openRestored(restored, next: next, libraryIDs: ids, order: order, state: state)
             return
         }
 
         dealFreshCycle(order: order, state: state, poolIDs: next.pool, seenKeys: next.isReplay ? [] : next.seen)
         writeDeckSignature()
+    }
+
+    /// What lies behind the cursor stays, for a swipe back. Ahead of it, seen videos leave.
+    nonisolated static func withoutSeenAhead(_ entries: [DeckEntry], cursor: Int, seen: Set<String>) -> [DeckEntry] {
+        entries.filter { $0.position <= cursor || !seen.contains($0.assetID) }
+    }
+
+    /// Makes a replayed order the deck, opened on the next video that was not seen. Nothing is saved for a video
+    /// that is left out: the same filter runs at the next launch.
+    private func openRestored(_ restored: [DeckEntry], next: NextDeal, libraryIDs: [String], order: DeckOrder,
+                              state: DeckState) {
+        // The cursor is an absolute slot number, so no index rebasing is needed. The video at the cursor is next
+        // only while it has no row.
+        let cursor = state.cursor
+        func isNext(_ entry: DeckEntry) -> Bool {
+            entry.position > cursor || (entry.position == cursor && !next.seen.contains(entry.assetID))
+        }
+        deck = Self.withoutSeenAhead(restored, cursor: cursor, seen: next.isReplay ? [] : next.seen)
+        currentIndex = deck.firstIndex(where: isNext) ?? max(deck.count - 1, 0)
+        // Drop the slots the user already scrolled past in earlier sessions. Do not carry every cycle ever
+        // dealt back into memory and into the persisted order.
+        trimConsumedHistory(order: order)
+        // What does not wait below and has no row goes on the end: imports since the last save, such as a video
+        // recorded while the app was closed, and videos that were passed too fast.
+        mergeNewImports(order: order, libraryIDs: libraryIDs, alreadyDealt: Set(deck.filter(isNext).map(\.assetID)),
+                        seenKeys: next.seen)
+        currentIndex = deck.firstIndex(where: isNext) ?? max(deck.count - 1, 0)
+        refreshPreloadableSlots()
+        currentEntryID = deck.indices.contains(currentIndex) ? deck[currentIndex].id : nil
+        lastExtendedPosition = nil
+        isSeenAll = false
+        saveDeck()
     }
 
     /// What a Random deal can show. `seen` holds the real rows. `isReplay`: all of it was seen and it plays again.
@@ -536,24 +551,18 @@ final class DeckViewModel: ObservableObject {
     private func restorePersistedDeckAfterUpgrade() async -> Bool {
         await refreshIndex()
         let ids = index.map(\.id)
-        let idsSet = Set(ids)
         let state = fetchOrCreateDeckState()
         deckState = state
         let order = fetchOrCreateDeckOrder()
         deckOrder = order
-        guard !isSortedMode, readDeckSignature() == options.probeToken, order.schemaVersion == 1,
+        guard !isSortedMode else { return false }
+        guard let next = await nextDeal() else {
+            showSeenAll()
+            return true
+        }
+        guard readDeckSignature() == options.probeToken, order.schemaVersion == 1,
               let restored = rebuildDeck(order: order, libraryIDs: ids) else { return false }
-        let seenKeys = await seenStore.seenKeys(limitedTo: idsSet)
-        let dealtIDs = Set(restored.map(\.assetID))
-        deck = restored
-        currentIndex = deck.firstIndex { $0.position >= state.cursor } ?? max(deck.count - 1, 0)
-        refreshPreloadableSlots()
-        trimConsumedHistory(order: order)
-        mergeNewImports(order: order, libraryIDs: ids, alreadyDealt: dealtIDs, seenKeys: seenKeys)
-        currentEntryID = deck.indices.contains(currentIndex) ? deck[currentIndex].id : nil
-        lastExtendedPosition = nil
-        saveDeck()
-        isSeenAll = false
+        openRestored(restored, next: next, libraryIDs: ids, order: order, state: state)
         return true
     }
 

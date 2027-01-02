@@ -88,11 +88,10 @@ final class M1ExitTests: FeedUITestCase {
     // MARK: - Resume
 
     /// Proves that the feed's position survives an app restart. The test
-    /// runs against whatever state is already on disk, with no reset flag.
-    /// It then restarts the app mid-run. This proves the feed returns to
-    /// where it was and keeps going.
+    /// starts from a clean deck and restarts the app mid-run. The feed then
+    /// opens on the next video that was not seen, and keeps going.
     func testResumesSavedPositionAfterRelaunch() throws {
-        launch(resettingState: false)
+        launch(resettingState: true)
 
         guard let first = centeredPage(timeout: 20) else {
             XCTFail("No centered page_ element found on the resumed feed")
@@ -103,17 +102,16 @@ final class M1ExitTests: FeedUITestCase {
             XCTFail("Could not read pool_total_<n> probe")
             return
         }
+        guard poolTotal > 25 else {
+            XCTFail("Pool below floor (\(poolTotal) <= 25): 25 different videos are needed")
+            return
+        }
         let minimumRepeatGap = poolTotal / 2 + 1
 
         let before = recordPages(swipes: 14, from: first)
         XCTAssertEqual(before.count, 15, "Did not record a page for every swipe before the restart")
         assertNoAdjacentRepeat(before)
         assertRepeatsAreSpacedOut(before, minimumGap: minimumRepeatGap)
-
-        guard let leftOn = before.last else {
-            XCTFail("No page recorded before the restart")
-            return
-        }
 
         app.terminate()
         XCTAssertEqual(app.state, .notRunning, "App did not terminate")
@@ -127,19 +125,16 @@ final class M1ExitTests: FeedUITestCase {
 
         // The deck re-deals slot numbers from zero on every launch, so
         // slots are not comparable across a restart. The test compares the
-        // asset id instead. The cursor is the furthest page the user
-        // reached, so the feed must return to the same page.
-        XCTAssertEqual(
-            resumed.assetID, leftOn.assetID,
-            "Feed did not resume on the video it was left on. " +
-            "Left on \(leftOn.assetID), came back on \(resumed.assetID)"
-        )
+        // asset ids instead. Every page before the restart was seen.
+        let seen = Set(before.map(\.assetID))
+        XCTAssertFalse(seen.contains(resumed.assetID), "Came back on a seen video: \(resumed.assetID)")
 
         // The feed must also keep scrolling from there, not stop.
         let after = recordPages(swipes: 9, from: resumed)
         XCTAssertEqual(after.count, 10, "Did not record a page for every swipe after the restart")
         assertNoAdjacentRepeat(after)
         assertRepeatsAreSpacedOut(after, minimumGap: minimumRepeatGap)
+        XCTAssertTrue(seen.isDisjoint(with: after.map(\.assetID)), "A seen video came again: \(after.map(\.assetID))")
     }
 
     // MARK: - Assertions

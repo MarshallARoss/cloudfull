@@ -592,6 +592,8 @@ private final class AuthorizedSession {
         shrink.onOriginalReadyToTrash = { [weak trash] originalID, replacementBytes in
             trash?.queue(assetID: originalID, replacementBytes: replacementBytes) ?? false
         }
+        // The person just watched that video: its shrunk copy is not a new one.
+        shrink.onCopySaved = { [weak deck] assetID in deck?.markSeen(assetID) }
         // Lets `ShrinkService` refuse to start the export, or stop just
         // before the irreversible save, for an asset the user liked in
         // the meantime. Without this check, the export would finish and

@@ -100,6 +100,8 @@ struct SeenRuleTests {
             for _ in 0..<600 {
                 if let at {
                     if let i = deck.deck.firstIndex(where: { $0.id == at }), deck.deck.indices.contains(i + 1) {
+                        // The end of the deck asks for more only when no extension is still on its way.
+                        if i + 2 == deck.deck.count { await deck.drainForTests() }
                         return deck.deck[i + 1]
                     }
                 } else if let first = deck.deck.first {
@@ -318,6 +320,73 @@ struct SeenRuleTests {
         let order = try #require(install.context.fetch(FetchDescriptor<DeckOrder>()).first)
         #expect(order.exceptionIDs.isEmpty)
         #expect(order.literalIDs.count == 1)
+    }
+
+    // MARK: - A launch
+
+    /// Ends the first launch and starts a second one on the same store.
+    private func relaunch(_ install: Install, after deck: DeckViewModel, _ library: [VideoFacts]) async -> DeckViewModel {
+        deck.flushPendingWrites()
+        await deck.drainForTests()
+        let second = install.deck(library)
+        await start(second)
+        return second
+    }
+
+    /// The asset ids above and from the current page.
+    private func around(_ deck: DeckViewModel) -> (behind: [String], ahead: [String]) {
+        guard let at = deck.deck.firstIndex(where: { $0.id == deck.currentEntryID }) else { return ([], []) }
+        return (deck.deck[..<at].map(\.assetID), deck.deck[at...].map(\.assetID))
+    }
+
+    @Test("A launch opens on the next unseen video, and the last one is a swipe back")
+    func launchOpensOnNextUnseen() async throws {
+        let install = try Install()
+        let first = install.deck(videos(20))
+        await start(first)
+        await Person(first).watch(pages: 5)
+        let dealt = first.deck.map(\.assetID)
+        let second = await relaunch(install, after: first, videos(20))
+        #expect(around(second).ahead.first == dealt[5])
+        #expect(around(second).behind.last == dealt[4])
+    }
+
+    @Test("What was seen in a date sort is not ahead after a launch")
+    func seenInDateSortIsSkippedAfterLaunch() async throws {
+        let install = try Install()
+        let first = install.deck(videos(20))
+        await start(first)
+        await Person(first).watch(pages: 1)
+        let dealt = first.deck.map(\.assetID)
+        try install.addRows(Array(dealt[1...3]))
+        let second = await relaunch(install, after: first, videos(20))
+        #expect(around(second).ahead.first == dealt[4])
+        #expect(Set(around(second).ahead).isDisjoint(with: dealt[0...3]))
+    }
+
+    @Test("What was passed too fast is ahead after a launch, once each")
+    func passedFastComesBackAfterLaunch() async throws {
+        let install = try Install()
+        let first = install.deck(videos(30))
+        await start(first)
+        let person = Person(first)
+        let passed = await person.pass(pages: 2)
+        await person.watch(pages: 5)
+        let second = await relaunch(install, after: first, videos(30))
+        for id in passed { #expect(around(second).ahead.filter { $0 == id }.count == 1) }
+        #expect(around(second).ahead.count == 25)
+    }
+
+    @Test("A shrunk copy is not new")
+    func shrunkCopyIsNotNew() async throws {
+        let install = try Install()
+        let deck = install.deck(videos(10))
+        await start(deck)
+        await Person(deck).watch(pages: 1)
+        deck.indexForTests = videos(10) + [video("copy")]
+        deck.markSeen("copy")
+        await deck.performLibraryChange()
+        #expect(!deck.deck.contains { $0.assetID == "copy" })
     }
 
     // MARK: - Nothing that still waits is dealt again
