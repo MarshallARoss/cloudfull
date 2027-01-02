@@ -603,7 +603,7 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     # Start test (paths A and B), read by start_path_lines()
     r"start\.tip\." + _alt(START_TIPS),
     r"start\.cleared\." + _alt(("shown", "closed")),
-    r"start\.firstFilter\.dropped",
+    r"start\.firstFilter\." + _alt(("dropped", "finished")),
     r"purchase\.monthly\.(?:\d+\.)?trialStart",
     # New B (1.3.15), read by new_b_lines()
     r"start\.freeTime\.over",

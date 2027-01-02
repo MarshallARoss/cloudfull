@@ -1100,6 +1100,11 @@ struct PlayerPageView: View {
         .task(id: taskKey) {
             await load()
         }
+        // Seen is half a second on screen; the poster is enough. Suspended covers the bin and the shrink sheet.
+        .task(id: "seen|\(isActive && !isSuspended)|\(assetID)") {
+            guard isActive, !isSuspended, await FeedHold.halfSecondInView() else { return }
+            viewModel.markSeen(assetID)
+        }
         // Split out of `load()`, so a Retry tap or a stale `isLoading` can
         // never discard or re-fetch a poster that is already correct.
         .task(id: posterKey) {
@@ -2246,10 +2251,6 @@ struct PlayerPageView: View {
             // once per load, never per frame, alongside a PhotoKit request
             // and an item build that already cost milliseconds each.
             Usage.shared.videoServed(width: Int(size.width), height: Int(size.height))
-            // Marks the asset seen only once the video actually reached a
-            // playable state, so a failed iCloud stream stays in the
-            // deck.
-            viewModel.markSeen(assetID)
             #if DEBUG
             // Latched: the first call wins, and every later call is a
             // no-op, so a page loading on any launch is safe to report

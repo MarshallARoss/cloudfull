@@ -171,7 +171,12 @@ final class DeckViewModel: ObservableObject {
 
     private let library: PhotoLibraryService
     private let modelContext: ModelContext
-    private let resolver = AssetKeyResolver.shared
+    private let resolver: AssetKeyResolver
+    private let optionsStore: FeedOptionsStore
+    private let defaults: UserDefaults
+    /// A test replaces the library read with these facts.
+    var indexForTests: [VideoFacts]?
+    private(set) var libraryReads = 0
     /// The only owner of the seen-history table. Built from this view model's
     /// own `modelContext.container`, so it shares the same underlying store
     /// without ever sharing the non-`Sendable` context.
@@ -187,6 +192,7 @@ final class DeckViewModel: ObservableObject {
     /// A test replaces the live access status with this value.
     var limitedOverrideForTests: Bool?
     private var isLimited: Bool { limitedOverrideForTests ?? (library.authStatus == .limited) }
+    private var canRead: Bool { limitedOverrideForTests != nil || PhotosAccess(library.authStatus).canReadPhotos }
     private var libraryChangeTask: Task<Void, Never>?
     private var observerToken: LibraryObserverToken?
     /// This view model outlives `FeedView`: `RootView`'s mode switch only
@@ -211,15 +217,14 @@ final class DeckViewModel: ObservableObject {
     /// library change lands inside `start()`'s own enumeration. This FIFO
     /// queue makes that impossible.
     private var deckWork: Task<Void, Never>?
-    /// `markSeen` is fire-and-forget, so it must stay ordered against
-    /// `SeenStore.clearSeen`. Without ordering, a `markSeen` task started at
-    /// `.readyToPlay` on the same page-change tick that begins
-    /// `extendDeckAfterExhaustion` could land after that cycle's clear. That
-    /// would leave a live `SeenEntry` row for a video the reshuffle just
-    /// cleared. The next launch would record it as an exception slot, so
-    /// the replay skips it. This FIFO queue, the same shape as `deckWork`,
-    /// makes a clear always drain every `markSeen` enqueued ahead of it first.
+    /// `markSeen` is fire-and-forget, so it must stay ordered against every
+    /// read and clear of the table. Without ordering, a row that is on its way
+    /// could be missed by a deal, or land after the clear of a new round and
+    /// leave a video out of that round. This FIFO queue, the same shape as
+    /// `deckWork`, lets `nextDeal` drain every `markSeen` enqueued ahead first.
     private var seenWork: Task<Void, Never>?
+    /// Videos that were left before they counted as seen: asset id to the entry id of the first such pass.
+    private var passedFast: [String: String] = [:]
     /// Guards the exhaustion-triggered extension, so an `await` inside it
     /// cannot let two page changes start two extensions.
     private var extensionTask: Task<Void, Never>?
@@ -261,7 +266,12 @@ final class DeckViewModel: ObservableObject {
     /// either, and it is free to restart at 0 every launch.
     private var nextTransientNonce = 0
 
-    init(library: PhotoLibraryService, modelContext: ModelContext) {
+    /// A `nil` store or resolver means the shared one. Tests pass their own.
+    init(library: PhotoLibraryService, modelContext: ModelContext, optionsStore: FeedOptionsStore? = nil,
+         resolver: AssetKeyResolver? = nil, defaults: UserDefaults = .standard) {
+        self.optionsStore = optionsStore ?? .shared
+        self.resolver = resolver ?? .shared
+        self.defaults = defaults
         self.library = library
         self.modelContext = modelContext
         self.seenStore = SeenStore(modelContainer: modelContext.container)
@@ -320,7 +330,7 @@ final class DeckViewModel: ObservableObject {
         lastExtendedPosition = nil
         // Read the persisted options before anything below decides what goes
         // in the pool or which restore branch applies.
-        options = FeedOptionsStore.shared.options
+        options = optionsStore.options
 
         await refreshIndex()
         let ids = index.map(\.id)
@@ -338,11 +348,8 @@ final class DeckViewModel: ObservableObject {
         // Before the first screen of the feed: no video matches the app's own filter, so it goes.
         await dropAppFilterIfNothingMatches()
 
-        // Liked ids are shielded forever, and trash-queued ids are pending
-        // deletion, so neither may enter this or any later cycle.
-        // Filtered-out ids are a second, independent reason for exclusion.
-        // `isEligible` checks both.
-        let poolIDs = ids.filter { resolver.isEligible($0) }
+        // The counts after priming. Liked and trash-queued ids never enter a cycle; `isEligible` checks
+        // those and the filters.
         totalPoolCount = resolver.pooledCount
         filteredPoolCount = resolver.filteredPooledCount
 
@@ -366,50 +373,20 @@ final class DeckViewModel: ObservableObject {
         deckOrder = order
         migrateIfNeeded(order: order, state: state)
 
-        // `SeenStore` runs this fetch on its own actor, off the main thread.
-        // A row whose key is absent from this fetch stays dormant. Nothing
-        // here deletes it.
-        var seenKeys = await seenStore.seenKeys(limitedTo: idsSet)
-        // Limited access: a person who saw every shared video still gets them again, in memory.
-        // The seen table is never cleared for this (1.3.8 follow-up).
-        seenKeys = Self.seenKeysForDeal(isLimited: isLimited, poolIDs: poolIDs, seenKeys: seenKeys)
-
-        // "Completed" is judged against the eligible pool, not the raw
-        // library. If everything left is liked or trash-queued, the pool is
-        // empty. The deck then stops extending. Do not reshuffle or clear
-        // seen history.
-        //
-        // Under `.limited` access, `fetchAllVideoIDs()` sees only the
-        // user-selected subset, so an apparently finished pass proves nothing
-        // about the real library. Treat it as not completed, rather than
-        // clear seen history against a partial view.
-        let cycleJustCompleted = library.authStatus == .authorized
-            && !poolIDs.isEmpty
-            && poolIDs.allSatisfy { seenKeys.contains($0) }
-        if cycleJustCompleted {
-            // Drain every `markSeen` enqueued ahead of this clear first. See
-            // the comment on `seenWork`. Without this wait, a `markSeen`
-            // task enqueued earlier in this process could still be in
-            // flight and land after the clear below. That would leave a
-            // live row this reshuffle was supposed to erase.
-            await seenWork?.value
-            // Full pass complete: reshuffle by clearing seen history for the
-            // ids that exist now. Dormant rows for absent ids stay untouched,
-            // so a deleted video that returns later keeps its seen state.
-            // Only the filtered pool's ids (1.3.13). Clearing `idsSet` here erased the seen history
-            // of every video when a small saved filter was fully seen.
-            let cycleIDs = Self.launchCycleClearIDs(libraryIDs: idsSet, filterExcludedIDs: resolver.filterExcludedIDs)
-            _ = await seenStore.clearSeen(in: cycleIDs)
-            markedSeenThisSession.subtract(cycleIDs)
-            seenKeys.subtract(cycleIDs)
-        }
-
         if let observerToken {
             library.removeLibraryChangeObserver(observerToken)
         }
         observerToken = library.addLibraryChangeObserver { [weak self] in
             self?.scheduleLibraryChangeHandling()
         }
+
+        // A date sort lists everything, so it needs no seen read.
+        if isSortedMode {
+            rebuildSortedDeck(resumeAssetID: readSortedCursor())
+            return
+        }
+
+        let next = await nextDeal()
 
         // Restore path. The saved cycle log is the plan the deck already
         // committed to. It alone decides what comes next: it only has to
@@ -420,7 +397,7 @@ final class DeckViewModel: ObservableObject {
         // A saved random cycle replays only when today's options match the
         // ones it was dealt under. Any mismatch, including a switch into
         // sorted mode, falls through to a fresh deal for that mode.
-        if !isLimited, !isSortedMode, readDeckSignature() == options.probeToken,
+        if !isLimited, readDeckSignature() == options.probeToken,
            order.schemaVersion == 1, let restored = rebuildDeck(order: order, libraryIDs: ids) {
             let dealtIDs = Set(restored.map(\.assetID))
             deck = restored
@@ -437,35 +414,43 @@ final class DeckViewModel: ObservableObject {
             // Merge in anything imported since the deck was last saved, such
             // as a video recorded while the app was closed. This keeps it
             // visible before exhaustion, rather than invisible until then.
-            mergeNewImports(order: order, libraryIDs: ids, alreadyDealt: dealtIDs, seenKeys: seenKeys)
+            mergeNewImports(order: order, libraryIDs: ids, alreadyDealt: dealtIDs, seenKeys: next.seen)
             currentEntryID = deck.indices.contains(currentIndex) ? deck[currentIndex].id : nil
             saveDeck()
             return
         }
 
-        if isSortedMode {
-            rebuildSortedDeck(resumeAssetID: readSortedCursor())
-            return
-        }
-
-        dealFreshCycle(order: order, state: state, poolIDs: poolIDs, seenKeys: seenKeys)
+        dealFreshCycle(order: order, state: state, poolIDs: next.pool, seenKeys: next.isReplay ? [] : next.seen)
         writeDeckSignature()
     }
 
-    /// The seen keys a fresh deal uses. Under Limited access, when every eligible shared video is
-    /// already seen, the deal ignores seen history so the feed is not empty on every launch. A
-    /// pure function: it clears nothing in the store.
-    nonisolated static func seenKeysForDeal(isLimited: Bool, poolIDs: [String], seenKeys: Set<String>) -> Set<String> {
-        guard isLimited, !poolIDs.isEmpty, poolIDs.allSatisfy({ seenKeys.contains($0) }) else { return seenKeys }
-        return []
-    }
+    /// What a Random deal can show. `seen` holds the real rows. `isReplay`: all of it was seen and it plays again.
+    private struct NextDeal { let pool: [String]; let seen: Set<String>; let isReplay: Bool }
 
-    /// The ids a cold-launch cycle end may clear: the eligible pool's library ids only. The filter
-    /// exclusions stay out, so a finished filtered pass never clears the seen history of videos
-    /// outside the filter. The same rule as `extendDeckAfterExhaustion`'s `cycleIDs`. With no
-    /// filter, `filterExcludedIDs` is empty and this is `libraryIDs`, as before.
-    nonisolated static func launchCycleClearIDs(libraryIDs: Set<String>, filterExcludedIDs: Set<String>) -> Set<String> {
-        libraryIDs.subtracting(filterExcludedIDs)
+    /// What was not seen yet? `justReached` is the last video: it is on screen now, its row comes half a second later.
+    private func nextDeal(justReached: String? = nil) async -> NextDeal {
+        // Read before the waits: a menu tap in them changes `options` before the pool follows it.
+        var isFiltered = !options.filters.isDefault
+        await seenWork?.value                       // rows that are on their way land first
+        let ids = index.map(\.id)
+        var seen = await seenStore.seenKeys(limitedTo: Set(ids))
+        if let justReached { seen.insert(justReached) }
+        while true {
+            let pool = ids.filter { resolver.isEligible($0) }   // after the last wait: a Keep or an undo can land in it
+            if pool.contains(where: { !seen.contains($0) }) { return NextDeal(pool: pool, seen: seen, isReplay: false) }
+            if takeOffFinishedAppFilter() {                     // true only once
+                isFiltered = !options.filters.isDefault
+                continue
+            }
+            if pool.isEmpty { return NextDeal(pool: [], seen: seen, isReplay: false) }
+            // The person's own filter, or Limited access: play it again. Erase nothing.
+            if isLimited || isFiltered { return NextDeal(pool: pool, seen: seen, isReplay: true) }
+            // Everything in the library was seen: a new round.
+            _ = await seenStore.clearSeen(in: Set(ids))
+            markedSeenThisSession.removeAll()
+            passedFast.removeAll()
+            return NextDeal(pool: pool, seen: [], isReplay: true)
+        }
     }
 
     /// Photo access moved between Limited and Full while the app runs (1.3.8). Drops the cached
@@ -586,23 +571,16 @@ final class DeckViewModel: ObservableObject {
         }
     }
 
-    /// A thin wrapper around `dealFreshCycle`. Recomputes the pool from the
-    /// just-refreshed `index` and the current seen keys, then deals over it
-    /// exactly like `start()`'s fresh-deal path.
+    /// A thin wrapper around `dealFreshCycle`. Asks `nextDeal()` about the
+    /// just-refreshed `index`, then deals exactly like `start()`'s fresh-deal path.
     private func dealFreshCycleForCurrentPool(previousWasSorted: Bool) async {
         let order = deckOrder ?? fetchOrCreateDeckOrder()
         deckOrder = order
         let state = deckState ?? fetchOrCreateDeckState()
         deckState = state
 
-        let idsSet = Set(index.map(\.id))
-        let poolIDs = index.filter { resolver.isEligible($0.id) }.map(\.id)
-        // Reads seen history on `SeenStore`'s own background actor, instead
-        // of on the main actor.
-        var seenKeys = await seenStore.seenKeys(limitedTo: idsSet)
-        seenKeys = Self.seenKeysForDeal(isLimited: isLimited, poolIDs: poolIDs, seenKeys: seenKeys)
-
-        dealFreshCycle(order: order, state: state, poolIDs: poolIDs, seenKeys: seenKeys)
+        let next = await nextDeal()
+        dealFreshCycle(order: order, state: state, poolIDs: next.pool, seenKeys: next.isReplay ? [] : next.seen)
         writeDeckSignature()
     }
 
@@ -644,13 +622,24 @@ final class DeckViewModel: ObservableObject {
     /// its own filter once.
     @discardableResult
     private func dropAppFilterIfNothingMatches() async -> Bool {
-        let store = FeedOptionsStore.shared
+        let store = optionsStore
         guard options.filters.shrinkable,
               store.options == options,   // a newer choice is on its way; it gets its own deal
               !index.contains(where: { resolver.isEligible($0.id) }),
               store.dropAppShrinkableIfNothingMatches() else { return false }
         options = store.options   // the view's `apply(options:)` then has nothing to do
-        await refreshIndex()
+        applyFilterToIndex()
+        return true
+    }
+
+    /// The app's own filter goes when all of it was seen, kept or binned, so the rest of the library follows.
+    private func takeOffFinishedAppFilter() -> Bool {
+        let store = optionsStore
+        guard options.filters.shrinkable,
+              store.options == options,   // a newer choice is on its way; it gets its own deal
+              store.dropAppShrinkableWhenAllSeen() else { return false }
+        options = store.options
+        applyFilterToIndex()
         return true
     }
 
@@ -663,7 +652,17 @@ final class DeckViewModel: ObservableObject {
     /// `await` frees the main thread for the page-change tick that
     /// triggered it.
     private func refreshIndex() async {
-        index = await library.loadVideoIndex(sort: options.sort)
+        libraryReads += 1
+        if let indexForTests {
+            index = indexForTests
+        } else {
+            index = await library.loadVideoIndex(sort: options.sort)
+        }
+        applyFilterToIndex()
+    }
+
+    /// The resolver's library snapshot, its filter exclusions and the two counts, from `index`. No library read.
+    private func applyFilterToIndex() {
         let idsSet = Set(index.map(\.id))
         resolver.refreshLibrarySnapshot(idsSet)
         let filters = options.filters
@@ -678,11 +677,11 @@ final class DeckViewModel: ObservableObject {
 
     private func writeDeckSignature() {
         guard !isLimited else { return }
-        UserDefaults.standard.set(options.probeToken, forKey: Self.deckSignatureKey)
+        defaults.set(options.probeToken, forKey: Self.deckSignatureKey)
     }
 
     private func readDeckSignature() -> String? {
-        UserDefaults.standard.string(forKey: Self.deckSignatureKey)
+        defaults.string(forKey: Self.deckSignatureKey)
     }
 
     /// The live asset id of the page the user is on in a date sort.
@@ -712,12 +711,12 @@ final class DeckViewModel: ObservableObject {
 
     private func readSortedCursor() -> String? {
         guard !isLimited else { return nil }
-        return UserDefaults.standard.string(forKey: Self.sortedCursorKey)
+        return defaults.string(forKey: Self.sortedCursorKey)
     }
 
     private func clearSortedCursor() {
         guard !isLimited else { return }
-        UserDefaults.standard.removeObject(forKey: Self.sortedCursorKey)
+        defaults.removeObject(forKey: Self.sortedCursorKey)
     }
 
     /// Deals one cycle over the whole eligible pool and makes it the deck.
@@ -730,10 +729,10 @@ final class DeckViewModel: ObservableObject {
     /// its slot, and that slot is recorded as an exception. The user still
     /// never sees it twice in one pass, and the replay drops exactly the
     /// same slots.
-    private func dealFreshCycle(order: DeckOrder, state: DeckState, poolIDs: [String], seenKeys: Set<String>) {
+    private func dealFreshCycle(order: DeckOrder, state: DeckState, poolIDs: [String], seenKeys: Set<String>,
+                                avoiding: Set<String> = []) {
         let seed = UInt64.random(in: UInt64.min...UInt64.max)
         let baseSlot = order.nextSlot
-        let cycleIDs = ShuffleEngine.permutation(of: poolIDs, seed: seed)
 
         // Empty pool: everything in the library is liked or trash-queued.
         // Do not record a zero-length cycle. It would reconstruct to
@@ -742,7 +741,7 @@ final class DeckViewModel: ObservableObject {
         // for as long as the pool stays empty. The stale records already
         // in the log are harmless: every slot they hold is an exception,
         // so they replay to nothing.
-        guard !cycleIDs.isEmpty else {
+        guard !poolIDs.isEmpty else {
             deck = []
             currentIndex = 0
             currentEntryID = nil
@@ -752,29 +751,7 @@ final class DeckViewModel: ObservableObject {
             return
         }
 
-        appendCycle(
-            seed: seed,
-            baseSlot: baseSlot,
-            count: cycleIDs.count,
-            digest: ShuffleEngine.digest(of: poolIDs),
-            swaps: "",
-            literalIDs: nil,
-            to: order
-        )
-
-        var entries: [DeckEntry] = []
-        var seenSlots: [Int] = []
-        var seenIDs: [String] = []
-        for (offset, id) in cycleIDs.enumerated() {
-            let slot = baseSlot + offset
-            if seenKeys.contains(id) {
-                seenSlots.append(slot)
-                seenIDs.append(id)
-            } else {
-                entries.append(DeckEntry(assetID: id, position: slot))
-            }
-        }
-        appendExceptions(slots: seenSlots, ids: seenIDs, to: order)
+        let entries = appendCycle(seed: seed, pool: poolIDs, leavingOut: seenKeys, avoiding: avoiding, to: order)
         // A fresh deal replaces the whole deck, so no cycle below this one
         // is used any more. Prune them here, rather than leaving the log
         // to grow by one record per rebuild.
@@ -787,6 +764,40 @@ final class DeckViewModel: ObservableObject {
         state.seed = Int64(bitPattern: seed)
         state.cursor = deck.first?.position ?? baseSlot
         saveDeck()
+    }
+
+    /// Shuffles `pool` into one seeded cycle, records it, and returns its entries. An id in `leavingOut` claims its
+    /// slot, which is recorded as an exception. The videos in `avoiding` are kept out of the first slots.
+    private func appendCycle(seed: UInt64, pool: [String], leavingOut: Set<String>, avoiding: Set<String>,
+                             to order: DeckOrder) -> [DeckEntry] {
+        let baseSlot = order.nextSlot
+        var cycleIDs = ShuffleEngine.permutation(of: pool, seed: seed)
+        var swaps = ""
+        if !avoiding.isEmpty {
+            // The launch replay applies the recorded swaps to a freshly permuted array, instead of
+            // trying to reconstruct a previous cycle that no longer exists.
+            let guarded = ShuffleEngine.openingWithoutRecentRepeat(cycleIDs, avoiding: avoiding,
+                                                                   gap: min(avoiding.count, pool.count / 2))
+            cycleIDs = guarded.cycle
+            swaps = encodeSwaps(guarded.swaps)
+        }
+        appendCycle(seed: seed, baseSlot: baseSlot, count: cycleIDs.count, digest: ShuffleEngine.digest(of: pool),
+                    swaps: swaps, literalIDs: nil, to: order)
+
+        var entries: [DeckEntry] = []
+        var seenSlots: [Int] = []
+        var seenIDs: [String] = []
+        for (offset, id) in cycleIDs.enumerated() {
+            let slot = baseSlot + offset
+            if leavingOut.contains(id) {
+                seenSlots.append(slot)
+                seenIDs.append(id)
+            } else {
+                entries.append(DeckEntry(assetID: id, position: slot))
+            }
+        }
+        appendExceptions(slots: seenSlots, ids: seenIDs, to: order)
+        return entries
     }
 
     /// Runs instead of a full re-deal when `start()` is called again on an
@@ -808,7 +819,7 @@ final class DeckViewModel: ObservableObject {
         //
         // `apply` refuses a no-op (`guard newOptions != options`), so the
         // ordinary remount costs one comparison and shows no pill.
-        apply(options: FeedOptionsStore.shared.options)
+        apply(options: optionsStore.options)
 
         // `refreshIndex()` re-derives shield and queue membership from the
         // existing `cloudToLocal` cache, and re-sets the filter-exclusion
@@ -823,6 +834,17 @@ final class DeckViewModel: ObservableObject {
     /// the wrong row get marked seen.
     func pageBecameCurrent(_ pageID: String) {
         wdMark("pageCurrent")
+        // Left before half a second. Only a second turn, in another slot, counts as seen. A date sort counts nothing.
+        if !isSortedMode, deck.indices.contains(currentIndex), deck[currentIndex].id != pageID {
+            let left = deck[currentIndex]
+            if !markedSeenThisSession.contains(left.assetID) {
+                if let first = passedFast[left.assetID] {
+                    if first != left.id { markSeen(left.assetID) }
+                } else {
+                    passedFast[left.assetID] = left.id
+                }
+            }
+        }
         guard let index = deck.firstIndex(where: { $0.id == pageID }) else { return }
         currentIndex = index
         refreshPreloadableSlots()
@@ -1005,10 +1027,9 @@ final class DeckViewModel: ObservableObject {
         return entry.id
     }
 
-    /// Marks a video seen. Called only once its player item actually
-    /// reaches `.readyToPlay` — see `PlayerPageView`. A video that failed
-    /// to load, such as a dropped iCloud stream or a network error, is
-    /// never marked seen. The user must see a frame of it first.
+    /// Marks a video seen, in any sort and any filter. `PlayerPageView` calls
+    /// it once the page was on screen for half a second; the poster is enough.
+    /// `pageBecameCurrent` calls it for a second fast pass.
     ///
     /// O(1) on the main actor: a set insert and a task hand-off. The
     /// SwiftData fetch, insert, and save run on `SeenStore` instead.
@@ -1018,16 +1039,11 @@ final class DeckViewModel: ObservableObject {
     /// background fetch and nothing on the main thread.
     func markSeen(_ assetID: String) {
         wdMark("markSeen")
-        // A date sort does not skip seen videos, so marking them would
-        // silently complete a random cycle the user never watched. That
-        // would trigger a reshuffle that erases their real progress.
-        guard !isSortedMode else { return }
         guard markedSeenThisSession.insert(assetID).inserted else { return }
         let store = seenStore
         // Each task chains onto `seenWork`, like `enqueueDeckWork` chains
-        // deck rebuilds. A `clearSeen` at a cycle seam —
-        // `extendDeckAfterExhaustion` or `performStart` — awaits this
-        // chain, so every earlier `markSeen` lands first. See the comment
+        // deck rebuilds. `nextDeal` awaits this chain before it reads or
+        // clears the table, so every earlier `markSeen` lands first. See the comment
         // on `seenWork`.
         let previous = seenWork
         seenWork = Task { @MainActor in
@@ -1229,15 +1245,12 @@ final class DeckViewModel: ObservableObject {
 
     // MARK: - Exhaustion (live, in-session)
 
-    /// Reaching the last slot in the deck means every prior slot has been
-    /// scrolled through this cycle. Clears seen history and appends a
-    /// freshly shuffled cycle, so the pager keeps scrolling without
-    /// needing a relaunch to trigger the reshuffle in `start()`.
+    /// Reaching the last slot in the deck appends what comes next: the videos
+    /// not seen yet, or, when all were seen, what `nextDeal` says.
     ///
     /// Returns `true` if a fresh cycle was actually appended. `false`
-    /// means the pool was empty and nothing changed. The caller must not
-    /// treat that as having consumed this slot's one extension attempt —
-    /// see `pageBecameCurrent`.
+    /// means nothing changed. The caller must not treat that as having
+    /// consumed this slot's one extension attempt — see `pageBecameCurrent`.
     ///
     /// Runs async, off the page-change tick. Called only through
     /// `pageBecameCurrent`'s `extensionTask`, itself routed through
@@ -1245,63 +1258,26 @@ final class DeckViewModel: ObservableObject {
     /// rebuild.
     @discardableResult
     private func extendDeckAfterExhaustion() async -> Bool {
-        // A finite sorted list simply ends. Nothing extends it.
-        guard !isSortedMode else { return false }
-
-        // A pass over "this date" ends with a card, not a reshuffle.
-        // Checked before the index re-read below, since the pager
-        // re-asks on every settle of the last page and this answer is
-        // free.
-        guard !options.filters.onThisDate else { return false }
-
-        // Under `.limited` access, the enumeration below only ever sees
-        // the user-selected subset, so an apparent exhaustion proves
-        // nothing about the real library. Report exhausted without
-        // touching seen history, rather than reshuffle against a
-        // partial view.
-        guard library.authStatus == .authorized else {
+        // A finite sorted list simply ends, and a pass over "this date" ends
+        // with a card. Checked before the index read below, since the pager
+        // re-asks on every settle of the last page and this answer is free.
+        guard !isSortedMode, !options.filters.onThisDate else { return false }
+        guard canRead else {
             isPoolExhausted = true
             return false
         }
 
         await refreshIndex()
         guard !Task.isCancelled else { return false }
-        let ids = index.map(\.id)
-        let idsSet = Set(ids)
-
-        // Same exclusion as `start()`: a liked, trash-queued, or
-        // filtered-out id may not reappear in the cycle that replaces the
-        // one just finished.
-        let poolIDs = ids.filter { resolver.isEligible($0) }
-        // Empty-pool edge case: everything left is liked or
-        // trash-queued. Stop extending, rather than shuffle nothing onto
-        // the deck. Publish the exhaustion flag, so the feed can show a
-        // real end state instead of a pager that loops its last page.
-        guard !poolIDs.isEmpty else {
+        let next = await nextDeal(justReached: deck.last?.assetID)
+        // A filter change or a new access deals again right after this.
+        guard !isApplyingOptions else { return false }
+        // Nothing left, or Limited access with every shared video seen: show the end state.
+        guard !next.pool.isEmpty, !(isLimited && next.isReplay) else {
             isPoolExhausted = true
             return false
         }
         isPoolExhausted = false
-
-        // A filtered cycle exhausts on a narrow subset. Clearing seen for
-        // the whole library here would erase the user's memory of every
-        // video, just because they finished a five-video filter. Under
-        // default options `filterExcludedIDs` is empty, so this matches
-        // the unfiltered case exactly.
-        //
-        // This runs as a single call on `SeenStore`'s background actor,
-        // instead of a main-actor fetch with a per-row delete loop.
-        let cycleIDs = idsSet.subtracting(resolver.filterExcludedIDs)
-        // `markSeen` fires at `.readyToPlay` on the same page-change tick
-        // that starts this extension. Without draining first, a
-        // `markSeen` task already in flight for a video in `cycleIDs`
-        // could land after this clear. That would leave a live
-        // `SeenEntry` row the reshuffle just erased. See the comment on
-        // `seenWork`.
-        await seenWork?.value
-        _ = await seenStore.clearSeen(in: cycleIDs)
-        guard !Task.isCancelled else { return false }
-        markedSeenThisSession.subtract(cycleIDs)
 
         let order = deckOrder ?? fetchOrCreateDeckOrder()
         deckOrder = order
@@ -1309,27 +1285,19 @@ final class DeckViewModel: ObservableObject {
         deckState = state
 
         let seed = UInt64.random(in: UInt64.min...UInt64.max)
-        let shuffled = ShuffleEngine.permutation(of: poolIDs, seed: seed)
-        // The seam guard runs against the live in-memory deck, so the
-        // dealt order matches what the user actually sees. `appendCycle`
-        // records its rearrangement. The launch replay applies the
-        // recorded swaps to a freshly permuted array, instead of trying
-        // to reconstruct a previous cycle that no longer exists.
-        let gap = min(deck.count, shuffled.count / 2)
-        let recent = Set(deck.suffix(max(gap, 0)).map(\.assetID))
-        let guarded = ShuffleEngine.openingWithoutRecentRepeat(shuffled, avoiding: recent, gap: gap)
-
-        let baseSlot = order.nextSlot
-        appendCycle(
-            seed: seed,
-            baseSlot: baseSlot,
-            count: guarded.cycle.count,
-            digest: ShuffleEngine.digest(of: poolIDs),
-            swaps: encodeSwaps(guarded.swaps),
-            literalIDs: nil,
-            to: order
-        )
-        deck.append(contentsOf: entries(for: guarded.cycle, baseSlot: baseSlot))
+        let unseen = next.pool.filter { !next.seen.contains($0) }
+        let added: [DeckEntry]
+        if !next.isReplay, unseen.count * 2 <= next.pool.count {
+            // Few are left: store their ids. A seeded cycle would store one exception for each seen video.
+            added = appendLiteralCycle(ShuffleEngine.permutation(of: unseen, seed: seed), to: order)
+        } else {
+            // The seam guard runs against the live in-memory deck, so the
+            // dealt order matches what the user actually sees.
+            let recent = next.isReplay ? Set(deck.suffix(min(deck.count, next.pool.count / 2)).map(\.assetID)) : []
+            added = appendCycle(seed: seed, pool: next.pool, leavingOut: next.isReplay ? [] : next.seen,
+                                avoiding: recent, to: order)
+        }
+        deck.append(contentsOf: added)
 
         state.seed = Int64(bitPattern: seed)
         // A cycle is only appended once the previous one is fully
@@ -1338,6 +1306,7 @@ final class DeckViewModel: ObservableObject {
         pruneConsumedCycles(order: order, boundary: state.cursor - historyWindow)
 
         saveDeck()
+        writeDeckSignature()   // the app's own filter can be gone
         return true
     }
 
@@ -1419,7 +1388,7 @@ final class DeckViewModel: ObservableObject {
         }
     }
 
-    private func performLibraryChange() async {
+    func performLibraryChange() async {
         // One enumeration feeds the index, the resolver's library
         // snapshot, and the resolver's filter-exclusion set. The filter
         // set can never go stale behind a library change.
@@ -1440,7 +1409,7 @@ final class DeckViewModel: ObservableObject {
         // run: a newly shared video joins the deck at once, and a video the person no longer
         // shares leaves the live deck. `ephemeralOrder` takes the bookkeeping; nothing is
         // written to `DeckOrder`, `DeckState` or the seen table.
-        guard PhotosAccess(library.authStatus).canReadPhotos else {
+        guard canRead else {
             return
         }
 
@@ -1501,6 +1470,7 @@ final class DeckViewModel: ObservableObject {
         let known = Set(deck.map(\.assetID))
         // Reads seen history on `SeenStore`'s own background actor,
         // instead of on the main actor.
+        await seenWork?.value
         let seenKeys = await seenStore.seenKeys(limitedTo: idsSet)
         let added = ids.filter {
             !known.contains($0) && !excluded.contains($0) && !seenKeys.contains($0) && resolver.isEligible($0)
@@ -1788,6 +1758,13 @@ final class DeckViewModel: ObservableObject {
         return task
     }
 
+    /// Waits for the deck work and the seen rows that are on their way.
+    func drainForTests() async {
+        await extensionTask?.value
+        await deckWork?.value
+        await seenWork?.value
+    }
+
     /// The assignment half of `flushPendingWrites()`, split out so
     /// `saveDeck()` can apply a pending cursor value without also calling
     /// its own `modelContext.save()`. The caller's save commits it, which
@@ -1795,7 +1772,7 @@ final class DeckViewModel: ObservableObject {
     /// exactly one per save.
     private func applyPendingCursorValue() {
         if let id = pendingSortedCursorAssetID {
-            UserDefaults.standard.set(id, forKey: Self.sortedCursorKey)
+            defaults.set(id, forKey: Self.sortedCursorKey)
             pendingSortedCursorAssetID = nil
         }
         guard let pendingCursor else { return }

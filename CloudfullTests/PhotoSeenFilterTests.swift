@@ -114,29 +114,13 @@ struct PhotoSeenFilterTests {
         #expect(countTestEnds(consumed: 5, pool: 5, isLimited: true, isFiltered: false))
     }
 
-    // Fails today: `launchCycleClearIDs` does not exist; by value, today's line 392 clears `idsSet`
-    // (all 100 videos) → 0 rows.
-    @Test("Videos: a cold launch with a fully seen 5-video filter clears only those 5 seen rows")
-    func videoLaunchClearIsScopedToFilter() async throws {
-        let store = SeenStore(modelContainer: try makeContainer())
-        let all = Set((0..<100).map { "v\($0)" })
-        for id in all { await store.markSeen(id) }
-        let excluded = all.subtracting((0..<5).map { "v\($0)" })   // the filter matches v0...v4
-        let cycleIDs = DeckViewModel.launchCycleClearIDs(libraryIDs: all, filterExcludedIDs: excluded)
-        #expect(cycleIDs == Set((0..<5).map { "v\($0)" }))
-        _ = await store.clearSeen(in: cycleIDs)
-        #expect(await store.seenKeys(limitedTo: all).count == 95)
-    }
-
-    // Fails today: `launchCycleClearIDs` does not exist. With no filter the clear is the whole library, as before.
-    @Test("Videos: with no filter the cold-launch clear is every library id, as before")
+    // With no filter a new round clears every library id.
+    @Test("Videos: clearing every library id leaves no seen row")
     func videoLaunchClearUnfilteredUnchanged() async throws {
         let store = SeenStore(modelContainer: try makeContainer())
         let all = Set((0..<100).map { "v\($0)" })
         for id in all { await store.markSeen(id) }
-        let cycleIDs = DeckViewModel.launchCycleClearIDs(libraryIDs: all, filterExcludedIDs: [])
-        #expect(cycleIDs == all)
-        _ = await store.clearSeen(in: cycleIDs)
+        _ = await store.clearSeen(in: all)
         #expect(await store.seenKeys(limitedTo: all).isEmpty)
     }
 }

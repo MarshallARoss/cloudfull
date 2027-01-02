@@ -757,6 +757,8 @@ final class Usage {
     func startFirstFilter(shrinkable: Bool) { setInstallFact("start.firstFilter", shrinkable ? "shrinkable" : "none") }
     /// The app took its own Shrinkable filter off again because no video matched.
     func startFirstFilterDropped() { bump("start.firstFilter.dropped", userEvent: false, poseTwin: false) }
+    /// The app took it off because everything in it was seen, kept or binned.
+    func startFirstFilterFinished() { bump("start.firstFilter.finished", userEvent: false, poseTwin: false) }
 
     // MARK: New B, the price comes later (1.3.15). New keys only.
 

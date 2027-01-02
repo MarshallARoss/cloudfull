@@ -48,6 +48,18 @@ final class M4Tests: FeedUITestCase {
         grantPhotoAccessIfAsked()
     }
 
+    // MARK: - A preloaded neighbour is not seen
+
+    func testNeighbourVideoIsNotSeen() throws {
+        launchForBackfillSeeding()
+        guard centeredPage(timeout: 20) != nil else {
+            XCTFail("No centered page_ element found at start")
+            return
+        }
+        Thread.sleep(forTimeInterval: 3)   // the neighbour loads too, in this time
+        XCTAssertEqual(rowCountNilReading(timeout: 10)?.seen, 1, "Only the video on screen has a seen row")
+    }
+
     // MARK: - Share sheet appears and dismisses cleanly
 
     func testShareSheetAppearsAndDismisses() throws {

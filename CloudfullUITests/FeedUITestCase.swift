@@ -270,7 +270,7 @@ class FeedUITestCase: XCTestCase {
                 }
                 pages.append(next)
                 current = next
-                Thread.sleep(forTimeInterval: 0.5)
+                Thread.sleep(forTimeInterval: 0.7)   // a page is seen after half a second
                 continue
             }
 
@@ -281,7 +281,7 @@ class FeedUITestCase: XCTestCase {
 
             pages.append(next)
             current = next
-            Thread.sleep(forTimeInterval: 0.5)
+            Thread.sleep(forTimeInterval: 0.7)
         }
 
         return pages

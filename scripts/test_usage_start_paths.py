@@ -275,6 +275,7 @@ class Verdict(unittest.TestCase):
 class Keys(unittest.TestCase):
     def test_every_new_key_counts_as_read(self):
         keys = [f"start.tip.{t}" for t in U.START_TIPS] + ["start.cleared.shown", "start.cleared.closed", "start.firstFilter.dropped",
+                "start.firstFilter.finished",
                 "paywall.shown.eachOpen", "purchase.monthly.from.eachOpen", "purchase.lifetime.from.eachOpen",
                 "paywall.dismissed.from.eachOpen", "firstPaid.monthly.from.eachOpen"]
         for k in keys:

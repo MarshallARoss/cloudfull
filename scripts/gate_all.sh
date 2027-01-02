@@ -41,8 +41,8 @@
 # log window — see the comment above its own invocation for why the
 # order matters there.
 #
-# Each standard round runs 38 tests. It runs 8 from M8Tests, 4 from
-# M6Tests, 4 from M3ShrinkTests, 4 from M4Tests (the parked backfill test is skipped), 6 from M5Tests (the parked rotation-restore test is skipped too), 4 from
+# Each standard round runs 39 tests. It runs 8 from M8Tests, 4 from
+# M6Tests, 4 from M3ShrinkTests, 5 from M4Tests (the parked backfill test is skipped), 6 from M5Tests (the parked rotation-restore test is skipped too), 4 from
 # M1ExitTests and M2TrashTests together, and 8 from M12PaywallTests.
 #
 # The gate runs these suites as separate xcodebuild invocations, in this
@@ -548,7 +548,7 @@ for run in 1 2; do
   # parked on 2026-09-27 (plan.md, item 65 notes: the seeding launch's own
   # backfill resolves rows before the relaunch counts them). Skipped here
   # until it is unparked, the same way the M5 scale test is skipped.
-  if ! run_and_check "$LOGDIR/gate_run${run}_m4.log" "run $run M4" 4 \
+  if ! run_and_check "$LOGDIR/gate_run${run}_m4.log" "run $run M4" 5 \
       xcodebuild test-without-building -project "$PROJ/Cloudfull.xcodeproj" -scheme Cloudfull \
       -only-testing:CloudfullUITests/M4Tests \
       -skip-testing:CloudfullUITests/M4Tests/testCloudKeyBackfillAccountsForEveryRow \
