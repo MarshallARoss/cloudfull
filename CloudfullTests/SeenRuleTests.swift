@@ -34,6 +34,8 @@ struct SeenRuleTests {
         let context: ModelContext
         let defaults: UserDefaults
         let options: FeedOptionsStore
+        /// The resolver of the deck made last.
+        private(set) var resolver = AssetKeyResolver()
 
         init() throws {
             let schema = Schema([DeckState.self, DeckOrder.self, SeenEntry.self, LikedEntry.self, TrashEntry.self,
@@ -48,16 +50,38 @@ struct SeenRuleTests {
         }
 
         func deck(_ library: [VideoFacts], limited: Bool = false) -> DeckViewModel {
+            resolver = AssetKeyResolver()
             let deck = DeckViewModel(library: PhotoLibraryService.shared, modelContext: context,
-                                     optionsStore: options, resolver: AssetKeyResolver(), defaults: defaults)
+                                     optionsStore: options, resolver: resolver, defaults: defaults)
             deck.indexForTests = library
             deck.limitedOverrideForTests = limited
             return deck
         }
 
-        func addRows(_ ids: [String]) throws {
-            for id in ids { context.insert(SeenEntry(assetKey: id)) }
+        /// Rows in the order of `ids`: the first is the oldest. `from` moves them later.
+        func addRows(_ ids: [String], from: Int = 0) throws {
+            for (i, id) in ids.enumerated() {
+                let row = SeenEntry(assetKey: id)
+                row.seenAt = Date(timeIntervalSince1970: Double(from + i))
+                context.insert(row)
+            }
             try context.save()
+        }
+
+        /// What a trash tap does.
+        func bin(_ id: String, _ deck: DeckViewModel) throws {
+            context.insert(TrashEntry(assetKey: id, bytes: 0))
+            try context.save()
+            resolver.noteQueued(assetKey: id, cloudKey: nil)
+            deck.removeFromFuture(assetID: id)
+        }
+
+        /// What a Restore in the bin does.
+        func restore(_ id: String, _ deck: DeckViewModel) throws {
+            for row in try context.fetch(FetchDescriptor<TrashEntry>()) where row.assetKey == id { context.delete(row) }
+            try context.save()
+            resolver.noteUnqueued(assetKey: id, cloudKey: nil)
+            deck.refreshPoolAfterExternalChange()
         }
 
         func rows() throws -> Int { try context.fetchCount(FetchDescriptor<SeenEntry>()) }
@@ -81,6 +105,7 @@ struct SeenRuleTests {
                 } else if let first = deck.deck.first {
                     return first
                 }
+                if deck.isSeenAll { return nil }   // nothing follows but the last page
                 try? await Task.sleep(nanoseconds: 5_000_000)
             }
             return nil
@@ -89,6 +114,11 @@ struct SeenRuleTests {
         func go(to entry: DeckEntry) {
             at = entry.id
             deck.pageBecameCurrent(entry.id)
+        }
+
+        func goToLastPage() async {
+            deck.pageBecameCurrent(DeckViewModel.seenAllPageID)
+            await deck.drainForTests()
         }
 
         /// Swipes as a person does: each page is on screen long enough to count.
@@ -288,5 +318,289 @@ struct SeenRuleTests {
         let order = try #require(install.context.fetch(FetchDescriptor<DeckOrder>()).first)
         #expect(order.exceptionIDs.isEmpty)
         #expect(order.literalIDs.count == 1)
+    }
+
+    // MARK: - The last page
+
+    /// A person who watched `count` videos to the end and stands on the last page.
+    private func watchedToTheEnd(_ count: Int, _ install: Install) async -> (DeckViewModel, Person) {
+        let deck = install.deck(videos(count))
+        await start(deck)
+        let person = Person(deck)
+        await person.watch(pages: count)
+        await person.goToLastPage()
+        return (deck, person)
+    }
+
+    @Test("The last page comes after the last video", arguments: [5, 60, 1_000])
+    func lastPageComesAfterTheLastVideo(count: Int) async throws {
+        let install = try Install()
+        let deck = install.deck(videos(count))
+        await start(deck)
+        let shown = await Person(deck).watch(pages: count)
+        #expect(Set(shown).count == count)
+        #expect(deck.isSeenAll)
+        #expect(deck.deck.count == count)
+        #expect(try install.rows() == count)
+    }
+
+    @Test("A launch with everything seen opens on the last page and saves nothing")
+    func launchWithEverythingSeenShowsThePage() async throws {
+        let install = try Install()
+        try install.addRows((0..<60).map { "v\($0)" })
+        let deck = install.deck(videos(60))
+        await start(deck)
+        #expect(deck.deck.isEmpty)
+        #expect(deck.isSeenAll)
+        #expect(try install.rows() == 60)
+    }
+
+    @Test("A second fast pass counts, so a round of flicks ends")
+    func secondFastPassCounts() async throws {
+        let install = try Install()
+        let deck = install.deck(videos(5))
+        await start(deck)
+        let person = Person(deck)
+        let shown = await person.pass(pages: 20)
+        #expect(shown.count == 10)
+        #expect(Set(shown).allSatisfy { id in shown.filter { $0 == id }.count == 2 })
+        await person.goToLastPage()
+        #expect(deck.isSeenAll)
+        #expect(deck.deck.count == 10)
+        #expect(try install.rows() == 5)
+    }
+
+    @Test("Start again keeps the newest half away from the start")
+    func startAgainKeepsRecentOnesAway() async throws {
+        let install = try Install()
+        try install.addRows((0..<100).map { "v\($0)" })
+        let deck = install.deck(videos(100))
+        await start(deck)
+        deck.startAgain()
+        deck.startAgain()   // a second tap does nothing
+        await deck.drainForTests()
+        #expect(!deck.isSeenAll)
+        #expect(!deck.isApplyingOptions)
+        #expect(deck.deck.count == 100)
+        #expect(deck.currentEntryID == deck.deck.first?.id)
+        #expect(Set(deck.deck.prefix(50).map(\.assetID)) == Set((0..<50).map { "v\($0)" }))
+        #expect(try install.rows() == 0)
+    }
+
+    @Test("Rows of videos that are gone do not use up what Start again holds back")
+    func startAgainHoldsBackOnlyWhatIsLeft() async throws {
+        let install = try Install()
+        try install.addRows((0..<100).map { "v\($0)" })
+        try install.addRows((0..<600).map { "gone\($0)" }, from: 1_000)
+        let deck = install.deck(videos(100))
+        await start(deck)
+        deck.startAgain()
+        await deck.drainForTests()
+        #expect(Set(deck.deck.prefix(50).map(\.assetID)) == Set((0..<50).map { "v\($0)" }))
+        #expect(try install.rows() == 0)
+    }
+
+    @Test("The new round is the same after a launch")
+    func startAgainSurvivesALaunch() async throws {
+        let install = try Install()
+        try install.addRows((0..<100).map { "v\($0)" })
+        let first = install.deck(videos(100))
+        await start(first)
+        first.startAgain()
+        await first.drainForTests()
+        first.flushPendingWrites()
+        let second = install.deck(videos(100))
+        await start(second)
+        #expect(second.deck.map(\.assetID) == first.deck.map(\.assetID))
+    }
+
+    @Test("A new video takes the last page away, and the feed goes to it")
+    func newVideoTakesThePageAway() async throws {
+        let install = try Install()
+        let (deck, _) = await watchedToTheEnd(5, install)
+        deck.indexForTests = videos(5) + [VideoFacts(id: "n0", pixelWidth: 1920, pixelHeight: 1080, duration: 10,
+                                                     mediaSubtypes: [], creationDate: nil)]
+        await deck.performLibraryChange()
+        await deck.drainForTests()
+        #expect(!deck.isSeenAll)
+        #expect(deck.deck.count == 6)
+        #expect(deck.deck.last?.assetID == "n0")
+        #expect(deck.currentEntryID == deck.deck.last?.id)
+    }
+
+    @Test("A new video after a launch on the last page")
+    func newVideoAfterALaunchOnThePage() async throws {
+        let install = try Install()
+        try install.addRows((0..<5).map { "v\($0)" })
+        let deck = install.deck(videos(5))
+        await start(deck)
+        deck.indexForTests = videos(6)
+        await deck.performLibraryChange()
+        #expect(!deck.isSeenAll)
+        #expect(deck.deck.map(\.assetID) == ["v5"])
+        #expect(deck.currentEntryID == deck.deck.first?.id)
+    }
+
+    @Test("A video deleted in Photos leaves the last page up")
+    func deletedVideoLeavesThePageUp() async throws {
+        let install = try Install()
+        let (deck, _) = await watchedToTheEnd(5, install)
+        let current = deck.currentEntryID
+        let last = try #require(deck.deck.last?.assetID)
+        deck.indexForTests = videos(5).filter { $0.id != last }
+        await deck.performLibraryChange()
+        await deck.drainForTests()
+        #expect(deck.isSeenAll)
+        #expect(deck.deck.count == 4)
+        #expect(deck.currentEntryID == current)
+    }
+
+    @Test("Undo from the bin: the page goes only for a video that was not seen", arguments: [false, true])
+    func undoFromBinAsksAgain(hasRow: Bool) async throws {
+        let install = try Install()
+        let deck = install.deck(videos(5))
+        await start(deck)
+        let person = Person(deck)
+        await person.watch(pages: 4)
+        let last = try #require(await person.next())
+        person.go(to: last)
+        await deck.drainForTests()
+        #expect(deck.isSeenAll)
+        if hasRow { deck.markSeen(last.assetID) }
+        try install.bin(last.assetID, deck)
+        await person.goToLastPage()
+        deck.pruneQueuedPages(keeping: DeckViewModel.seenAllPageID)
+        #expect(!deck.deck.contains { $0.assetID == last.assetID })
+        try install.restore(last.assetID, deck)
+        await deck.drainForTests()
+        #expect(deck.isSeenAll == hasRow)
+        #expect(deck.deck.contains { $0.assetID == last.assetID } != hasRow)
+        if !hasRow {
+            #expect(deck.deck.last?.assetID == last.assetID)
+            #expect(deck.currentEntryID == deck.deck.last?.id)
+        }
+    }
+
+    @Test("The last video, flicked past, comes back once")
+    func lastVideoFlickedPastComesBackOnce() async throws {
+        let install = try Install()
+        let deck = install.deck(videos(5))
+        await start(deck)
+        let person = Person(deck)
+        await person.watch(pages: 4)
+        let last = try #require(await person.next())
+        person.go(to: last)
+        await deck.drainForTests()
+        #expect(deck.isSeenAll)
+        await person.goToLastPage()
+        #expect(!deck.isSeenAll)
+        #expect(try install.rows() == 4)
+        #expect(deck.deck.count == 6)
+        #expect(deck.deck.last?.assetID == last.assetID)
+        #expect(deck.currentEntryID == deck.deck.last?.id)
+
+        let sixth = try #require(await person.next())
+        person.go(to: sixth)
+        await deck.drainForTests()
+        await person.goToLastPage()
+        #expect(try install.rows() == 5)
+        #expect(deck.deck.count == 6)
+        #expect(deck.isSeenAll)
+    }
+
+    @Test("Limited access never shows the last page")
+    func noPageUnderLimited() async throws {
+        let install = try Install()
+        let deck = install.deck(videos(5), limited: true)
+        await start(deck)
+        await Person(deck).watch(pages: 5)
+        #expect(!deck.isSeenAll)
+        #expect(deck.isPoolExhausted)
+        #expect(try install.rows() == 5)
+    }
+
+    @Test("The person's own filter never shows the last page")
+    func noPageInAFilter() async throws {
+        let install = try Install()
+        try install.addRows((0..<100).map { "v\($0)" })
+        install.options.toggleShrinkable()
+        let deck = install.deck(videos(100, shrinkable: 5))
+        await start(deck)
+        #expect(!deck.isSeenAll)
+        #expect(deck.deck.count == 5)
+    }
+
+    /// Three videos, each one watched. The first two are kept or binned at once, the third on the last page.
+    private func emptyTheFeed(delete: Bool, _ install: Install) async throws -> (DeckViewModel, String) {
+        let deck = install.deck(videos(3))
+        await start(deck)
+        let person = Person(deck)
+        var shown: [String] = []
+        for i in 0..<3 {
+            let entry = try #require(await person.next())
+            person.go(to: entry)
+            deck.markSeen(entry.assetID)
+            shown.append(entry.assetID)
+            if i < 2 {
+                if delete { try install.bin(entry.assetID, deck) } else { deck.like(assetID: entry.assetID) }
+            }
+        }
+        await deck.drainForTests()
+        #expect(deck.isSeenAll)
+        await person.goToLastPage()
+        if delete { try install.bin(shown[2], deck) } else { deck.like(assetID: shown[2]) }
+        await deck.drainForTests()
+        return (deck, shown[2])
+    }
+
+    @Test("Everything kept or binned: no last page, and Start again does nothing", arguments: [false, true])
+    func noPageWhenNothingIsLeft(delete: Bool) async throws {
+        let install = try Install()
+        let (deck, _) = try await emptyTheFeed(delete: delete, install)
+        deck.startAgain()
+        await deck.drainForTests()
+        #expect(!deck.isSeenAll)
+        #expect(deck.isPoolExhausted)
+        #expect(!deck.deck.isEmpty)
+        #expect(try install.rows() == 3)
+    }
+
+    @Test("Un-keep after everything was kept brings the last page back")
+    func unkeepBringsThePageBack() async throws {
+        let install = try Install()
+        let (deck, third) = try await emptyTheFeed(delete: false, install)
+        deck.unlike(assetID: third)
+        await deck.drainForTests()
+        #expect(deck.isSeenAll)
+        #expect(!deck.isPoolExhausted)
+    }
+
+    @Test("An access change on the last page shows no empty feed")
+    func accessChangeShowsNoEmptyFeed() async throws {
+        let install = try Install()
+        try install.addRows((0..<60).map { "v\($0)" })
+        let deck = install.deck(videos(60))
+        await start(deck)
+        deck.limitedOverrideForTests = true
+        deck.accessChanged()
+        #expect(deck.isSeenAll)
+        await deck.drainForTests()
+        #expect(deck.deck.count == 60)
+        #expect(!deck.isSeenAll)
+    }
+
+    @Test("The words of the last page are in all languages")
+    func pageWordsAreInAllLanguages() throws {
+        let words = ["You\u{2019}ve seen it all", "Every video in your library has had its turn.",
+                     "Every photo in your library has had its turn.", "Start again"]
+        let languages = Bundle.main.localizations.filter { $0 != "Base" && $0 != "en" }
+        #expect(languages.count == 10)
+        for language in languages {
+            let path = try #require(Bundle.main.path(forResource: language, ofType: "lproj"))
+            let bundle = try #require(Bundle(path: path))
+            for word in words {
+                #expect(bundle.localizedString(forKey: word, value: nil, table: nil) != word, "\(language): \(word)")
+            }
+        }
     }
 }

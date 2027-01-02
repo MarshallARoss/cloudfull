@@ -298,6 +298,8 @@ class FeedUITestCase: XCTestCase {
 
     /// Set after the first delete's wait for the reminder ask card, so later actions do not wait.
     var reminderAskChecked = false
+    /// A swipe reached the last page ("You've seen it all") and started again.
+    var sawLastPage = false
 
     /// The one-time reminder ask card (`ReminderAskCard`) shows as a modal over the feed after the first
     /// delete, and a later delete tap does nothing while it covers the rail. Taps "Not now" when the card
@@ -363,6 +365,14 @@ class FeedUITestCase: XCTestCase {
                 dismissReminderAskIfShown(wait: 4)
                 reminderAskChecked = true
             }
+            // The tail can be the last page: start again. Asked before `centeredPage`, which waits.
+            let startAgain = app.buttons["seen_all_start_again"]
+            if expectedSlot == nil, startAgain.waitForExistence(timeout: 1), startAgain.isHittable {
+                sawLastPage = true
+                startAgain.tap()
+                _ = startAgain.waitForNonExistence(timeout: timeout)
+                return centeredPage(timeout: timeout)
+            }
             var candidate = centeredPage(timeout: timeout)
             var backSteps = 0
             if let expectedSlot {
@@ -390,8 +400,8 @@ class FeedUITestCase: XCTestCase {
         if let pool, pool > 0 {
             XCTFail(
                 "Deck reported its tail (deck_next_end) at slot \(current.slot) after swipe \(swipe), " +
-                "but pool_total is \(pool) (> 0). extendDeckAfterExhaustion should have appended a " +
-                "fresh cycle when the pager reached the true last slot — this looks like an app " +
+                "but pool_total is \(pool) (> 0). extendDeckAfterExhaustion should have appended more " +
+                "videos or put up the last page (seen_all_start_again) — this looks like an app " +
                 "regression, not a harness gap."
             )
         } else {

@@ -113,14 +113,4 @@ struct PhotoSeenFilterTests {
         #expect(countTestEnds(consumed: 5, pool: 5, isLimited: true, isFiltered: true))
         #expect(countTestEnds(consumed: 5, pool: 5, isLimited: true, isFiltered: false))
     }
-
-    // With no filter a new round clears every library id.
-    @Test("Videos: clearing every library id leaves no seen row")
-    func videoLaunchClearUnfilteredUnchanged() async throws {
-        let store = SeenStore(modelContainer: try makeContainer())
-        let all = Set((0..<100).map { "v\($0)" })
-        for id in all { await store.markSeen(id) }
-        _ = await store.clearSeen(in: all)
-        #expect(await store.seenKeys(limitedTo: all).isEmpty)
-    }
 }

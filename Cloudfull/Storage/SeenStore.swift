@@ -56,22 +56,17 @@ actor SeenStore {
         return Set(matched.map(\.assetKey))
     }
 
-    /// Deletes every `SeenEntry` whose key is in `ids`, and returns the
-    /// number of rows deleted.
-    ///
-    /// The method does not change rows for other ids. It fetches only
-    /// the matching rows, through a predicate, instead of loading the
-    /// whole table and filtering in Swift.
-    @discardableResult
-    func clearSeen(in ids: Set<String>) -> Int {
-        let idList = Array(ids)
-        let descriptor = FetchDescriptor<SeenEntry>(predicate: #Predicate { idList.contains($0.assetKey) })
-        let matched = (try? modelContext.fetch(descriptor)) ?? []
-        for entry in matched {
-            modelContext.delete(entry)
-        }
-        if !matched.isEmpty { try? modelContext.save() }
-        return matched.count
+    /// The keys of the newest rows, newest first.
+    func newestSeenKeys(limit: Int) -> [String] {
+        var descriptor = FetchDescriptor<SeenEntry>(sortBy: [SortDescriptor(\.seenAt, order: .reverse)])
+        descriptor.fetchLimit = limit
+        return ((try? modelContext.fetch(descriptor)) ?? []).map(\.assetKey)
+    }
+
+    /// Deletes the whole record, for "Start again".
+    func clearAllSeen() {
+        try? modelContext.delete(model: SeenEntry.self)
+        try? modelContext.save()
     }
 }
 

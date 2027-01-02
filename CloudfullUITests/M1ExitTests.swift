@@ -45,6 +45,7 @@ final class M1ExitTests: FeedUITestCase {
         let recordingBudget = poolTotal + max(10, poolTotal / 4)
         let pages = recordPages(swipes: recordingBudget - 1, from: first)
         XCTAssertEqual(pages.count, recordingBudget, "Did not record a page for every swipe")
+        XCTAssertTrue(sawLastPage, "The last page did not come after the last video")
 
         let ids = pages.map(\.assetID)
         let distinctIDs = Set(ids)

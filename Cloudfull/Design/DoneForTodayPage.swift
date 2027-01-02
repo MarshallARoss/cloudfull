@@ -31,14 +31,39 @@ private struct FeedCard<Content: View>: View {
     }
 }
 
+/// The shared layout of the two last pages: a large title and one line in
+/// the middle, large buttons at the bottom, on the plain background.
+private struct EndPage<Title: View, Line: View, Buttons: View>: View {
+    @ViewBuilder let title: Title
+    @ViewBuilder let line: Line
+    @ViewBuilder let buttons: Buttons
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            // Centered text with no symbol. Nothing shows below the buttons.
+            VStack(spacing: 16) {
+                title
+                line
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 28)
+            Spacer(minLength: 0)
+            VStack(spacing: 10) { buttons }
+                .padding(.horizontal, 28)
+                .padding(.bottom, 120)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+    }
+}
+
 /// The last page of a feed under "On this date." The feed shows each
 /// item once, then ends, rather than scrolling forever. The title on
 /// screen is "That's history."
 ///
-/// This uses a plain layout, not a glass card: a large title,
-/// plain text, and two large buttons at the bottom, on the plain
-/// background. The video pager mounts it as one more page; the photo
-/// feed mounts it as one full-height last row.
+/// This uses a plain layout, not a glass card. The video pager mounts it
+/// as one more page; the photo feed mounts it as one full-height last row.
 struct DoneForTodayPage: View {
     /// Which feed this is the end of, passed in rather than derived from
     /// a label.
@@ -49,47 +74,72 @@ struct DoneForTodayPage: View {
     let onGoToOtherMode: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            // Centered text with no symbol. Nothing shows below the two buttons.
-            VStack(spacing: 16) {
-                Text("That\u{2019}s history")
-                    .font(.largeTitle.bold())
-                    .multilineTextAlignment(.center)
-                    .accessibilityAddTraits(.isHeader)
-                Text("You\u{2019}ve seen everything from \(Date().formatted(.dateTime.month(.wide).day())).")
-                    .font(.body)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 28)
-            Spacer(minLength: 0)
-            VStack(spacing: 10) {
-                Button("Keep scrolling", action: onReset)
-                    .buttonStyle(.borderedProminent)
-                    .accentButtonLabel()
-                    .controlSize(.large)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityIdentifier("done_today_reset")
-                Button(otherModeTitle, action: onGoToOtherMode)
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
-                    .frame(maxWidth: .infinity)
-                    .accessibilityIdentifier("done_today_other_mode")
-            }
-            .padding(.horizontal, 28)
-            .padding(.bottom, 120)
+        EndPage {
+            Text("That\u{2019}s history")
+                .font(.largeTitle.bold())
+                .multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
+        } line: {
+            Text("You\u{2019}ve seen everything from \(Date().formatted(.dateTime.month(.wide).day())).")
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+        } buttons: {
+            Button("Keep scrolling", action: onReset)
+                .buttonStyle(.borderedProminent)
+                .accentButtonLabel()
+                .controlSize(.large)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("done_today_reset")
+            Button(otherModeTitle, action: onGoToOtherMode)
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("done_today_other_mode")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.black)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("done_today_page")
         .onAppear {
             DailyReminder.shared.noteDoneForToday()
             Usage.shared.onThisDateEndReached(mode: mode)
         }
+    }
+}
+
+/// The last page of a feed when everything was seen once. "Start again"
+/// begins a new round.
+struct SeenAllPage: View {
+    let mode: Usage.Mode
+    let onStartAgain: () -> Void
+
+    var body: some View {
+        EndPage {
+            Text("You\u{2019}ve seen it all")
+                .font(.largeTitle.bold())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .accessibilityAddTraits(.isHeader)
+        } line: {
+            // 250 pt keeps more than 2 words on the last line in every language.
+            (mode == .videos ? Text("Every video in your library has had its turn.")
+                             : Text("Every photo in your library has had its turn."))
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 250)
+        } buttons: {
+            Button("Start again", action: onStartAgain)
+                .buttonStyle(.borderedProminent)
+                .accentButtonLabel()
+                .controlSize(.large)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("seen_all_start_again")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("seen_all_page")
+        .onAppear { Usage.shared.seenAllReached(mode: mode) }
     }
 }
 

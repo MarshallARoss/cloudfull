@@ -204,6 +204,8 @@ on a change of shape/mode or at the end of a session.
 | `types.<mode>` | The exact media type filters in force when the app opened. | String, comma-separated fixed names. |
 | `onThisDateEndPage.<mode>.reached` | The "On This Date" end-of-feed page was reached. | Exact integer, running total. |
 | `onThisDateEndPage.<mode>.<tap>` | A button tapped on that end page (`tap` = `keepScrolling`, `toPhotos`, `toVideos`). | Exact integer, running total. |
+| `seenAllPage.<mode>.reached` | The last page "You've seen it all" came up, by feed. It can count more than once in a session. It also counts when the last item was flicked past and the page goes away again. New in: next version (not released). | Exact integer, running total. |
+| `seenAllPage.<mode>.startAgain` | "Start again" was tapped on that page. New in: next version (not released). | Exact integer, running total. |
 | `dailyReminderAsk.<at>.<answer>` | The daily reminder opt-in prompt was answered (`at` = `firstDelete` or `endPage`; `answer` = `yes` or `notNow`). Unchanged after 1.1, and never sent after "Enable notifications" on the onboarding screen "Daily clean up", which marks this prompt answered for good. | Exact integer, running total. |
 | `notificationPermission.allowed` / `notificationPermission.denied` | The system notification-permission prompt was answered. Unchanged after 1.1, and now also sent from "Enable notifications" on the onboarding screen "Daily clean up". | Exact integer, running total. |
 | `notificationTap.<kind>` | A notification was tapped, by kind (`kind` = `daily`). | Exact integer, running total. |

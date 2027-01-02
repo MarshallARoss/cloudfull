@@ -605,6 +605,8 @@ ONBOARDING_KEY_PATTERNS = [re.compile(x + r"\Z") for x in (
     r"start\.cleared\." + _alt(("shown", "closed")),
     r"start\.firstFilter\." + _alt(("dropped", "finished")),
     r"purchase\.monthly\.(?:\d+\.)?trialStart",
+    # The last page when everything was seen
+    r"seenAllPage\." + _alt(("videos", "photos")) + r"\." + _alt(("reached", "startAgain")),
     # New B (1.3.15), read by new_b_lines()
     r"start\.freeTime\.over",
     r"start\.afterBin\.over",
@@ -2742,6 +2744,7 @@ def main():
     print(f"  iOS 'Allow notifications?' box: allowed={C.get('notificationPermission.allowed',0)} denied={C.get('notificationPermission.denied',0)}   taps " + "  ".join(f"{k.split('.',1)[1]}={n}" for k,n in C.items() if k.startswith('notificationTap.')) + f"   opened near reminder {C.get('openedNearDailyReminder',0)}")
     for m in ("videos","photos"):
         print(f"  end page {m}: reached={C.get(f'onThisDateEndPage.{m}.reached',0)} keepScrolling={C.get(f'onThisDateEndPage.{m}.keepScrolling',0)} toOtherMode={C.get(f'onThisDateEndPage.{m}.toPhotos' if m == 'videos' else f'onThisDateEndPage.{m}.toVideos',0)}")
+    print("  seen everything: " + "   ".join(f"{m}: last page reached={C.get(f'seenAllPage.{m}.reached',0)} startAgain={C.get(f'seenAllPage.{m}.startAgain',0)}" for m in ("videos","photos")))
     print("  mode switches: " + "  ".join(f"{v}={C.get(f'modeSwitch.{v}',0)}" for v in ("chin","quickAction","notification","endPage")) +
           f"   quick actions v={C.get('quickAction.videos',0)} p={C.get('quickAction.photos',0)}\n")
 

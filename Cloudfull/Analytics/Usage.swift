@@ -386,6 +386,8 @@ final class Usage {
     func filterReset(mode: Mode) { bump("filterReset.\(mode.rawValue)"); bump("postsSeenBeforeFilterReset.\(mode.rawValue)", by: postsSeenSinceFilter); postsSeenSinceFilter = 0 }
     func onThisDateEndReached(mode: Mode) { bump("onThisDateEndPage.\(mode.rawValue).reached") }
     func onThisDateEnd(mode: Mode, tap: EndPageTap) { bump("onThisDateEndPage.\(mode.rawValue).\(tap.rawValue)") }
+    func seenAllReached(mode: Mode) { bump("seenAllPage.\(mode.rawValue).reached") }
+    func seenAllStartAgain(mode: Mode) { bump("seenAllPage.\(mode.rawValue).startAgain") }
     func reminderAsk(answer: ReminderAnswer, at: ReminderAskAt) { bump("dailyReminderAsk.\(at.rawValue).\(answer.rawValue)") }
 
     /// Apple Ads attribution, written beside `installChannel`: sets every key in
