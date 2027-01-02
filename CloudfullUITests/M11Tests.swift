@@ -194,9 +194,7 @@ final class M11Tests: FeedUITestCase {
             )
         }
 
-        // 4. Reset. The feed shows photos. The probe is NOT checked here: on a small simulator
-        // library the unfiltered feed can reach its own, legitimate cycle end right after Reset,
-        // and that cycle end clears the history by design.
+        // 4. Reset. The feed shows photos, or the last page on a small simulator library.
         tapPhotoMenuItem("photo_filter_reset")
         Thread.sleep(forTimeInterval: 2.0)
         XCTAssertNotNil(centeredPhotoPage(timeout: 15), "No photo_page_ element after Reset: the feed is empty")

@@ -711,12 +711,10 @@ struct PhotoPostView: View {
             guard !Task.isCancelled else { return }
             tier2Pending = false
         }
-        // Marks the post seen after it has been the current post for 0.5
-        // seconds.
-        .task(id: "\(isCurrent)|\(entry.assetID)") {
-            guard isCurrent else { return }
-            try? await Task.sleep(nanoseconds: 500_000_000)
-            guard !Task.isCancelled else { return }
+        // Marks the post seen after half a second as the current post or in the middle of the screen,
+        // with nothing over the feed. Two short posts can share a screen.
+        .task(id: "\(isCurrent || isInCenterBand)|\(entry.assetID)") {
+            guard isCurrent || isInCenterBand, await FeedHold.halfSecondInView() else { return }
             PhotoDeck.shared.markSeen(entry.assetID)
         }
         // Starts 0.25 seconds after the post's frame enters the middle

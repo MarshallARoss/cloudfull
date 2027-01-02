@@ -64,10 +64,11 @@ struct PhotoDeckEntry: Identifiable, Hashable {
 /// repeat.
 ///
 /// Seen memory is the SwiftData id set `PhotoSeenEntry`: a window never
-/// deals an id that is seen or already dealt this cycle. A cycle ends when
-/// a full sweep of the pool finds nothing to deal, or when the pool's
-/// consumed count reaches `poolCount`. The end of a cycle clears seen
-/// memory. Both tests are O(1) and never search the library.
+/// deals an id that is seen or already dealt this round. A round ends when
+/// a deal finds nothing and one search of the whole pool finds nothing
+/// too. The photos that were passed too fast get one more turn first. Then
+/// the last page comes up ("You've seen it all"). No round ends by itself
+/// in a table delete: only "Start again" clears seen memory.
 ///
 /// This deck reads `AssetKeyResolver.shared`'s `isShielded` and `isQueued`
 /// sets directly. It does not use `isEligible` or `isExcluded`. Those two
@@ -79,6 +80,13 @@ struct PhotoDeckEntry: Identifiable, Hashable {
 @MainActor
 final class PhotoDeck: ObservableObject {
     static let shared = PhotoDeck()
+
+    /// Everything was seen once: the last page is up, or waits below the last posts.
+    @Published private(set) var isSeenAll = false
+    /// A deal found nothing while posts still waited below. Ask again at the last two.
+    private var asksAtTheEnd = false
+    /// This deck plays seen photos again: a fully seen filter, or "On this date" turned on by hand.
+    private var isReplayingFilter = false
 
     @Published private(set) var entries: [PhotoDeckEntry] = []
     @Published private(set) var currentIndex: Int = 0
@@ -126,26 +134,23 @@ final class PhotoDeck: ObservableObject {
     /// feed shows the "You shared N items" card. The deck never clears seen history for this:
     /// the pool counts only the shared photos, so a cycle end proves nothing about the library.
     @Published private(set) var isLimitedEnd = false
-    private var isLimited: Bool { PhotoLibraryService.shared.authStatus == .limited }
+    /// A test replaces the live access status with this value.
+    var limitedOverrideForTests: Bool?
+    private var isLimited: Bool { limitedOverrideForTests ?? (PhotoLibraryService.shared.authStatus == .limited) }
+    private var canRead: Bool {
+        limitedOverrideForTests != nil || PhotosAccess(PhotoLibraryService.shared.authStatus).canReadPhotos
+    }
 
-    /// What a cycle end does (1.3.8; filter rule 1.3.13). Under Limited access the pool counts only
-    /// the shared photos, so a cycle end never clears the seen table: a fresh deal resets the
-    /// in-memory set, a window extension shows the end card. Under a filter with Full access the
-    /// pool is a small part of the library, so a cycle end never clears seen memory either, in
-    /// memory or in the table: the deal re-deals the filtered pool and ignores seen memory for
-    /// that one deal. Only an unfiltered Random cycle end under Full access clears the table.
-    enum CycleEndAction: Equatable { case clearSeenHistory, resetInMemoryOnly, showLimitedEnd, reshuffleFilteredInMemory }
+    /// What the end of a round does (1.3.8; filter rule 1.3.13). It never clears the seen table.
+    /// Under Limited access the pool counts only the shared photos: a fresh deal resets the
+    /// in-memory sets, a window extension shows the end card. Under a filter with Full access the
+    /// filtered pool plays again and ignores seen memory. Only an unfiltered Random round under
+    /// Full access ends on the last page.
+    enum CycleEndAction: Equatable { case showSeenAll, resetInMemoryOnly, showLimitedEnd, reshuffleFilteredInMemory }
     nonisolated static func cycleEndAction(isLimited: Bool, isFiltered: Bool, replacingDeck: Bool) -> CycleEndAction {
         if isLimited { return replacingDeck ? .resetInMemoryOnly : .showLimitedEnd }
         if isFiltered { return .reshuffleFilteredInMemory }
-        return .clearSeenHistory
-    }
-    /// The O(1) count test compares the whole-library consumed set with `poolCount`. Under a filter
-    /// with Full access, `poolCount` is the filtered pool only and the consumed set holds the seen ids
-    /// of the whole library, so the test means nothing there and must not run. Under Limited access the
-    /// seen table is not loaded, the set holds only this session's shared ids, and the test stays on.
-    nonisolated static func usesCountTest(isLimited: Bool, isFiltered: Bool) -> Bool {
-        isLimited || !isFiltered
+        return .showSeenAll
     }
     /// The first `sample` of a fresh deal skips the seen test only for "On this date" turned on by hand
     /// in Random with Full access: the deal shows the whole day, with no clear (1.3.13).
@@ -155,10 +160,15 @@ final class PhotoDeck: ObservableObject {
     private var limitedObserver: LibraryObserverToken?
     private var limitedRefreshTask: Task<Void, Never>?
 
-    private init() {}
+    init(pool: PhotoLibraryPool = .shared, resolver: AssetKeyResolver? = nil, optionsStore: PhotoOptionsStore? = nil) {
+        self.pool = pool
+        self.resolver = resolver ?? .shared
+        self.optionsStore = optionsStore ?? .shared
+    }
 
-    private let resolver = AssetKeyResolver.shared
-    private let pool = PhotoLibraryPool.shared
+    private let resolver: AssetKeyResolver
+    private let pool: PhotoLibraryPool
+    private let optionsStore: PhotoOptionsStore
     private var modelContext: ModelContext?
     private var seenStore: PhotoSeenStore?
     private var deckState: PhotoDeckState?
@@ -194,7 +204,7 @@ final class PhotoDeck: ObservableObject {
     private var binIDsTask: Task<Void, Never>?
     private var binIDsDirty = false
     /// Seeds `PhotoLibraryPool`'s consumed set from `PhotoSeenEntry`. Runs
-    /// alongside the first deal, never before it. See `performStart`.
+    /// beside the library fetch; the first deal waits for it. See `performStart`.
     private var seenLoadTask: Task<Void, Never>?
     /// The value the `photo_seen_probe_` UI-test probe reports. Stored, not
     /// queried, because a view body reads it. A `fetchCount` there would
@@ -267,35 +277,40 @@ final class PhotoDeck: ObservableObject {
         // Apply the saved filters and sort direction before the first
         // fetch. Then a launch never deals an unfiltered or wrongly
         // ordered window and replaces it on screen.
-        activeOptions = PhotoOptionsStore.shared.options
+        activeOptions = optionsStore.options
         await pool.setFilterPredicate(activeOptions.filters.fetchPredicate)
         poolFilters = activeOptions.filters
         await pool.setSort(ascending: activeOptions.sort != .dateNewest)
 
         // Limited access (1.3.8): a photo added with "Select More Photos" reaches the deck at once.
+        // With the last page up, a new photo must take it away: the page would be false.
         limitedObserver = PhotoLibraryService.shared.addLibraryChangeObserver { [weak self] in
-            guard let self, self.isLimited else { return }
+            guard let self, self.isLimited || self.isSeenAll else { return }
             // Trailing debounce: the refresh runs once, 1.5 s after the last notice of a burst.
             self.limitedRefreshTask?.cancel()
             self.limitedRefreshTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 1_500_000_000)
-                guard !Task.isCancelled, let self, self.isLimited else { return }
+                // With Full access, wait for Photos to be on screen, as the video deck does for Videos.
+                while let self, !self.isLimited, AppModeStore.shared.mode != .photos {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    if Task.isCancelled { return }
+                }
+                guard !Task.isCancelled, let self, self.isLimited || self.isSeenAll else { return }
                 self.refreshAfterLimitedChange()
             }
         }
+
+        // The seen table is read beside the library fetch.
+        scheduleSeenLoad()
 
         // O(1) on the library: a lazy fetch plus its count. This is the
         // entire startup PhotoKit cost.
         assetCount = await pool.refresh()
         refreshPoolCount()
-
-        // Both calls run alongside the first deal, never in front of it.
-        // The seen-table read grows with the library and can delay the
-        // first photo by seconds. See `scheduleSeenLoad` for what the
-        // first window gives up by not waiting for it.
-        scheduleSeenLoad()
         scheduleBinPhotoIDRefresh()
 
+        // The first window must not show a seen photo.
+        await seenLoadTask?.value
         await dealWindow(replacingDeck: true)
     }
 
@@ -327,20 +342,9 @@ final class PhotoDeck: ObservableObject {
     }
 
     /// Reads the seen table into the pool's consumed set, off the main
-    /// actor, without the first deal waiting for it.
-    ///
-    /// The pool samples the first window before `scheduleSeenLoad` loads the
-    /// seen set.
-    /// After a relaunch in the middle of a cycle, the first window can
-    /// show again some photos that the user saw. The maximum is one
-    /// window, out of a library that can hold hundreds of thousands. Every
-    /// later window rejects the full seen set. The alternative, blocking
-    /// the first photo on a table read that grows with the library, is
-    /// worse.
+    /// actor. The read grows with what the person has seen.
     private func scheduleSeenLoad() {
-        // Under Limited access (1.3.8) the seen table is not loaded: it holds keys for photos that
-        // are not shared, so its size says nothing about the shared pool (a false cycle end).
-        guard !isLimited, seenLoadTask == nil, let seenStore else { return }
+        guard seenLoadTask == nil, let seenStore else { return }
         seenLoadTask = Task { @MainActor [weak self] in
             guard let self else { return }
             let keys = await seenStore.allSeenKeys()
@@ -376,7 +380,7 @@ final class PhotoDeck: ObservableObject {
         // method sits behind `guard !didStart`, so it never runs on a
         // cold launch. `apply` refuses a no-op, so an ordinary remount
         // costs one comparison.
-        apply(options: PhotoOptionsStore.shared.options)
+        apply(options: optionsStore.options)
 
         // Calls `count()`, not `refresh()`. A re-fetch makes Photos resolve
         // a sorted query over the whole library, which is slow on a large
@@ -419,8 +423,7 @@ final class PhotoDeck: ObservableObject {
     }
 
     /// Photo access moved between Limited and Full while the app runs (1.3.8). Deals again for
-    /// the new access. Full to Limited empties the pool's in-memory consumed set (the seen
-    /// table stays as it is). Limited to Full loads the seen table.
+    /// the new access, after the seen table is loaded.
     func accessChanged() {
         guard didStart else { return }
         isReloadingForFilters = true
@@ -431,12 +434,8 @@ final class PhotoDeck: ObservableObject {
         currentEntryID = nil
         enqueueDeckWork { [weak self] in
             guard let self else { return }
-            if self.isLimited {
-                await self.pool.clearConsumed()
-            } else {
-                self.scheduleSeenLoad()
-                await self.seenLoadTask?.value
-            }
+            self.scheduleSeenLoad()
+            await self.seenLoadTask?.value
             await self.performApplyOptions()
         }
     }
@@ -501,27 +500,66 @@ final class PhotoDeck: ObservableObject {
             }
         }
 
-        // Extend when the current index is within `extendThreshold` of the
-        // tail. Then the next window and its images are ready before the
-        // user reaches it. The latch permits one extension for each tail
-        // position, the same latch `DeckViewModel.pageBecameCurrent` uses.
-        if index >= entries.count - extendThreshold, let end = entries.last,
-           lastExtendedPosition != end.position, extensionTask == nil {
-            let position = end.position
-            // The latch arms whether or not the deal produced anything. An
-            // empty deal means nothing is left to deal from this tail.
-            // Retrying on every settle would re-run a whole-pool sweep,
-            // and at a cycle seam, a seen-table clear, on every swipe. The
-            // latch re-arms on its own the moment the tail moves, which is
-            // exactly when a retry could give a different answer.
-            lastExtendedPosition = position
-            extensionTask = Task { @MainActor [weak self] in
-                guard let self else { return }
-                await self.enqueueDeckWork {
-                    await self.extendDeck()
-                }.value
-                self.extensionTask = nil
-            }
+        extendIfNearEnd()
+    }
+
+    /// Posts below the current one. A deleted post keeps its row with no height, so it does not count.
+    private var postsBelow: Int { entries.dropFirst(currentIndex + 1).filter { collapsedHeights[$0.id] == nil }.count }
+
+    /// Extend when the current index is within `extendThreshold` of the
+    /// tail. Then the next window and its images are ready before the
+    /// user reaches it. The latch permits one extension for each tail
+    /// position, the same latch `DeckViewModel.pageBecameCurrent` uses.
+    private func extendIfNearEnd() {
+        guard let end = entries.last, postsBelow < (asksAtTheEnd ? 2 : extendThreshold),
+              asksAtTheEnd || lastExtendedPosition != end.position, extensionTask == nil else { return }
+        // The latch arms whether or not the deal produced anything. An
+        // empty deal means nothing is left to deal from this tail.
+        // Retrying on every settle would re-run a whole-pool sweep
+        // on every swipe. The latch re-arms on its own the moment the
+        // tail moves, which is exactly when a retry could give a
+        // different answer.
+        lastExtendedPosition = end.position
+        extensionTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.enqueueDeckWork {
+                await self.extendDeck()
+            }.value
+            self.extensionTask = nil
+        }
+    }
+
+    /// The last page covers the screen. Photos above it that were flicked past come once more. Their second turn counts.
+    func lastPageIsUp() {
+        let gone = excludedIDs()
+        guard isSeenAll, asksAtTheEnd || entries.contains(where: {
+            !markedSeenThisSession.contains($0.assetID) && !gone.contains($0.assetID)
+        }) else { return }
+        enqueueDeckWork { [weak self] in
+            guard let self, self.isSeenAll else { return }
+            await self.dealWindow(replacingDeck: false, onLastPage: true)
+        }
+    }
+
+    /// "Start again": erases the record and deals a new round. The photos seen most recently come last.
+    func startAgain() {
+        guard isSeenAll, !isReloadingForFilters else { return }   // a second tap does nothing
+        Usage.shared.seenAllStartAgain(mode: .photos)
+        isReloadingForFilters = true
+        enqueueDeckWork { [weak self] in
+            guard let self else { return }
+            defer { self.isReloadingForFilters = false }
+            await self.seenWork?.value
+            self.assetCount = await self.pool.refresh()
+            self.refreshPoolCount()
+            guard self.poolCount > 0, let seenStore = self.seenStore else { return }   // nothing left: erase and deal nothing
+            // Rows of kept, binned and deleted photos must not use up the 500.
+            let newest = await seenStore.newestSeenKeys(limit: 2_000)
+            let live = await self.pool.existingPhotoIdentifiers(among: newest)
+            let gone = self.excludedIDs()
+            let recent = newest.filter { live.contains($0) && !gone.contains($0) }.prefix(min(self.poolCount / 2, 500))
+            await self.clearCycle()
+            await self.dealWindow(replacingDeck: true, holdingBack: Set(recent))
         }
     }
 
@@ -587,26 +625,20 @@ final class PhotoDeck: ObservableObject {
         triggerMetadataPrefetch()
     }
 
-    /// Called by the post after it has been current for 0.5 seconds. O(1)
-    /// on the main actor: a set insert, plus a hand-off to `PhotoSeenStore`.
+    /// Called by the post after it has been on screen for 0.5 seconds, in any sort. O(1)
+    /// on the main actor: a set insert, plus a hand-off to the pool and to `PhotoSeenStore`.
     func markSeen(_ assetID: String) {
-        // A date sort does not skip seen photos. Do not mark photos seen
-        // in a date sort. The marks would complete a Random cycle that
-        // the user did not browse. That would cause a reshuffle that
-        // erases real progress the next time they switch back to Random.
-        // Mirrors `DeckViewModel.markSeen`'s identical guard, for the same
-        // reason.
-        guard !isSortedMode else { return }
-        guard markedSeenThisSession.insert(assetID).inserted else { return }
-        seenRowEstimate += 1
-        guard let seenStore else { return }
+        let isNew = markedSeenThisSession.insert(assetID).inserted
+        if isNew { seenRowEstimate += 1 }
         // Chained onto `seenWork`, same reasoning as
-        // `DeckViewModel.markSeen`: a clear at a cycle seam must wait for
-        // every earlier `markSeen` call to complete before it deletes.
+        // `DeckViewModel.markSeen`: a deal and the delete of "Start again"
+        // must wait for every earlier `markSeen` call to complete.
         let previous = seenWork
-        seenWork = Task { @MainActor in
+        seenWork = Task { @MainActor [pool, seenStore] in
             await previous?.value
-            await seenStore.markSeen(assetID)
+            // Also for a photo marked before: a reset under Limited access empties the pool's set.
+            await pool.noteSeen(assetID)
+            if isNew { await seenStore?.markSeen(assetID) }
         }
     }
 
@@ -630,6 +662,7 @@ final class PhotoDeck: ObservableObject {
         photoIDSnapshot.remove(assetID)
         refreshPoolCount()
         scheduleBinPhotoIDRefresh()
+        if isSeenAll { refreshPoolAfterExternalChange() }
     }
 
     /// The one path that re-reads the library itself. Runs only on a real
@@ -645,16 +678,17 @@ final class PhotoDeck: ObservableObject {
             await self.resyncSortedIndex()
             self.refreshPoolCount()
             self.scheduleBinPhotoIDRefresh()
+            if self.isSeenAll { await self.dealWindow(replacingDeck: false) }
         }
     }
 
-    /// A change notice under Limited access (1.3.8 follow-up): the shared set may have grown or
-    /// shrunk. Refreshes the pool, drops upcoming photos the person stopped sharing, clears the end
+    /// A change notice under Limited access (1.3.8 follow-up), or with the last page up: the set
+    /// may have grown or shrunk. Refreshes the pool, drops upcoming photos the person stopped sharing, clears the end
     /// card, and deals a window of the newly shared photos (consumed ones are excluded, so only
     /// new photos appear). Changes nothing on disk.
     private func refreshAfterLimitedChange() {
         enqueueDeckWork { [weak self] in
-            guard let self, self.isLimited else { return }
+            guard let self, self.isLimited || self.isSeenAll else { return }
             self.assetCount = await self.pool.refresh()
             await self.resyncSortedIndex()
             self.refreshPoolCount()
@@ -807,7 +841,12 @@ final class PhotoDeck: ObservableObject {
     /// count includes kept and queued photos.
     private func refreshPoolCount() {
         let excludedLivePhotos = excludedIDs().intersection(photoIDSnapshot)
+        let old = poolCount
         poolCount = max(assetCount - excludedLivePhotos.count, 0)
+        // Everything is kept or in the bin: nothing is left to start again, so the page would be false.
+        if poolCount == 0 { isSeenAll = false }
+        // An un-keep or an undo can ask again from the same tail.
+        if poolCount > old { lastExtendedPosition = nil }
     }
 
     /// Tells `AssetKeyResolver` which kept or queued ids still name a
@@ -854,21 +893,17 @@ final class PhotoDeck: ObservableObject {
     /// cycle and everything kept or queued. An appended window can never
     /// repeat a photo the user has already reached.
     ///
-    /// Do not remove the branch on the first line below. A sorted deal
-    /// must branch to `dealSortedWindow` before any other code in this
-    /// method runs, and must never fall through past it. The cycle-end
-    /// test a few lines down calls `clearCycle()`, which deletes every
-    /// row of `PhotoSeenEntry`. That can be tens of thousands of rows on
-    /// a large library, deleted silently, with no undo.
-    /// Since 1.3.13 only an unfiltered cycle end under Full access reaches it; see cycleEndAction.
+    /// A sorted deal must branch to `dealSortedWindow` before the random
+    /// path. A date sort lists everything and has no end of a round.
     ///
-    /// A date sort ignores the seen cycle (see `dealSortedWindow`'s own
-    /// doc comment). If a sorted deal reaches this test, it deletes the
-    /// Random-mode seen history for no reason. Branching on the first
-    /// line, rather than deeper inside, keeps that question easy to
-    /// answer. Reading four lines answers whether a sorted deal can ever
-    /// reach `clearCycle()`.
-    private func dealWindow(replacingDeck: Bool) async {
+    /// `holdingBack` is for "Start again". `onLastPage`: the last page is
+    /// on screen, so nothing waits below the person.
+    private func dealWindow(replacingDeck: Bool, holdingBack: Set<String> = [], onLastPage: Bool = false) async {
+        // First, also for a sorted deal: a deal of the old pool can set the page after a filter change.
+        if replacingDeck {
+            isSeenAll = false
+            asksAtTheEnd = false
+        }
         if isSortedMode {
             await dealSortedWindow(replacingDeck: replacingDeck)
             return
@@ -885,85 +920,35 @@ final class PhotoDeck: ObservableObject {
         let excluded = excludedIDs()
         let seed = UInt64.random(in: UInt64.min...UInt64.max)
         // A non-default filter makes the pool a part of the library. See
-        // `cycleEndAction` and `usesCountTest`.
+        // `cycleEndAction`.
         let isFiltered = !poolFilters.isDefault
 
-        // The cycle-end test is a count, not a search. The pool's
-        // consumed count reaching `poolCount` means every eligible photo
-        // has been dealt or seen. Both sides are O(1), the only cheap way
-        // to ask this on a very large library. The sampler's own
-        // `exhausted` flag stays exact for a library small enough to
-        // sweep. An empty deal ends the cycle for all other library
-        // sizes.
-        if poolCount > 0, Self.usesCountTest(isLimited: isLimited, isFiltered: isFiltered),
-           await pool.consumedCount() >= poolCount {
-            // A pass over "this date" ends with a status card, not a
-            // re-deal.
+        if replacingDeck {
+            await seenWork?.value   // rows on their way land first: the old deck is gone
+            await pool.startDeal(holdingBack: holdingBack)
+            // "On this date" turned on by hand in Random (Full access): the deck shows the whole
+            // day, also the items seen before. No clear is needed.
+            isReplayingFilter = Self.ignoresSeenOnFirstDeal(
+                replacingDeck: true, isFiltered: isFiltered, isLimited: isLimited,
+                onThisDate: poolFilters.onThisDate
+            )
+        }
+        var deal = await pool.sample(need: windowSize, excluding: excluded, ignoringConsumed: isReplayingFilter, seed: seed)
+        if deal.items.isEmpty {
+            // A pass over "this date" ends with a status card, not a re-deal.
             if !replacingDeck, activeOptions.filters.onThisDate {
                 isDoneForToday = true
                 return
             }
-            // Limited access (1.3.8): never clear the seen table. A fresh deal (filter change,
-            // pull to refresh) resets the in-memory consumed set only; a window extension
-            // shows the end card.
-            switch Self.cycleEndAction(isLimited: isLimited, isFiltered: isFiltered, replacingDeck: replacingDeck) {
-            case .clearSeenHistory: await clearCycle()
-            case .resetInMemoryOnly: await pool.clearConsumed()
-            // Not reached: `usesCountTest` is false under a filter with Full access. If it is
-            // reached, do nothing here; the sample below and the empty-deal path decide.
-            case .reshuffleFilteredInMemory: break
-            case .showLimitedEnd: isLimitedEnd = true; return
-            }
-        }
-
-        // "On this date" turned on by hand in Random (Full access): the first deal of a fresh
-        // deck shows the whole day, also the items seen before. No clear is needed. The picked
-        // ids still go into `consumed`, so the next extension ends with the end card.
-        var deal = await pool.sample(
-            need: windowSize,
-            excluding: excluded,
-            ignoringConsumed: Self.ignoresSeenOnFirstDeal(
-                replacingDeck: replacingDeck, isFiltered: isFiltered, isLimited: isLimited,
-                onThisDate: poolFilters.onThisDate
-            ),
-            seed: seed
-        )
-        // Limited access (1.3.8): the last partial window of a pass is dealt as it is; the end card
-        // comes with the next, empty deal. No seen history is cleared.
-        let limitedKeepsLastWindow = isLimited && !replacingDeck && !deal.items.isEmpty
-        if (deal.exhausted && !limitedKeepsLastWindow) || deal.items.isEmpty {
-            if !replacingDeck, activeOptions.filters.onThisDate {
-                isDoneForToday = true   // Same "done for today" rule as above.
+            // Photos still wait below this one. Ask again at the last two.
+            if !replacingDeck, !onLastPage, postsBelow >= 2 {
+                asksAtTheEnd = true
                 return
             }
-            // Nothing is left this cycle. Clear seen memory and keep
-            // going: the rule stays "each photo once before repeating."
-            // Limited access (1.3.8): never clear the seen table (see above).
-            var ignoreSeenForRedeal = false
-            switch Self.cycleEndAction(isLimited: isLimited, isFiltered: isFiltered, replacingDeck: replacingDeck) {
-            case .clearSeenHistory: await clearCycle()
-            case .resetInMemoryOnly: await pool.clearConsumed()
-            // A filtered pool is fully seen. Keep seen memory for the whole library (the
-            // in-memory set and the table) and re-deal the filtered pool once, ignoring it.
-            case .reshuffleFilteredInMemory: ignoreSeenForRedeal = true
-            case .showLimitedEnd: isLimitedEnd = true; return
-            }
-            // At a cycle seam the consumed set has just emptied. Opening
-            // the next cycle could otherwise replay a photo the user saw
-            // a moment ago. The deal rejects the last `gap` dealt ids,
-            // like `ShuffleEngine.openingWithoutRecentRepeat`. The cap at
-            // half the pool is necessary. Without it, a small library
-            // rejects every photo, and the feed stops.
-            let gap = min(historyWindow, max(deal.assetCount / 2, 0))
-            let recent = Set(entries.suffix(gap).map(\.assetID))
-            deal = await pool.sample(
-                need: windowSize,
-                excluding: excluded,
-                avoiding: recent,
-                ignoringConsumed: ignoreSeenForRedeal,
-                seed: seed &+ 0x9E37_79B9_7F4A_7C15
-            )
+            deal = await dealAtTheEnd(replacingDeck: replacingDeck, onLastPage: onLastPage, excluded: excluded,
+                                      isFiltered: isFiltered, seed: seed)
         }
+        asksAtTheEnd = false
         assetCount = deal.assetCount
         refreshPoolCount()
 
@@ -1032,6 +1017,7 @@ final class PhotoDeck: ObservableObject {
             entries.append(contentsOf: dealt)
             pruneHistory(force: false)
         }
+        isSeenAll = false
         currentEntryID = entries.indices.contains(currentIndex) ? entries[currentIndex].id : nil
 
         saveDeck()
@@ -1041,16 +1027,60 @@ final class PhotoDeck: ObservableObject {
         #if DEBUG
         PhotoPerfProbe.shared.noteDeckSize(pool: poolCount, entries: entries.count)
         #endif
+        // A short first deal: the first post never calls `pageBecameCurrent`, so a library of 1 or 2
+        // photos would have no last page.
+        if replacingDeck, !activeOptions.filters.onThisDate { extendIfNearEnd() }
+    }
+
+    /// A deal found nothing. Is the round over? Returns more photos, or an empty deal.
+    private func dealAtTheEnd(replacingDeck: Bool, onLastPage: Bool, excluded: Set<String>,
+                              isFiltered: Bool, seed: UInt64) async -> PhotoWindowDeal {
+        await seenWork?.value
+        let waiting: Set<String> = replacingDeck || onLastPage ? [] : Set(entries.dropFirst(currentIndex).map(\.assetID))
+        if !isReplayingFilter {
+            for id in await pool.giveUnseenAnotherTurn(except: waiting) { markSeen(id) }
+        }
+        // Nothing else reads the library again during a round. A photo taken in the meantime would
+        // be missing, and the page would be false.
+        if !replacingDeck {
+            assetCount = await pool.refresh()
+            refreshPoolCount()
+        }
+        let nextSeed = seed &+ 0x9E37_79B9_7F4A_7C15
+        if !isReplayingFilter {
+            let deal = await pool.sample(need: windowSize, excluding: excluded, avoiding: waiting, sweepAll: true, seed: nextSeed)
+            if !deal.items.isEmpty { return deal }
+        }
+        let nothing = PhotoWindowDeal(items: [], assetCount: assetCount, materialisations: 0, sampleMs: 0)
+        while let task = binIDsTask { await task.value }   // the count of kept photos is ready only then
+        // Everything is kept or in the bin: the page would be false.
+        guard poolCount > 0 else { return nothing }
+        switch Self.cycleEndAction(isLimited: isLimited, isFiltered: isFiltered, replacingDeck: replacingDeck) {
+        case .showSeenAll:
+            isSeenAll = true
+            return nothing
+        case .showLimitedEnd:
+            isLimitedEnd = true
+            return nothing
+        case .resetInMemoryOnly:
+            await pool.clearConsumed()
+        case .reshuffleFilteredInMemory:
+            isReplayingFilter = true
+            await pool.startDeal(holdingBack: [])
+        }
+        // Do not open the next pass with a photo from a moment ago. The cap at half the pool is
+        // necessary: without it, a small library rejects every photo, and the feed stops.
+        let recent = Set(entries.suffix(min(historyWindow, poolCount / 2)).map(\.assetID))
+        return await pool.sample(need: windowSize, excluding: excluded, avoiding: recent,
+                                 ignoringConsumed: isReplayingFilter, sweepAll: true, seed: nextSeed)
     }
 
     /// Deals one window of a date sort, in order. The `dealWindow` twin
     /// for `isSortedMode`, branched to from that method's own first line
     /// and never reached any other way.
     ///
-    /// A date sort ignores the seen cycle and lists every eligible photo
-    /// in date order, repeats included. Unlike `dealWindow`, this never
-    /// reads or writes `consumed`/`PhotoSeenEntry`, and never calls
-    /// `clearCycle()`. The only exclusion is `excludedIDs()` (kept or
+    /// A date sort lists every eligible photo in date order, also the seen
+    /// ones. Unlike `dealWindow`, this reads no seen memory. The only exclusion is `excludedIDs()` (kept or
     /// queued), the same small set `dealWindow` also excludes.
     ///
     /// `replacingDeck` resets `sortedNextIndex` to 0. This reset makes a
@@ -1160,7 +1190,7 @@ final class PhotoDeck: ObservableObject {
     /// Appends one more window to the deck.
     private func extendDeck() async {
         // Limited access (1.3.8) deals from the picked set; a deal only appends a window.
-        guard PhotosAccess(PhotoLibraryService.shared.authStatus).canReadPhotos else { return }
+        guard canRead else { return }
         await dealWindow(replacingDeck: false)
     }
 
@@ -1175,13 +1205,12 @@ final class PhotoDeck: ObservableObject {
         sortedNextIndex = await pool.resyncSortedIndex(near: sortedNextIndex, lastDealtID: lastDealtSortedAssetID)
     }
 
-    /// Ends the cycle. Clears the pool's consumed set now, and chains the
+    /// Erases the record, for "Start again" only. Clears the pool's sets now, and chains the
     /// delete of every `PhotoSeenEntry` row after `seenWork`, so the
     /// delete runs after every earlier `markSeen` write.
     private func clearCycle() async {
-        // Backstop (1.3.8): a cycle end under Limited access is never a reason to clear history.
-        // Backstop (1.3.13): a cycle end under a filter is a cycle end of a part of the library,
-        // never a reason to clear the history of the whole library.
+        // Backstop (1.3.8, 1.3.13): under Limited access or a filter the pool is a part of the
+        // library, never a reason to clear the history of the whole library.
         guard !isLimited, poolFilters.isDefault else { return }
         // The background seen load must not complete after this call and
         // re-populate the set it just emptied.
@@ -1190,10 +1219,6 @@ final class PhotoDeck: ObservableObject {
         markedSeenThisSession.removeAll()
         seenRowEstimate = 0
 
-        // Chain the table delete onto `seenWork`, and do not await it.
-        // The table can hold a very large number of rows, and an awaited
-        // delete stops dealing when the user needs more photos. Chaining
-        // keeps the delete ordered after every pending `markSeen` write.
         guard let seenStore else { return }
         let previous = seenWork
         seenWork = Task { @MainActor in
@@ -1250,6 +1275,16 @@ final class PhotoDeck: ObservableObject {
     private func saveDeck() {
         applyPendingCursor()
         try? modelContext?.save()
+    }
+
+    /// Waits for everything that is on its way: deals, rows, and the count of kept photos.
+    func drainForTests() async {
+        repeat {
+            await deckWork?.value
+            await extensionTask?.value
+        } while extensionTask != nil
+        await seenWork?.value
+        while let task = binIDsTask { await task.value }
     }
 
     // MARK: - Main-thread discipline
@@ -1403,9 +1438,8 @@ actor PhotoSeenStore {
     /// asset has since left the library is harmless: it names nothing, so
     /// it rejects nothing.
     ///
-    /// This call grows with how much of the library the user has seen, so
-    /// nothing may wait on it. `PhotoDeck.scheduleSeenLoad` runs it
-    /// alongside the first deal, never before it.
+    /// This call grows with how much of the library the user has seen.
+    /// `PhotoDeck.scheduleSeenLoad` runs it beside the library fetch.
     func allSeenKeys() -> Set<String> {
         // A fresh, throwaway context, not this actor's long-lived one.
         // The fetch creates one managed object per row, and a
@@ -1416,11 +1450,21 @@ actor PhotoSeenStore {
         // releases all of it the moment this method returns. Only the
         // plain `Set<String>` survives.
         let context = ModelContext(modelContainer)
-        let all = (try? context.fetch(FetchDescriptor<PhotoSeenEntry>())) ?? []
+        var descriptor = FetchDescriptor<PhotoSeenEntry>()
+        descriptor.propertiesToFetch = [\.assetKey]
+        let all = (try? context.fetch(descriptor)) ?? []
         return Set(all.map(\.assetKey))
     }
 
-    /// One batch delete, not a fetch-then-delete loop. At a cycle seam
+    /// The keys seen most recently, newest first, for "Start again".
+    func newestSeenKeys(limit: Int) -> [String] {
+        let context = ModelContext(modelContainer)
+        var descriptor = FetchDescriptor<PhotoSeenEntry>(sortBy: [SortDescriptor(\.seenAt, order: .reverse)])
+        descriptor.fetchLimit = limit
+        return ((try? context.fetch(descriptor)) ?? []).map(\.assetKey)
+    }
+
+    /// One batch delete, not a fetch-then-delete loop. At "Start again"
     /// this table holds one row per photo in the pool, so a fetch of
     /// every row before the delete costs O(library).
     func clearAllSeen() {

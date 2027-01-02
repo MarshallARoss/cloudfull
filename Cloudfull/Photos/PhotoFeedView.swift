@@ -730,6 +730,8 @@ struct PhotoFeedView: View {
                     loadingIndicator
                 }
             }
+        } else if deck.entries.isEmpty, deck.isSeenAll {
+            SeenAllPage(mode: .photos, onStartAgain: deck.startAgain)
         } else if deck.entries.isEmpty {
             emptyState
         } else {
@@ -858,6 +860,16 @@ struct PhotoFeedView: View {
                         }
                     }
                     .onDisappear { isEndPageShowing = false }
+                }
+                if deck.isSeenAll {
+                    SeenAllPage(mode: .photos, onStartAgain: deck.startAgain)
+                        .containerRelativeFrame([.horizontal, .vertical])
+                        .onGeometryChange(for: Bool.self) { proxy in
+                            let frame = proxy.frame(in: .named(Self.viewportSpace))
+                            return frame.minY <= viewportHeight * 0.25 && frame.maxY >= viewportHeight * 0.75
+                        } action: { _, showing in
+                            if showing { deck.lastPageIsUp() }
+                        }
                 }
             }
             // Placed inside the scroll content, so walking up from this

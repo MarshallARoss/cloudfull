@@ -62,10 +62,9 @@ struct LimitedPassThroughTests {
         for isFiltered in [false, true] {
             #expect(PhotoDeck.cycleEndAction(isLimited: true, isFiltered: isFiltered, replacingDeck: true) == .resetInMemoryOnly)
             #expect(PhotoDeck.cycleEndAction(isLimited: true, isFiltered: isFiltered, replacingDeck: false) == .showLimitedEnd)
-            #expect(PhotoDeck.usesCountTest(isLimited: true, isFiltered: isFiltered))
         }
-        #expect(PhotoDeck.cycleEndAction(isLimited: false, isFiltered: false, replacingDeck: true) == .clearSeenHistory)
-        #expect(PhotoDeck.cycleEndAction(isLimited: false, isFiltered: false, replacingDeck: false) == .clearSeenHistory)
+        #expect(PhotoDeck.cycleEndAction(isLimited: false, isFiltered: false, replacingDeck: true) == .showSeenAll)
+        #expect(PhotoDeck.cycleEndAction(isLimited: false, isFiltered: false, replacingDeck: false) == .showSeenAll)
     }
 
     @Test("The item count starts nil and the refresh that the bar's task runs fills it")

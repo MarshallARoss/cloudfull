@@ -35,6 +35,13 @@ struct PhotoWindowItem: Sendable, Equatable {
         self.pixelHeight = asset.pixelHeight
         self.createdMs = asset.creationDate.map { Int64(($0.timeIntervalSince1970 * 1000).rounded()) } ?? -1
     }
+
+    init(id: String, pixelWidth: Int, pixelHeight: Int, createdMs: Int64) {
+        self.id = id
+        self.pixelWidth = pixelWidth
+        self.pixelHeight = pixelHeight
+        self.createdMs = createdMs
+    }
 }
 
 /// The result of one window deal. See `PhotoLibraryPool.sample`.
@@ -43,10 +50,6 @@ struct PhotoWindowDeal: Sendable {
     /// asked to reject. The array may be shorter than `need` near the end
     /// of a cycle.
     let items: [PhotoWindowItem]
-    /// True only when a full sweep of the index space found no unrejected
-    /// asset. The current cycle is then finished. A short but non-empty
-    /// deal does not mean exhaustion.
-    let exhausted: Bool
     /// `PHFetchResult.count` at sample time: the whole library, cheap to
     /// read.
     let assetCount: Int
@@ -55,17 +58,11 @@ struct PhotoWindowDeal: Sendable {
     /// The wall time the sample took, in milliseconds: the `index-walk ms`
     /// probe.
     let sampleMs: Int
-    /// How many ids the cycle used up after this deal. This value is
-    /// O(1) to read. `PhotoDeck` tests it against `poolCount` to end a
-    /// cycle.
-    let consumedCount: Int
 }
 
 /// The result of one date-sort page. See `PhotoLibraryPool.page`. This is
-/// the photo twin of `PhotoWindowDeal`. It has no `exhausted` or
-/// `consumedCount`, because a date sort has no seen cycle. It has no
-/// `materialisations` or `sampleMs`, because a short forward scan needs no
-/// performance probe.
+/// the photo twin of `PhotoWindowDeal`. It has no `materialisations` or
+/// `sampleMs`, because a short forward scan needs no performance probe.
 struct PhotoWindowPage: Sendable {
     /// The dealt photos, in the active sort's order, already filtered
     /// against `excluding`. The array may be shorter than `need` when the
@@ -86,8 +83,8 @@ struct PhotoWindowPage: Sendable {
 /// `count` is O(1) and `object(at:)` is random access, so a deal never
 /// walks the library. It picks random indices until it has `need` photos
 /// (about 60 for one window), materialises only those, and returns them
-/// as `PhotoWindowItem`s. Nothing in this file is O(library). The sweep
-/// is capped. An existence check on a handful of kept or queued ids uses
+/// as `PhotoWindowItem`s. Nothing in this file is O(library), with one
+/// exception: the sweep is capped, except at the end of a round. An existence check on a handful of kept or queued ids uses
 /// `existingPhotoIdentifiers(among:)` instead of a whole-library walk.
 ///
 /// This type is an actor on purpose. The `PHFetchResult` and every
@@ -103,8 +100,18 @@ actor PhotoLibraryPool {
 
     private var result: PHFetchResult<PHAsset>?
 
-    /// Ids this cycle used up: everything ever dealt, plus whatever
-    /// the persisted seen table contributed through `seedConsumed`. A
+    /// A test's made-up library, and its "fetch result". Only `refresh()` renews the second one,
+    /// as with PhotoKit.
+    private var testLibrary: [String]?
+    private var testResult: [String]?
+
+    init(testIDs: [String]? = nil) {
+        testLibrary = testIDs
+    }
+
+    func setTestIDs(_ ids: [String]) { testLibrary = ids }
+
+    /// Ids that were **seen**: the persisted seen table plus the new rows of this session. A
     /// hashed `Set`, never an array, because every deal tests about 60
     /// candidates against it.
     ///
@@ -117,17 +124,58 @@ actor PhotoLibraryPool {
     /// could still change it. One actor both owns and reads the set, so
     /// neither cost occurs on the main thread.
     private var consumed: Set<String> = []
+    /// Ids in the deck of this round. No deal picks them again.
+    private var dealt: Set<String> = []
+    /// Ids that were dealt, passed too fast, and were released for one more turn.
+    private var hadSecondTurn: Set<String> = []
+    /// Seen most recently, kept away after "Start again", not dealt yet.
+    private var heldBack: Set<String> = []
 
-    /// How many ids the current cycle used up.
-    func consumedCount() -> Int { consumed.count }
-
-    /// Adds the persisted seen ids. This runs once per session, from the
-    /// background seen load, so the union runs on this actor's executor.
+    /// Adds the persisted seen ids. This runs from the seen load, so the
+    /// union runs on this actor's executor.
     func seedConsumed(_ ids: Set<String>) { consumed.formUnion(ids) }
 
-    /// Ends the cycle in memory. The matching table delete is the
+    func noteSeen(_ id: String) { consumed.insert(id) }
+
+    /// A new deck: nothing is dealt yet.
+    func startDeal(holdingBack: Set<String>) {
+        dealt = []
+        hadSecondTurn = []
+        heldBack = holdingBack
+    }
+
+    /// Forgets the round in memory. The matching table delete is the
     /// caller's job. It does not gate the next deal.
-    func clearConsumed() { consumed.removeAll() }
+    func clearConsumed() {
+        consumed = []
+        dealt = []
+        hadSecondTurn = []
+        heldBack = []
+    }
+
+    /// Photos that were dealt but passed too fast get one more turn. Returns those that had it already: they count as seen.
+    /// The held-back photos are free from here. They were never dealt, so their next deal is their first turn.
+    func giveUnseenAnotherTurn(except waiting: Set<String>) -> [String] {
+        let passed = dealt.subtracting(consumed).subtracting(waiting)
+        let twice = passed.intersection(hadSecondTurn)
+        hadSecondTurn.formUnion(passed)
+        consumed.formUnion(twice)
+        dealt.formIntersection(waiting)
+        heldBack = []
+        return Array(twice)
+    }
+
+    /// The size of the fetch result. `nil` before the first fetch.
+    private var fetchedCount: Int? { testLibrary == nil ? result?.count : testResult?.count }
+
+    private func id(at index: Int) -> String {
+        testResult?[index] ?? result!.object(at: index).localIdentifier
+    }
+
+    private func item(at index: Int) -> PhotoWindowItem {
+        if let testResult { return PhotoWindowItem(id: testResult[index], pixelWidth: 3, pixelHeight: 4, createdMs: -1) }
+        return PhotoWindowItem(from: result!.object(at: index))
+    }
 
     /// The active filters, as a PhotoKit predicate. `makeFetchOptions`
     /// applies it to `PHAsset.fetchAssets(with: .image, options:)`, sorted
@@ -188,6 +236,10 @@ actor PhotoLibraryPool {
     /// anything.
     @discardableResult
     func refresh() -> Int {
+        if let testLibrary {
+            testResult = testLibrary
+            return testLibrary.count
+        }
         #if DEBUG
         FetchCounters.bumpPhotoKit()
         #endif
@@ -198,12 +250,11 @@ actor PhotoLibraryPool {
 
     /// The pool size, fetching once if this is the first call.
     func count() -> Int {
-        if result == nil { return refresh() }
-        return result?.count ?? 0
+        fetchedCount ?? refresh()
     }
 
     /// Deals up to `need` photos whose ids are not in `excluding` or
-    /// `avoiding`.
+    /// `avoiding`, not dealt in this round, not held back, and not seen.
     ///
     /// This method runs two stages, in order:
     ///
@@ -221,45 +272,32 @@ actor PhotoLibraryPool {
     /// The sweep's cap keeps this method safe on a large library. An
     /// uncapped sweep is O(library): on a library of hundreds of
     /// thousands of assets, that is seconds of work for one window of 60.
-    /// Nothing here may ever be O(library). The sweep stops and reports
-    /// what it found. `PhotoDeck` then decides about the cycle from its
-    /// own O(1) counts: `consumedCount()` against `poolCount`.
-    /// `exhausted` is `true` only when the sweep covers the whole pool
-    /// and finds nothing. On a large library the sweep cannot cover the
-    /// whole pool, so `exhausted` stays `false`.
+    /// So an empty deal is no proof of the end in a large library.
+    /// `sweepAll` removes the cap: `PhotoDeck` asks for it only at the end
+    /// of a round.
     ///
-    /// This method adds everything picked to `consumed` before it
-    /// returns, so the caller never has to hand a library-sized rejection
-    /// set back in. `excluding` is the kept or queued set, and `avoiding`
-    /// is the set of photos still in the deck when a new cycle starts.
-    /// Both sets are small. This method tests both with an O(1) lookup
-    /// instead of a union.
+    /// This method adds everything picked to `dealt` before it returns, so
+    /// the caller never has to hand a library-sized rejection set back in.
+    /// `excluding` is the kept or queued set, and `avoiding` is the set of
+    /// photos still in the deck when a new round starts. Both sets are
+    /// small. This method tests both with an O(1) lookup instead of a union.
     ///
     /// `ignoringConsumed` (default `false`) skips only the `consumed` test,
-    /// for one call. `PhotoDeck` uses it to re-deal a fully seen filtered
-    /// pool without clearing seen memory. Picked ids still go into
-    /// `consumed`.
+    /// for one call. `PhotoDeck` uses it to play a fully seen filtered
+    /// pool again without clearing seen memory.
     func sample(
         need: Int,
         excluding: Set<String> = [],
         avoiding: Set<String> = [],
         ignoringConsumed: Bool = false,
+        sweepAll: Bool = false,
         seed: UInt64
     ) -> PhotoWindowDeal {
         let start = Date()
-        if result == nil { _ = refresh() }
-        guard let result else {
-            return PhotoWindowDeal(
-                items: [], exhausted: true, assetCount: 0, materialisations: 0,
-                sampleMs: 0, consumedCount: consumed.count
-            )
-        }
-        let assetCount = result.count
+        let assetCount = count()
         guard assetCount > 0, need > 0 else {
-            return PhotoWindowDeal(
-                items: [], exhausted: true, assetCount: assetCount, materialisations: 0,
-                sampleMs: Self.elapsedMs(since: start), consumedCount: consumed.count
-            )
+            return PhotoWindowDeal(items: [], assetCount: assetCount, materialisations: 0,
+                                   sampleMs: Self.elapsedMs(since: start))
         }
 
         let wanted = min(need, assetCount)
@@ -270,6 +308,15 @@ actor PhotoLibraryPool {
         var probed = Set<Int>()
         var materialisations = 0
 
+        func consider(_ index: Int) {
+            materialisations += 1
+            let id = id(at: index)
+            guard ignoringConsumed || !consumed.contains(id), !dealt.contains(id), !heldBack.contains(id),
+                  !excluding.contains(id), !avoiding.contains(id), !pickedIDs.contains(id) else { return }
+            pickedIDs.insert(id)
+            picked.append(item(at: index))
+        }
+
         // Stage 1. The attempt budget keeps this stage bounded, however
         // much of the pool the method already picked. When the budget
         // runs out, the sweep below continues.
@@ -279,52 +326,35 @@ actor PhotoLibraryPool {
             attempts += 1
             let index = Int(rng.next() % UInt64(assetCount))
             guard probed.insert(index).inserted else { continue }
-            materialisations += 1
-            let asset = result.object(at: index)
-            let id = asset.localIdentifier
-            guard ignoringConsumed || !consumed.contains(id), !excluding.contains(id), !avoiding.contains(id),
-                  !pickedIDs.contains(id) else { continue }
-            pickedIDs.insert(id)
-            picked.append(PhotoWindowItem(from: asset))
+            consider(index)
         }
 
         // Stage 2, capped.
-        var sweepReachedWholePool = false
         if picked.count < wanted {
-            let sweepLimit = min(assetCount, Self.maxSweepMaterialisations)
-            sweepReachedWholePool = sweepLimit == assetCount
+            let sweepLimit = sweepAll ? assetCount : min(assetCount, Self.maxSweepMaterialisations)
             let origin = Int(rng.next() % UInt64(assetCount))
             var offset = 0
             while offset < sweepLimit, picked.count < wanted {
                 let index = (origin + offset) % assetCount
                 offset += 1
                 guard !probed.contains(index) else { continue }
-                materialisations += 1
-                let asset = result.object(at: index)
-                let id = asset.localIdentifier
-                guard ignoringConsumed || !consumed.contains(id), !excluding.contains(id), !avoiding.contains(id),
-                  !pickedIDs.contains(id) else { continue }
-                pickedIDs.insert(id)
-                picked.append(PhotoWindowItem(from: asset))
+                consider(index)
             }
         }
 
-        consumed.formUnion(pickedIDs)
+        dealt.formUnion(pickedIDs)
 
         return PhotoWindowDeal(
             items: picked,
-            exhausted: sweepReachedWholePool && picked.isEmpty,
             assetCount: assetCount,
             materialisations: materialisations,
-            sampleMs: Self.elapsedMs(since: start),
-            consumedCount: consumed.count
+            sampleMs: Self.elapsedMs(since: start)
         )
     }
 
     /// The sweep's ceiling. Large enough that the sweep still covers a
-    /// small or mid-sized library exactly, so `exhausted` stays
-    /// meaningful there. Small enough that a very large library can never
-    /// turn one deal into a library walk.
+    /// small or mid-sized library exactly. Small enough that a very large
+    /// library can never turn one deal into a library walk.
     private static let maxSweepMaterialisations = 4000
 
     /// Deals up to `need` photos starting at `startIndex`, in order. This
@@ -344,11 +374,7 @@ actor PhotoLibraryPool {
     /// at most `need` positions, plus however many of `excluding`'s ids
     /// it happens to pass, never the whole library.
     func page(from startIndex: Int, need: Int, excluding: Set<String> = []) -> PhotoWindowPage {
-        if result == nil { _ = refresh() }
-        guard let result else {
-            return PhotoWindowPage(items: [], nextIndex: startIndex, assetCount: 0)
-        }
-        let assetCount = result.count
+        let assetCount = count()
         guard need > 0, startIndex < assetCount else {
             return PhotoWindowPage(items: [], nextIndex: max(min(startIndex, assetCount), 0), assetCount: assetCount)
         }
@@ -357,10 +383,10 @@ actor PhotoLibraryPool {
         items.reserveCapacity(need)
         var index = max(startIndex, 0)
         while items.count < need, index < assetCount {
-            let asset = result.object(at: index)
+            let current = index
             index += 1
-            guard !excluding.contains(asset.localIdentifier) else { continue }
-            items.append(PhotoWindowItem(from: asset))
+            guard !excluding.contains(id(at: current)) else { continue }
+            items.append(item(at: current))
         }
 
         return PhotoWindowPage(items: items, nextIndex: index, assetCount: assetCount)
@@ -412,6 +438,7 @@ actor PhotoLibraryPool {
     /// snapshot.
     func existingPhotoIdentifiers(among ids: [String]) -> Set<String> {
         guard !ids.isEmpty else { return [] }
+        if let testLibrary { return Set(ids).intersection(testLibrary) }
         #if DEBUG
         FetchCounters.bumpPhotoKit()
         #endif
