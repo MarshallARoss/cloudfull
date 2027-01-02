@@ -320,6 +320,134 @@ struct SeenRuleTests {
         #expect(order.literalIDs.count == 1)
     }
 
+    // MARK: - Nothing that still waits is dealt again
+
+    private func video(_ id: String) -> VideoFacts {
+        VideoFacts(id: id, pixelWidth: 1920, pixelHeight: 1080, duration: 10, mediaSubtypes: [], creationDate: nil)
+    }
+
+    /// The asset ids from the current page to the end of the deck.
+    private func waiting(_ deck: DeckViewModel) -> [String] {
+        guard let at = deck.deck.firstIndex(where: { $0.id == deck.currentEntryID }) else { return [] }
+        return deck.deck[at...].map(\.assetID)
+    }
+
+    @Test("Keep and undo after new shared videos deals nothing twice")
+    func keepAndUndoAboveNewVideos() async throws {
+        let install = try Install()
+        let deck = install.deck(videos(5), limited: true)
+        await start(deck)
+        let person = Person(deck)
+        await person.watch(pages: 5)
+        deck.indexForTests = videos(5) + ["n0", "n1", "n2"].map(video)
+        await deck.performLibraryChange()
+        let seen = try #require(await person.watch(pages: 1).first)
+        deck.like(assetID: seen)
+        deck.unlike(assetID: seen)
+        await deck.drainForTests()
+        #expect(waiting(deck).count == 3)
+        #expect(Set(waiting(deck)).count == waiting(deck).count)
+    }
+
+    @Test("A Restore from the end card with new videos below deals nothing twice")
+    func restoreAboveNewVideos() async throws {
+        let install = try Install()
+        let deck = install.deck(videos(3))
+        await start(deck)
+        let first = try #require(deck.deck.first)
+        deck.pageBecameCurrent(first.id)
+        for id in ["v0", "v1", "v2"] { try install.bin(id, deck) }
+        deck.pageBecameCurrent(first.id)
+        await deck.drainForTests()
+        #expect(deck.isPoolExhausted)
+        deck.indexForTests = videos(3) + ["n0", "n1", "n2"].map(video)
+        await deck.performLibraryChange()
+        #expect(!deck.isPoolExhausted)
+        try install.restore(first.assetID == "v0" ? "v1" : "v0", deck)
+        await deck.drainForTests()
+        #expect(Set(waiting(deck)).count == waiting(deck).count)
+    }
+
+    @Test("Restores from the last page, one after the other, deal nothing twice", arguments: [2, 3])
+    func restoresOneAfterTheOther(count: Int) async throws {
+        let install = try Install()
+        let binned = (0..<count).map { "v\($0)" }
+        for id in binned { install.context.insert(TrashEntry(assetKey: id, bytes: 0)) }   // binned, never watched
+        try install.context.save()
+        let deck = install.deck(videos(6))
+        await start(deck)
+        let person = Person(deck)
+        await person.watch(pages: 6)
+        await person.goToLastPage()
+        #expect(deck.isSeenAll)
+        let before = deck.deck.count
+        for id in binned { try install.restore(id, deck) }
+        await deck.drainForTests()
+        #expect(deck.deck.dropFirst(before).map(\.assetID).sorted() == binned)
+    }
+
+    @Test("A flicked video that is watched after a swipe back does not come again")
+    func watchedOnTheWayBack() async throws {
+        let install = try Install()
+        let deck = install.deck(videos(5))
+        await start(deck)
+        let person = Person(deck)
+        await person.watch(pages: 3)
+        let flicked = try #require(await person.pass(pages: 1).first)
+        await person.watch(pages: 1)
+        #expect(deck.deck.count == 6)   // the extra turn is dealt
+        person.go(to: deck.deck[3])
+        deck.markSeen(flicked)
+        await deck.drainForTests()
+        #expect(deck.deck.count == 5)
+        person.go(to: deck.deck[4])
+        await deck.drainForTests()
+        #expect(deck.isSeenAll)
+        #expect(deck.deck.count == 5)
+    }
+
+    @Test("A Restore into an empty feed shows the video")
+    func restoreIntoAnEmptyFeed() async throws {
+        let install = try Install()
+        for id in ["v0", "v1", "v2"] { install.context.insert(TrashEntry(assetKey: id, bytes: 0)) }
+        try install.context.save()
+        let deck = install.deck(videos(3))
+        await start(deck)
+        #expect(deck.deck.isEmpty)
+        try install.restore("v1", deck)
+        await deck.drainForTests()
+        #expect(deck.deck.map(\.assetID) == ["v1"])
+        #expect(deck.currentEntryID == deck.deck.first?.id)
+    }
+
+    @Test("The last page follows when everything below is deleted in Photos")
+    func tailDeletedInPhotos() async throws {
+        let install = try Install()
+        let deck = install.deck(videos(5))
+        await start(deck)
+        let shown = await Person(deck).watch(pages: 1)
+        deck.indexForTests = videos(5).filter { shown.contains($0.id) }
+        await deck.performLibraryChange()
+        await deck.drainForTests()
+        #expect(deck.isSeenAll)
+    }
+
+    @Test("A fully seen filter does not open with the video on screen after a pull to refresh")
+    func refreshDoesNotOpenWithTheSameVideo() async throws {
+        let install = try Install()
+        try install.addRows((0..<5).map { "v\($0)" })
+        let deck = install.deck(videos(20, shrinkable: 5))
+        await start(deck)
+        await turnShrinkableOn(install, deck)
+        for _ in 0..<40 {
+            let onScreen = try #require(deck.deck.first)
+            deck.pageBecameCurrent(onScreen.id)
+            await deck.refresh()
+            await deck.drainForTests()
+            #expect(deck.deck.first?.assetID != onScreen.assetID)
+        }
+    }
+
     // MARK: - The last page
 
     /// A person who watched `count` videos to the end and stands on the last page.

@@ -441,15 +441,16 @@ final class DeckViewModel: ObservableObject {
     /// What a Random deal can show. `seen` holds the real rows. `isReplay`: all of it was seen and it plays again.
     private struct NextDeal { let pool: [String]; let seen: Set<String>; let isReplay: Bool }
 
-    /// What was not seen yet? `justReached` is the last video: it is on screen now, its row comes half a second later.
+    /// What was not seen yet? `extending`: what still waits from the current page down is not dealt a second time.
     /// `nil`: Full access, no filter, and everything in the pool was seen.
-    private func nextDeal(justReached: String? = nil) async -> NextDeal? {
+    private func nextDeal(extending: Bool = false) async -> NextDeal? {
         // Read before the waits: a menu tap in them changes `options` before the pool follows it.
         var isFiltered = !options.filters.isDefault
         await seenWork?.value                       // rows that are on their way land first
         let ids = index.map(\.id)
         var seen = await seenStore.seenKeys(limitedTo: Set(ids))
-        if let justReached { seen.insert(justReached) }
+        // Read after the waits. On the last page nothing waits.
+        if extending, !isOnLastPage { seen.formUnion(deck.dropFirst(currentIndex).map(\.assetID)) }
         while true {
             let pool = ids.filter { resolver.isEligible($0) }   // after the last wait: a Keep or an undo can land in it
             if pool.contains(where: { !seen.contains($0) }) { return NextDeal(pool: pool, seen: seen, isReplay: false) }
@@ -635,7 +636,10 @@ final class DeckViewModel: ObservableObject {
             showSeenAll()
             return
         }
-        dealFreshCycle(order: order, state: state, poolIDs: next.pool, seenKeys: next.isReplay ? [] : next.seen)
+        // A replay does not open with the video that was just on screen.
+        let onScreen = next.isReplay && deck.indices.contains(currentIndex) ? [deck[currentIndex].assetID] : []
+        dealFreshCycle(order: order, state: state, poolIDs: next.pool, seenKeys: next.isReplay ? [] : next.seen,
+                       avoiding: Set(onScreen))
         writeDeckSignature()
     }
 
@@ -815,6 +819,7 @@ final class DeckViewModel: ObservableObject {
         // to grow by one record per rebuild.
         pruneConsumedCycles(order: order, boundary: baseSlot)
 
+        isOnLastPage = false
         deck = entries
         currentIndex = 0
         refreshPreloadableSlots()
@@ -1108,6 +1113,7 @@ final class DeckViewModel: ObservableObject {
     func markSeen(_ assetID: String) {
         wdMark("markSeen")
         guard markedSeenThisSession.insert(assetID).inserted else { return }
+        defer { if !isSortedMode, passedFast[assetID] != nil { dropSecondTurn(of: assetID) } }
         let store = seenStore
         // Each task chains onto `seenWork`, like `enqueueDeckWork` chains
         // deck rebuilds. `nextDeal` awaits this chain before it reads or
@@ -1117,6 +1123,23 @@ final class DeckViewModel: ObservableObject {
         seenWork = Task { @MainActor in
             await previous?.value
             await store.markSeen(assetID)
+        }
+    }
+
+    /// A flicked video was watched after all (a swipe back): the extra turn dealt for it further down goes.
+    private func dropSecondTurn(of assetID: String) {
+        let ahead = deck.indices.filter { $0 > currentIndex && deck[$0].assetID == assetID && !deck[$0].isTransient }
+        guard !ahead.isEmpty else { return }
+        let order = deckOrder ?? fetchOrCreateDeckOrder()
+        deckOrder = order
+        appendExceptions(slots: ahead.map { deck[$0].position }, ids: ahead.map { _ in assetID }, to: order)
+        for i in ahead.reversed() { deck.remove(at: i) }
+        refreshPreloadableSlots()
+        saveDeck()
+        // The old end is the end again, and its one extension was used.
+        lastExtendedPosition = nil
+        if currentIndex == deck.count - 1 {
+            enqueueDeckWork { [weak self] in _ = await self?.extendDeckAfterExhaustion() }
         }
     }
 
@@ -1287,7 +1310,7 @@ final class DeckViewModel: ObservableObject {
     /// update by the time this runs. It never changes the library snapshot
     /// itself.
     private func refreshTotalPoolCount() {
-        let wasAtTheEnd = isSeenAll || isPoolExhausted
+        let wasAtTheEnd = isSeenAll || isPoolExhausted || (didStart && deck.isEmpty)
         let newCount = resolver.pooledCount
         if newCount > totalPoolCount {
             // The pool grew, from an unlike or a restore from the trash
@@ -1342,9 +1365,11 @@ final class DeckViewModel: ObservableObject {
 
         await refreshIndex()
         guard !Task.isCancelled else { return false }
-        let next = await nextDeal(justReached: isOnLastPage ? nil : deck.last?.assetID)
+        let next = await nextDeal(extending: true)
         // A filter change or a new access deals again right after this. An old deal cannot bring up the last page.
         guard !isApplyingOptions else { return false }
+        // Asked from above the end (a Restore, an undo): a replay or the last page waits until the end is reached.
+        if currentIndex < deck.count - 1, next?.isReplay ?? true { return false }
         guard let next else {
             isPoolExhausted = false
             isSeenAll = true
@@ -1623,7 +1648,10 @@ final class DeckViewModel: ObservableObject {
             currentEntryID = deck.indices.contains(currentIndex) ? deck[currentIndex].id : nil
         }
         if isOnLastPage || wasEmpty { moveTo(appended.first) }
-        if !appended.isEmpty { isSeenAll = false }
+        if !appended.isEmpty {
+            isSeenAll = false
+            isPoolExhausted = false
+        }
         // The tail changed shape, so an earlier extension of the old end
         // slot says nothing about the new one. Leaving it set could leave
         // a rebuilt deck unable to extend, and stop the feed at its
@@ -1637,11 +1665,17 @@ final class DeckViewModel: ObservableObject {
         }
 
         saveDeck()
+
+        // Everything below was deleted: no swipe can ask what comes next, so ask now.
+        if !vanished.isEmpty, !isOnLastPage, currentIndex == deck.count - 1 {
+            enqueueDeckWork { [weak self] in _ = await self?.extendDeckAfterExhaustion() }
+        }
     }
 
     /// New entries, while the person is on the last page or the deck was empty: the feed goes to the first one.
     private func moveTo(_ entry: DeckEntry?) {
         guard let entry, let index = deck.firstIndex(where: { $0.id == entry.id }) else { return }
+        isOnLastPage = false   // the view reports the new page later than the next queued extension can run
         currentIndex = index
         refreshPreloadableSlots()
         currentEntryID = entry.id
