@@ -143,6 +143,8 @@ struct SeenAllPage: View {
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("seen_all_other_mode")
         }
+        // Above this size the title goes under the top row of the feed.
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("seen_all_page")
         // Not counted on appear: a pager mounts this page while it is still below the screen.

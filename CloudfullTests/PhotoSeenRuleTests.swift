@@ -29,6 +29,7 @@ struct PhotoSeenRuleTests {
         let resolver = AssetKeyResolver()
         let pool: PhotoLibraryPool
         let deck: PhotoDeck
+        let defaults: UserDefaults
         private var at: String?
 
         /// `after`: the next launch of that install.
@@ -39,11 +40,11 @@ struct PhotoSeenRuleTests {
                 isStoredInMemoryOnly: true, cloudKitDatabase: .none))
             context = ModelContext(container)
             let suite = "PhotoSeenRuleTests.\(UUID().uuidString)"
-            let defaults = UserDefaults(suiteName: suite)!
-            defaults.removePersistentDomain(forName: suite)
+            defaults = after?.defaults ?? UserDefaults(suiteName: suite)!
+            if after == nil { defaults.removePersistentDomain(forName: suite) }
             options = after?.options ?? PhotoOptionsStore(defaults: defaults)
             pool = PhotoLibraryPool(testIDs: PhotoSeenRuleTests.ids(0..<count))
-            deck = PhotoDeck(pool: pool, resolver: resolver, optionsStore: options)
+            deck = PhotoDeck(pool: pool, resolver: resolver, optionsStore: options, defaults: defaults)
             deck.limitedOverrideForTests = limited
         }
 
@@ -292,6 +293,70 @@ struct PhotoSeenRuleTests {
     }
 
     // MARK: - Start again and the last page
+
+    @Test("After Start again, a pull to refresh and a new launch keep the same photos back")
+    func heldBackPhotosStayHeld() async throws {
+        let install = try Install(100)
+        try install.addRows(Self.ids(0..<100))   // the newest 50 are p50 to p99
+        await install.start()
+        await install.onTheLastPage()
+        install.deck.startAgain()
+        await install.deck.drainForTests()
+        await install.deck.refresh()
+        #expect(install.deck.entries.count == 50)
+        #expect(Set(install.deck.entries.map(\.assetID)) == Set(Self.ids(0..<50)))
+        let next = try Install(100, after: install)
+        await next.start()
+        #expect(Set(next.deck.entries.map(\.assetID)) == Set(Self.ids(0..<50)))
+        // The end of the round lets them go.
+        let shown = await next.watch()
+        #expect(Set(shown).count == 100)
+    }
+
+    @Test("Everything binned, one photo restored: the feed deals again")
+    func restoredPhotoEndsTheBlackFeed() async throws {
+        let install = try Install(3)
+        await install.start()
+        for entry in install.deck.entries { await install.bin(entry) }
+        #expect(install.deck.poolCount == 0)
+        let id = try #require(install.deck.entries.first?.assetID)
+        install.resolver.noteUnqueued(assetKey: id, cloudKey: nil)
+        install.deck.refreshPoolAfterExternalChange()
+        await install.deck.drainForTests()
+        #expect(install.deck.entries.contains { install.deck.collapsedHeights[$0.id] == nil && $0.assetID == id }
+                || install.deck.isSeenAll && install.deck.entries.isEmpty)
+    }
+
+    @Test("The half second does not run behind a sheet of the photo feed")
+    func halfSecondWaitsForTheSheet() async throws {
+        FeedHold.isPhotoSheetUp = true
+        defer { FeedHold.isPhotoSheetUp = false }
+        var done = false
+        let wait = Task { @MainActor in done = await FeedHold.halfSecondInView() }
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(!done)
+        FeedHold.isPhotoSheetUp = false
+        await wait.value
+        #expect(done)
+    }
+
+    @Test("The last page of the photos counts once, until the person leaves it")
+    func photoLastPageCountsOnce() async throws {
+        let key = "seenAllPage.photos.reached"
+        func count() -> Int { Usage.shared.current.counts[key] ?? 0 }
+        let install = try Install(3)
+        await install.start()
+        await install.watch()
+        await install.onTheLastPage()
+        #expect(install.deck.isSeenAll)
+        let before = count()
+        install.deck.lastPageArrived()
+        install.deck.lastPageArrived()
+        #expect(count() == before + 1 && install.deck.isOnLastPage)
+        install.deck.lastPageLeft()
+        install.deck.lastPageArrived()
+        #expect(count() == before + 2)
+    }
 
     @Test("Start again keeps the recently seen photos for the end")
     func photoStartAgainKeepsRecentOnesAway() async throws {

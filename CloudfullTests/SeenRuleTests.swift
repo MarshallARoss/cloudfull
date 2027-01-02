@@ -802,6 +802,22 @@ struct SeenRuleTests {
         #expect(count("modeSwitch.endPage") == switches + 1)
     }
 
+    @Test("A new feed opens on the last page again, and the page is not counted twice")
+    func lastPageIsKeptForANewFeed() async throws {
+        func count() -> Int { Usage.shared.current.counts["seenAllPage.videos.reached"] ?? 0 }
+        let (deck, person) = await watchedToTheEnd(5, try Install())
+        person.go(to: try #require(deck.deck.last))
+        #expect(deck.restingPageID == deck.currentEntryID)
+        let before = count()
+        await person.goToLastPage()
+        #expect(deck.restingPageID == DeckViewModel.seenAllPageID)
+        deck.lastPageArrived()   // the page of an empty deck, mounted again
+        deck.pageBecameCurrent(DeckViewModel.seenAllPageID)
+        #expect(count() == before + 1)
+        person.go(to: try #require(deck.deck.last))
+        #expect(deck.restingPageID == deck.currentEntryID)
+    }
+
     @Test("The words of the last page are in all languages")
     func pageWordsAreInAllLanguages() throws {
         let words = ["Start again", "Go to Photos", "Go to Videos"]

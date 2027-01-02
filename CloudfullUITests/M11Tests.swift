@@ -1323,4 +1323,37 @@ final class M11Tests: FeedUITestCase {
         return nil
     }
 
+
+    // MARK: - The last page stays across a mode switch
+
+    func testLastPagesStayAcrossAModeSwitch() throws {
+        launch(resettingState: true)   // Photos access first: the seen rows need it
+        app.terminate()
+        launch(resettingState: true, extraArguments: ["-cloudfull-unseen=2"])
+        let other = app.buttons["seen_all_other_mode"]
+
+        func swipeToTheLastPage(_ label: String) {
+            for _ in 0..<15 where !(other.exists && other.label == label && other.isHittable) {
+                Thread.sleep(forTimeInterval: 1.5)   // longer than the half second that makes an item seen
+                app.swipeUp()
+            }
+        }
+        func expectPage(_ label: String, _ message: String) {
+            XCTAssertTrue(other.waitForExistence(timeout: 20), message)
+            Thread.sleep(forTimeInterval: 2)   // a late scroll to the feed would show by now
+            XCTAssertTrue(other.isHittable, message)
+            XCTAssertEqual(other.label, label, message)
+        }
+
+        swipeToTheLastPage("Go to Photos")
+        expectPage("Go to Photos", "no last page of the videos")
+        other.tap()
+        Thread.sleep(forTimeInterval: 3)
+        swipeToTheLastPage("Go to Videos")
+        expectPage("Go to Videos", "no last page of the photos")
+        other.tap()
+        expectPage("Go to Photos", "the last page of the videos was lost")
+        other.tap()
+        expectPage("Go to Videos", "the last page of the photos was lost")
+    }
 }

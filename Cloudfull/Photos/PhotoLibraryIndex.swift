@@ -337,10 +337,14 @@ actor PhotoLibraryPool {
             let origin = Int(rng.next() % UInt64(assetCount))
             var offset = 0
             while offset < sweepLimit, picked.count < wanted {
-                let index = (origin + offset) % assetCount
-                offset += 1
-                guard !probed.contains(index) else { continue }
-                consider(index)
+                // A full sweep materialises the whole library: free the assets chunk by chunk.
+                autoreleasepool {
+                    for _ in 0..<500 where offset < sweepLimit && picked.count < wanted {
+                        let index = (origin + offset) % assetCount
+                        offset += 1
+                        if !probed.contains(index) { consider(index) }
+                    }
+                }
             }
         }
 

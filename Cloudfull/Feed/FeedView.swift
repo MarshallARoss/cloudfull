@@ -790,7 +790,7 @@ struct FeedView: View {
             // the main actor. A first run waits for the end of the
             // onboarding (`OnboardingFlowStore` prewarms then).
             if OnboardingFlowStore.shared.state.albumsMayPrewarm { AlbumListCache.shared.prewarm() }
-            currentPageID = viewModel.currentEntryID
+            currentPageID = viewModel.restingPageID
             #if DEBUG
             // A no-op unless `-cloudfull-reset-stalls` was passed at
             // launch. When it was, the watchdog zeroes its counters and
@@ -980,7 +980,7 @@ struct FeedView: View {
         } else if viewModel.deck.isEmpty, viewModel.isSeenAll {
             seenAllPage
                 .ignoresSafeArea()   // the same place as in the pager
-                .onAppear { Usage.shared.seenAllReached(mode: .videos) }
+                .onAppear { viewModel.lastPageArrived() }
         } else if viewModel.deck.isEmpty {
             // An empty deck means one of two things. The user needs to
             // know which: no videos exist, or the filters hid every

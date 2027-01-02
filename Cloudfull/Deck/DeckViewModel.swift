@@ -118,9 +118,20 @@ final class DeckViewModel: ObservableObject {
     /// The id of the last page in the pager. It is not a `DeckEntry`.
     static let seenAllPageID = "seen_all_page"
     /// Everything was seen once: the last page follows the deck.
-    @Published private(set) var isSeenAll = false
+    @Published private(set) var isSeenAll = false {
+        didSet { if !isSeenAll { isOnLastPage = false } }
+    }
     /// The last page is on screen. Then the last video is not, so only its row counts.
     private var isOnLastPage = false
+    /// Where a new pager opens: a switch of mode or Settings builds the feed again.
+    var restingPageID: String? { isOnLastPage ? Self.seenAllPageID : currentEntryID }
+
+    /// Counted once, not again when the feed comes back to the page.
+    func lastPageArrived() {
+        guard !isOnLastPage else { return }
+        isOnLastPage = true
+        Usage.shared.seenAllReached(mode: .videos)
+    }
     /// Absolute slot numbers (`DeckEntry.position`) of every entry within one
     /// page of `currentIndex`. `refreshPreloadableSlots()` recomputes this set
     /// at every site that assigns `currentIndex`.
@@ -917,16 +928,15 @@ final class DeckViewModel: ObservableObject {
                 }
             }
         }
-        let wasOnLastPage = isOnLastPage
-        isOnLastPage = pageID == Self.seenAllPageID
-        if isOnLastPage {
-            if !wasOnLastPage { Usage.shared.seenAllReached(mode: .videos) }
+        if pageID == Self.seenAllPageID {
+            lastPageArrived()
             // Was the last video really seen? If not, it comes once more. Its second turn counts, so this ends.
             if isSeenAll, let last = deck.last?.assetID, !markedSeenThisSession.contains(last), resolver.isEligible(last) {
                 enqueueDeckWork { [weak self] in _ = await self?.extendDeckAfterExhaustion() }
             }
             return
         }
+        isOnLastPage = false
         guard let index = deck.firstIndex(where: { $0.id == pageID }) else { return }
         currentIndex = index
         refreshPreloadableSlots()

@@ -25,6 +25,9 @@ struct CloudfullApp: App {
     /// compiled out of release builds, so no shipped binary carries a way
     /// to erase user data.
     static let resetStateArgument = "-cloudfull-reset-deck-state"
+    /// With the reset flag: everything but this many videos and this many photos counts as seen,
+    /// so that a UI test can reach the last page.
+    static let unseenArgument = "-cloudfull-unseen="
 
     /// Deletes every regular Photos album whose title begins with
     /// `"Cloudfull UITest "` (trailing space included). Used by the
@@ -216,6 +219,11 @@ struct CloudfullApp: App {
             UserDefaults.standard.removeObject(forKey: Entitlements.cacheKey)
             UserDefaults.standard.removeObject(forKey: Entitlements.everPaidKey)
             UserDefaults.standard.removeObject(forKey: Entitlements.askToBuyPendingKey)
+            UserDefaults.standard.removeObject(forKey: PhotoDeck.heldBackKey)
+            if let word = ProcessInfo.processInfo.arguments.first(where: { $0.hasPrefix(Self.unseenArgument) }),
+               let unseen = Int(word.dropFirst(Self.unseenArgument.count)) {
+                Self.markAllSeen(except: unseen)
+            }
         }
         // New B test states, before any `.shared` store reads them.
         Self.applyStartArguments()
@@ -286,6 +294,22 @@ struct CloudfullApp: App {
         for name in ["default.store", "default.store-shm", "default.store-wal"] {
             try? fileManager.removeItem(at: support.appendingPathComponent(name))
         }
+    }
+
+    private static func markAllSeen(except unseen: Int) {
+        let context = CloudfullModelContainer.shared.mainContext
+        for type in [PHAssetMediaType.video, .image] {
+            let assets = PHAsset.fetchAssets(with: type, options: nil)
+            for index in 0..<max(assets.count - unseen, 0) {
+                let id = assets.object(at: index).localIdentifier
+                if type == .video {
+                    context.insert(SeenEntry(assetKey: id))
+                } else {
+                    context.insert(PhotoSeenEntry(assetKey: id))
+                }
+            }
+        }
+        try? context.save()
     }
     #endif
 

@@ -622,7 +622,10 @@ struct PhotoFeedView: View {
         // Photos unmounts the moment the chin nav leaves it, since
         // `RootView` switches on the mode. This is the exact edge on
         // which every photo download must stop, and later start again.
-        .onDisappear { deck.suspendBackgroundWork() }
+        .onDisappear {
+            deck.suspendBackgroundWork()
+            FeedHold.isPhotoSheetUp = false
+        }
         .task(id: feedGate.isOpen) {
             // See `FeedView`: closed during a first run until notifications.
             guard feedGate.isOpen else { return }
@@ -651,7 +654,10 @@ struct PhotoFeedView: View {
             // `reanchorNonce` handler, rather than a second scroll
             // mechanism. The yield lets the `LazyVStack` lay its rows out
             // first; without it the proxy has nothing to scroll to yet.
-            if let restoreID = deck.currentEntryID,
+            if deck.isOnLastPage, !deck.entries.isEmpty {
+                await Task.yield()
+                scrollProxy?.scrollTo(DeckViewModel.seenAllPageID, anchor: .top)
+            } else if let restoreID = deck.currentEntryID,
                deck.entries.first?.id != restoreID {
                 await Task.yield()
                 guard currentPostID == restoreID else { return }
@@ -704,6 +710,10 @@ struct PhotoFeedView: View {
         .onChange(of: showTrash) { _, open in
             if open { StartPathStore.shared.did(.bin) }   // path B: the bin tip counts here too
         }
+        // The half second of a post does not run behind a sheet.
+        .onChange(of: showTrash || shareCoordinator.albumPickerTarget != nil || shareCoordinator.probeState != .idle) { _, up in
+            FeedHold.isPhotoSheetUp = up
+        }
         .sheet(isPresented: $showTrash) {
             TrashView(trashService: trashService)
         }
@@ -732,7 +742,7 @@ struct PhotoFeedView: View {
             }
         } else if deck.entries.isEmpty, deck.isSeenAll {
             SeenAllPage(mode: .photos, onStartAgain: deck.startAgain)
-                .onAppear { Usage.shared.seenAllReached(mode: .photos) }
+                .onAppear { deck.lastPageArrived() }
         } else if deck.entries.isEmpty {
             emptyState
         } else {
@@ -872,11 +882,16 @@ struct PhotoFeedView: View {
                         .onGeometryChange(for: Bool.self) { proxy in
                             let frame = proxy.frame(in: .named(Self.viewportSpace))
                             return frame.minY <= viewportHeight * 0.25 && frame.maxY >= viewportHeight * 0.75
-                        } action: { _, showing in
-                            guard showing else { return }
-                            Usage.shared.seenAllReached(mode: .photos)
+                        } action: { wasShowing, showing in
+                            // Only a real leave clears it: a new scroll view first reports "not showing".
+                            guard showing else {
+                                if wasShowing { deck.lastPageLeft() }
+                                return
+                            }
+                            deck.lastPageArrived()
                             deck.lastPageIsUp()
                         }
+                        .id(DeckViewModel.seenAllPageID)
                 }
             }
             // Placed inside the scroll content, so walking up from this

@@ -82,7 +82,11 @@ final class PhotoDeck: ObservableObject {
     static let shared = PhotoDeck()
 
     /// Everything was seen once: the last page is up, or waits below the last posts.
-    @Published private(set) var isSeenAll = false
+    @Published private(set) var isSeenAll = false {
+        didSet { if !isSeenAll { isOnLastPage = false } }
+    }
+    /// The last page covers the screen. Kept here because a switch of mode builds the feed again.
+    private(set) var isOnLastPage = false
     /// A deal found nothing while posts still waited below. Ask again at the last two.
     private var asksAtTheEnd = false
     /// This deck plays seen photos again: a fully seen filter, or "On this date" turned on by hand.
@@ -160,7 +164,17 @@ final class PhotoDeck: ObservableObject {
     private var limitedObserver: LibraryObserverToken?
     private var limitedRefreshTask: Task<Void, Never>?
 
-    init(pool: PhotoLibraryPool = .shared, resolver: AssetKeyResolver? = nil, optionsStore: PhotoOptionsStore? = nil) {
+    static let heldBackKey = "photos.heldBack"
+    private let defaults: UserDefaults
+    /// What "Start again" keeps for the end of this round. Saved: a pull to refresh and a new launch keep it.
+    private var heldBack: Set<String> {
+        get { Set(defaults.stringArray(forKey: Self.heldBackKey) ?? []) }
+        set { defaults.set(Array(newValue), forKey: Self.heldBackKey) }
+    }
+
+    init(pool: PhotoLibraryPool = .shared, resolver: AssetKeyResolver? = nil, optionsStore: PhotoOptionsStore? = nil,
+         defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         self.pool = pool
         self.resolver = resolver ?? .shared
         self.optionsStore = optionsStore ?? .shared
@@ -529,6 +543,15 @@ final class PhotoDeck: ObservableObject {
         }
     }
 
+    /// Counted once, not again when the feed comes back to the page.
+    func lastPageArrived() {
+        guard !isOnLastPage else { return }
+        isOnLastPage = true
+        Usage.shared.seenAllReached(mode: .photos)
+    }
+
+    func lastPageLeft() { isOnLastPage = false }
+
     /// The last page covers the screen. Photos above it that were flicked past come once more. Their second turn counts.
     func lastPageIsUp() {
         let gone = excludedIDs()
@@ -561,7 +584,8 @@ final class PhotoDeck: ObservableObject {
             let recent = newest.filter { live.contains($0) && !gone.contains($0) && taken.insert($0).inserted }
                 .prefix(min(self.poolCount / 2, 500))
             await self.clearCycle()
-            await self.dealWindow(replacingDeck: true, holdingBack: Set(recent))
+            self.heldBack = Set(recent)
+            await self.dealWindow(replacingDeck: true)
         }
     }
 
@@ -696,7 +720,14 @@ final class PhotoDeck: ObservableObject {
             await self.resyncSortedIndex()
             self.refreshPoolCount()
             self.scheduleBinPhotoIDRefresh()
-            if self.isSeenAll { await self.dealWindow(replacingDeck: false) }
+            if self.isSeenAll {
+                await self.dealWindow(replacingDeck: false)
+            } else if self.hasDealtFirstDeck, self.poolCount > 0,
+                      self.entries.allSatisfy({ self.collapsedHeights[$0.id] != nil }) {
+                // Everything was binned and a photo is back: the black feed deals again.
+                self.isLimitedEnd = false
+                await self.dealWindow(replacingDeck: true)
+            }
         }
     }
 
@@ -914,9 +945,8 @@ final class PhotoDeck: ObservableObject {
     /// A sorted deal must branch to `dealSortedWindow` before the random
     /// path. A date sort lists everything and has no end of a round.
     ///
-    /// `holdingBack` is for "Start again". `onLastPage`: the last page is
-    /// on screen, so nothing waits below the person.
-    private func dealWindow(replacingDeck: Bool, holdingBack: Set<String> = [], onLastPage: Bool = false) async {
+    /// `onLastPage`: the last page is on screen, so nothing waits below the person.
+    private func dealWindow(replacingDeck: Bool, onLastPage: Bool = false) async {
         // First, also for a sorted deal: a deal of the old pool can set the page after a filter change.
         if replacingDeck {
             isSeenAll = false
@@ -943,13 +973,13 @@ final class PhotoDeck: ObservableObject {
 
         if replacingDeck {
             await seenWork?.value   // rows on their way land first: the old deck is gone
-            await pool.startDeal(holdingBack: holdingBack)
             // "On this date" turned on by hand in Random (Full access): the deck shows the whole
             // day, also the items seen before. No clear is needed.
             isReplayingFilter = Self.ignoresSeenOnFirstDeal(
                 replacingDeck: true, isFiltered: isFiltered, isLimited: isLimited,
                 onThisDate: poolFilters.onThisDate
             )
+            await pool.startDeal(holdingBack: isReplayingFilter ? [] : heldBack)
         }
         var deal = await pool.sample(need: windowSize, excluding: excluded, ignoringConsumed: isReplayingFilter, seed: seed)
         if deal.items.isEmpty {
@@ -1061,6 +1091,8 @@ final class PhotoDeck: ObservableObject {
         if !isReplayingFilter {
             // These are in the pool's seen set already, and have no row yet.
             for id in await pool.giveUnseenAnotherTurn(except: waiting) { markSeen(id, hasNoRow: true) }
+            // The round of the whole library is at its end: nothing is held back any more.
+            if !isLimited, !isFiltered { heldBack = [] }
         }
         // Nothing else reads the library again during a round. A photo taken in the meantime would
         // be missing, and the page would be false.
