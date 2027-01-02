@@ -115,20 +115,20 @@ struct SeenAllPage: View {
 
     var body: some View {
         EndPage {
-            Text("You\u{2019}ve seen it all")
+            Text("You\u{2019}ve scrolled your\nwhole camera roll")
                 .font(.largeTitle.bold())
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(0.5)
                 .accessibilityAddTraits(.isHeader)
         } line: {
-            // 250 pt keeps more than 2 words on the last line in every language.
-            (mode == .videos ? Text("Every video in your library has had its turn.")
-                             : Text("Every photo in your library has had its turn."))
+            (mode == .videos
+                ? Text("wow...I didn\u{2019}t know that was possible.\nstart again from the top\nor switch to photos")
+                : Text("wow...I didn\u{2019}t know that was possible.\nstart again from the top\nor switch to videos"))
                 .font(.body)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: 250)
         } buttons: {
             Button("Start again", action: onStartAgain)
                 .buttonStyle(.borderedProminent)
@@ -136,10 +136,24 @@ struct SeenAllPage: View {
                 .controlSize(.large)
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("seen_all_start_again")
+            Button(mode == .videos ? String(localized: "Go to Photos") : String(localized: "Go to Videos"),
+                   action: goToOtherMode)
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("seen_all_other_mode")
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("seen_all_page")
         // Not counted on appear: a pager mounts this page while it is still below the screen.
+    }
+
+    /// The same action as the history page's second button.
+    func goToOtherMode() {
+        let other: Usage.Mode = mode == .videos ? .photos : .videos
+        Usage.shared.seenAllToOtherMode(from: mode)
+        Usage.shared.modeSwitch(to: other, via: .endPage)
+        AppModeStore.shared.select(mode == .videos ? .photos : .videos)
     }
 }
 

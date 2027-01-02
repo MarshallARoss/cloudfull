@@ -10856,136 +10856,6 @@
         }
       }
     },
-    "Every photo in your library has had its turn." : {
-      "comment" : "Last page of the photo feed: line under the title.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jedes Foto in deiner Mediathek war einmal dran."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todas las fotos de tu fototeca han tenido su turno."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todas las fotos de tu fototeca ya tuvieron su turno."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toutes les photos de votre photothèque sont passées."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ogni foto della tua libreria ha avuto il suo turno."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ライブラリの写真が\nひと通り登場しました。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "보관함의 모든 사진이\n한 번씩 나왔어요."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todas as fotos da sua fototeca já tiveram a vez delas."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "图库里的每张照片\n都看过一遍啦。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "圖庫裡的每張照片\n都看過一遍啦。"
-          }
-        }
-      }
-    },
-    "Every video in your library has had its turn." : {
-      "comment" : "Last page of the video feed: line under the title.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jedes Video in deiner Mediathek war einmal dran."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todos los vídeos de tu fototeca han tenido su turno."
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todos los videos de tu fototeca ya tuvieron su turno."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toutes les vidéos de votre photothèque sont passées."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ogni video della tua libreria ha avuto il suo turno."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ライブラリのビデオが\nひと通り登場しました。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "보관함의 모든 동영상이\n한 번씩 나왔어요."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todos os vídeos da sua fototeca já tiveram a vez deles."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "图库里的每个视频\n都看过一遍啦。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "圖庫裡的每部影片\n都看過一遍啦。"
-          }
-        }
-      }
-    },
     "every year" : {
       "comment" : "Savings path, screen 3, under the amount, after \"That’s a savings of\".",
       "localizations" : {
@@ -28922,6 +28792,12 @@
         }
       }
     },
+    "wow...I didn’t know that was possible.\nstart again from the top\nor switch to photos" : {
+      "comment" : "Last page of the video feed: 3 lines under the title. Small letters on purpose."
+    },
+    "wow...I didn’t know that was possible.\nstart again from the top\nor switch to videos" : {
+      "comment" : "Last page of the photo feed: 3 lines under the title. Small letters on purpose."
+    },
     "Yes" : {
       "comment" : "Done-for-today page: button.",
       "localizations" : {
@@ -31026,6 +30902,9 @@
         }
       }
     },
+    "You’ve scrolled your\nwhole camera roll" : {
+      "comment" : "Last page of the feed: title, on 2 lines."
+    },
     "You’ve seen everything from %@." : {
       "comment" : "Done-for-today page: %@ = month and day.",
       "localizations" : {
@@ -31737,71 +31616,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "壓縮"
-          }
-        }
-      }
-    },
-    "You’ve seen it all" : {
-      "comment" : "Last page of the feed: title.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Du hast alles gesehen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ya lo has visto todo"
-          }
-        },
-        "es-419" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ya lo viste todo"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vous avez tout vu"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hai visto tutto"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "全部見ました"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "모두 다 봤어요"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Você já viu tudo"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你已经全部看完啦"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你已經全部看完啦"
           }
         }
       }

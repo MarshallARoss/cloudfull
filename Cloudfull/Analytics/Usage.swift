@@ -388,6 +388,7 @@ final class Usage {
     func onThisDateEnd(mode: Mode, tap: EndPageTap) { bump("onThisDateEndPage.\(mode.rawValue).\(tap.rawValue)") }
     func seenAllReached(mode: Mode) { bump("seenAllPage.\(mode.rawValue).reached") }
     func seenAllStartAgain(mode: Mode) { bump("seenAllPage.\(mode.rawValue).startAgain") }
+    func seenAllToOtherMode(from mode: Mode) { bump("seenAllPage.\(mode.rawValue).\(mode == .videos ? "toPhotos" : "toVideos")") }
     func reminderAsk(answer: ReminderAnswer, at: ReminderAskAt) { bump("dailyReminderAsk.\(at.rawValue).\(answer.rawValue)") }
 
     /// Apple Ads attribution, written beside `installChannel`: sets every key in

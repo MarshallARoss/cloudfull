@@ -787,10 +787,24 @@ struct SeenRuleTests {
         #expect(!deck.isSeenAll)
     }
 
+    @Test("The second button of the last page goes to the other mode and counts it", arguments: [
+        (Usage.Mode.videos, "seenAllPage.videos.toPhotos", AppMode.photos),
+        (Usage.Mode.photos, "seenAllPage.photos.toVideos", AppMode.videos)])
+    func lastPageGoesToTheOtherMode(mode: Usage.Mode, key: String, other: AppMode) {
+        let before = AppModeStore.shared.mode
+        defer { AppModeStore.shared.select(before) }
+        AppModeStore.shared.select(mode == .videos ? .videos : .photos)
+        func count(_ key: String) -> Int { Usage.shared.current.counts[key] ?? 0 }
+        let (taps, switches) = (count(key), count("modeSwitch.endPage"))
+        SeenAllPage(mode: mode, onStartAgain: {}).goToOtherMode()
+        #expect(AppModeStore.shared.mode == other)
+        #expect(count(key) == taps + 1)
+        #expect(count("modeSwitch.endPage") == switches + 1)
+    }
+
     @Test("The words of the last page are in all languages")
     func pageWordsAreInAllLanguages() throws {
-        let words = ["You\u{2019}ve seen it all", "Every video in your library has had its turn.",
-                     "Every photo in your library has had its turn.", "Start again"]
+        let words = ["Start again", "Go to Photos", "Go to Videos"]
         let languages = Bundle.main.localizations.filter { $0 != "Base" && $0 != "en" }
         #expect(languages.count == 10)
         for language in languages {

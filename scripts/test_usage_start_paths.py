@@ -278,6 +278,7 @@ class Keys(unittest.TestCase):
                 "start.firstFilter.finished",
                 "seenAllPage.videos.reached", "seenAllPage.videos.startAgain",
                 "seenAllPage.photos.reached", "seenAllPage.photos.startAgain",
+                "seenAllPage.videos.toPhotos", "seenAllPage.photos.toVideos",
                 "paywall.shown.eachOpen", "purchase.monthly.from.eachOpen", "purchase.lifetime.from.eachOpen",
                 "paywall.dismissed.from.eachOpen", "firstPaid.monthly.from.eachOpen"]
         for k in keys:
